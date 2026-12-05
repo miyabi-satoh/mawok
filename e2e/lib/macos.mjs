@@ -1192,7 +1192,13 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 		console.error(
 			'[macos-check] System Events を操作してよいかの確認が出ます。「許可」を押してください (初回だけ)'
 		);
-		automation = await automationPermission(true);
+		automation = await automationPermission(true).catch((error) => {
+			if (error.killed)
+				throw new Error(
+					'System Events を操作してよいかの確認に、5分のうちに答えがありませんでした'
+				);
+			throw error;
+		});
 	}
 	if (![0, -1744, -1743].includes(automation))
 		throw new Error(
