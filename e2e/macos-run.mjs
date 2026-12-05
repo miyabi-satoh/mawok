@@ -65,7 +65,7 @@ let writes = Promise.resolve();
 const stopWatching = watchSystemDialogs((windows) => {
 	dialogSeen = true;
 	for (const { owner, name } of windows) {
-		const line = `[macos-check] システムの確認のダイアログが出ています: ${owner}「${name}」。答えるまで、テストは止まったままです`;
+		const line = `[macos-check] システムの確認のダイアログが出ています: ${owner}「${name}」。答えないと、テストの操作が届かずに落ちることがあります`;
 		console.error(line);
 		const sound = spawn('afplay', ['/System/Library/Sounds/Glass.aiff'], { stdio: 'ignore' });
 		sound.on('error', () => {});
