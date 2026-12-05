@@ -77,6 +77,8 @@ function regularApp() {
 const REGULAR_APP = regularApp();
 // テスト対象は MAWOK_APP で上書きでき、指定がなければ常用のアプリを使う。
 const APP_BUNDLE = process.env.MAWOK_APP ?? REGULAR_APP;
+/** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る (App Store から入れると「Mawok 2.app」になることがある) */
+export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 const PROCESS_NAME = 'mawok';
 
 // サンドボックスで動くので、~/Library はアプリのコンテナの中に回される (docs/platform.md「macOS のサンドボックス」)。
@@ -120,7 +122,7 @@ export const KEY = {
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
  * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
  */
-async function jxa(body, args = {}) {
+async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
 	const script = `
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
@@ -153,7 +155,7 @@ function run(argv) {
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
 		// ライセンスの一覧の条文のように、読んだ中身が大きくなることがある
-		{ timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }
+		{ timeout, maxBuffer: 64 * 1024 * 1024 }
 	);
 	return JSON.parse(stdout.trim() || 'null');
 }
@@ -1165,17 +1167,29 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 		fullDiskAccess = false;
 	}
 	await execFileAsync('open', ['-g', '-j', '-b', 'com.apple.systemevents']).catch(() => {});
-	const automationPermission = () =>
-		jxa(`
+	const automationPermission = (ask) =>
+		jxa(
+			`
 	ObjC.import('CoreServices');
 	ObjC.bindFunction('AEDeterminePermissionToAutomateTarget', ['int', ['void *', 'unsigned int', 'unsigned int', 'bool']]);
 	const desc = $.NSAppleEventDescriptor.descriptorWithBundleIdentifier('com.apple.systemevents').aeDesc;
-	return $.AEDeterminePermissionToAutomateTarget(desc, 0x2a2a2a2a, 0x2a2a2a2a, false);
-`);
-	let automation = await automationPermission();
+	return $.AEDeterminePermissionToAutomateTarget(desc, 0x2a2a2a2a, 0x2a2a2a2a, args.ask);
+`,
+			{ ask },
+			// 尋ねるときは、利用者が答えるまで返らない
+			{ timeout: ask ? 300_000 : undefined }
+		);
+	let automation = await automationPermission(false);
 	if (automation === -600) {
 		await new Promise((resolve) => setTimeout(resolve, 500));
-		automation = await automationPermission();
+		automation = await automationPermission(false);
+	}
+	// まだ一度も尋ねていないと、システム設定の「オートメーション」に項目が無く、オンにできない。ここで一度だけ尋ねる
+	if (automation === -1744) {
+		console.error(
+			'[macos-check] System Events を操作してよいかの確認が出ます。「許可」を押してください (初回だけ)'
+		);
+		automation = await automationPermission(true);
 	}
 	if (![0, -1744, -1743].includes(automation))
 		throw new Error(
@@ -1208,8 +1222,9 @@ const SYSTEM_DIALOG_OWNERS = [
 export function watchSystemDialogs(onFound) {
 	let seen = new Set();
 	let stopped = false;
-	let pending = Promise.resolve();
+	let pending = null;
 	const poll = async () => {
+		if (stopped) return;
 		try {
 			const windows = await jxa(
 				`
@@ -1233,8 +1248,12 @@ export function watchSystemDialogs(onFound) {
 			// 一時的に一覧を読めなくても次の回で再び確かめる。
 		}
 	};
+	// 前の回が終わっていなければ、その回は飛ばす (osascript が遅いときに、読みが溜まらないように)
 	const timer = setInterval(() => {
-		pending = pending.then(poll);
+		if (pending) return;
+		pending = poll().finally(() => {
+			pending = null;
+		});
 	}, 1500);
 	return async () => {
 		stopped = true;

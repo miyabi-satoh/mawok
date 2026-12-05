@@ -96,10 +96,10 @@ e2e *tests:
 msix-check *args:
     cd e2e && node msix-run.mjs {{ args }}
 
-# アクセシビリティで常用の /Applications/Mawok.app を動かす。ビルドはしない。
+# アクセシビリティで、/Applications に入れてある常用の Mawok を動かす。ビルドはしない。Terminal.app から回す。
 # 引数でテストファイルを選べる (例: just macos-check draft)。キーボードとフォーカスを使い、
 # 設定・履歴・クリップボードは控えて戻す。詳細は e2e/README.md の「macOS の確認」を参照
-[doc('macOS の自動の確認を流す (常用の Mawok.app を動かす)')]
+[doc('macOS の自動の確認を流す (入れてある常用の Mawok を動かす)')]
 [group('実機の確認')]
 [macos]
 macos-check *tests:
