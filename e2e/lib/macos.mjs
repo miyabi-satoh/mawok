@@ -654,7 +654,10 @@ export function waitDraftFocused(label = '下書きウィンドウが出て、�
 /** ホットキーで出し、入力欄にフォーカスが入るまで待つ */
 export async function showDraft() {
 	await pressHotkey();
-	return waitDraftFocused();
+	await waitDraftFocused();
+	// 利用者が日本語入力のまま回し始めると、打った英字が仮名になるので、英数の入力で始める
+	await keyCode(KEY.eisu);
+	return draftState();
 }
 
 export function waitDraftHidden(label = '下書きウィンドウが隠れる') {
@@ -687,8 +690,8 @@ export function waitDraftValue(expected) {
  */
 export async function showDraftWith(text, { paste = false } = {}) {
 	// 出ているときにホットキーを送ると隠れる
-	if (!(await isDraftVisible())) await showDraft();
-	await keyCode(KEY.eisu);
+	if (await isDraftVisible()) await keyCode(KEY.eisu);
+	else await showDraft();
 	await keystroke('a', ['command down']);
 	await keyCode(KEY.delete);
 	await waitDraftValue('');
