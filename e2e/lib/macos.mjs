@@ -1,11 +1,12 @@
 // macOS の自動の確認 (`just macos-check`) の土台。macOS の WKWebView には WebDriver がないので、
 // `osascript` の JXA で動かして読む。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API
 // (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
-// 動かす端末に、アクセシビリティの許可が要る (→ e2e/README.md「macOS の確認」)。
+// Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
-// 常用の Mawok (/Applications/Mawok.app) で動かす。設定・履歴・位置の記録・クリップボードを控えて、
+// 常用の Mawok を /Applications から識別子で探す。設定・履歴・位置の記録・クリップボードを控えて、
 // 終わったら戻す (`holdUserState`・`restoreUserState`)
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,8 +37,48 @@ import { expectStays, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-const REGULAR_APP = '/Applications/Mawok.app';
+function regularApp() {
+	if (process.env.MAWOK_REGULAR_APP) return process.env.MAWOK_REGULAR_APP;
+	const fallback = '/Applications/Mawok.app';
+	const matches = (app) => {
+		try {
+			return (
+				execFileSync(
+					'plutil',
+					[
+						'-extract',
+						'CFBundleIdentifier',
+						'raw',
+						'-o',
+						'-',
+						path.join(app, 'Contents', 'Info.plist')
+					],
+					{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+				).trim() === APP_IDENTIFIER
+			);
+		} catch {
+			return false;
+		}
+	};
+	if (matches(fallback)) return fallback;
+	try {
+		return (
+			readdirSync('/Applications')
+				.filter((name) => name.endsWith('.app'))
+				.sort()
+				.map((name) => path.join('/Applications', name))
+				.find(matches) ?? fallback
+		);
+	} catch {
+		return fallback;
+	}
+}
+
+const REGULAR_APP = regularApp();
+// テスト対象は MAWOK_APP で上書きでき、指定がなければ常用のアプリを使う。
 const APP_BUNDLE = process.env.MAWOK_APP ?? REGULAR_APP;
+/** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る (App Store から入れると「Mawok 2.app」になることがある) */
+export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 const PROCESS_NAME = 'mawok';
 
 // サンドボックスで動くので、~/Library はアプリのコンテナの中に回される (docs/platform.md「macOS のサンドボックス」)。
@@ -81,7 +122,7 @@ export const KEY = {
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
  * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
  */
-async function jxa(body, args = {}) {
+async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
 	const script = `
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
@@ -114,7 +155,7 @@ function run(argv) {
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
 		// ライセンスの一覧の条文のように、読んだ中身が大きくなることがある
-		{ timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }
+		{ timeout, maxBuffer: 64 * 1024 * 1024 }
 	);
 	return JSON.parse(stdout.trim() || 'null');
 }
@@ -613,7 +654,10 @@ export function waitDraftFocused(label = '下書きウィンドウが出て、�
 /** ホットキーで出し、入力欄にフォーカスが入るまで待つ */
 export async function showDraft() {
 	await pressHotkey();
-	return waitDraftFocused();
+	await waitDraftFocused();
+	// 利用者が日本語入力のまま回し始めると、打った英字が仮名になるので、英数の入力で始める
+	await keyCode(KEY.eisu);
+	return draftState();
 }
 
 export function waitDraftHidden(label = '下書きウィンドウが隠れる') {
@@ -646,8 +690,8 @@ export function waitDraftValue(expected) {
  */
 export async function showDraftWith(text, { paste = false } = {}) {
 	// 出ているときにホットキーを送ると隠れる
-	if (!(await isDraftVisible())) await showDraft();
-	await keyCode(KEY.eisu);
+	if (await isDraftVisible()) await keyCode(KEY.eisu);
+	else await showDraft();
 	await keystroke('a', ['command down']);
 	await keyCode(KEY.delete);
 	await waitDraftValue('');
@@ -1103,10 +1147,9 @@ export async function assertScreenUnlocked() {
 }
 
 /**
- * 回す端末に、アクセシビリティと画面収録 (`screenCapture` が false なら見ない) の許可があるかを確かめ、
- * 無ければ始める前に落とす。許可が無いと、要素やウィンドウの名前の読み取りが黙って失敗し、時間切れや食い違いで
- * 落ちるので、原因が分からない。許可は、
- * osascript を起動した大元のアプリ (Claude Code なら版の番号の名前の実行ファイル) に付くので、その版が上がるたびに外れる
+ * 許可を求めずに必要な許可を確かめ、無ければ始める前に落とす。画面収録は `screenCapture` が false なら見ない。
+ * 許可は実行を始めたアプリに付き、Terminal.app なら更新後も保たれる。
+ * フルディスクアクセスは Mawok のサンドボックスのコンテナを外から読み書きするために要る。無いと macOS はプロセスごとに「ほかのアプリのデータへのアクセス」を尋ねる。
  */
 export async function assertPermissions({ screenCapture: needScreenCapture = true } = {}) {
 	const { accessibility, screenCapture } = await jxa(`
@@ -1115,16 +1158,117 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 	ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]);
 	return { accessibility: $.AXIsProcessTrusted(), screenCapture: $.CGPreflightScreenCaptureAccess() };
 `);
+	let fullDiskAccess = true;
+	try {
+		const handle = await fs.open(
+			path.join(os.homedir(), 'Library/Application Support/com.apple.TCC/TCC.db'),
+			'r'
+		);
+		await handle.close();
+	} catch (error) {
+		if (error.code !== 'EPERM' && error.code !== 'EACCES') throw error;
+		fullDiskAccess = false;
+	}
+	await execFileAsync('open', ['-g', '-j', '-b', 'com.apple.systemevents']).catch(() => {});
+	const automationPermission = (ask) =>
+		jxa(
+			`
+	ObjC.import('CoreServices');
+	ObjC.bindFunction('AEDeterminePermissionToAutomateTarget', ['int', ['void *', 'unsigned int', 'unsigned int', 'bool']]);
+	const desc = $.NSAppleEventDescriptor.descriptorWithBundleIdentifier('com.apple.systemevents').aeDesc;
+	return $.AEDeterminePermissionToAutomateTarget(desc, 0x2a2a2a2a, 0x2a2a2a2a, args.ask);
+`,
+			{ ask },
+			// 尋ねるときは、利用者が答えるまで返らない
+			{ timeout: ask ? 300_000 : undefined }
+		);
+	let automation = await automationPermission(false);
+	if (automation === -600) {
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		automation = await automationPermission(false);
+	}
+	// まだ一度も尋ねていないと、システム設定の「オートメーション」に項目が無く、オンにできない。ここで一度だけ尋ねる
+	if (automation === -1744) {
+		console.error(
+			'[macos-check] System Events を操作してよいかの確認が出ます。「許可」を押してください (初回だけ)'
+		);
+		automation = await automationPermission(true).catch((error) => {
+			if (error.killed)
+				throw new Error(
+					'System Events を操作してよいかの確認に、5分のうちに答えがありませんでした'
+				);
+			throw error;
+		});
+	}
+	if (![0, -1744, -1743].includes(automation))
+		throw new Error(
+			`System Events のオートメーションの許可を確認できません (コード: ${automation})`
+		);
 	const missing = [
 		...(accessibility ? [] : ['「アクセシビリティ」']),
-		...(screenCapture || !needScreenCapture ? [] : ['「画面収録とシステムオーディオ録音」'])
+		...(screenCapture || !needScreenCapture ? [] : ['「画面収録とシステムオーディオ録音」']),
+		...(fullDiskAccess ? [] : ['「フルディスクアクセス」']),
+		...(automation === 0 ? [] : ['「オートメーション」の「System Events」'])
 	];
 	if (missing.length > 0) {
 		throw new Error(
-			`許可がありません。システム設定の「プライバシーとセキュリティ」の${missing.join('と')}で、` +
-				'この確認を流しているアプリ (端末。Claude Code から流すときは、版の番号の名前の項目) をオンにしてください'
+			`許可がありません: ${missing.join('、')}。システム設定 >「プライバシーとセキュリティ」で Terminal.app の許可をオンにし、Terminal.app から回してください (e2e/README.md「macOS の確認」)`
 		);
 	}
+}
+
+// macOS の許可・同意の確認を出すプロセス。人の返事を待つため、見逃すとテストが時間切れまで止まる。
+// この一覧は実際に見たもので Apple は公開していないので、失敗の記録に新しいものが出たら加える。
+const SYSTEM_DIALOG_OWNERS = [
+	'UserNotificationCenter',
+	'SecurityAgent',
+	'universalAccessAuthWarn',
+	'CoreServicesUIAgent',
+	'AutomationModeUI',
+	'coreautha'
+];
+
+export function watchSystemDialogs(onFound) {
+	let seen = new Set();
+	let stopped = false;
+	let pending = null;
+	const poll = async () => {
+		if (stopped) return;
+		try {
+			const windows = await jxa(
+				`
+	ObjC.bindFunction('CFBridgingRelease', ['id', ['void *']]);
+	const list = ObjC.deepUnwrap($.CFBridgingRelease($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+	return list.filter((w) => args.owners.includes(w.kCGWindowOwnerName)).map((w) => ({ owner: w.kCGWindowOwnerName, name: w.kCGWindowName || '', layer: w.kCGWindowLayer }));
+`,
+				{ owners: SYSTEM_DIALOG_OWNERS }
+			);
+			if (stopped) return;
+			const current = new Set();
+			const found = windows.filter((window) => {
+				const key = JSON.stringify([window.owner, window.name]);
+				const isNew = !seen.has(key) && !current.has(key);
+				current.add(key);
+				return isNew;
+			});
+			seen = current;
+			if (found.length) onFound(found);
+		} catch {
+			// 一時的に一覧を読めなくても次の回で再び確かめる。
+		}
+	};
+	// 前の回が終わっていなければ、その回は飛ばす (osascript が遅いときに、読みが溜まらないように)
+	const timer = setInterval(() => {
+		if (pending) return;
+		pending = poll().finally(() => {
+			pending = null;
+		});
+	}, 1500);
+	return async () => {
+		stopped = true;
+		clearInterval(timer);
+		await pending;
+	};
 }
 
 /**

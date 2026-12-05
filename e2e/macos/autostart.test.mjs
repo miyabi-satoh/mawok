@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import {
+	APP_BUNDLE_NAME,
 	holdUserState,
 	loginItemsAtLogin,
 	openSettings,
@@ -18,7 +19,7 @@ import { waitFor } from '../lib/wait.mjs';
 // Windows の E2E とは別に見る。ログインし直して本当に起動するかは見られないので、手での確認に残す。
 // 利用者のログイン項目の登録を書き換えるので、終わったら `restoreUserState` が利用者の状態に戻す
 
-const APP_NAME = 'Mawok.app';
+const APP_NAME = APP_BUNDLE_NAME;
 const SWITCH = 'ログイン時に起動';
 
 /** 設定の「ログイン時に起動」のスイッチの値 (1 か 0)。設定の画面を読み込み終えるまでは null */
