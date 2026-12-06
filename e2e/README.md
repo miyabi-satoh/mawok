@@ -113,6 +113,7 @@ just msix-check msix        # msix/msix.test.mjs だけ
   貼り付け先のウィンドウと画面を点けておく要求は、終わるまで動かし続けるので、これまでどおり別の PowerShell を起動する。
 - **画面がロック中は回せない。消えているだけなら起こして回す**: ロック中はホットキーの送信 (`SendKeys`) がセキュアデスクトップへの入力を拒否されて「Access is denied」で落ち、スタンバイ中は WebView2 がウィンドウを作れない。
   そのため `run.mjs` は、ビルドの前に入力を受けているデスクトップと画面の状態を読む (`lib/power.mjs` の `ensureSessionReady`)。画面が消えていればマウスを1px 動かして起こし、点くまで最長 10 秒待つ。ロック中か、起こしても点かなければ、テストを始めずにその旨のメッセージで失敗する。
+  リモートデスクトップでつないでいる間は、手元の画面 (`GUID_CONSOLE_DISPLAY_STATE`) が消えた扱いになるので、代わりにそのセッションの画面 (`GUID_SESSION_DISPLAY_STATUS`) を見る (判断は `lib/session-state.mjs`)。
   始めた後は、`SetThreadExecutionState` (`ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED`) で、終わるまで画面を消さずスリープにも入らないようにする。
   画面が消えないので、消えたときに掛かるロックも起きない。PC の電源とロックの設定は変えない。
   Modern Standby の機では `ES_SYSTEM_REQUIRED` だけだと、画面が消えた時点でスタンバイに入ってしまうので、画面ごと点けておく。
