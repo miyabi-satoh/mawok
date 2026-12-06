@@ -1526,17 +1526,50 @@ export async function launchOtherApp() {
 	// 下書きはアプリを前面にしないパネルで出すので、出す前から前面にいた計算機は前面のままになる。
 	// そこで activate しても何も変わらず、キー入力は下書きに残る。利用者と同じく、窓をクリックして移る
 	const clickWindow = async () => {
+		// 下書きは計算機の窓の上に重なって出ることがある。重なった所を押すと下書きに落ちて前面が移らないので、
+		// 計算機のタイトルバーのうち下書きに隠れていない所を押す。全部隠れていれば、計算機の窓を下書きの横へ動かす
+		const draft = await windowFrame(DRAFT_TITLE);
 		const point = await jxa(
 			`
 	const w = se.processes.byName(args.name).windows[0];
-	const [x, y] = w.position();
-	const [width] = w.size();
-	return { x: x + width / 2, y: y + 12 };
+	const titleBar = () => {
+		const [x, y] = w.position();
+		const [width] = w.size();
+		return { x, y: y + 12, width };
+	};
+	const d = args.draft;
+	const covered = (p) => d !== null && p.x >= d.x && p.x <= d.x + d.width && p.y >= d.y && p.y <= d.y + d.height;
+	const pick = () => {
+		const bar = titleBar();
+		// 左上の閉じる・しまう・広げるボタンに当てないよう、真ん中から左右へ、ボタンより右の所だけを探す
+		for (const ratio of [0.5, 0.65, 0.35, 0.8]) {
+			const p = { x: Math.round(bar.x + bar.width * ratio), y: bar.y };
+			if (!covered(p)) return p;
+		}
+		return null;
+	};
+	let point = pick();
+	if (point === null) {
+		const [width] = w.size();
+		// 下書きのあるディスプレイの範囲 (左上が原点の画面の座標)。NSScreen は主のディスプレイの左下が原点なので直す
+		const mainHeight = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+		const screens = ObjC.unwrap($.NSScreen.screens).map((s) => {
+			const f = s.frame;
+			return { x: f.origin.x, y: mainHeight - f.origin.y - f.size.height, width: f.size.width, height: f.size.height };
+		});
+		const screen = screens.find((s) => d.x >= s.x && d.x < s.x + s.width && d.y >= s.y && d.y < s.y + s.height) ?? screens[0];
+		const left = d.x - width - 20;
+		const right = d.x + d.width + 20;
+		w.position = [left >= screen.x ? left : Math.min(right, screen.x + screen.width - width), d.y];
+		delay(0.3);
+		point = pick();
+	}
+	return point;
 `,
-			{ name: OTHER_APP }
+			{ name: OTHER_APP, draft }
 		);
-		// 前面が移らずに落ちたとき、クリックが下書きの上に落ちたのかを見分けられるよう、位置を添える
-		const draft = await windowFrame(DRAFT_TITLE);
+		if (point === null)
+			throw new Error(`${OTHER_APP} の窓が下書きに隠れていて、押せる所がありません`);
 		await click(point);
 		await waitFor(frontmostApp, (front) => front === OTHER_APP, {
 			label: `${OTHER_APP} の前面 (クリック ${JSON.stringify(point)}・下書き ${JSON.stringify(draft)})`
