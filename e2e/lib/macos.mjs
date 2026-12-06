@@ -1541,8 +1541,8 @@ export async function launchOtherApp() {
 	const covered = (p) => d !== null && p.x >= d.x && p.x <= d.x + d.width && p.y >= d.y && p.y <= d.y + d.height;
 	const pick = () => {
 		const bar = titleBar();
-		// 信号のボタンを避けて、真ん中から左右へ広げて探す
-		for (const ratio of [0.5, 0.65, 0.35, 0.8, 0.2]) {
+		// 左上の閉じる・しまう・広げるボタンに当てないよう、真ん中から左右へ、ボタンより右の所だけを探す
+		for (const ratio of [0.5, 0.65, 0.35, 0.8]) {
 			const p = { x: Math.round(bar.x + bar.width * ratio), y: bar.y };
 			if (!covered(p)) return p;
 		}
