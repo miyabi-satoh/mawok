@@ -1568,7 +1568,8 @@ export async function launchOtherApp() {
 `,
 			{ name: OTHER_APP, draft }
 		);
-		if (point === null) throw new Error(`${OTHER_APP} の窓が下書きに隠れていて、押せる所がありません`);
+		if (point === null)
+			throw new Error(`${OTHER_APP} の窓が下書きに隠れていて、押せる所がありません`);
 		await click(point);
 		await waitFor(frontmostApp, (front) => front === OTHER_APP, {
 			label: `${OTHER_APP} の前面 (クリック ${JSON.stringify(point)}・下書き ${JSON.stringify(draft)})`
