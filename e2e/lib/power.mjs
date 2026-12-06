@@ -1,8 +1,12 @@
 import { spawn } from 'node:child_process';
 import { powerShellArgs, runPowerShell } from './os.mjs';
+import { displayStateOf, judgeSession, shouldWakeDisplay } from './session-state.mjs';
 
-// 入力を受けているデスクトップの名前と、画面の状態 (GUID_CONSOLE_DISPLAY_STATE) を読む。
+// 入力を受けているデスクトップの名前、リモートデスクトップのセッションか、画面の状態
+// (GUID_CONSOLE_DISPLAY_STATE と GUID_SESSION_DISPLAY_STATUS) を読む。どちらを見るかは session-state.mjs が決める。
 // ロック中は入力が Winlogon のセキュアデスクトップに移り、開けない (null) か "Default" 以外になる。
+// リモートかは、環境変数 SESSIONNAME でなく SM_REMOTESESSION で見る。SESSIONNAME はプロセスを起こしたときの値のままで、
+// コンソールで起こした端末に後からリモートデスクトップでつなぐと "Console" のまま残るため。
 // 画面の状態は RegisterPowerSettingNotification で登録すると、今の値がすぐに一度届くので、
 // 見えないウィンドウで受けて読む
 const SESSION_STATE_SCRIPT = `
@@ -18,33 +22,51 @@ public class E2ESessionState : NativeWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr hObj, int nIndex, StringBuilder pvInfo, int nLength, out int lpnLengthNeeded);
     [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid PowerSettingGuid, int Flags);
     [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(IntPtr Handle);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int nIndex);
 
     const int WM_POWERBROADCAST = 0x0218;
     const int PBT_POWERSETTINGCHANGE = 0x8013;
     const int UOI_NAME = 2;
     const uint DESKTOP_READOBJECTS = 0x0001;
+    const int SM_REMOTESESSION = 0x1000;
+    static readonly Guid ConsoleDisplayGuid = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+    static readonly Guid SessionDisplayGuid = new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5");
 
     // 0: 消えている、1: 点いている、2: 暗くなっている。-1 はまだ届いていない
-    public int DisplayState = -1;
-    IntPtr registration;
+    public int ConsoleDisplayState = -1;
+    public int SessionDisplayState = -1;
+    IntPtr consoleRegistration;
+    IntPtr sessionRegistration;
 
     public E2ESessionState() {
         CreateHandle(new CreateParams());
-        Guid consoleDisplayState = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
-        registration = RegisterPowerSettingNotification(Handle, ref consoleDisplayState, 0);
+        Guid console = ConsoleDisplayGuid;
+        consoleRegistration = RegisterPowerSettingNotification(Handle, ref console, 0);
+        Guid session = SessionDisplayGuid;
+        sessionRegistration = RegisterPowerSettingNotification(Handle, ref session, 0);
     }
 
     protected override void WndProc(ref Message m) {
         if (m.Msg == WM_POWERBROADCAST && m.WParam.ToInt64() == PBT_POWERSETTINGCHANGE) {
             // POWERBROADCAST_SETTING: PowerSetting (GUID、16 バイト) + DataLength (4 バイト) + Data
-            DisplayState = Marshal.ReadInt32(m.LParam, 20);
+            byte[] guid = new byte[16];
+            Marshal.Copy(m.LParam, guid, 0, 16);
+            Guid setting = new Guid(guid);
+            int value = Marshal.ReadInt32(m.LParam, 20);
+            if (setting == ConsoleDisplayGuid) ConsoleDisplayState = value;
+            else if (setting == SessionDisplayGuid) SessionDisplayState = value;
         }
         base.WndProc(ref m);
     }
 
     public void Close() {
-        if (registration != IntPtr.Zero) UnregisterPowerSettingNotification(registration);
+        if (consoleRegistration != IntPtr.Zero) UnregisterPowerSettingNotification(consoleRegistration);
+        if (sessionRegistration != IntPtr.Zero) UnregisterPowerSettingNotification(sessionRegistration);
         DestroyHandle();
+    }
+
+    public static bool RemoteSession() {
+        return GetSystemMetrics(SM_REMOTESESSION) != 0;
     }
 
     public static string InputDesktopName() {
@@ -62,15 +84,22 @@ public class E2ESessionState : NativeWindow {
 "@
 $state = New-Object E2ESessionState
 $deadline = [DateTime]::Now.AddSeconds(2)
-while ($state.DisplayState -lt 0 -and [DateTime]::Now -lt $deadline) {
+while (($state.ConsoleDisplayState -lt 0 -or $state.SessionDisplayState -lt 0) -and [DateTime]::Now -lt $deadline) {
     [System.Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 20
 }
-$displayState = $state.DisplayState
+$consoleDisplayState = $state.ConsoleDisplayState
+$sessionDisplayState = $state.SessionDisplayState
 $state.Close()
-[PSCustomObject]@{ inputDesktop = [E2ESessionState]::InputDesktopName(); displayState = $displayState } | ConvertTo-Json -Compress
+[PSCustomObject]@{
+    inputDesktop = [E2ESessionState]::InputDesktopName()
+    remoteSession = [E2ESessionState]::RemoteSession()
+    consoleDisplayState = $consoleDisplayState
+    sessionDisplayState = $sessionDisplayState
+} | ConvertTo-Json -Compress
 `;
 
+/** @returns {Promise<import('./session-state.mjs').SessionState>} */
 async function readSessionState() {
 	return JSON.parse((await runPowerShell(SESSION_STATE_SCRIPT)).trim());
 }
@@ -92,34 +121,19 @@ export async function ensureSessionReady() {
 	let state = await readSessionState();
 	// 画面が消えているだけなら、マウスを1px 動かして起こす (ユーザーは回している間触らないので、頼まずに自分で整える)。
 	// ロックは外から解除できないので、ロック中は下で失敗させる
-	if (state.inputDesktop === 'Default' && state.displayState === 0) {
+	if (shouldWakeDisplay(state)) {
 		await runPowerShell(WAKE_DISPLAY_SCRIPT);
 		// Modern Standby からの戻りは遅いことがあるので、点くまで期限つきで読み直す
 		const deadline = Date.now() + 10_000;
 		for (;;) {
 			await new Promise((resolve) => setTimeout(resolve, 1000));
 			state = await readSessionState();
-			if (state.displayState !== 0 || Date.now() > deadline) break;
+			if (displayStateOf(state) !== 0 || Date.now() > deadline) break;
 		}
 	}
-	const { inputDesktop, displayState } = state;
-	if (inputDesktop !== 'Default') {
-		throw new Error(
-			'画面がロックされているため E2E を始められません (入力を受けているデスクトップ: ' +
-				`${inputDesktop ?? '開けない'})。ロックを解除してから回してください。`
-		);
-	}
-	if (displayState === 0) {
-		throw new Error(
-			'画面が消えているため E2E を始められません (スタンバイに入っているかもしれません)。' +
-				'画面を点けてから回してください。'
-		);
-	}
-	if (displayState === -1) {
-		console.warn(
-			'[e2e] 画面が点いているかを確かめられませんでした。点いているものとして続けます。'
-		);
-	}
+	const { error, warning } = judgeSession(state);
+	if (error) throw new Error(error);
+	if (warning) console.warn(warning);
 }
 
 // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
