@@ -1551,8 +1551,16 @@ export async function launchOtherApp() {
 	let point = pick();
 	if (point === null) {
 		const [width] = w.size();
+		// 下書きのあるディスプレイの範囲 (左上が原点の画面の座標)。NSScreen は主のディスプレイの左下が原点なので直す
+		const mainHeight = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+		const screens = ObjC.unwrap($.NSScreen.screens).map((s) => {
+			const f = s.frame;
+			return { x: f.origin.x, y: mainHeight - f.origin.y - f.size.height, width: f.size.width, height: f.size.height };
+		});
+		const screen = screens.find((s) => d.x >= s.x && d.x < s.x + s.width && d.y >= s.y && d.y < s.y + s.height) ?? screens[0];
 		const left = d.x - width - 20;
-		w.position = [left >= 0 ? left : d.x + d.width + 20, d.y];
+		const right = d.x + d.width + 20;
+		w.position = [left >= screen.x ? left : Math.min(right, screen.x + screen.width - width), d.y];
 		delay(0.3);
 		point = pick();
 	}
