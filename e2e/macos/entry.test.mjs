@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+	ACTIVATION_POLICY,
+	activationPolicy,
+	frontmostApp,
+	hideDraft,
+	holdUserState,
+	isDraftVisible,
+	isInDock,
+	isSettingsVisible,
+	launchOtherApp,
+	mawokPids,
+	openSettings,
+	pressDockIcon,
+	pressDockMenuItem,
+	relaunchWithTestConfig,
+	requestTerminate,
+	restoreUserState,
+	showDraft,
+	showDraftWith,
+	watchLog
+} from '../lib/macos.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
+
+// 利用者がたどる起動と終了の入口を、macOS で通す。ほかの確認は `open` で起動し (Finder・Launchpad・Spotlight と同じ
+// LaunchServices を通るが、起動の Apple event に起動の理由が付かない)、ここで Dock・ログイン項目からの起動と、
+// Dock の「終了」・ログアウトなどの終了の要求を通す。代えている所と違いは、知識ベースの e2e-coverage.md に書く
+
+// 終了まで書き切ったことを、RunEvent::Exit で書くログの行で見る (「exit requested」は、トレイの「終了」のときだけ出る)
+const EXIT_LINE = /\[INFO\] exit$/m;
+
+/** 終了の要求を送った後、プロセスが終わり、終了の処理 (履歴を書き切る) を通ったことを見る */
+async function waitExited(log, label) {
+	await waitFor(mawokPids, (pids) => pids.length === 0, { label });
+	assert.match(log(), EXIT_LINE, `${label}: 終了の処理を通って終わる`);
+}
+
+test.describe('macOS: 起動と終了の入口', () => {
+	let other;
+
+	test.before(async () => {
+		await holdUserState();
+	});
+
+	test.after(async () => {
+		await other?.close();
+		await restoreUserState();
+	});
+
+	test('ログイン項目からの起動 (起動の理由 lgit) では、下書きを出さずに常駐し、ホットキーで出る', async () => {
+		await relaunchWithTestConfig({ language: 'ja' }, { reason: 'lgit', activate: false });
+		await expectStays(isDraftVisible, false, {
+			label: 'ログイン項目から起動した後',
+			duration: 2000
+		});
+		assert.equal(await activationPolicy(), ACTIVATION_POLICY.accessory, 'Dock に出ない');
+		await showDraft();
+		await hideDraft();
+	});
+
+	test('メニューバーにだけいるときに終了の要求 (ログアウト・再起動・更新) を受けると、終わる', async () => {
+		assert.equal(await isDraftVisible(), false);
+		const log = watchLog();
+		await requestTerminate();
+		await waitExited(log, '終了の要求で終わる');
+	});
+
+	test('Dock などの起動の理由 (svit) が付いた起動でも、下書きを出せて、書きかけがあっても終了の要求で終わる', async () => {
+		// 経路ごとに付く理由は文書に無いので、ログイン項目のほかの理由として svit を付ける
+		await relaunchWithTestConfig({ language: 'ja' }, { reason: 'svit' });
+		await showDraftWith('unsent draft');
+		const log = watchLog();
+		await requestTerminate();
+		await waitExited(log, '下書きを出したまま、終了の要求で終わる');
+	});
+
+	test('設定を開いている間は Dock に出て、Dock のアイコンで設定が前に戻り、Dock の「終了」で終わる', async () => {
+		await relaunchWithTestConfig({ language: 'ja' });
+		await openSettings();
+		await waitFor(isInDock, Boolean, { label: 'Dock にアイコンが出る' });
+
+		// ほかのアプリに移ってから Dock のアイコンを押すと、出ている設定が前に戻り、下書きは出さない (RunEvent::Reopen)
+		other = await launchOtherApp();
+		await waitFor(frontmostApp, (name) => name === other.name, { label: 'ほかのアプリに移る' });
+		await pressDockIcon();
+		await waitFor(frontmostApp, (name) => name === 'mawok', { label: 'Dock のアイコンで前に出る' });
+		assert.equal(await isSettingsVisible(), true, '設定は出たまま');
+		await expectStays(isDraftVisible, false, {
+			label: 'Dock のアイコンを押した後',
+			duration: 1500
+		});
+
+		const log = watchLog();
+		await pressDockMenuItem(['終了', 'Quit']);
+		await waitExited(log, 'Dock の「終了」で終わる');
+	});
+});

@@ -191,7 +191,7 @@ just macos-check --restore  # 中断して残った控えから戻すだけ
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。プロファイルを見ない前の版を指すと、起動したところで止まる。
 - **依存は要らない**（`pnpm install` しなくても回る）。
 - **許可**: Terminal.app から回し、システム設定の「プライバシーとセキュリティ」でアクセシビリティ・画面収録とシステムオーディオ録音・フルディスクアクセスを許可する。「オートメーション」の System Events も許可する（初回は、始める前の確かめで尋ねられるので「許可」を選ぶ）。フルディスクアクセスにより、Mawok のコンテナを読み書きするときの「ほかのアプリのデータへのアクセス」の確認が出なくなる。Terminal.app は Apple の署名があるので更新後も許可が保たれるが、Alacritty などのアドホック署名の端末は更新で許可が外れる。Herdr・hc のタブはログインした画面のセッションの外なので使えない。
-- **エージェントから回す**: リポジトリに移動して実行し、ログと終了コードをファイルに書く `.command` を作って Terminal.app で開く。スクリプトの終了後も Terminal のウィンドウは開いたままなので、結果を読んだら閉じる。
+- **エージェントから回す**: リポジトリに移動して実行し、ログと終了コードをファイルに書く `.command` を作って Terminal.app で開く。Terminal.app は、スクリプトが終わってもウィンドウを開いたままにするので、最後に自分のウィンドウを閉じる（シェルが終わってから閉じるので、プロセスを終了するかの確認は出ない）。
 
   ```sh
   #!/bin/bash
@@ -200,11 +200,15 @@ just macos-check --restore  # 中断して残った控えから戻すだけ
   rm -f /tmp/mawok-check.log /tmp/mawok-check.exit
   just macos-check > /tmp/mawok-check.log 2>&1
   echo "$?" > /tmp/mawok-check.exit
+  tty=$(tty)
+  (sleep 1; osascript -e "tell application \"Terminal\" to close (every window whose tty of selected tab is \"$tty\")") </dev/null >/dev/null 2>&1 &
+  disown
   ```
 
   `chmod +x /tmp/mawok-check.command` の後、`open -a Terminal /tmp/mawok-check.command` で開く。
 - **途中で出る確認のダイアログ**: キーボードを使う前に上記の許可を確かめ、足りなければ止まる。実行中は macOS の許可・同意の確認を出すプロセスのウィンドウを見張り、見つけたら表示と音で知らせ、`screenshots/macos-failures/system-dialogs.txt` に記録する。`caffeinate` でディスプレイのスリープを防ぐ。
 - **キーボードとフォーカスを使う**。回している間（全部で十数分）は、キーボードとマウスに触らない。貼り付け先に TextEdit を使うので、TextEdit が動いていると始めずに落ちる。ログイン時の起動の確認（`autostart`）はシステム設定のログイン項目の画面を開いて読み、読んだら終了するので、システム設定が開いていても始めずに落ちる。
+- **起動と終了の入口**: 起動は `open`（Finder・Launchpad・Spotlight と同じ LaunchServices）で行う。Dock・ログイン項目からの起動は、起動の Apple event に起動の理由（keyAEPropData）を載せて `NSWorkspace` で開き、Dock のアイコンとその「終了」は Dock をアクセシビリティで押す（`macos/entry.test.mjs`）。Mawok を終わらせるときは、Dock の「終了」やログアウトと同じ終了の要求（`NSRunningApplication` の `terminate`）を送り、終わらなければ `pkill` で止める。
 - **後始末**: 動いている Mawok を終了し、プロファイル `e2e` の設定・履歴・ウィンドウの位置の記録（サンドボックスのコンテナの中の `~/Library/Containers/com.amiiby.mawok/Data/Library/Application Support/com.amiiby.mawok.e2e/` の設定のファイル・`device.json`・`history` フォルダー・`.window-state.json`）とクリップボードを `e2e/.macos-backup/` に控えてから始める。終わったら Mawok を終了して戻し、動いていたなら起動し直す。
   - **ログイン時の起動**: macOS の既定はオフで、登録するのは設定でオンにしたときだけ。控えるときに、設定（`device.json`）でオンになっていれば、常用の Mawok として（プロファイルを付けず、利用者の設定のまま）一度起動し、ログイン時の起動が効いているかを読んでおく（登録の状態はほかのアプリから読めないので、ログイン項目が有効でない（システム設定で切った、登録が無い）ときに Mawok がログに書く一行で見分ける）。オンになっていなければ、起動せずに効いていないとみなす。戻すときは、オフの設定で一度起動して登録を外し、効いていたなら設定画面の「ログイン時に起動」を押して登録し直す（ログイン時の起動の確認は登録を書き換え、オンの設定で登録が無いまま起動すると、Mawok は設定をオフにそろえるため）。
   - **中断したとき**: Ctrl+C では後始末が走らず、控えが残る（Mawok はテストの設定のまま）。`just macos-check --restore` で、テストを回さずに戻す。戻さずに次に回したときも、先に戻してから始める。

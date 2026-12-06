@@ -949,8 +949,37 @@ async function isMawokRunning() {
 	return (await mawokPids()).length > 0;
 }
 
+/**
+ * Dock の「終了」・ログアウト・再起動・App Store の更新と同じく、終了の Apple event を送る (`terminate:` の道)。
+ * osascript の `tell application` と違い、ほかのアプリを操作する許可の確認を出さない
+ */
+export function requestTerminate() {
+	return jxa(
+		`
+	const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(args.identifier).js;
+	for (const app of apps) app.terminate;
+	return apps.length;
+`,
+		{ identifier: APP_IDENTIFIER }
+	);
+}
+
+/**
+ * Mawok を終了し、終わるまで待つ。利用者が終了するときと同じ終了の要求で止め、終わらなければ合図で止める
+ * (どの終了でも RunEvent::Exit で履歴を書き切るので、合図で止めると、その道を通らない)
+ */
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;
+	await requestTerminate().catch(() => {});
+	const ended = await waitFor(isMawokRunning, (running) => !running, {
+		timeout: 10_000,
+		label: '終了の要求での Mawok の終了'
+	}).then(
+		() => true,
+		() => false
+	);
+	if (ended) return;
+	console.warn('[macos-check] 終了の要求で Mawok が終わらなかったので、合図で止めます');
 	await execFileAsync('pkill', ['-x', PROCESS_NAME]).catch(() => {});
 	await waitFor(isMawokRunning, (running) => !running, {
 		timeout: 10_000,
@@ -959,20 +988,64 @@ export async function quitMawok() {
 }
 
 /**
- * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
- * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (控えたときに動いていたものを起動し直すとき)
+ * LaunchServices で Mawok を開く。`reason` (4文字の列挙値) を渡すと、Dock やログイン項目から開いたときと同じく、
+ * 起動の Apple event の keyAEPropData (`prdt`) に載せて開く (`open` は載せない)。ログイン項目からの起動は `lgit`。
+ * `activate` が false なら前面に出さずに開く
  */
-export async function launchMawok({ regular = false } = {}) {
+async function openApp({ regular = false, reason, activate = true } = {}) {
+	if (reason === undefined) {
+		await execFileAsync('open', [
+			...(activate ? [] : ['-g']),
+			...(regular ? [REGULAR_APP] : OPEN_APP)
+		]);
+		return;
+	}
+	const error = await jxa(
+		`
+	const code = (s) => [...s].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+	const event = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+		code('aevt'), code('oapp'), $.NSAppleEventDescriptor.nullDescriptor, -1, 0);
+	event.setParamDescriptorForKeyword($.NSAppleEventDescriptor.descriptorWithEnumCode(code(args.reason)), code('prdt'));
+	const config = $.NSWorkspaceOpenConfiguration.configuration;
+	config.appleEvent = event;
+	config.activates = args.activate;
+	if (args.env) config.environment = $(args.env);
+	let done = false;
+	let failure = null;
+	$.NSWorkspace.sharedWorkspace.openApplicationAtURLConfigurationCompletionHandler(
+		$.NSURL.fileURLWithPath(args.app), config, (app, error) => {
+			if (error && !error.isNil()) failure = error.localizedDescription.js;
+			done = true;
+		});
+	for (let i = 0; !done && i < 100; i++) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+	return done ? failure : 'timed out';
+`,
+		{
+			reason,
+			activate,
+			app: regular ? REGULAR_APP : APP_BUNDLE,
+			env: regular ? null : { [PROFILE_ENV]: PROFILE }
+		}
+	);
+	if (error) throw new Error(`Mawok を開けません: ${error}`);
+}
+
+/**
+ * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
+ * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (控えたときに動いていたものを起動し直すとき)。
+ * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す
+ */
+export async function launchMawok({ regular = false, reason, activate } = {}) {
 	const mark = markLog(LOG_PATH);
 	// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
 	await waitFor(
 		() =>
-			execFileAsync('open', regular ? [REGULAR_APP] : OPEN_APP).then(
+			openApp({ regular, reason, activate }).then(
 				() => true,
 				() => false
 			),
 		Boolean,
-		{ timeout: 10_000, interval: 500, label: 'open での起動' }
+		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
 		() =>
@@ -1003,9 +1076,10 @@ export async function launchMawok({ regular = false } = {}) {
 
 /**
  * 設定の置き場を書き換えて起動し直す。`settings` は camelCase の名前で書いた設定 (settings-files.mjs) で、置き場をそっくり置き換える。
- * null なら設定のファイルと device.json を消して (初めての起動として) 起動する。省くと、置き場はそのままで起動し直す。`clearHistory` なら、下書きの履歴を消して起動する
+ * null なら設定のファイルと device.json を消して (初めての起動として) 起動する。省くと、置き場はそのままで起動し直す。`clearHistory` なら、下書きの履歴を消して起動する。
+ * ほかのオプション (`reason`・`activate`) は `launchMawok` に渡す
  */
-export async function relaunchWithConfig(settings, { clearHistory = false } = {}) {
+export async function relaunchWithConfig(settings, { clearHistory = false, ...launch } = {}) {
 	await quitMawok();
 	if (settings === null) {
 		await removeConfigFiles(DATA_DIR);
@@ -1014,7 +1088,7 @@ export async function relaunchWithConfig(settings, { clearHistory = false } = {}
 	}
 	// 置き場は writeSettings が既定に戻すので、消すのは既定の置き場の履歴だけ
 	if (clearHistory) await fs.rm(path.join(DATA_DIR, HISTORY_DIR), { recursive: true, force: true });
-	await launchMawok();
+	await launchMawok(launch);
 }
 
 /** 設定のファイル (settings.toml) をそのままの中身で書き換える (TOML として読めないファイルを試すとき用)。Mawok を止めてから呼ぶ */
@@ -1064,6 +1138,48 @@ function waitAppWindow(name) {
 /** 動いている Mawok を、Finder から開くのと同じく `open` で開き直す。`newInstance` なら `open -n` で2つ目を立てる */
 export function openAgain({ newInstance = false } = {}) {
 	return execFileAsync('open', newInstance ? ['-n', ...OPEN_APP] : OPEN_APP);
+}
+
+// Dock での Mawok の名前。設定や使い方の窓を開いている間だけ、Dock に出る
+const DOCK_NAME = 'Mawok';
+
+/** Dock に Mawok のアイコンが出ているか */
+export function isInDock() {
+	return jxa(`return se.processes.byName('Dock').lists[0].uiElements.name().includes(args.name);`, {
+		name: DOCK_NAME
+	});
+}
+
+/** Dock の Mawok のアイコンを押す (クリックと同じく、Dock が Mawok を開き直す) */
+export function pressDockIcon() {
+	return jxa(
+		`se.processes.byName('Dock').lists[0].uiElements.byName(args.name).actions.byName('AXPress').perform();`,
+		{ name: DOCK_NAME }
+	);
+}
+
+/** Dock の Mawok のアイコンのメニュー (右クリックで出るもの) を開き、`names` のどれかの名前の項目を押す */
+export function pressDockMenuItem(names) {
+	return jxa(
+		`
+	const icon = se.processes.byName('Dock').lists[0].uiElements.byName(args.name);
+	icon.actions.byName('AXShowMenu').perform();
+	for (let i = 0; i < 30; i++) {
+		const menus = icon.menus();
+		if (menus.length > 0) {
+			const item = menus[0].menuItems().find((m) => args.items.includes(m.name()));
+			if (item) {
+				item.actions.byName('AXPress').perform();
+				return true;
+			}
+		}
+		delay(0.1);
+	}
+	se.keyCode(${KEY.escape});
+	throw new Error('Dock のメニューに ' + args.items.join('・') + ' がありません');
+`,
+		{ name: DOCK_NAME, items: names }
+	);
 }
 
 /** 今からの Mawok のログを読む関数を返す (呼んだ時点より後に書かれた分) */
