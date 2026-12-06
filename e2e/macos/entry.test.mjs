@@ -78,6 +78,10 @@ test.describe('macOS: 起動と終了の入口', () => {
 	test('設定を開いている間は Dock に出て、Dock のアイコンで設定が前に戻り、Dock の「終了」で終わる', async () => {
 		await relaunchWithTestConfig({ language: 'ja' });
 		await openSettings();
+		// 利用者が Dock に置いていれば、開く前から出ているので、Dock に出す作り (activation policy) が切り替わるのを待つ
+		await waitFor(activationPolicy, (policy) => policy === ACTIVATION_POLICY.regular, {
+			label: '設定を開くと Dock に出す'
+		});
 		await waitFor(isInDock, Boolean, { label: 'Dock にアイコンが出る' });
 
 		// ほかのアプリに移ってから Dock のアイコンを押すと、出ている設定が前に戻り、下書きは出さない (RunEvent::Reopen)

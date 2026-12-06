@@ -1140,29 +1140,40 @@ export function openAgain({ newInstance = false } = {}) {
 	return execFileAsync('open', newInstance ? ['-n', ...OPEN_APP] : OPEN_APP);
 }
 
-// Dock での Mawok の名前。設定や使い方の窓を開いている間だけ、Dock に出る
-const DOCK_NAME = 'Mawok';
+// Dock の Mawok のアイコン。Dock に出ている (動いている) アプリのアイコンのうち、名前が Mawok で始まるもの
+// (「Mawok 2.app」のように名前を変えて入っていても拾う)。利用者が Dock に置いた常用の Mawok は、確認の間は
+// 止めてあって動いていないので、取り違えない。アプリのパスの AXURL は、System Events が値に変換できずに読めない
+const DOCK_TILE_PRELUDE = `
+	const tiles = () => se.processes.byName('Dock').lists[0].uiElements().filter((e) => {
+		try {
+			return String(e.name()).startsWith(args.name) && e.attributes.byName('AXIsApplicationRunning').value() === true;
+		} catch (error) {
+			return false;
+		}
+	});
+	const tile = () => {
+		const found = tiles();
+		if (found.length !== 1) throw new Error('Dock に動いている ' + args.name + ' のアイコンが ' + found.length + ' 個あります');
+		return found[0];
+	};
+`;
+const dockArgs = () => ({ name: 'Mawok' });
 
 /** Dock に Mawok のアイコンが出ているか */
 export function isInDock() {
-	return jxa(`return se.processes.byName('Dock').lists[0].uiElements.name().includes(args.name);`, {
-		name: DOCK_NAME
-	});
+	return jxa(`${DOCK_TILE_PRELUDE} return tiles().length > 0;`, dockArgs());
 }
 
 /** Dock の Mawok のアイコンを押す (クリックと同じく、Dock が Mawok を開き直す) */
 export function pressDockIcon() {
-	return jxa(
-		`se.processes.byName('Dock').lists[0].uiElements.byName(args.name).actions.byName('AXPress').perform();`,
-		{ name: DOCK_NAME }
-	);
+	return jxa(`${DOCK_TILE_PRELUDE} tile().actions.byName('AXPress').perform();`, dockArgs());
 }
 
 /** Dock の Mawok のアイコンのメニュー (右クリックで出るもの) を開き、`names` のどれかの名前の項目を押す */
 export function pressDockMenuItem(names) {
 	return jxa(
-		`
-	const icon = se.processes.byName('Dock').lists[0].uiElements.byName(args.name);
+		`${DOCK_TILE_PRELUDE}
+	const icon = tile();
 	icon.actions.byName('AXShowMenu').perform();
 	for (let i = 0; i < 30; i++) {
 		const menus = icon.menus();
@@ -1178,7 +1189,7 @@ export function pressDockMenuItem(names) {
 	se.keyCode(${KEY.escape});
 	throw new Error('Dock のメニューに ' + args.items.join('・') + ' がありません');
 `,
-		{ name: DOCK_NAME, items: names }
+		{ ...dockArgs(), items: names }
 	);
 }
 
