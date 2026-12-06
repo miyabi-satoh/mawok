@@ -65,13 +65,13 @@ export default defineConfig(() => ({
 					}
 				}
 			},
-			// 純粋な TypeScript のテスト
+			// 純粋な TypeScript のテストと、E2E の補助 (e2e/lib) のうち PowerShell などを呼ばない決まりのテスト
 			{
 				extends: true,
 				test: {
 					name: 'node',
 					environment: 'node',
-					include: ['src/**/*.test.ts'],
+					include: ['src/**/*.test.ts', 'e2e/lib/**/*.test.mjs'],
 					exclude: ['src/**/*.svelte.test.ts']
 				}
 			}
