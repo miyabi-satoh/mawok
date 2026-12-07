@@ -219,7 +219,7 @@ just macos-check --restore  # 中断して残った控えから戻すだけ
 
 ## Linux の確認
 
-Linux だけの作り（`#[cfg(target_os = "linux")]`。portal と `mawok --toggle` のホットキー、トレイ、コピーした中身を持ち続けるクリップボード、XDG autostart の .desktop、WebKitGTK の描画プロセスが落ちたときの読み込み直し）と、デスクトップの窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。手前に出るか・出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）を、Wayland のデスクトップの上で見る。画面の中は WebDriver（`tauri-driver` + WebKitWebDriver）、キーは ydotool（uinput の本物の入力）、トレイは D-Bus（StatusNotifierItem と dbusmenu）、クリップボードは wl-clipboard で扱う。窓とフォーカスとホットキーの割り当てはデスクトップで違うので、Hyprland は hyprctl（`lib/linux-hyprland.mjs`）、GNOME はアクセシビリティの AT-SPI と gsettings（`lib/linux-gnome.mjs`・`lib/atspi.py`）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。CI の runner には Wayland のデスクトップと portal が無いので、CI では回さない。
+Linux だけの作り（`#[cfg(target_os = "linux")]`。portal と `mawok --toggle` のホットキー、トレイ、コピーした中身を持ち続けるクリップボード、XDG autostart の .desktop、WebKitGTK の描画プロセスが落ちたときの読み込み直し、ログアウトで受ける SIGTERM）と、利用者がたどる起動と終了の入口（アプリの一覧の .desktop からの起動・動いていないときの `mawok --toggle`・ログアウト）と、デスクトップの窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。手前に出るか・出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）を、Wayland のデスクトップの上で見る。画面の中は WebDriver（`tauri-driver` + WebKitWebDriver）、キーは ydotool（uinput の本物の入力）、トレイは D-Bus（StatusNotifierItem と dbusmenu）、クリップボードは wl-clipboard で扱う。窓とフォーカスとホットキーの割り当てはデスクトップで違うので、Hyprland は hyprctl（`lib/linux-hyprland.mjs`）、GNOME はアクセシビリティの AT-SPI と gsettings（`lib/linux-gnome.mjs`・`lib/atspi.py`）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。CI の runner には Wayland のデスクトップと portal が無いので、CI では回さない。
 
 ```
 just linux-check-vm arch-hyprland        # VM の Hyprland で linux/*.test.mjs を全部
@@ -229,7 +229,7 @@ just linux-check --restore               # 中断して残った控えから戻�
 ```
 
 - **ふだんは VM で回す**。手元の画面・キーボード・フォーカスを使わず、keyd や Deskflow の条件も要らない。VM は `e2e/vm/vm.sh` が Ubuntu・Arch の cloud image から作る（`vm.sh <名前> create`。ディスクは `~/VMs/<名前>`、cloud-init で道具まで入れる）。
-  - `arch-hyprland`: Arch と Hyprland（portal は xdph、トレイは waybar）。Hyprland は 3D 描画が要るので、virgl を `egl-headless` で使う。
+  - `arch-hyprland`: Arch と Hyprland（portal は xdph、トレイは waybar）。Hyprland は Aero（Omarchy）と同じく uwsm の下で立ち上げる（前に作った VM は、`sudo pacman -S uwsm` を入れて `~/.bash_profile` の `exec Hyprland` を `exec uwsm start -e -D Hyprland hyprland.desktop` に替える）。Hyprland は 3D 描画が要るので、virgl を `egl-headless` で使う。
   - `ubuntu-2604`: GNOME 50。GlobalShortcuts の portal があり、初めてのアプリ ID には確かめの画面（「Add Keyboard Shortcuts」）を出すので、起動のたびに出ていれば AT-SPI で「Add」を押す。
   - `ubuntu-2404`: GNOME 46。GlobalShortcuts の portal が無く、portal のテストは飛ばす。
   - `linux-check-vm` は、VM が止まっていれば画面なしで起動し、今のビルド（`src-tauri/target/release/mawok`）と `e2e/` を写して回し、落ちた時点の記録を `e2e/screenshots/linux-vm-failures/<VM>/` に持ち帰って止める（`--keep` で動かしたまま）。ビルドが無いときと、ビルドの後にアプリのソース（`e2e/`・テスト・文書を除く。checkout や pull で入ったものも含む）が変わっているときは、古い版で通らないよう、VM を起動せずに止まるので、`pnpm tauri build --no-bundle` でビルドし直してから回す。画面つきで見るときは `vm.sh <名前> start`。
@@ -238,6 +238,7 @@ just linux-check --restore               # 中断して残った控えから戻�
 - **後始末**: 常用の Mawok を終了し、ログイン時の起動の .desktop（`~/.config/autostart/Mawok.desktop`。プロファイルでは分かれない）とクリップボードの文字、GNOME のカスタムショートカットの一覧を `e2e/.linux-backup/` に控えてから始める。終わったら戻し、Hyprland は設定を読み直して割り当てを戻し、動いていた Mawok を起動し直す。中断したときは `just linux-check --restore` で戻す。
 - **ホットキーの道**: Hyprland の portal は登録を受けても自分ではキーを付けないので、確かめる間だけ Hyprland の割り当てを替える（portal の道は `global` で登録へ、`mawok --toggle` の道は `exec` で）。GNOME は portal が付けたキーをそのまま押し、`mawok --toggle` はカスタムショートカット（Ctrl+Alt+M）に割り当てる。
 - **ssh から回す**: Wayland・Hyprland・D-Bus・`DISPLAY` の環境変数は、ログインしたセッションのもの（`systemctl --user show-environment`）を足す。GNOME には外から使える Wayland のクリップボードの仕組み（data-control）が無く、Mawok（arboard）は X11（Xwayland）のクリップボードを使うので、`DISPLAY` が無いとコピーが失敗する。
+- **起動と終了の入口**（`linux/entry.test.mjs`）は、WebDriver を使わずに起動する。アプリの一覧からの起動は、Hyprland は Omarchy のアプリの一覧と同じ `uwsm-app -- gtk-launch`、GNOME は GNOME Shell と同じ名前の systemd の scope の中の `gtk-launch` で、回している間に置く .desktop（パッケージの .desktop の写し）から起動する。ログアウトは、GNOME も uwsm もアプリの scope を止めて SIGTERM を送るので、その scope を `systemctl --user stop` で止める（本物のログアウトはセッションごと切れて続きを回せないため）。入力欄にフォーカスがあることは、打った文字がコピーされることで見る。
 - **WebDriver で見えるのは下書きの窓だけ**。WebKitWebDriver に出る窓のハンドルは最初の窓の1つだけなので、設定や使い方の窓は、デスクトップの窓の一覧で開いたことだけを見る。描画プロセスを落とすと WebDriver のセッションも切れるので、そのテストはファイルの最後に置く。
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（Hyprland は grim。GNOME は確かめなしに撮れないので撮らない）と、窓の一覧とフォーカスを `e2e/screenshots/linux-failures/` に置く（回すたびに消す）。`lib/linux-failure-capture.mjs` を各テストファイルの前に読み込む。
 
@@ -245,7 +246,7 @@ just linux-check --restore               # 中断して残った控えから戻�
 
 VM で回せない事情（VM に無い手元の設定で起きる不具合など）があるときだけ使う。手元の Hyprland か GNOME の上で回す。下の道具と条件は、手元の Hyprland (Aero) のもの。
 
-- **道具**: `ydotool`・`grim`・`foot`・`wl-clipboard`・`webkitgtk-6.0`（WebKitWebDriver が入っている。`webkit2gtk-4.1` には無い）を pacman で、`tauri-driver` を `cargo install tauri-driver --locked` で入れる。
+- **道具**: `ydotool`・`grim`・`foot`・`wl-clipboard`・`webkitgtk-6.0`（WebKitWebDriver が入っている。`webkit2gtk-4.1` には無い）・`uwsm`（Hyprland を uwsm の下で動かしていること）・`gtk3`（`gtk-launch`）を pacman で、`tauri-driver` を `cargo install tauri-driver --locked` で入れる。
 - **ydotoold**: uinput は root が要るので、別の端末で `sudo ydotoold --socket-path=/run/user/$(id -u)/.ydotool_socket --socket-own=$(id -u):$(id -g)` を動かしておく。
 - **keyd**: すべてのキーボード（`[ids]` の `*`）を掴む設定だと、ydotool の装置も掴まれてキーが届かない（マウスは届く）。`[ids]` に `-2333:6666` を足して `sudo systemctl restart keyd` する（`keyd reload` は落ちることがある）。足りなければ、始める前に止まる。
 - **Deskflow**: サーバーのポインターがほかの機に移っていると、ydotool の入力もそちらへ送られる。始める前に ydotool でポインターを少し動かして確かめ、動かなければ止まる。

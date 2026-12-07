@@ -2,6 +2,7 @@
 # Arch に Hyprland・その portal・トレイを受ける waybar を入れ、mawok で tty1 に自動ログインして Hyprland を立ち上げる。
 # Linux の確認 (just linux-check-vm) を、手元の画面と入力を使わずに回すため。Mawok は入れず、確かめるたびに
 # linux-vm-run.mjs が今のビルドを写す (動かすのに要るライブラリだけ入れておく)
+# Hyprland は、Aero (Omarchy) と同じく uwsm の下で立ち上げる。アプリの一覧からの起動とログアウトが、uwsm の scope を通るため
 users:
   - name: mawok
     groups: [wheel]
@@ -16,6 +17,7 @@ package_update: true
 package_upgrade: true
 packages:
   - hyprland
+  - uwsm
   - xdg-desktop-portal-hyprland
   - waybar
   - foot
@@ -53,7 +55,7 @@ write_files:
     content: |
       [ -f ~/.bashrc ] && . ~/.bashrc
       if [ "$(tty)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
-        exec Hyprland >~/.hyprland.log 2>&1
+        exec uwsm start -e -D Hyprland hyprland.desktop >~/.hyprland.log 2>&1
       fi
   - path: /home/mawok/.config/hypr/hyprland.lua
     defer: true

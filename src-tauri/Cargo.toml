@@ -86,6 +86,8 @@ windows-core = "0.62.2"
 webkit2gtk = { version = "2.0.2", features = ["v2_20"] }
 # `mawok --toggle` で呼んだデスクトップの印を窓に渡す（lib.rs の on_toggle）。Tauri（tao）が使うのと同じ版に揃える（scripts/check-pinned-deps.mjs が見る）
 gtk = "0.18.2"
+# ログアウトで受ける SIGTERM の番号（lib.rs の exit_on_termination_signals）
+libc = "0.2.191"
 # `mawok --toggle` を、動いている Mawok に単一起動のプラグインと同じ D-Bus の呼び出しで渡す（toggle.rs）。プラグインが使うのと同じ版（scripts/check-pinned-deps.mjs が見る）
 zbus = "5.19.0"
 # Wayland のホットキーを、デスクトップの GlobalShortcuts portal に登録する（portal_hotkey.rs）。ashpd の zbus は、Tokio の機能でなく zbus 自身の実行環境（ashpd の async-io）で動かす
