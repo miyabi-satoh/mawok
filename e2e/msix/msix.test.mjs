@@ -6,6 +6,7 @@
 // 入っていなければ外す。ログイン時の起動 (StartupTask) の状態と、動いていた Mawok (MSIX 版か EXE 版か) は、元に戻す。
 // 設定・履歴は EXE 版と同じ場所の実物なので、E2E と同じく控えてからテスト用の設定に替える (lib/config.mjs)。
 // EXE 版のファイルが無い環境は、その2つのフォルダーの名前を変えて退かして作る (lib/msix.mjs の holdAppData)。
+// スタートメニューからの起動と、サインアウト・シャットダウンで OS が送る終了の知らせも、配る形のこの版で通す。
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,11 +21,21 @@ import {
 	releaseLock
 } from '../lib/config.mjs';
 import { SETTINGS_FILE } from '../lib/settings-files.mjs';
+import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { markLog, readLogSince } from '../lib/files.mjs';
-import { describeForegroundWindow, getMawokProcessId, stopPowerShell } from '../lib/os.mjs';
-import { closeLeftoverTrayMenu, closeTrayMenu, openTrayMenu, readTrayMenu } from '../lib/tray.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { VK, sendKeySequence } from '../lib/input.mjs';
 import {
+	describeForegroundWindow,
+	getMawokProcessId,
+	isDraftWindowVisible,
+	isMawokRunning,
+	sendGlobalHotkey,
+	stopPowerShell
+} from '../lib/os.mjs';
+import { closeLeftoverTrayMenu, closeTrayMenu, openTrayMenu, readTrayMenu } from '../lib/tray.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
+import {
+	E2E_LOG_FILE as LOG_FILE,
 	PAGE,
 	STARTUP_TASK_STATE,
 	addPackage,
@@ -38,17 +49,21 @@ import {
 	holdAppData,
 	invokeOrThrow,
 	launchExecutable,
+	launchFromStartMenu,
 	launchInPackage,
 	launchNormally,
 	listRunningMawokPaths,
 	measureTaskbarIconPlate,
 	packageDataDir,
 	readOriginalRecord,
+	readMawokParentName,
 	readPackage,
 	readStartupTaskState,
 	recoverHeldAppDataIfAny,
+	recoverProfileEnvIfAny,
 	redirectedDataDirs,
 	removePackage,
+	requestSessionEnd,
 	restoreLocalCache,
 	revealAndRead,
 	stopMawok,
@@ -72,9 +87,6 @@ let touched = false;
 let lockToken;
 let pkg;
 
-/** EXE 版と同じ場所のログのファイル */
-const LOG_FILE = path.join(APP_DATA_DIRS.local, 'logs', 'Mawok.log');
-
 before(async () => {
 	lockToken = await acquireLock();
 	// 中断されたら、先に Mawok を止めてから、退かしたフォルダーを戻す。パッケージの中から起動した Mawok は
@@ -84,6 +96,14 @@ before(async () => {
 		process.prependOnceListener(signal, () => {
 			if (!touched) return;
 			stopMawokSync();
+			try {
+				recoverProfileEnvIfAny();
+			} catch (error) {
+				console.error(
+					'[msix] 中断時に、利用者の環境変数に書いたプロファイルを消せませんでした:',
+					error
+				);
+			}
 			try {
 				recoverHeldAppDataIfAny();
 			} catch (error) {
@@ -117,6 +137,7 @@ before(async () => {
 	// 前の回が強く止められていると、テストの Mawok が動いたままのことがある。戻す前に止めないと、戻した設定を上書きされる
 	await stopMawok();
 	await recoverStaleBackupIfAny();
+	recoverProfileEnvIfAny();
 	recoverHeldAppDataIfAny();
 	if (!recorded) {
 		// 外すと LocalCache が消えるので、元の版の分を先に写す。前の回の記録があるときは、そのときに写してある。
@@ -321,6 +342,76 @@ describe('EXE 版のファイルがある環境', () => {
 			plate.accent / plate.counted < 0.02,
 			`タスクバーのボタンにアクセントの色が多く出ています (下地に載っている見込み): ${JSON.stringify(plate)}`
 		);
+	});
+});
+
+// スタートメニューからの起動と、サインアウト・シャットダウンの終了。ほかの describe はパッケージの中から CDP つきで起動するので、
+// スタートメニューの起動 (エクスプローラーが shell:AppsFolder の AUMID で始める) を通らない。
+// 終了の知らせは、Restart Manager で送る (lib/msix.mjs の requestSessionEnd)。本物のサインアウト・シャットダウンとの違いは、
+// メッセージの lParam (ENDSESSION_CLOSEAPP。本物は ENDSESSION_LOGOFF か 0) と、WM_ENDSESSION の後に OS がプロセスを止めることで、
+// Mawok (tao) はどちらも読まずに自分で終わる。本物はセッションごと (リモートデスクトップなら接続も) 切れ、テストが続かないので流さない
+describe('スタートメニューからの起動と、サインアウト・シャットダウンの終了の知らせ', () => {
+	let config;
+
+	/** 終了の知らせを送り、プロセスが終わって、終了の処理 (履歴を書き切る RunEvent::Exit) のログが出ることを見る */
+	async function endSessionAndWaitExited(label) {
+		const mark = markLog(LOG_FILE);
+		await requestSessionEnd(await getMawokProcessId());
+		await waitFor(isMawokRunning, (running) => !running, { label, timeout: 10000 });
+		const log = readLogSince(LOG_FILE, mark);
+		assert.match(log, /\[INFO\] exit$/m, `${label}: 終了の処理を通る`);
+		// 「exit requested」は、トレイの「終了」など、アプリが自分で終わるときだけ出る
+		assert.ok(!log.includes('exit requested'), `${label}: 終了の知らせで終わる (ログ: ${log})`);
+	}
+
+	before(async () => {
+		config = await beginTestConfig({ language: 'ja', autostart: false });
+		await stopMawok();
+	});
+
+	after(async () => {
+		try {
+			await closeLeftoverTrayMenu(await getMawokProcessId().catch(() => null));
+			await stopMawok();
+		} finally {
+			await config?.restore();
+		}
+	});
+
+	test('スタートメニューから起動すると、テキストウィンドウを出さずにトレイに常駐し、ホットキーで出る', async () => {
+		await launchFromStartMenu(pkg);
+		assert.equal((await readMawokParentName()).toLowerCase(), 'explorer.exe');
+		await expectStays(isDraftWindowVisible, false, {
+			label: 'スタートメニューから起動した後',
+			duration: 2000
+		});
+
+		const pid = await getMawokProcessId();
+		const { hwnd } = await openTrayMenu(pid);
+		try {
+			const items = (await readTrayMenu(hwnd)).map((item) => item.text);
+			assert.ok(items.includes(TRAY_MENU_JA.quit), `トレイのメニュー: ${items.join(', ')}`);
+		} finally {
+			await closeTrayMenu(pid);
+		}
+
+		await sendGlobalHotkey();
+		await waitFor(isDraftWindowVisible, (visible) => visible, { label: 'ホットキーで出る' });
+		await sendGlobalHotkey();
+		await waitFor(isDraftWindowVisible, (visible) => !visible, { label: 'ホットキーで隠れる' });
+	});
+
+	test('トレイにだけいるときに、サインアウト・シャットダウンの終了の知らせを受けると、終了の処理を通って終わる', async () => {
+		assert.equal(await isDraftWindowVisible(), false);
+		await endSessionAndWaitExited('トレイにだけいるときの終了の知らせ');
+	});
+
+	test('テキストウィンドウに書きかけがあっても、終了の知らせで終わる', async () => {
+		await launchFromStartMenu(pkg);
+		await sendGlobalHotkey();
+		await waitFor(isDraftWindowVisible, (visible) => visible, { label: 'ホットキーで出る' });
+		await sendKeySequence([[VK.X], [VK.Z]]);
+		await endSessionAndWaitExited('書きかけがあるときの終了の知らせ');
 	});
 });
 

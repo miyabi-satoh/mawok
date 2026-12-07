@@ -4,8 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_VERSION, PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
 import { APP_DATA_DIRS } from './config.mjs';
-import { readBackupRecordSync, recordPath, writeJsonAtomicSync } from './files.mjs';
-import { describeForegroundWindow, isMawokRunning, runPowerShell } from './os.mjs';
+import {
+	markLog,
+	readBackupRecordSync,
+	readLogSince,
+	recordPath,
+	writeJsonAtomicSync
+} from './files.mjs';
+import { describeForegroundWindow, isMawokRunning, powerShellArgs, runPowerShell } from './os.mjs';
 import { waitFor } from './wait.mjs';
 import { readTaskbarButtons, WINDOW_TYPE } from './window.mjs';
 
@@ -26,6 +32,9 @@ const PACKAGE_NAME = 'amiiby.Mawok';
 const APPLICATION_ID = 'Mawok';
 /** AppxManifest.xml の StartupTask の TaskId */
 const STARTUP_TASK_ID = 'Mawok';
+
+/** テスト用の置き場 (EXE 版と同じ場所) のログのファイル */
+export const E2E_LOG_FILE = path.join(APP_DATA_DIRS.local, 'logs', 'Mawok.log');
 
 /** `just msix` が作る MSIX のパス (版番号は tauri.conf.json から) */
 export function builtMsixPath() {
@@ -139,6 +148,152 @@ Invoke-CommandInDesktopPackage -PackageFamilyName $args[0] -AppId $args[1] -Comm
 /** ふつうの起動 (スタートメニューから開くのと同じ) */
 export async function launchNormally(pkg) {
 	await runPowerShell('Start-Process ("shell:AppsFolder\\" + $args[0])', [appUserModelId(pkg)]);
+}
+
+// スタートメニューから起動した Mawok にプロファイル (MAWOK_PROFILE) を渡すため、利用者の環境変数に書いている間の記録。
+// 中断されても、Ctrl+C ならその場で、強制終了なら次の実行が消す (e2e/.gitignore 済み)
+const PROFILE_ENV_RECORD_PATH = recordPath('.msix-profile-env.json');
+
+/** 利用者の環境変数に `value` を書く (null なら消す) と、エクスプローラーに環境変数が変わったことを知らせるスクリプト */
+function userEnvironmentScript(value) {
+	return `
+if (-not ([System.Management.Automation.PSTypeName]'E2EMsixEnvironment').Type) {
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class E2EMsixEnvironment {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+}
+"@
+}
+${
+	value === null
+		? `Remove-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -ErrorAction SilentlyContinue`
+		: `Set-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -Value '${value}' -Type String`
+}
+# HWND_BROADCAST に WM_SETTINGCHANGE ("Environment") を送る。エクスプローラーは、これを受けて環境変数を読み直す
+$result = [UIntPtr]::Zero
+[void][E2EMsixEnvironment]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+`;
+}
+
+/**
+ * スタートメニューから開くのと同じ形 (`shell:AppsFolder` の AUMID) で起動し、テスト用のプロファイルで動いて、画面の読み込み (ログの page ready) が済むまで待つ。
+ * 起動のログ (packaged) の直後はまだホットキーを受けないことがある (Windows 11 の実機で、直後に送ったホットキーが届かなかった)。
+ * この起動は呼んだプロセスでなくエクスプローラーが子として始めるので、環境変数はエクスプローラーのものを受け継ぎ、
+ * `launchInPackage` のようには渡せない (Windows 11 の実機で、親が explorer.exe になり、呼んだ側の環境変数が届かないことを確かめた)。
+ * そこで、利用者の環境変数 (HKCU\Environment) に MAWOK_PROFILE を書いてエクスプローラーに読み直させ、起動したらすぐ消す。
+ * 書いたままにすると、利用者がその後に起動する常用の Mawok までテスト用の置き場で動くので、記録を残して必ず消す
+ */
+export async function launchFromStartMenu(pkg) {
+	const existing = await runPowerShell(
+		`(Get-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -ErrorAction SilentlyContinue).'${PROFILE_ENV}'`
+	);
+	if (existing.trim() !== '') {
+		throw new Error(
+			`利用者の環境変数に ${PROFILE_ENV}=${existing.trim()} があります。テストが書き換えないよう、消してから回してください`
+		);
+	}
+	const mark = markLog(E2E_LOG_FILE);
+	writeJsonAtomicSync(PROFILE_ENV_RECORD_PATH, { savedAt: new Date().toISOString() });
+	try {
+		await runPowerShell(userEnvironmentScript(PROFILE));
+		await launchNormally(pkg);
+		await waitFor(
+			() => readLogSince(E2E_LOG_FILE, mark),
+			(text) => text.includes('packaged (MSIX): true') && text.includes('page ready (main'),
+			{
+				label: 'スタートメニューから起動した Mawok が、テスト用の置き場のログに書く',
+				timeout: 30000
+			}
+		);
+	} finally {
+		await runPowerShell(userEnvironmentScript(null));
+		fs.rmSync(PROFILE_ENV_RECORD_PATH, { force: true });
+	}
+}
+
+/**
+ * 前の回が中断されて、利用者の環境変数に MAWOK_PROFILE が残っていれば消す。
+ * 同期で動くので、中断のシグナルを受けたときにも呼べる
+ */
+export function recoverProfileEnvIfAny() {
+	if (!fs.existsSync(PROFILE_ENV_RECORD_PATH)) return false;
+	console.warn(`[msix] 前の実行で利用者の環境変数に書いた ${PROFILE_ENV} を消します`);
+	execFileSync('powershell', powerShellArgs(userEnvironmentScript(null)), { stdio: 'ignore' });
+	fs.rmSync(PROFILE_ENV_RECORD_PATH, { force: true });
+	return true;
+}
+
+/** mawok.exe を起動したプロセスの名前 (スタートメニューからの起動なら explorer.exe) */
+export async function readMawokParentName() {
+	const stdout = await runPowerShell(`
+$mawok = @(Get-CimInstance Win32_Process -Filter "Name='mawok.exe'")
+if ($mawok.Count -ne 1) { throw "mawok.exe が $($mawok.Count) 個動いています" }
+(Get-CimInstance Win32_Process -Filter "ProcessId=$($mawok[0].ParentProcessId)").Name
+`);
+	return stdout.trim();
+}
+
+/**
+ * サインアウト・シャットダウンのときに OS が送る終了の知らせ (WM_QUERYENDSESSION・WM_ENDSESSION) を、
+ * Restart Manager で `pid` のアプリに送る (強制の終了は付けない)。Restart Manager は、アプリのウィンドウに
+ * 同じ2つのメッセージを、lParam を ENDSESSION_CLOSEAPP にして送る (サインアウトは ENDSESSION_LOGOFF、シャットダウンは 0)。
+ * Mawok が使う tao は lParam を読まずに、WM_ENDSESSION で終了の処理 (Tauri の RunEvent::Exit) を通して終わるので、
+ * サインアウト・シャットダウンと同じ道を通る。アプリが終わらなければ、RmShutdown が ERROR_FAIL_SHUTDOWN (351) を返す
+ */
+export async function requestSessionEnd(pid) {
+	const stdout = await runPowerShell(
+		`
+if (-not ([System.Management.Automation.PSTypeName]'E2EMsixRestartManager').Type) {
+Add-Type @"
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class E2EMsixRestartManager {
+    [StructLayout(LayoutKind.Sequential)]
+    struct RM_UNIQUE_PROCESS { public int dwProcessId; public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime; }
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+    [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+    static extern int RmRegisterResources(uint session, uint files, string[] fileNames, uint apps, RM_UNIQUE_PROCESS[] processes, uint services, string[] serviceNames);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmShutdown(uint session, uint flags, IntPtr callback);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmEndSession(uint session);
+
+    // 失敗した段と Win32 のエラーの番号を返す。済めば空
+    public static string Shutdown(int pid) {
+        long started = Process.GetProcessById(pid).StartTime.ToFileTime();
+        RM_UNIQUE_PROCESS process = new RM_UNIQUE_PROCESS();
+        process.dwProcessId = pid;
+        process.ProcessStartTime.dwLowDateTime = (int)(started & 0xFFFFFFFF);
+        process.ProcessStartTime.dwHighDateTime = (int)(started >> 32);
+        uint session;
+        int error = RmStartSession(out session, 0, new StringBuilder(64));
+        if (error != 0) return "RmStartSession " + error;
+        try {
+            error = RmRegisterResources(session, 0, null, 1, new[] { process }, 0, null);
+            if (error != 0) return "RmRegisterResources " + error;
+            error = RmShutdown(session, 0, IntPtr.Zero);
+            if (error != 0) return "RmShutdown " + error;
+            return "";
+        } finally {
+            RmEndSession(session);
+        }
+    }
+}
+"@
+}
+[E2EMsixRestartManager]::Shutdown([int]$args[0])
+`,
+		[String(pid)]
+	);
+	const failure = stdout.trim();
+	if (failure !== '')
+		throw new Error(`Restart Manager で終了の知らせを送れませんでした: ${failure}`);
 }
 
 /** CDP の口に出ているページの一覧 */

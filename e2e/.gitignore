@@ -8,4 +8,5 @@ screenshots/
 .apps-theme-backup.json
 .msix-held.json
 .msix-original.json
+.msix-profile-env.json
 .msix-localcache/
