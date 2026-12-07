@@ -114,7 +114,9 @@ try {
 			'timeout 180 sh -c "until systemctl --user is-active -q graphical-session.target; do sleep 1; done"'
 		)) !== 0
 	) {
-		throw new Error('VM の画面のセッションが立ち上がりません');
+		throw new Error(
+			'VM の画面のセッションが立ち上がりません (arch-hyprland を uwsm に替える前に作った VM なら、e2e/README.md「Linux の確認」のとおり替える)'
+		);
 	}
 	console.log(`[linux-check-vm] 今のビルドを写します: ${BUILT} (${built.mtime.toLocaleString()})`);
 	if (
