@@ -173,8 +173,11 @@ ${
 		: `Set-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -Value '${value}' -Type String`
 }
 # HWND_BROADCAST に WM_SETTINGCHANGE ("Environment") を送る。エクスプローラーは、これを受けて環境変数を読み直す
+# 返り値が 0 なら、どれかの窓が期限までに受けなかった。エクスプローラーが読み直していないかもしれないので落とす
 $result = [UIntPtr]::Zero
-[void][E2EMsixEnvironment]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+if ([E2EMsixEnvironment]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) -eq [IntPtr]::Zero) {
+    throw "WM_SETTINGCHANGE (Environment) を送り切れませんでした"
+}
 `;
 }
 
@@ -183,7 +186,7 @@ $result = [UIntPtr]::Zero
  * 起動のログ (packaged) の直後はまだホットキーを受けないことがある (Windows 11 の実機で、直後に送ったホットキーが届かなかった)。
  * この起動は呼んだプロセスでなくエクスプローラーが子として始めるので、環境変数はエクスプローラーのものを受け継ぎ、
  * `launchInPackage` のようには渡せない (Windows 11 の実機で、親が explorer.exe になり、呼んだ側の環境変数が届かないことを確かめた)。
- * そこで、利用者の環境変数 (HKCU\Environment) に MAWOK_PROFILE を書いてエクスプローラーに読み直させ、起動したらすぐ消す。
+ * FIX: そこで、利用者の環境変数 (HKCU\Environment) に MAWOK_PROFILE を書いてエクスプローラーに読み直させ、起動したらすぐ消す。
  * 書いたままにすると、利用者がその後に起動する常用の Mawok までテスト用の置き場で動くので、記録を残して必ず消す
  */
 export async function launchFromStartMenu(pkg) {
@@ -198,6 +201,7 @@ export async function launchFromStartMenu(pkg) {
 	}
 	const mark = markLog(E2E_LOG_FILE);
 	writeJsonAtomicSync(PROFILE_ENV_RECORD_PATH, { savedAt: new Date().toISOString() });
+	let launchError;
 	try {
 		await runPowerShell(userEnvironmentScript(PROFILE));
 		await launchNormally(pkg);
@@ -209,10 +213,24 @@ export async function launchFromStartMenu(pkg) {
 				timeout: 30000
 			}
 		);
-	} finally {
-		await runPowerShell(userEnvironmentScript(null));
-		fs.rmSync(PROFILE_ENV_RECORD_PATH, { force: true });
+	} catch (error) {
+		launchError = error;
 	}
+	// 消せなかったら記録を残す (後始末と次の実行が消し直す)。起動の側でも落ちていれば、両方の誤りを出す
+	try {
+		await runPowerShell(userEnvironmentScript(null));
+	} catch (error) {
+		const cleanupError = new Error(
+			`利用者の環境変数の ${PROFILE_ENV} を消せませんでした: ${error.message}`,
+			{ cause: error }
+		);
+		if (launchError) {
+			throw new AggregateError([launchError, cleanupError], cleanupError.message, { cause: error });
+		}
+		throw cleanupError;
+	}
+	fs.rmSync(PROFILE_ENV_RECORD_PATH, { force: true });
+	if (launchError) throw launchError;
 }
 
 /**
@@ -245,6 +263,7 @@ if ($mawok.Count -ne 1) { throw "mawok.exe が $($mawok.Count) 個動いてい�
  * サインアウト・シャットダウンと同じ道を通る。アプリが終わらなければ、RmShutdown が ERROR_FAIL_SHUTDOWN (351) を返す
  */
 export async function requestSessionEnd(pid) {
+	if (pid === null) throw new Error('終了の知らせを送る mawok.exe が動いていません');
 	const stdout = await runPowerShell(
 		`
 if (-not ([System.Management.Automation.PSTypeName]'E2EMsixRestartManager').Type) {
@@ -295,6 +314,22 @@ public static class E2EMsixRestartManager {
 	const failure = stdout.trim();
 	if (failure !== '')
 		throw new Error(`Restart Manager で終了の知らせを送れませんでした: ${failure}`);
+}
+
+/**
+ * フォーカスのある要素の値 (UI Automation の ValuePattern)。読めなければ null。
+ * CDP の口を開けずに起動した Mawok の入力欄の中身を読むのに使う (WebView2 の入力欄は ValuePattern を持つ)
+ */
+export async function readFocusedValue() {
+	const stdout = await runPowerShell(`
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+$pattern = $null
+if ($null -ne $focused -and $focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+    ConvertTo-Json -InputObject $pattern.Current.Value
+} else { 'null' }
+`);
+	return JSON.parse(stdout.trim() || 'null');
 }
 
 /** CDP の口に出ているページの一覧 */

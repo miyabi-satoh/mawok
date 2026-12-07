@@ -56,6 +56,7 @@ import {
 	measureTaskbarIconPlate,
 	packageDataDir,
 	readOriginalRecord,
+	readFocusedValue,
 	readMawokParentName,
 	readPackage,
 	readStartupTaskState,
@@ -214,6 +215,10 @@ after(async () => {
 				await restoreStartupTask();
 			});
 		}
+		// 起動し直す常用の Mawok がテスト用の置き場で動かないよう、先に消す (launchFromStartMenu が消し損ねたとき)
+		await attempt('利用者の環境変数に書いたプロファイルを消す', async () =>
+			recoverProfileEnvIfAny()
+		);
 		await attempt('Mawok を起動し直す', async () => {
 			if (original.running === 'package' && original.installed) await launchNormally(pkg);
 			else if (original.running) await launchExecutable(original.running);
@@ -345,7 +350,7 @@ describe('EXE 版のファイルがある環境', () => {
 	});
 });
 
-// スタートメニューからの起動と、サインアウト・シャットダウンの終了。ほかの describe はパッケージの中から CDP つきで起動するので、
+// ADR: スタートメニューからの起動と、サインアウト・シャットダウンの終了。ほかの describe はパッケージの中から CDP つきで起動するので、
 // スタートメニューの起動 (エクスプローラーが shell:AppsFolder の AUMID で始める) を通らない。
 // 終了の知らせは、Restart Manager で送る (lib/msix.mjs の requestSessionEnd)。本物のサインアウト・シャットダウンとの違いは、
 // メッセージの lParam (ENDSESSION_CLOSEAPP。本物は ENDSESSION_LOGOFF か 0) と、WM_ENDSESSION の後に OS がプロセスを止めることで、
@@ -410,7 +415,9 @@ describe('スタートメニューからの起動と、サインアウト・シ�
 		await launchFromStartMenu(pkg);
 		await sendGlobalHotkey();
 		await waitFor(isDraftWindowVisible, (visible) => visible, { label: 'ホットキーで出る' });
-		await sendKeySequence([[VK.X], [VK.Z]]);
+		// 日本語の IME がオンだと変換中の文字になり、入力欄の値に入らないので、先に切る
+		await sendKeySequence([[VK.IME_OFF], [VK.X], [VK.Z]]);
+		await waitFor(readFocusedValue, (value) => value === 'xz', { label: '入力欄の書きかけ' });
 		await endSessionAndWaitExited('書きかけがあるときの終了の知らせ');
 	});
 });
