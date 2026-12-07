@@ -187,12 +187,13 @@ $result = [UIntPtr]::Zero
  * 書いたままにすると、利用者がその後に起動する常用の Mawok までテスト用の置き場で動くので、記録を残して必ず消す
  */
 export async function launchFromStartMenu(pkg) {
+	// 空の値も、開発版を常用の置き場で動かす意味を持つ (docs/platform.md「プロファイル」) ので、値があるかで見る
 	const existing = await runPowerShell(
-		`(Get-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -ErrorAction SilentlyContinue).'${PROFILE_ENV}'`
+		`if ((Get-Item -Path HKCU:\\Environment).GetValueNames() -contains '${PROFILE_ENV}') { 'yes' } else { 'no' }`
 	);
-	if (existing.trim() !== '') {
+	if (existing.trim() !== 'no') {
 		throw new Error(
-			`利用者の環境変数に ${PROFILE_ENV}=${existing.trim()} があります。テストが書き換えないよう、消してから回してください`
+			`利用者の環境変数に ${PROFILE_ENV} があります。テストが書き換えないよう、消してから回してください`
 		);
 	}
 	const mark = markLog(E2E_LOG_FILE);
