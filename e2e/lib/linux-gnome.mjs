@@ -46,7 +46,8 @@ export async function detect(runtime) {
 export const name = 'gnome';
 export const tools = [
 	['python3', 'sudo apt install python3-gi gir1.2-atspi-2.0'],
-	['gsettings', 'sudo apt install libglib2.0-bin']
+	['gsettings', 'sudo apt install libglib2.0-bin'],
+	['systemd-run', 'systemd に含まれる']
 ];
 
 export async function preflight() {
@@ -141,6 +142,32 @@ export async function restore(held) {
 
 export function launchRegular(appPath) {
 	spawn('setsid', ['-f', appPath], { stdio: 'ignore', detached: true }).unref();
+}
+
+let launches = 0;
+
+/**
+ * アプリの一覧で選んだときと同じく、.desktop から起動する。GNOME Shell は、GLib の GDesktopAppInfo で .desktop を起動し、
+ * 起動したプロセスを systemd の scope (`app-gnome-<ID>-<PID>.scope`) に入れる。外からは Shell に起動を頼めないので、
+ * 同じ名前の scope の中で gtk-launch (同じ GDesktopAppInfo) を動かす。ログアウトでは、gnome-session がこの scope を止める
+ */
+export function launchDesktopEntry(desktopId, env) {
+	launches += 1;
+	spawn(
+		'setsid',
+		[
+			'-f',
+			'systemd-run',
+			'--user',
+			'--scope',
+			'--quiet',
+			'--slice=app.slice',
+			`--unit=app-gnome-${desktopId}-e2e${process.pid}x${launches}.scope`,
+			'gtk-launch',
+			`${desktopId}.desktop`
+		],
+		{ stdio: 'ignore', detached: true, env }
+	).unref();
 }
 
 /**

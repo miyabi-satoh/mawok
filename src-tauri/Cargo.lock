@@ -2243,6 +2243,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "gtk",
+ "libc",
  "log",
  "notify",
  "objc2",

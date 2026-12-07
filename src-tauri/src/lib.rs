@@ -705,6 +705,21 @@ async fn configure_desktop_hotkey(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// SIGTERM・SIGINT を受けたら、ふつうの終了（`RunEvent::Exit`）に回す。ログアウトのとき、GNOME と uwsm は
+/// アプリの scope を systemd で止めて SIGTERM を送り、既定のままでは終了の処理を通らずにすぐ終わるため
+/// （docs/platform.md「Linux のそのほか」）
+#[cfg(target_os = "linux")]
+fn exit_on_termination_signals(app: &AppHandle) {
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let app = app.clone();
+        gtk::glib::unix_signal_add_local(signal, move || {
+            info!("received signal {signal}: exit");
+            app.exit(0);
+            gtk::glib::ControlFlow::Continue
+        });
+    }
+}
+
 /// `mawok --toggle` で呼ばれたとき。呼んだデスクトップの印があれば、窓を前に出すのに使う
 #[cfg(target_os = "linux")]
 fn on_toggle(app: &AppHandle, activation_token: Option<&str>) {
@@ -3981,6 +3996,8 @@ pub fn run() {
             if hotkey_by_desktop() {
                 start_portal_hotkey(app.handle().clone(), show_after_portal);
             }
+            #[cfg(target_os = "linux")]
+            exit_on_termination_signals(app.handle());
             #[cfg(target_os = "macos")]
             {
                 let (begin, end) = (app.handle().clone(), app.handle().clone());

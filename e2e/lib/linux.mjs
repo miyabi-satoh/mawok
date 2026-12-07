@@ -33,8 +33,18 @@ export const LOG_PATH = path.join(DATA_DIR, 'logs', 'Mawok.log');
 /** ログイン時の起動の .desktop。名前はアプリ名で、プロファイルでは分かれない (docs/platform.md「プロファイル」) */
 export const AUTOSTART_FILE = path.join(CONFIG_HOME, 'autostart', 'Mawok.desktop');
 // portal は、名乗ったアプリ ID の .desktop が無いと登録を断る (`App info not found`)。常用の版はパッケージが入れるが、
-// プロファイルを分けた ID には無いので、回している間だけ置く
-const PORTAL_DESKTOP_FILE = path.join(DATA_HOME, 'applications', `${PROFILE_IDENTIFIER}.desktop`);
+// プロファイルを分けた ID には無いので、回している間だけ置く。アプリの一覧からの起動 (launchFromAppList) もこれを使う
+const DESKTOP_ID = PROFILE_IDENTIFIER;
+export const DESKTOP_FILE = path.join(DATA_HOME, 'applications', `${DESKTOP_ID}.desktop`);
+/** パッケージが入れる .desktop (tauri.linux.conf.json の deb の files) */
+const PACKAGED_DESKTOP_FILE = path.resolve(
+	import.meta.dirname,
+	'..',
+	'..',
+	'src-tauri',
+	'linux',
+	'com.amiiby.mawok.desktop'
+);
 
 const BACKUP_DIR = recordPath('.linux-backup');
 /** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
@@ -125,6 +135,7 @@ export async function preflight() {
 		['busctl', 'systemd に含まれる'],
 		['tauri-driver', 'cargo install tauri-driver --locked'],
 		['WebKitWebDriver', 'Arch は webkitgtk-6.0、Ubuntu は webkitgtk-webdriver のパッケージ'],
+		['gtk-launch', 'Arch は gtk3、Ubuntu は libgtk-3-bin のパッケージ'],
 		...desktop.tools
 	]) {
 		if (!(await which(command))) missing.push(`${command} (${how})`);
@@ -439,18 +450,28 @@ export async function holdUserState() {
 		desktop: held
 	});
 	await fs.rm(AUTOSTART_FILE, { force: true });
-	await fs.mkdir(path.dirname(PORTAL_DESKTOP_FILE), { recursive: true });
-	await fs.writeFile(
-		PORTAL_DESKTOP_FILE,
-		`[Desktop Entry]\nType=Application\nName=Mawok (${PROFILE})\nExec=${APP_PATH}\nNoDisplay=true\n`
-	);
+	await fs.mkdir(path.dirname(DESKTOP_FILE), { recursive: true });
+	await fs.writeFile(DESKTOP_FILE, await testDesktopEntry());
+}
+
+/**
+ * 回している間に置く .desktop。パッケージが入れるものを写し、名前にプロファイルを添え、アプリの一覧に並ばないよう隠す。
+ * `Exec` は、`mawok` が PATH で回す版を指すときはそのまま (パッケージと同じく PATH で探させる)、違えば回す版を指す
+ */
+async function testDesktopEntry() {
+	const packaged = await fs.readFile(PACKAGED_DESKTOP_FILE, 'utf8');
+	const exec = (await which(PROCESS_NAME)) === APP_PATH ? PROCESS_NAME : APP_PATH;
+	return `${packaged
+		.replace(/^Name=.*$/m, `Name=Mawok (${PROFILE})`)
+		.replace(/^Exec=.*$/m, `Exec=${exec}`)
+		.trimEnd()}\nNoDisplay=true\n`;
 }
 
 /** 控えた状態に戻す。控えたときに Mawok が動いていたかを返す (控えが無ければ null) */
 export async function restoreUserState() {
 	if (!(await fileExists(BACKUP_DIR))) return null;
 	await quitMawok();
-	await fs.rm(PORTAL_DESKTOP_FILE, { force: true });
+	await fs.rm(DESKTOP_FILE, { force: true });
 	const stateFile = path.join(BACKUP_DIR, 'state.json');
 	const state = await fs.readFile(stateFile, 'utf8').then(JSON.parse, () => null);
 	await desktop
@@ -541,7 +562,7 @@ export async function startDriver({ port = 4444, nativePort = 4445 } = {}) {
  */
 export async function launchApp(driver, settings = {}) {
 	await quitMawok();
-	await writeSettings(CONFIG_DIR, { autostart: false, language: 'ja', ...settings });
+	await writeTestSettings(settings);
 	const mark = markLog(LOG_PATH);
 	const client = await remote({
 		hostname: '127.0.0.1',
@@ -553,26 +574,7 @@ export async function launchApp(driver, settings = {}) {
 		}
 	});
 	try {
-		// portal への登録の結果 (できた・できなかった) が出るまで待つ。GNOME は初めてのアプリ ID に確かめの画面を出し、
-		// 出たままだとフォーカスを取ってほかのテストを乱すので、出ていれば足すほうを押す
-		await waitFor(
-			async () => {
-				if (readLogSince(LOG_PATH, mark).includes('with the desktop portal')) return true;
-				await desktop.approvePortalShortcut();
-				return false;
-			},
-			Boolean,
-			{ timeout: 20_000, interval: 500, label: 'portal への登録の結果' }
-		);
-		await waitFor(
-			() => readLogSince(LOG_PATH, mark),
-			(log) => log.includes('page ready (main '),
-			{
-				timeout: 15_000,
-				interval: 200,
-				label: '下書きの画面の読み込み'
-			}
-		);
+		await waitStarted(mark);
 	} catch (error) {
 		await closeApp(client);
 		if (readLogSince(LOG_PATH, mark) === '') {
@@ -584,6 +586,80 @@ export async function launchApp(driver, settings = {}) {
 		throw error;
 	}
 	return { client, mark };
+}
+
+/**
+ * テストの設定を書く。`settings` は camelCase の名前で書いた設定で、置き場をそっくり置き換える (settings-files.mjs)。
+ * ログイン時の起動は、指定しなければオフ (利用者の .desktop を書き換えないため)。設定があるので、初めての起動の扱いにはならない
+ */
+export function writeTestSettings(settings = {}) {
+	return writeSettings(CONFIG_DIR, { autostart: false, language: 'ja', ...settings });
+}
+
+/**
+ * `mark` の後に起動した Mawok が、portal への登録を終え、下書きの画面を読み込むまで待つ。GNOME は初めてのアプリ ID に
+ * 確かめの画面を出し、出たままだとフォーカスを取ってほかのテストを乱すので、出ていれば足すほうを押す
+ */
+export async function waitStarted(mark) {
+	// portal への登録の結果 (できた・できなかった) が出るまで待つ
+	await waitFor(
+		async () => {
+			if (readLogSince(LOG_PATH, mark).includes('with the desktop portal')) return true;
+			await desktop.approvePortalShortcut();
+			return false;
+		},
+		Boolean,
+		{ timeout: 20_000, interval: 500, label: 'portal への登録の結果' }
+	);
+	await waitFor(
+		() => readLogSince(LOG_PATH, mark),
+		(log) => log.includes('page ready (main '),
+		{
+			timeout: 15_000,
+			interval: 200,
+			label: '下書きの画面の読み込み'
+		}
+	);
+}
+
+// ── アプリの一覧からの起動と、ログアウトでの終了 ──
+
+/**
+ * アプリの一覧で Mawok を選んだときと同じ道で、回している間に置いた .desktop から起動する。デスクトップごとの道は
+ * linux-hyprland.mjs・linux-gnome.mjs の launchDesktopEntry。起動を待たずに返す
+ */
+export function launchFromAppList() {
+	return desktop.launchDesktopEntry(DESKTOP_ID, { ...process.env, [PROFILE_ENV]: PROFILE });
+}
+
+/** プロセスの環境変数 */
+export async function processEnv(pid) {
+	const raw = await fs.readFile(`/proc/${pid}/environ`, 'utf8');
+	return Object.fromEntries(
+		raw
+			.split('\0')
+			.filter(Boolean)
+			.map((entry) => {
+				const eq = entry.indexOf('=');
+				return [entry.slice(0, eq), entry.slice(eq + 1)];
+			})
+	);
+}
+
+/** プロセスが入っている cgroup (systemd のユニット) の、`/user.slice/…/app-….scope` の形のパス */
+export async function processCgroup(pid) {
+	const raw = await fs.readFile(`/proc/${pid}/cgroup`, 'utf8');
+	return raw.trim().split('\n').at(-1).split(':').at(-1);
+}
+
+/**
+ * ログアウトのときと同じく、プロセスの入っている systemd のユニットを止める。GNOME (gnome-session) と uwsm は、
+ * ログアウトでアプリの scope をこうして止め、systemd が SIGTERM を送る
+ */
+export async function stopUnitOf(pid) {
+	const unit = path.basename(await processCgroup(pid));
+	await execFileAsync('systemctl', ['--user', 'stop', unit]);
+	return unit;
 }
 
 /** WebDriver のセッションを閉じ、Mawok が残っていれば終了する */

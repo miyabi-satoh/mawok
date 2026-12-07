@@ -107,6 +107,17 @@ if (!wasRunning && (await vmSh('start', '--headless')) !== 0) {
 
 let code = 1;
 try {
+	// ssh がつながっても、自動ログインした画面のセッションはまだ立ち上がっていないことがある (uwsm の下の Hyprland は、
+	// 立ち上がる途中の hyprctl が書きかけの JSON を返す)。uwsm も GNOME も、立ち上がると graphical-session.target を有効にする
+	if (
+		(await ssh(
+			'timeout 180 sh -c "until systemctl --user is-active -q graphical-session.target; do sleep 1; done"'
+		)) !== 0
+	) {
+		throw new Error(
+			'VM の画面のセッションが立ち上がりません (arch-hyprland を uwsm に替える前に作った VM なら、e2e/README.md「Linux の確認」のとおり替える)'
+		);
+	}
 	console.log(`[linux-check-vm] 今のビルドを写します: ${BUILT} (${built.mtime.toLocaleString()})`);
 	if (
 		(await ssh(
@@ -116,14 +127,15 @@ try {
 	) {
 		throw new Error('ビルドを VM に写せませんでした');
 	}
-	// 確かめの仕組み (依存も含めて) と、app-conf.mjs が読む tauri.conf.json を写す
+	// 確かめの仕組み (依存も含めて) と、app-conf.mjs が読む tauri.conf.json、lib/linux.mjs が写すパッケージの .desktop を写す
 	const files = tar(
 		[
 			'-c',
 			'--exclude=e2e/screenshots',
 			'--exclude=e2e/.*backup*',
 			'e2e',
-			'src-tauri/tauri.conf.json'
+			'src-tauri/tauri.conf.json',
+			'src-tauri/linux/com.amiiby.mawok.desktop'
 		],
 		repoRoot
 	);
