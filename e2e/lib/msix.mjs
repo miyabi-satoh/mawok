@@ -173,7 +173,7 @@ ${
 		: `Set-ItemProperty -Path HKCU:\\Environment -Name '${PROFILE_ENV}' -Value '${value}' -Type String`
 }
 # HWND_BROADCAST に WM_SETTINGCHANGE ("Environment") を送る。エクスプローラーは、これを受けて環境変数を読み直す
-# 返り値が 0 なら、どれかの窓が期限までに受けなかった。エクスプローラーが読み直していないかもしれないので落とす
+# 返り値が 0 なら送れていない (HWND_BROADCAST では、窓ごとの期限切れは返り値に出ない)。エクスプローラーが読み直していないので落とす
 $result = [UIntPtr]::Zero
 if ([E2EMsixEnvironment]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) -eq [IntPtr]::Zero) {
     throw "WM_SETTINGCHANGE (Environment) を送り切れませんでした"
@@ -323,11 +323,14 @@ public static class E2EMsixRestartManager {
 export async function readFocusedValue() {
 	const stdout = await runPowerShell(`
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-$pattern = $null
-if ($null -ne $focused -and $focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-    ConvertTo-Json -InputObject $pattern.Current.Value
-} else { 'null' }
+# フォーカスが移っている最中は要素が消えて読めないことがあるので、読めなければ null にして待つ側に読み直させる
+try {
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $pattern = $null
+    if ($null -ne $focused -and $focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+        ConvertTo-Json -InputObject $pattern.Current.Value
+    } else { 'null' }
+} catch { 'null' }
 `);
 	return JSON.parse(stdout.trim() || 'null');
 }
