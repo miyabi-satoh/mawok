@@ -129,7 +129,14 @@ test.describe('macOS: 設定ウィンドウ', () => {
 			'縮めると、最小の大きさで止まる'
 		);
 
-		const moved = { x: opened.x + 40, y: opened.y + 30, width: 700, height: 520 };
+		// 位置は覚えられて次の回に引き継がれるので、同じ向きに動かし続けると、回すたびに画面の端へ寄り、
+		// 画面に収まらない大きさが縮められて落ちる。上か左に寄っているときだけ下か右へ、ほかは上か左へ動かす
+		const moved = {
+			x: opened.x < 200 ? opened.x + 40 : opened.x - 40,
+			y: opened.y < 200 ? opened.y + 30 : opened.y - 30,
+			width: 700,
+			height: 520
+		};
 		await setWindowFrame(SETTINGS_TITLE, moved);
 		await waitFor(
 			() => windowFrame(SETTINGS_TITLE),
