@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..', 'src');
 
-// shadcn-svelte の部品と生成物は対象外 (eslint.config.js の ignores と揃える)。
+// shadcn-svelte の部品と生成物 (bindings・paraglide) は対象外。
 const ignored = ['lib/components/ui/', 'lib/paraglide/', 'lib/bindings/'];
 
 // 1つ目が任意値 (`text-[13px]`)、2つ目が任意プロパティ (`[margin:4px]`)。中身は捕まえて後で見る。
@@ -17,19 +17,26 @@ const pattern =
 	/(?<![\w-])!?(?:-?[a-z][\w-]*-\[([^\]\s]+)\]|\[-?[a-z-]+:([^\]\s]+)\])(?![\w:\]-])(?!\/[\w-]+:)/g;
 
 // 数値 (単位つきを含む) か色の値だけのもの。定義済みのクラスの近い段階に丸められる。
-const literal = /^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt)?|#[0-9a-f]{3,8})$/i;
+// 型の指定 (`length:`・`color:`) は外し、`_` で並べた値 (`4px_8px`) はどれも数値か色なら当てる。
+const literal =
+	/^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt|ms|s)?|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab)\([^)]*\))$/i;
+const isLiteral = (value) =>
+	value
+		.replace(/^[a-z-]+:/, '')
+		.split('_')
+		.every((part) => literal.test(part));
 
 const violations = [];
 for (const entry of readdirSync(root, { recursive: true })) {
 	const relative = entry.split(path.sep).join('/');
-	if (!/\.(svelte|ts|js)$/.test(relative)) continue;
+	if (!/\.(svelte|ts|js|css)$/.test(relative)) continue;
 	if (ignored.some((prefix) => relative.startsWith(prefix))) continue;
 
 	const lines = readFileSync(path.join(root, entry), 'utf8').split('\n');
 	lines.forEach((line, index) => {
 		for (const match of line.matchAll(pattern)) {
 			const value = match[1] ?? match[2];
-			if (literal.test(value)) violations.push(`src/${relative}:${index + 1}: ${match[0]}`);
+			if (isLiteral(value)) violations.push(`src/${relative}:${index + 1}: ${match[0]}`);
 		}
 	});
 }
