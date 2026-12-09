@@ -73,13 +73,14 @@ export async function resolveMsedgedriver(repoRoot) {
 			break;
 		}
 	}
-	const fix = `${home} で msedgedriver-tool を流して、入れ直してください (e2e/README.md「前提 (Windows)」)。`;
 	if (!driver) {
 		throw new Error(
 			`msedgedriver.exe がありません。見た場所: ${candidates.join('、')}\n` +
 				`${home} で msedgedriver-tool を流して、入っている WebView2 に合う版を入れてください (e2e/README.md「前提 (Windows)」)。`
 		);
 	}
+	// 見つかったファイルを入れ直すよう案内する。worktree の直下にあれば、次もそちらが使われるため
+	const fix = `${path.dirname(driver)} で msedgedriver-tool を流して、入れ直してください (e2e/README.md「前提 (Windows)」)。`;
 	let driverVersion;
 	try {
 		const { stdout } = await execFileAsync(driver, ['--version'], { timeout: 10_000 });
