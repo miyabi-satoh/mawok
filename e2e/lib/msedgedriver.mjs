@@ -37,7 +37,8 @@ async function webviewVersion() {
 		try {
 			const { stdout } = await execFileAsync('reg', ['query', key, '/v', 'pv']);
 			const match = stdout.match(/\bpv\s+REG_SZ\s+(\d+\.\d+\.\d+\.\d+)/i);
-			if (match) return match[1];
+			// 外した後に残ったキーは 0.0.0.0 になるので、入っていないものとして次を見る
+			if (match && match[1] !== '0.0.0.0') return match[1];
 		} catch {
 			// キーが無ければ次を見る
 		}
@@ -91,8 +92,8 @@ export async function resolveMsedgedriver(repoRoot) {
 	if (!driverVersion) {
 		throw new Error(`msedgedriver.exe の版を読めませんでした: ${driver}\n${fix}`);
 	}
-	// ADR: 版が違っても止めない。WebView2 158 と msedgedriver 157 で E2E が通った (2026-12-09、Nano) ので、
-	// 違うだけでは落ちるとは限らない。落ちたときに原因の候補として見えるよう、知らせるだけにする
+	// ADR: 版が違っても止めない。メジャーバージョンが違うだけでは落ちるとは限らないため。
+	// 落ちたときに原因の候補として見えるよう、知らせるだけにする
 	const webview = await webviewVersion();
 	if (webview && driverVersion.split('.')[0] !== webview.split('.')[0]) {
 		console.warn(
