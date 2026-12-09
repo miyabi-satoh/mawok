@@ -1083,6 +1083,25 @@ async function pgrep(args) {
 	}
 }
 
+// ADR: テストの窓と押す所は主のディスプレイに置く。この Mac (mac-mini-2020) では、主でないディスプレイの上の
+// 合成のクリックがほかのアプリを前面にしないことがある (2026-12-09。同じ回の主のディスプレイでは効いた)。
+// TextEdit と計算機は前に開いた窓の位置を覚えていて、Mawok のテキストウィンドウはカーソルのあるディスプレイに出るので、
+// どちらも主のディスプレイに寄せる
+
+/** 主のディスプレイの左上の寄りに、名前のアプリの前の窓を動かす */
+function moveWindowToMainDisplay(name) {
+	return jxa('se.processes.byName(args.name).windows[0].position = [160, 160];', { name });
+}
+
+/** カーソルを主のディスプレイの真ん中へ動かす (テキストウィンドウはカーソルのあるディスプレイに出る) */
+export function moveCursorToMainDisplay() {
+	return jxa(`
+	const { size } = $.NSScreen.screens.objectAtIndex(0).frame;
+	const point = $.CGPointMake(size.width / 2, size.height / 2);
+	$.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), $.kCGEventMouseMoved, point, $.kCGMouseButtonLeft));
+`);
+}
+
 /** 名前のアプリのウィンドウが出るまで待つ */
 function waitAppWindow(name) {
 	return waitFor(
@@ -1478,6 +1497,7 @@ export async function launchOtherApp() {
 	try {
 		await execFileAsync('open', ['-a', OTHER_APP]);
 		await waitAppWindow(OTHER_APP);
+		await moveWindowToMainDisplay(OTHER_APP);
 		await activateApp(OTHER_APP);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
@@ -1561,6 +1581,7 @@ export async function launchPasteTarget() {
 		// -F: 前に開いていたウィンドウを復元しない
 		await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file]);
 		await waitAppWindow(PASTE_TARGET);
+		await moveWindowToMainDisplay(PASTE_TARGET);
 		await activateApp(PASTE_TARGET);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
