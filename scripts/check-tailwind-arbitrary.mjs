@@ -18,12 +18,13 @@ const pattern =
 
 // 数値 (単位つきを含む) か色の値だけのもの。定義済みのクラスの近い段階に丸められる。
 // 型の指定 (`length:`・`color:`) は外し、`_` で並べた値 (`4px_8px`) はどれも数値か色なら当てる。
+// 括弧の中の `_` (`oklch(0.7_0.1_200)` の空白) では分けない。
 const literal =
 	/^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt|ms|s)?|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab)\([^)]*\))$/i;
 const isLiteral = (value) =>
 	value
 		.replace(/^[a-z-]+:/, '')
-		.split('_')
+		.split(/_(?![^(]*\))/)
 		.every((part) => literal.test(part));
 
 const violations = [];
