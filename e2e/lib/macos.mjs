@@ -1024,7 +1024,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 	if (!sawProfile) {
 		await quitMawok();
 		throw new Error(
-			`${APP_BUNDLE} (今のツリーのビルド) が ${PROFILE_ENV} を見ていません。プロファイルの読み方 (docs/platform.md「プロファイル」) が壊れていないか確かめてください`
+			`${APP_BUNDLE} が ${PROFILE_ENV} を見ていません。プロファイルを知らない版が入っているか、プロファイルの読み方 (docs/platform.md「プロファイル」) が壊れています`
 		);
 	}
 	// 下書きの画面を読み込み終えるまで待つ。メニューバーのアイコンは読み込みの前に出て、その間に開いたメニューは読み込みが終わる所で閉じる
