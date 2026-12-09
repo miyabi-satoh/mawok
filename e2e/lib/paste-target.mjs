@@ -178,7 +178,8 @@ async function failIfClipboardDiffers(expected, cause) {
 	if (clipboard === null || lf(clipboard) === lf(expected)) return;
 	throw new Error(
 		`クリップボードが ${JSON.stringify(expected)} でなく ${JSON.stringify(clipboard)} になっていました。` +
-			'アプリが書いた中身が違うか、テストの外 (リモートデスクトップでつないでいる側でのコピーなど) で書き換えられています',
+			'アプリが書いた中身が違うか、テストの外 (リモートデスクトップでつないでいる側でのコピーなど) で書き換えられています。' +
+			'外でのコピーと重なっただけなら、流し直せば通ります',
 		{ cause }
 	);
 }
