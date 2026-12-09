@@ -23,6 +23,7 @@
 - 画面と文書で「テキストウィンドウ」「テキスト」（英語は text window・text）と呼ぶものを、コード（識別子・イベント名・メッセージの ID・E2E のファイル名）では draft と呼ぶ。設定の項目名と、同じ名前で結ぶ Rust・画面との境目の型（SettingsView）のフィールドは、画面に合わせて text の側にする（`text_window_keys`・`textFontFamily` など）。その値を扱う関数・変数・コマンドは draft のままにする（`draftFontFamily`・`set_draft_text_color` など）。コメント・テストの見出しで設定の項目名や画面の文言を挙げるときは、その名前のとおりに書く。
 - 画面の文言は `messages/ja.json`・`messages/en.json`（Paraglide JS）に置く。トレイメニューとエラーの文言は `src-tauri/src/i18n.rs` に置く。
 - 機能を統合する・取り除く・移すときは、同じ変更の中で、前の機能の呼び名・ボタン・キー・入力欄の案内・マニュアルを洗い、残りを直す。紹介のページ（amiiby-site）に残りがあれば、amiiby-site に直しを頼む。機能のコードを消しても、呼び名や案内の文はどの検査にも掛からずに残るため。
+
 利用者が読む文言（画面・トレイ・エラー・マニュアル）の表記（数字と単位・長音・括弧・英語の大文字の使い方と単数・複数・名前の引用）は、`ui-preferences` skill の決まりに従う。このリポジトリでの差は次のとおり。
 
 - 書き直すと戻りやすい表記は、検査が見る。数字（数が入るプレースホルダーを含む）の後に日本語か単位が続く所のノーブレークスペース（U+00A0）は `src/lib/messages.test.ts`（画面の文言とマニュアル。マニュアルの `docs/manual/ja.md` も含む）と `src-tauri/src/i18n.rs` のテスト（トレイとエラーの文言）、取り違えやすい長音は `just lint`（`scripts/check-long-vowel.mjs`）、全角の括弧と和文に直に接した括弧は `just lint`（`scripts/check-parentheses.mjs`）。
@@ -65,6 +66,7 @@
 - 折り返しは `src/routes/layout.css` で決めている（題・ボタン・ラベルなどの短い文だけ文節の切れ目で折り、説明文・本文と打っている欄はふつうの折り返しのまま）。
   - `text-wrap: pretty` は付けない。WKWebView では段落全体の行の長さを揃えるので、説明文の右端がでこぼこになり、語の途中で切れる所も出る。
   - 部品（shadcn-svelte の nova）が説明文に付ける `text-balance`・`md:text-pretty` は、日本語では `layout.css` で外している。そうした部品を足したら、そこの一覧にも足す。
+- Tailwind の任意値で、数値や色を直接書かない（`text-[13px]` など）。数値を書いたクラスが増えると大きさの段階が揃わなくなるので、定義済みのクラス（`text-xs`・`gap-4` など）から近いものを選ぶ。定義済みのクラスで表せないもの（`calc()`・`min()`・`dvh`・グリッドの型・`inherit` などのキーワード）と、shadcn-svelte の部品（`src/lib/components/ui/`）は除く。`just lint`（`scripts/check-tailwind-arbitrary.mjs`）が見る。
 
 ### テストの置き場
 

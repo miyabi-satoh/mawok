@@ -6,7 +6,7 @@
 
 <section class="flex flex-col gap-2">
 	{#if title}
-		<h2 class="px-1 text-[13px] font-medium text-muted-foreground">{title}</h2>
+		<h2 class="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
 	{/if}
 	<!-- 行の下に区切り線を引く。カード内の最後の行だけ引かない -->
 	<div
