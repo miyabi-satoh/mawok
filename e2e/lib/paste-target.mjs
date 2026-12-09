@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { getForegroundWindowHandle, powerShellArgs, runPowerShell } from './os.mjs';
+import { getClipboard, getForegroundWindowHandle, powerShellArgs, runPowerShell } from './os.mjs';
 import { clickWindow, sendKeyCombo, VK } from './input.mjs';
 import { raiseWindow } from './window.mjs';
 import { waitFor } from './wait.mjs';
@@ -152,11 +152,34 @@ if ($null -eq $box) { 'null' } else {
 export async function expectPasted(pasteTarget, expected) {
 	await pasteTarget.waitForeground();
 	await pasteTarget.paste();
-	return waitFor(
-		() => pasteTarget.readText(),
-		(text) => text === expected,
-		{
-			label: '貼り付け先の中身'
-		}
+	try {
+		return await waitFor(
+			() => pasteTarget.readText(),
+			(text) => text === expected,
+			{
+				label: '貼り付け先の中身'
+			}
+		);
+	} catch (error) {
+		await failIfClipboardDiffers(expected, error);
+		throw error;
+	}
+}
+
+/**
+ * 貼り付けが合わなかったとき、クリップボードがそもそも `expected` でなければ、そう伝えて落とす。
+ * リモートデスクトップでつないでいる間は、つないでいる側でコピーした中身がクリップボードの共有で入り、
+ * 貼り付け先の中身を見るだけでは原因が分からないため (e2e/README.md「クリップボードは実機の OS のものを使う」)
+ */
+async function failIfClipboardDiffers(expected, cause) {
+	const clipboard = await getClipboard().catch(() => null);
+	// Windows のクリップボードは行末が CR+LF なので、揃えて比べる
+	const lf = (text) => text.replace(/\r\n/g, '\n');
+	if (clipboard === null || lf(clipboard) === lf(expected)) return;
+	throw new Error(
+		`クリップボードが ${JSON.stringify(expected)} でなく ${JSON.stringify(clipboard)} になっていました。` +
+			'アプリが書いた中身が違うか、テストの外 (リモートデスクトップでつないでいる側でのコピーなど) で書き換えられています。' +
+			'外でのコピーと重なっただけなら、流し直せば通ります',
+		{ cause }
 	);
 }
