@@ -6,10 +6,13 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 /**
- * ビルドに入らないファイル。変えても作り直さずに回せる。Markdown のうち docs/manual だけは、使い方の窓に入る
+ * ビルドの新しさの判定で見ないファイル。ビルドに入らないもの (変えても作り直さずに回せる。Markdown のうち docs/manual だけは、
+ * 使い方の窓に入る) と、ほかのソースから書き出すもの
  */
 export function notBuilt(file) {
 	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
+	// cargo test (just ci) が中身を変えずに書き出し直し、更新時刻だけが進む。中身は src-tauri のソースから作られ、そちらの変更で見る
+	if (file.startsWith('src/lib/bindings/')) return true;
 	if (file === 'justfile' || file === 'lefthook.yml' || file.endsWith('.test.ts')) return true;
 	return file.endsWith('.md') && !file.startsWith('docs/manual/');
 }
