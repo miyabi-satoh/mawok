@@ -16,6 +16,8 @@ Windows では、`tauri-driver` + WebdriverIO で、実際にビルドしたリ�
 - リポジトリ直下に `msedgedriver.exe` を用意する。WebView2 のバージョンと合わせる必要があるので、
   `cargo install --git https://github.com/chippers/msedgedriver-tool` などで入れた `msedgedriver-tool`
   を実行すると、入っている WebView2 に合わせて自動でダウンロードしてくれる。
+  `msedgedriver-tool` は今いるフォルダーに書き出すので、元の clone の直下で流す。worktree では写さずに元の clone のものを使う。
+  `just e2e` は始める前に、これがあることと、WebView2 とメジャーバージョンが合うことを確かめ、合わなければ止まる。
 - 常用の Mawok が起動していると、グローバルホットキーと、`mawok.exe` を数える後始末の確認がかち合う。
   `run.mjs` が始めに終了し、終わったら起動し直す (下の「常用版が動いていても、頼まずに終了して回す」)。
 

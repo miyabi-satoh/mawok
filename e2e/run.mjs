@@ -26,6 +26,7 @@ import {
 } from './lib/os.mjs';
 import { APP_PATH } from './lib/paths.mjs';
 import { installDeps } from './lib/deps.mjs';
+import { MSEDGEDRIVER_ENV, resolveMsedgedriver } from './lib/msedgedriver.mjs';
 import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -98,6 +99,13 @@ try {
 } catch (error) {
 	console.error(`[e2e] ${error.message}`);
 	process.exit(2);
+}
+
+try {
+	process.env[MSEDGEDRIVER_ENV] = await resolveMsedgedriver(repoRoot);
+} catch (error) {
+	for (const line of error.message.split('\n')) console.error(`[e2e] ${line}`);
+	process.exit(1);
 }
 
 try {
