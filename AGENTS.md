@@ -70,6 +70,7 @@
 - 折り返しは `src/routes/layout.css` で決めている（題・ボタン・ラベルなどの短い文だけ文節の切れ目で折り、説明文・本文と打っている欄はふつうの折り返しのまま）。
   - `text-wrap: pretty` は付けない。WKWebView では段落全体の行の長さを揃えるので、説明文の右端がでこぼこになり、語の途中で切れる所も出る。
   - 部品（shadcn-svelte の nova）が説明文に付ける `text-balance`・`md:text-pretty` は、日本語では `layout.css` で外している。そうした部品を足したら、そこの一覧にも足す。
+- Tailwind の任意値で、数値や色を直接書かない（`text-[13px]` など）。数値を書いたクラスが増えると大きさの段階が揃わなくなるので、定義済みのクラス（`text-xs`・`gap-4` など）から近いものを選ぶ。定義済みのクラスで表せないもの（`calc()`・`min()`・`dvh`・グリッドの型・`inherit` などのキーワード）と、shadcn-svelte の部品（`src/lib/components/ui/`）は除く。`just lint`（`scripts/check-tailwind-arbitrary.mjs`）が見る。
 
 ### テストの置き場
 

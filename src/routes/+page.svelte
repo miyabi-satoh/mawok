@@ -879,7 +879,7 @@
 				{#if text === '' && guidance}<span class="draft-guidance">{guidance}</span
 					>{/if}{#each previewSegmentsList as segment, index (index)}{#if segment.highlighted}<mark
 							bind:this={markElements[index]}
-							class="rounded-[0.1em] bg-yellow-300/60 text-transparent dark:bg-yellow-400/40"
+							class="rounded-xs bg-yellow-300/60 text-transparent dark:bg-yellow-400/40"
 							>{segment.text}</mark
 						>{:else}{segment.text}{/if}{/each}
 			</div>

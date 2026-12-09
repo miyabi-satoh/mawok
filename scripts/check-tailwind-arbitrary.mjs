@@ -1,0 +1,43 @@
+// Tailwind の任意値クラスで、数値や色を直接書いたもの (`text-[13px]`・`rounded-[0.1em]`・`[margin:4px]`・
+// `bg-[#fff]`) を見る (→ AGENTS.md「画面」)。定義済みのクラスで表せない値 (`calc()`・`min()`・
+// `dvh`・グリッドの型・`inherit` などのキーワード・`var()`) と、`data-[size=default]:` のような
+// 任意値の variant は対象外。
+
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.join(import.meta.dirname, '..', 'src');
+
+// shadcn-svelte の部品と生成物は対象外 (eslint.config.js の ignores と揃える)。
+const ignored = ['lib/components/ui/', 'lib/paraglide/', 'lib/bindings/'];
+
+// 1つ目が任意値 (`text-[13px]`)、2つ目が任意プロパティ (`[margin:4px]`)。中身は捕まえて後で見る。
+// 直後が `:` (または `/名前:`) なら variant なので除く。直前が英数字や `-` なら、より長いクラスの途中。
+const pattern =
+	/(?<![\w-])!?(?:-?[a-z][\w-]*-\[([^\]\s]+)\]|\[-?[a-z-]+:([^\]\s]+)\])(?![\w:\]-])(?!\/[\w-]+:)/g;
+
+// 数値 (単位つきを含む) か色の値だけのもの。定義済みのクラスの近い段階に丸められる。
+const literal = /^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt)?|#[0-9a-f]{3,8})$/i;
+
+const violations = [];
+for (const entry of readdirSync(root, { recursive: true })) {
+	const relative = entry.split(path.sep).join('/');
+	if (!/\.(svelte|ts|js)$/.test(relative)) continue;
+	if (ignored.some((prefix) => relative.startsWith(prefix))) continue;
+
+	const lines = readFileSync(path.join(root, entry), 'utf8').split('\n');
+	lines.forEach((line, index) => {
+		for (const match of line.matchAll(pattern)) {
+			const value = match[1] ?? match[2];
+			if (literal.test(value)) violations.push(`src/${relative}:${index + 1}: ${match[0]}`);
+		}
+	});
+}
+
+if (violations.length > 0) {
+	console.error(
+		'Tailwind の任意値で数値や色を直接書かず、定義済みのクラスの近い段階に丸めてください (→ AGENTS.md「画面」):'
+	);
+	for (const violation of violations) console.error(`  ${violation}`);
+	process.exit(1);
+}
