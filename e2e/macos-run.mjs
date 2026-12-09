@@ -50,7 +50,6 @@ const {
 	assertScreenUnlocked,
 	isMawokRunning,
 	launchMawok,
-	moveCursorToMainDisplay,
 	quitMawok,
 	restoreUserState,
 	watchSystemDialogs
@@ -131,8 +130,6 @@ const stopWatching = watchSystemDialogs((windows) => {
 	}
 });
 try {
-	// テストの窓と押す所を主のディスプレイに置く (lib/macos.mjs の moveWindowToMainDisplay の前の ADR)
-	await moveCursorToMainDisplay();
 	process.exitCode = await runTests(
 		testFiles('macos', options.tests, e2eDir),
 		e2eDir,

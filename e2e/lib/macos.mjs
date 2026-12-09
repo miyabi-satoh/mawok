@@ -1083,23 +1083,14 @@ async function pgrep(args) {
 	}
 }
 
-// ADR: テストの窓と押す所は主のディスプレイに置く。この Mac (mac-mini-2020) では、主でないディスプレイの上の
-// 合成のクリックがほかのアプリを前面にしないことがある (2026-12-09。同じ回の主のディスプレイでは効いた)。
-// TextEdit と計算機は前に開いた窓の位置を覚えていて、Mawok のテキストウィンドウはカーソルのあるディスプレイに出るので、
-// どちらも主のディスプレイに寄せる
-
-/** 主のディスプレイの左上の寄りに、名前のアプリの前の窓を動かす */
+/**
+ * 主のディスプレイの左上の寄りに、名前のアプリの前の窓を動かす。
+ * ADR: 押す先のアプリの窓は主のディスプレイに置く。この Mac (mac-mini-2020) では、主でないディスプレイの上の合成のクリックが
+ * ほかのアプリを前面にしないことがある (2026-12-09。同じ回の主のディスプレイでは効いた)。TextEdit と計算機は前に開いた窓の
+ * 位置を覚えていて、主でないディスプレイに開くことがある
+ */
 function moveWindowToMainDisplay(name) {
 	return jxa('se.processes.byName(args.name).windows[0].position = [160, 160];', { name });
-}
-
-/** カーソルを主のディスプレイの真ん中へ動かす (テキストウィンドウはカーソルのあるディスプレイに出る) */
-export function moveCursorToMainDisplay() {
-	return jxa(`
-	const { size } = $.NSScreen.screens.objectAtIndex(0).frame;
-	const point = $.CGPointMake(size.width / 2, size.height / 2);
-	$.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), $.kCGEventMouseMoved, point, $.kCGMouseButtonLeft));
-`);
 }
 
 /** 名前のアプリのウィンドウが出るまで待つ */
