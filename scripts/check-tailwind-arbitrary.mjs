@@ -20,7 +20,7 @@ const pattern =
 // 型の指定 (`length:`・`color:`) は外し、`_` で並べた値 (`4px_8px`) はどれも数値か色なら当てる。
 // 括弧の中の `_` (`oklch(0.7_0.1_200)` の空白) では分けない。
 const literal =
-	/^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt|ms|s|deg|rad|grad|turn)?|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab)\([^)]*\))$/i;
+	/^(?:-?\d*\.?\d+(?:px|rem|em|%|ch|ex|pt|ms|s|deg|rad|grad|turn)?|#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|(?:ok)?lab|(?:ok)?lch|color)\([^)]*\))$/i;
 const isLiteral = (value) =>
 	value
 		.replace(/^[a-z-]+:/, '')
