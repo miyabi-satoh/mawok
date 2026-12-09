@@ -1,13 +1,14 @@
 // `just linux-check` の入口。Linux の自動の確認 (`linux/*.test.mjs`) を、Hyprland か GNOME の上で回す。
 // VM の中で回すときは linux-vm-run.mjs がこれを VM の中で動かす。
 //
-// ビルドはしない。入れてある /usr/bin/mawok で回す (別のものは環境変数 MAWOK_APP で指す)。CI では回さない
+// ビルドはしない。e2e/ の依存を入れ、入れてある /usr/bin/mawok で回す。CI では回さない
 // (runner に Wayland のデスクトップと portal が無いため)。
 // 引数でテストファイルを選べる。`tray` のように名前だけなら `linux/<名前>.test.mjs`。
 // `--restore` は、中断して残った控えから、常用の Mawok・ログイン時の起動・クリップボード・ホットキーの割り当てを戻すだけ
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installDeps } from './lib/deps.mjs';
 import { parseArgs, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 if (process.platform !== 'linux') {
@@ -22,6 +23,20 @@ try {
 } catch (error) {
 	console.error(`[linux-check] ${error.message}`);
 	process.exit(2);
+}
+
+try {
+	if (process.env.MAWOK_APP !== undefined) {
+		// ADR: ほかの場所のビルドを指して回さない。起動の入口のテストは、アプリの一覧の .desktop・mawok --toggle・
+		// ログイン時の起動から /usr/bin/mawok を起動するので、利用者がたどる道を確かめられないため
+		throw new Error(
+			'MAWOK_APP が付いています。起動の入口はどれも /usr/bin/mawok を起動するので、ほかの場所のビルドは指せません。ビルドを /usr/bin/mawok に入れ、MAWOK_APP を外して回してください (e2e/README.md「Linux の確認」)'
+		);
+	}
+	await installDeps(e2eDir);
+} catch (error) {
+	console.error(`[linux-check] ${error.message}`);
+	process.exit(1);
 }
 
 const {

@@ -11,6 +11,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { changedSinceBuild } from './lib/build-freshness.mjs';
+import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import { parseArgs, run, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -46,37 +48,6 @@ function tar(args, cwd) {
 	return child.stdout;
 }
 
-/**
- * ビルドに入らないファイル。変えても作り直さずに回せる。Markdown のうち docs/manual だけは、使い方の窓に入る
- */
-function notBuilt(file) {
-	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
-	if (file === 'justfile' || file === 'lefthook.yml' || file.endsWith('.test.ts')) return true;
-	return file.endsWith('.md') && !file.startsWith('docs/manual/');
-}
-
-/**
- * ビルドの後に変わった、ビルドに入るファイルのうち最も新しいものを返す (無ければ null)。コミットの時刻でなく
- * ファイルの更新時刻で見るのは、checkout や pull で入った変更は、コミットの時刻がビルドより前でも、ファイルの更新時刻が
- * 入れた時になるため
- */
-async function changedSinceBuild(builtAt) {
-	const { stdout } = await execFileAsync(
-		'git',
-		['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-		{ cwd: repoRoot, maxBuffer: 16 * 1024 * 1024 }
-	);
-	let newest = null;
-	for (const file of stdout.split('\0')) {
-		if (!file || notBuilt(file)) continue;
-		const stat = await fs.stat(path.join(repoRoot, file)).catch(() => null);
-		if (stat && stat.mtimeMs > builtAt && (!newest || stat.mtimeMs > newest.mtimeMs)) {
-			newest = { file, mtimeMs: stat.mtimeMs };
-		}
-	}
-	return newest;
-}
-
 const built = await fs.stat(BUILT).catch(() => null);
 if (!built) {
 	console.error(
@@ -84,12 +55,20 @@ if (!built) {
 	);
 	process.exit(1);
 }
-const changed = await changedSinceBuild(built.mtimeMs);
+const changed = await changedSinceBuild(repoRoot, built.mtimeMs);
 if (changed) {
 	console.error(
 		`[linux-check-vm] ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。` +
 			'古い版で回さないよう止めます。pnpm tauri build --no-bundle でビルドし直してから回してください'
 	);
+	process.exit(1);
+}
+
+// VM の中には pnpm が無いので、手元で入れた e2e/node_modules を写す
+try {
+	await installDeps(e2eDir);
+} catch (error) {
+	console.error(`[linux-check-vm] ${error.message}`);
 	process.exit(1);
 }
 
@@ -142,7 +121,7 @@ try {
 	if ((await ssh('rm -rf ~/mawok && mkdir -p ~/mawok && tar -x -C ~/mawok', files)) !== 0) {
 		throw new Error('確かめの仕組みを VM に写せませんでした');
 	}
-	code = await ssh(`cd ~/mawok/e2e && node linux-run.mjs ${tests.join(' ')}`);
+	code = await ssh(`cd ~/mawok/e2e && ${DEPS_COPIED_ENV}=1 node linux-run.mjs ${tests.join(' ')}`);
 	// 落ちた時点の記録を持ち帰る
 	const local = path.join(e2eDir, 'screenshots', 'linux-vm-failures', vm);
 	await fs.rm(local, { recursive: true, force: true });

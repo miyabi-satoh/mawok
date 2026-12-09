@@ -3,10 +3,9 @@
 // (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
-// 常用の Mawok を /Applications から識別子で探す。設定・履歴・位置の記録・クリップボードを控えて、
+// macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードを控えて、
 // 終わったら戻す (`holdUserState`・`restoreUserState`)
-import { execFile, execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +20,7 @@ import {
 	SETTINGS_TITLES,
 	TRAY_MENU_JA
 } from './app-conf.mjs';
+import { INSTALLED_APP } from './macos-install.mjs';
 import { recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import {
@@ -37,47 +37,8 @@ import { expectStays, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-function regularApp() {
-	if (process.env.MAWOK_REGULAR_APP) return process.env.MAWOK_REGULAR_APP;
-	const fallback = '/Applications/Mawok.app';
-	const matches = (app) => {
-		try {
-			return (
-				execFileSync(
-					'plutil',
-					[
-						'-extract',
-						'CFBundleIdentifier',
-						'raw',
-						'-o',
-						'-',
-						path.join(app, 'Contents', 'Info.plist')
-					],
-					{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-				).trim() === APP_IDENTIFIER
-			);
-		} catch {
-			return false;
-		}
-	};
-	if (matches(fallback)) return fallback;
-	try {
-		return (
-			readdirSync('/Applications')
-				.filter((name) => name.endsWith('.app'))
-				.sort()
-				.map((name) => path.join('/Applications', name))
-				.find(matches) ?? fallback
-		);
-	} catch {
-		return fallback;
-	}
-}
-
-const REGULAR_APP = regularApp();
-// テスト対象は MAWOK_APP で上書きでき、指定がなければ常用のアプリを使う。
-const APP_BUNDLE = process.env.MAWOK_APP ?? REGULAR_APP;
-/** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る (App Store から入れると「Mawok 2.app」になることがある) */
+const APP_BUNDLE = INSTALLED_APP;
+/** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る */
 export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 const PROCESS_NAME = 'mawok';
 
@@ -945,7 +906,7 @@ function writePasteboard(items) {
 
 // ── Mawok の起動と終了 ──
 
-async function isMawokRunning() {
+export async function isMawokRunning() {
 	return (await mawokPids()).length > 0;
 }
 
@@ -996,7 +957,7 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
 	if (reason === undefined) {
 		await execFileAsync('open', [
 			...(activate ? [] : ['-g']),
-			...(regular ? [REGULAR_APP] : OPEN_APP)
+			...(regular ? [APP_BUNDLE] : OPEN_APP)
 		]);
 		return;
 	}
@@ -1023,7 +984,7 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
 		{
 			reason,
 			activate,
-			app: regular ? REGULAR_APP : APP_BUNDLE,
+			app: APP_BUNDLE,
 			env: regular ? null : { [PROFILE_ENV]: PROFILE }
 		}
 	);
@@ -1063,7 +1024,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 	if (!sawProfile) {
 		await quitMawok();
 		throw new Error(
-			`${APP_BUNDLE} が ${PROFILE_ENV} を見ていません。just bundle した版を入れ直すか、MAWOK_APP で指してください`
+			`${APP_BUNDLE} が ${PROFILE_ENV} を見ていません。プロファイルを知らない版が入っているか、プロファイルの読み方 (docs/platform.md「プロファイル」) が壊れています`
 		);
 	}
 	// 下書きの画面を読み込み終えるまで待つ。メニューバーのアイコンは読み込みの前に出て、その間に開いたメニューは読み込みが終わる所で閉じる
@@ -1120,6 +1081,16 @@ async function pgrep(args) {
 		if (error.code === 1) return [];
 		throw error;
 	}
+}
+
+/**
+ * 主のディスプレイの左上の寄りに、名前のアプリの前の窓を動かす。
+ * ADR: 押す先のアプリの窓は主のディスプレイに置く。この Mac (mac-mini-2020) では、主でないディスプレイの上の合成のクリックが
+ * ほかのアプリを前面にしないことがある (2026-12-09。同じ回の主のディスプレイでは効いた)。TextEdit と計算機は前に開いた窓の
+ * 位置を覚えていて、主でないディスプレイに開くことがある
+ */
+function moveWindowToMainDisplay(name) {
+	return jxa('se.processes.byName(args.name).windows[0].position = [160, 160];', { name });
 }
 
 /** 名前のアプリのウィンドウが出るまで待つ */
@@ -1517,6 +1488,7 @@ export async function launchOtherApp() {
 	try {
 		await execFileAsync('open', ['-a', OTHER_APP]);
 		await waitAppWindow(OTHER_APP);
+		await moveWindowToMainDisplay(OTHER_APP);
 		await activateApp(OTHER_APP);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
@@ -1600,6 +1572,7 @@ export async function launchPasteTarget() {
 		// -F: 前に開いていたウィンドウを復元しない
 		await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file]);
 		await waitAppWindow(PASTE_TARGET);
+		await moveWindowToMainDisplay(PASTE_TARGET);
 		await activateApp(PASTE_TARGET);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
