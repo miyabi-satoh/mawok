@@ -136,7 +136,8 @@ export async function installBuild({ quitMawok, isMawokRunning, launchRegular })
 			await fs.rm(WORK_DIR, { recursive: true, force: true });
 			if (error.code === 'EACCES' || error.code === 'EPERM') {
 				throw new Error(
-					'/Applications/Mawok.app は管理者の権限で入れた版 (App Store・TestFlight から入れた版など) で、差し替えられません。Finder でゴミ箱に入れる (管理者のパスワードを聞かれます) か、sudo rm -rf /Applications/Mawok.app を流してから、もう一度回してください'
+					'/Applications/Mawok.app は管理者の権限で入れた版 (App Store・TestFlight から入れた版など) で、差し替えられません。Finder でゴミ箱に入れる (管理者のパスワードを聞かれます) か、sudo rm -rf /Applications/Mawok.app を流してから、もう一度回してください',
+					{ cause: error }
 				);
 			}
 			throw error;

@@ -40,7 +40,8 @@ export async function installDeps(dir, label = dir) {
 	} catch (error) {
 		if (error.code !== 'ENOENT') throw error;
 		throw new Error(
-			`pnpm が見つからず、${label} の依存を入れられません。pnpm を PATH に入れてください`
+			`pnpm が見つからず、${label} の依存を入れられません。pnpm を PATH に入れてください`,
+			{ cause: error }
 		);
 	}
 	if (code !== 0)
