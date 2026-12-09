@@ -46,8 +46,8 @@ async function webviewVersion() {
 }
 
 /**
- * 使う msedgedriver.exe のパスを返す。無いときと、WebView2 とメジャーバージョンが合わないときは、
- * 見た場所と直し方を書いたエラーを投げる。リポジトリ直下を見て、worktree では元の clone の直下も見る
+ * 使う msedgedriver.exe のパスを返す。無いときと、版を読めない (動かない) ときは、見た場所と直し方を書いたエラーを投げる。
+ * リポジトリ直下を見て、worktree では元の clone の直下も見る。WebView2 とメジャーバージョンが違えば知らせる
  */
 export async function resolveMsedgedriver(repoRoot) {
 	const root = path.resolve(repoRoot);
@@ -90,14 +90,13 @@ export async function resolveMsedgedriver(repoRoot) {
 	if (!driverVersion) {
 		throw new Error(`msedgedriver.exe の版を読めませんでした: ${driver}\n${fix}`);
 	}
+	// ADR: 版が違っても止めない。WebView2 158 と msedgedriver 157 で E2E が通った (2026-12-09、Nano) ので、
+	// 違うだけでは落ちるとは限らない。落ちたときに原因の候補として見えるよう、知らせるだけにする
 	const webview = await webviewVersion();
-	if (!webview) {
+	if (webview && driverVersion.split('.')[0] !== webview.split('.')[0]) {
 		console.warn(
-			'[e2e] WebView2 の版を読めなかったため、ドライバーの版が合うかは確認していません。'
-		);
-	} else if (driverVersion.split('.')[0] !== webview.split('.')[0]) {
-		throw new Error(
-			`msedgedriver.exe の版 (${driverVersion}) が、入っている WebView2 (${webview}) と合いません: ${driver}\n${fix}`
+			`[e2e] msedgedriver.exe の版 (${driverVersion}) が、入っている WebView2 (${webview}) と違います: ${driver}\n` +
+				`[e2e] WebDriver のセッションを作れずに落ちたら、${fix}`
 		);
 	}
 	return driver;
