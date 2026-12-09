@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startTauriDriver } from './tauri-driver.mjs';
+import { MSEDGEDRIVER_ENV, resolveMsedgedriver } from './msedgedriver.mjs';
 import {
 	AUTOSTART_HELD_ENV,
 	captureIfFailed,
@@ -24,7 +25,7 @@ import {
 } from './config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MSEDGEDRIVER_PATH = path.resolve(__dirname, '..', '..', 'msedgedriver.exe');
+const repoRoot = path.resolve(__dirname, '..', '..');
 const LOG_PATH = path.join(APP_DATA_DIRS.local, 'logs', 'Mawok.log');
 
 /**
@@ -63,6 +64,9 @@ export function createSuite() {
 
 	return {
 		async before() {
+			// ドライバーが無ければ、Mawok の終了や控えなど、ほかに手を付ける前に止める
+			const msedgedriverPath =
+				process.env[MSEDGEDRIVER_ENV] || (await resolveMsedgedriver(repoRoot));
 			lockToken = await acquireLock();
 			await recoverStaleBackupIfAny();
 			await recoverStaleAppsThemeIfAny();
@@ -75,7 +79,7 @@ export function createSuite() {
 			// E2E が起動するアプリは、設定や OS の登録しだいで、ログイン時の起動を E2E の実行ファイルのパスで登録し直す
 			// (設定の置き場に autostart がなければ既定はオン)。run.mjs を通さずに回すときは、テストファイルごとに控えて戻す
 			if (!held) autostart = await snapshotAutostartEntry();
-			driver = await startTauriDriver({ msedgedriverPath: MSEDGEDRIVER_PATH });
+			driver = await startTauriDriver({ msedgedriverPath });
 		},
 		async after() {
 			try {

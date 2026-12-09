@@ -43,7 +43,7 @@ function isListening(port) {
 
 /**
  * tauri-driver (と、その内部で使う msedgedriver) を起動する。
- * リポジトリ直下の msedgedriver.exe を使う想定 (msedgedriver-tool で用意し、WebView2 のバージョンに合わせる)。
+ * パスは resolveMsedgedriver が選ぶ (リポジトリ直下、worktree では元の clone の直下も見る)。
  *
  * @param {{ port?: number, nativePort?: number, msedgedriverPath: string }} options
  * @returns {Promise<{ port: number, stop: () => Promise<void> }>}
