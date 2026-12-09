@@ -12,7 +12,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { changedSinceBuild } from './lib/build-freshness.mjs';
-import { installDeps } from './lib/deps.mjs';
+import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import { parseArgs, run, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -121,7 +121,7 @@ try {
 	if ((await ssh('rm -rf ~/mawok && mkdir -p ~/mawok && tar -x -C ~/mawok', files)) !== 0) {
 		throw new Error('確かめの仕組みを VM に写せませんでした');
 	}
-	code = await ssh(`cd ~/mawok/e2e && node linux-run.mjs ${tests.join(' ')}`);
+	code = await ssh(`cd ~/mawok/e2e && ${DEPS_COPIED_ENV}=1 node linux-run.mjs ${tests.join(' ')}`);
 	// 落ちた時点の記録を持ち帰る
 	const local = path.join(e2eDir, 'screenshots', 'linux-vm-failures', vm);
 	await fs.rm(local, { recursive: true, force: true });

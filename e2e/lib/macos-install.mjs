@@ -12,24 +12,40 @@ const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
 export const BUILT_APP = path.join(repoRoot, 'src-tauri/target/release/bundle/macos/Mawok.app');
+const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
+// 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
+const WORK_DIR = path.join(repoRoot, 'e2e/.macos-install');
+const STAGED_APP = path.join(WORK_DIR, 'new/Mawok.app');
+const OLD_APP = path.join(WORK_DIR, 'old/Mawok.app');
 
-/** 前に使えた、ほかの .app を指す環境変数が付いていれば投げる */
+/** ほかの .app を指す環境変数が付いていれば投げる */
 export function assertNoTestTargetOverride() {
 	for (const name of ['MAWOK_APP', 'MAWOK_REGULAR_APP']) {
 		if (process.env[name] !== undefined) {
-			throw new Error(`${name} は使いません。Dock とログイン項目からの起動は /Applications に入れた版を開くので、just macos-check は今のビルドを /Applications/Mawok.app に入れて確かめます。${name} を外して回してください`);
+			throw new Error(
+				`${name} が付いています。Dock とログイン項目からの起動は /Applications に入れた版を開くので、just macos-check は今のビルドを /Applications/Mawok.app に入れて確かめ、ほかの .app は指せません。${name} を外して回してください`
+			);
 		}
 	}
 }
 
 /** /Applications にある、Mawok.app のほかの同じ識別子のアプリ (TestFlight から入れた「Mawok 2.app」など) */
-export async function findOtherCopies() {
-	const names = (await fs.readdir('/Applications')).filter((name) => name.endsWith('.app') && name !== 'Mawok.app').sort();
+async function findOtherCopies() {
+	const names = (await fs.readdir('/Applications'))
+		.filter((name) => name.endsWith('.app') && name !== 'Mawok.app')
+		.sort();
 	const matches = [];
 	for (const name of names) {
 		const app = path.join('/Applications', name);
 		try {
-			const { stdout } = await execFileAsync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(app, 'Contents/Info.plist')]);
+			const { stdout } = await execFileAsync('plutil', [
+				'-extract',
+				'CFBundleIdentifier',
+				'raw',
+				'-o',
+				'-',
+				path.join(app, 'Contents/Info.plist')
+			]);
 			if (stdout.trim() === APP_IDENTIFIER) matches.push(app);
 		} catch (error) {
 			if (error.code === 'ENOENT') throw error;
@@ -60,55 +76,87 @@ async function identical() {
 }
 
 /**
- * 手元のビルドを /Applications/Mawok.app に入れる (同じなら何もしない)。動いている Mawok は止め、入れた後に起動し直す。
- * 前の版は退かしてから消すので、差し替えられないときは前の版のまま止まる
+ * 手元のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
+ * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
  */
-export async function installBuild({ quitMawok, isMawokRunning, launchRegular }) {
-	if (!(await exists(BUILT_APP))) throw new Error(`${BUILT_APP} がありません。--no-build を外して just macos-check を回してください`);
-	const others = await findOtherCopies();
-	if (others.length) throw new Error(`/Applications に同じ識別子のアプリがほかにもあり、Dock やログイン項目からの起動でそちらが開くことがあります。Mawok を終了し、次のアプリをゴミ箱に入れてから回してください: ${others.join('、')}`);
-	const installed = await exists(INSTALLED_APP);
-	if (installed && await identical()) {
-		console.log(`[macos-check] 今のビルドは ${INSTALLED_APP} に入っています`);
-		return;
+export async function assertBuildIsCurrent(root) {
+	const built = await fs.stat(BUILT_BINARY).catch(() => null);
+	if (!built) {
+		throw new Error(`${BUILT_APP} がありません。--no-build を外して回してください`);
 	}
-	const wasRunning = await isMawokRunning();
-	await quitMawok();
-	const old = path.join(repoRoot, 'e2e/.macos-old-app/Mawok.app');
-	if (installed) {
-		await fs.mkdir(path.dirname(old), { recursive: true });
-		await fs.rm(old, { recursive: true, force: true });
-		try {
-			await fs.rename(INSTALLED_APP, old);
-		} catch (error) {
-			if (wasRunning) await launchRegular().catch(() => {});
-			if (error.code === 'EACCES' || error.code === 'EPERM') throw new Error('/Applications/Mawok.app は管理者の権限で入れた版 (App Store・TestFlight から入れた版など) で、差し替えられません。Finder でゴミ箱に入れる (管理者のパスワードを聞かれます) か、sudo rm -rf /Applications/Mawok.app を流してから、もう一度回してください');
-			throw error;
-		}
+	const changed = await changedSinceBuild(root, built.mtimeMs);
+	if (changed) {
+		throw new Error(
+			`ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。--no-build を外して回してください`
+		);
 	}
-	try {
-		await execFileAsync('ditto', [BUILT_APP, INSTALLED_APP]);
-	} catch (error) {
-		if (installed) {
-			await fs.rm(INSTALLED_APP, { recursive: true, force: true });
-			await fs.rename(old, INSTALLED_APP);
-			if (wasRunning) await launchRegular().catch(() => {});
-		}
-		throw error;
-	}
-	if (installed) await fs.rm(old, { recursive: true, force: true }).catch((error) => console.warn(`[macos-check] 古いアプリを削除できませんでした: ${old} (${error.message})`));
-	if (wasRunning) await launchRegular();
-	console.log('[macos-check] 今のビルドを /Applications/Mawok.app に入れました');
 }
 
 /**
- * 入れてある版が手元のビルドと同じで、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
- * TestFlight の版や前のビルドが入っていれば、中身の比べで止まる。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
+ * 前の回が差し替えの途中で止まっていれば、退かした前の版を /Applications に戻し、途中の置き場を片付ける。
+ * 入れる版を置き場に写し終えてから名前の付け替えで入れ替えるので、/Applications に書きかけの版は残らない
  */
-export async function assertInstalledIsCurrent(root) {
-	if (!(await exists(INSTALLED_APP)) || !(await identical())) throw new Error(`${INSTALLED_APP} が手元のビルド (${BUILT_APP}) と違います`);
-	const built = await fs.stat(path.join(BUILT_APP, 'Contents/MacOS/mawok'));
-	const changed = await changedSinceBuild(root, built.mtimeMs);
-	if (changed) throw new Error(`ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。--no-build を外して回してください`);
-	console.log(`[macos-check] インストール先: ${INSTALLED_APP} (ビルド: ${built.mtime.toLocaleString()})`);
+async function recoverInterruptedInstall() {
+	if ((await exists(OLD_APP)) && !(await exists(INSTALLED_APP))) {
+		await fs.rename(OLD_APP, INSTALLED_APP);
+		console.warn(
+			`[macos-check] 前の回の差し替えが途中で止まっていたので、前の版を ${INSTALLED_APP} に戻しました`
+		);
+	}
+	await fs.rm(WORK_DIR, { recursive: true, force: true });
+}
+
+/**
+ * 手元のビルドを /Applications/Mawok.app に入れる (同じなら何もしない)。動いている Mawok は止め、入れた後に起動し直す。
+ * 差し替えられないとき (管理者の権限で入れた版) は、前の版のまま止まる
+ */
+export async function installBuild({ quitMawok, isMawokRunning, launchRegular }) {
+	await recoverInterruptedInstall();
+	const others = await findOtherCopies();
+	if (others.length) {
+		throw new Error(
+			`/Applications に同じ識別子のアプリがほかにもあり、Dock やログイン項目からの起動でそちらが開くことがあります。Mawok を終了し、次のアプリをゴミ箱に入れてから回してください: ${others.join('、')}`
+		);
+	}
+	const installed = await exists(INSTALLED_APP);
+	if (installed && (await identical())) {
+		console.log(`[macos-check] 今のビルドは ${INSTALLED_APP} に入っています`);
+		return;
+	}
+	await fs.mkdir(path.dirname(STAGED_APP), { recursive: true });
+	await execFileAsync('ditto', [BUILT_APP, STAGED_APP]);
+	const wasRunning = await isMawokRunning();
+	await quitMawok();
+	if (installed) {
+		await fs.mkdir(path.dirname(OLD_APP), { recursive: true });
+		try {
+			await fs.rename(INSTALLED_APP, OLD_APP);
+		} catch (error) {
+			if (wasRunning) await launchRegular().catch(() => {});
+			await fs.rm(WORK_DIR, { recursive: true, force: true });
+			if (error.code === 'EACCES' || error.code === 'EPERM') {
+				throw new Error(
+					'/Applications/Mawok.app は管理者の権限で入れた版 (App Store・TestFlight から入れた版など) で、差し替えられません。Finder でゴミ箱に入れる (管理者のパスワードを聞かれます) か、sudo rm -rf /Applications/Mawok.app を流してから、もう一度回してください'
+				);
+			}
+			throw error;
+		}
+	}
+	await fs.rename(STAGED_APP, INSTALLED_APP);
+	await fs
+		.rm(WORK_DIR, { recursive: true, force: true })
+		.catch((error) =>
+			console.warn(`[macos-check] 前の版を消せませんでした: ${OLD_APP} (${error.message})`)
+		);
+	if (wasRunning) await launchRegular();
+	console.log(`[macos-check] 今のビルドを ${INSTALLED_APP} に入れました`);
+}
+
+/** 入れてある版が手元のビルドと同じことを確かめる (違えば投げる) */
+export async function assertInstalledIsBuild() {
+	if (!(await exists(INSTALLED_APP)) || !(await identical())) {
+		throw new Error(`${INSTALLED_APP} が手元のビルド (${BUILT_APP}) と違います`);
+	}
+	const built = await fs.stat(BUILT_BINARY);
+	console.log(`[macos-check] 回す版: ${INSTALLED_APP} (ビルド: ${built.mtime.toLocaleString()})`);
 }

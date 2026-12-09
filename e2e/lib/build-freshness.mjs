@@ -35,4 +35,3 @@ export async function changedSinceBuild(repoRoot, builtAt) {
 	}
 	return newest;
 }
-

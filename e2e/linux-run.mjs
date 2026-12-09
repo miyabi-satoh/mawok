@@ -30,7 +30,7 @@ try {
 		// ADR: ほかの場所のビルドを指して回さない。起動の入口のテストは、アプリの一覧の .desktop・mawok --toggle・
 		// ログイン時の起動から /usr/bin/mawok を起動するので、利用者がたどる道を確かめられないため
 		throw new Error(
-			'MAWOK_APP は使いません。起動の入口はどれも /usr/bin/mawok を起動するので、ほかの場所のビルドでは確かめられません。ビルドを /usr/bin/mawok に入れ、MAWOK_APP を外して回してください (e2e/README.md「Linux の確認」)'
+			'MAWOK_APP が付いています。起動の入口はどれも /usr/bin/mawok を起動するので、ほかの場所のビルドは指せません。ビルドを /usr/bin/mawok に入れ、MAWOK_APP を外して回してください (e2e/README.md「Linux の確認」)'
 		);
 	}
 	await installDeps(e2eDir);

@@ -40,7 +40,7 @@ just e2e --no-build tray
 tauri-driver は各テストファイルの `before` フックが自分で起動・終了するので、事前に手動で
 立ち上げておく必要はない。
 
-依存は、入口のスクリプト（`run.mjs`・`msix-run.mjs`・`macos-run.mjs`・`linux-run.mjs`・`linux-vm-run.mjs`）が回す前に、`e2e/` で `pnpm install --frozen-lockfile --prefer-offline` を流して入れる（ビルドするときはリポジトリ直下も）。新しい worktree でも、手で入れずに回せる。
+依存は、入口のスクリプト（`run.mjs`・`msix-run.mjs`・`macos-run.mjs`・`linux-run.mjs`・`linux-vm-run.mjs`）が回す前に、`e2e/` で `pnpm install --frozen-lockfile --prefer-offline` を流して入れる（ビルドするときはリポジトリ直下も）。新しい worktree でも、手で入れずに回せる。`pnpm` が PATH に要る（VM の中は、`linux-vm-run.mjs` が手元の `e2e/node_modules` を写す）。
 
 ## 描かれ方と画面の撮影
 
@@ -185,7 +185,7 @@ just macos-check --no-build  # ビルドを飛ばす
 just macos-check --restore   # 中断して残った控えから戻すだけ
 ```
 
-- **今のビルドを `/Applications` に入れて回す**。`pnpm tauri build --bundles app` で今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えてから回す。常用の Mawok はこのビルドになる（動いていれば終了し、差し替えた後に起動し直す）。Dock とログイン項目からの起動は `/Applications` に入れた版を開くので、ほかの場所のビルドを指しては回さない（前に使えた環境変数 `MAWOK_APP`・`MAWOK_REGULAR_APP` を付けていると、始める前に止まる）。
+- **今のビルドを `/Applications` に入れて回す**。`pnpm tauri build --bundles app` で今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えてから回す。常用の Mawok はこのビルドになる（動いていれば終了し、差し替えた後に起動し直す）。Dock とログイン項目からの起動は `/Applications` に入れた版を開くので、ほかの場所のビルドは指せない（環境変数 `MAWOK_APP`・`MAWOK_REGULAR_APP` が付いていると、始める前に止まる）。
   - `--no-build` を付けると、ビルドだけを飛ばし、前に作ったビルドを（入っている版と違えば）入れる。そのビルドの後にアプリのソースが変わっていれば（`linux-check-vm` と同じ見方）、古い版で回さないよう止まる。
   - 入っている版が管理者の権限で入れたもの（App Store・TestFlight から入れた版）だと差し替えられずに止まるので、Finder でゴミ箱に入れて（管理者のパスワードを聞かれる）から回し直す。同じ識別子のアプリがほかにもある（TestFlight の「Mawok 2.app」など）ときも、Dock やログイン項目からそちらが開くことがあるので止まる。
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。プロファイルを見ない版が起動したら、そこで止まる。
@@ -210,7 +210,7 @@ just macos-check --restore   # 中断して残った控えから戻すだけ
 - **起動と終了の入口**: 起動は `open`（Finder・Launchpad・Spotlight と同じ LaunchServices）で行う。Dock・ログイン項目からの起動は、起動の Apple event に起動の理由（keyAEPropData）を載せて `NSWorkspace` で開き、Dock のアイコンとその「終了」は Dock をアクセシビリティで押す（`macos/entry.test.mjs`）。Mawok を終わらせるときは、Dock の「終了」やログアウトと同じ終了の要求（`NSRunningApplication` の `terminate`）を送り、終わらなければ `pkill` で止める。
 - **後始末**: 動いている Mawok を終了し、プロファイル `e2e` の設定・履歴・ウィンドウの位置の記録（サンドボックスのコンテナの中の `~/Library/Containers/com.amiiby.mawok/Data/Library/Application Support/com.amiiby.mawok.e2e/` の設定のファイル・`device.json`・`history` フォルダー・`.window-state.json`）とクリップボードを `e2e/.macos-backup/` に控えてから始める。終わったら Mawok を終了して戻し、動いていたなら起動し直す。
   - **ログイン時の起動**: macOS の既定はオフで、登録するのは設定でオンにしたときだけ。控えるときに、設定（`device.json`）でオンになっていれば、常用の Mawok として（プロファイルを付けず、利用者の設定のまま）一度起動し、ログイン時の起動が効いているかを読んでおく（登録の状態はほかのアプリから読めないので、ログイン項目が有効でない（システム設定で切った、登録が無い）ときに Mawok がログに書く一行で見分ける）。オンになっていなければ、起動せずに効いていないとみなす。戻すときは、オフの設定で一度起動して登録を外し、効いていたなら設定画面の「ログイン時に起動」を押して登録し直す（ログイン時の起動の確認は登録を書き換え、オンの設定で登録が無いまま起動すると、Mawok は設定をオフにそろえるため）。
-  - **中断したとき**: Ctrl+C では後始末が走らず、控えが残る（Mawok はテストの設定のまま）。`just macos-check --restore` で、テストを回さずに戻す。戻さずに次に回したときも、先に戻してから始める。
+  - **中断したとき**: Ctrl+C では後始末が走らず、控えが残る（Mawok はテストの設定のまま）。`just macos-check --restore` で、テストを回さずに戻す。戻さずに次に回したときも、先に戻してから始める。`/Applications/Mawok.app` の差し替えの途中で止まったときは、次の回が前の版を戻してから入れ直す。
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（主のディスプレイ）と、画面に出ている窓の一覧（手前から順に、アプリ・窓の名前・位置と大きさ、前面のアプリ）を `e2e/screenshots/macos-failures/` に置く（gitignore 済み。回すたびに消す）。ファイルの後始末（`test.after`）の前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/macos-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
@@ -230,7 +230,7 @@ just linux-check --restore               # 中断して残った控えから戻�
   - `ubuntu-2604`: GNOME 50。GlobalShortcuts の portal があり、初めてのアプリ ID には確かめの画面（「Add Keyboard Shortcuts」）を出すので、起動のたびに出ていれば AT-SPI で「Add」を押す。
   - `ubuntu-2404`: GNOME 46。GlobalShortcuts の portal が無く、portal のテストは飛ばす。
   - `linux-check-vm` は、VM が止まっていれば画面なしで起動し、今のビルド（`src-tauri/target/release/mawok`）と `e2e/` を写して回し、落ちた時点の記録を `e2e/screenshots/linux-vm-failures/<VM>/` に持ち帰って止める（`--keep` で動かしたまま）。ビルドが無いときと、ビルドの後にアプリのソース（`e2e/`・テスト・文書を除く。checkout や pull で入ったものも含む）が変わっているときは、古い版で通らないよう、VM を起動せずに止まるので、`pnpm tauri build --no-bundle` でビルドし直してから回す。画面つきで見るときは `vm.sh <名前> start`。
-- **ビルドしない**。`linux-check` は入れてある `/usr/bin/mawok` を動かす。起動の入口（アプリの一覧・`mawok --toggle`・ログイン時の起動）はどれも `/usr/bin/mawok` を起動するので、ほかの場所のビルドを指しては回さない（前に使えた環境変数 `MAWOK_APP` を付けていると、始める前に止まる）。変更を見るときは、ビルドを `/usr/bin/mawok` に入れてから回す。
+- **ビルドしない**。`linux-check` は入れてある `/usr/bin/mawok` を動かす。起動の入口（アプリの一覧・`mawok --toggle`・ログイン時の起動）はどれも `/usr/bin/mawok` を起動するので、ほかの場所のビルドは指せない（環境変数 `MAWOK_APP` が付いていると、始める前に止まる）。変更を見るときは、ビルドを `/usr/bin/mawok` に入れてから回す。
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。portal は名乗ったアプリ ID の .desktop が無いと登録を断るので、回している間だけ `~/.local/share/applications/com.amiiby.mawok.e2e.desktop` を置く。
 - **後始末**: 常用の Mawok を終了し、ログイン時の起動の .desktop（`~/.config/autostart/Mawok.desktop`。プロファイルでは分かれない）とクリップボードの文字、GNOME のカスタムショートカットの一覧を `e2e/.linux-backup/` に控えてから始める。終わったら戻し、Hyprland は設定を読み直して割り当てを戻し、動いていた Mawok を起動し直す。中断したときは `just linux-check --restore` で戻す。
 - **ホットキーの道**: Hyprland の portal は登録を受けても自分ではキーを付けないので、確かめる間だけ Hyprland の割り当てを替える（portal の道は `global` で登録へ、`mawok --toggle` の道は `exec` で）。GNOME は portal が付けたキーをそのまま押し、`mawok --toggle` はカスタムショートカット（Ctrl+Alt+M）に割り当てる。

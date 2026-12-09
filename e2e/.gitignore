@@ -10,4 +10,4 @@ screenshots/
 .msix-original.json
 .msix-profile-env.json
 .msix-localcache/
-.macos-old-app/
+.macos-install/
