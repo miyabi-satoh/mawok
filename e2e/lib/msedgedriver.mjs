@@ -37,7 +37,7 @@ async function webviewVersion() {
 		try {
 			const { stdout } = await execFileAsync('reg', ['query', key, '/v', 'pv']);
 			const match = stdout.match(/\bpv\s+REG_SZ\s+(\d+\.\d+\.\d+\.\d+)/i);
-			// 外した後に残ったキーは 0.0.0.0 になるので、入っていないものとして次を見る
+			// pv が 0.0.0.0 なら入っていない (Microsoft の WebView2 の配布の文書) ので、次を見る
 			if (match && match[1] !== '0.0.0.0') return match[1];
 		} catch {
 			// キーが無ければ次を見る
