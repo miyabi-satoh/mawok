@@ -11,7 +11,7 @@
 - `messages/`: 画面の文言（Paraglide JS）
 - `src-tauri/`: 常駐、ホットキー、クリップボード、フォーカス復帰などのネイティブ側（Rust）。トレイメニューとエラーの文言は `src-tauri/src/i18n.rs` で翻訳する。
 - `src-tauri/assets/`: アイコンの元の SVG。アプリのアイコン、タスクトレイ用、macOS のメニューバー用（モノクロ）がある。変えたら `just icons` で `src-tauri/icons/` を作り直す。
-- `e2e/`: Windows 向けの E2E テスト（`tauri-driver` + WebdriverIO）と、macOS の自動の確認（`e2e/macos/`。アクセシビリティで動かす）と、Linux の自動の確認（`e2e/linux/`。VM は `e2e/vm/`）。依存はここだけ別に持つので、`e2e/` で `pnpm install` を流して入れる。
+- `e2e/`: Windows 向けの E2E テスト（`tauri-driver` + WebdriverIO）と、macOS の自動の確認（`e2e/macos/`。アクセシビリティで動かす）と、Linux の自動の確認（`e2e/linux/`。VM は `e2e/vm/`）。依存はここだけ別に持ち、確かめを回すスクリプトが回す前に入れる。
 
 技術の説明:
 
@@ -65,7 +65,7 @@ MSIX 版だけの作り（StartupTask でのログイン時の起動、タスク
 
 Linux では、Linux だけの作り（portal と `mawok --toggle` のホットキー、トレイ、クリップボード、XDG autostart、描画プロセスが落ちたときの読み込み直し）と、ファイルを開く・保存の窓と、アプリの一覧からの起動・動いていないときの `mawok --toggle`・ログアウトでの終了を、`just linux-check-vm <VM>` が VM の中の Hyprland（`arch-hyprland`）と GNOME（`ubuntu-2604`・`ubuntu-2404`）で確かめます。VM は `e2e/vm/vm.sh <VM> create` で作り、今のビルド（`src-tauri/target/release/mawok`）を写して回すので、手元の画面と入力は使いません。手元のデスクトップ（Hyprland か GNOME）で回すときは `just linux-check` です。CI では回しません。詳しくは [e2e/README.md](e2e/README.md) の「Linux の確認」にあります。
 
-macOS では、OS ごとに作りが分かれているところの macOS の側（フォーカスの戻り、クリップボードへの書き込み、ほかのアプリのクリックで隠れること、初めての起動など）と、ファイルを開く・保存の窓を、`just macos-check` がアクセシビリティで確かめます。ビルドはせず、`/Applications` に入れてある Mawok を動かします。キーボードとフォーカスを使い、設定・履歴・クリップボードは控えて戻します。Terminal.app から回し、Terminal.app にアクセシビリティ・画面収録・フルディスクアクセスと System Events の操作の許可が要ります。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
+macOS では、OS ごとに作りが分かれているところの macOS の側（フォーカスの戻り、クリップボードへの書き込み、ほかのアプリのクリックで隠れること、初めての起動など）と、ファイルを開く・保存の窓を、`just macos-check` がアクセシビリティで確かめます。今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えて動かします（常用の Mawok がこのビルドになります）。キーボードとフォーカスを使い、設定・履歴・クリップボードは控えて戻します。Terminal.app から回し、Terminal.app にアクセシビリティ・画面収録・フルディスクアクセスと System Events の操作の許可が要ります。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
 
 ## ビルド
 

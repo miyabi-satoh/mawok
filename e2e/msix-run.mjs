@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureSessionReady, keepDisplayOn } from './lib/power.mjs';
 import { clearFailures, FAILURE_CAPTURE_ARGS, stopPowerShell } from './lib/os.mjs';
+import { installDeps } from './lib/deps.mjs';
 import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
@@ -17,6 +18,14 @@ try {
 } catch (error) {
 	console.error(`[msix] ${error.message}`);
 	process.exit(2);
+}
+
+try {
+	await installDeps(e2eDir);
+	if (!options.flags.has('--no-build')) await installDeps(repoRoot);
+} catch (error) {
+	console.error(`[msix] ${error.message}`);
+	process.exit(1);
 }
 
 // 中断されたら、テスト側が設定を書き戻し、退かしたフォルダーを戻して終わるのを待つ

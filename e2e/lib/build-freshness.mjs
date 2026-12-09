@@ -1,0 +1,38 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * ビルドに入らないファイル。変えても作り直さずに回せる。Markdown のうち docs/manual だけは、使い方の窓に入る
+ */
+export function notBuilt(file) {
+	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
+	if (file === 'justfile' || file === 'lefthook.yml' || file.endsWith('.test.ts')) return true;
+	return file.endsWith('.md') && !file.startsWith('docs/manual/');
+}
+
+/**
+ * ビルドの後に変わった、ビルドに入るファイルのうち最も新しいものを返す (無ければ null)。コミットの時刻でなく
+ * ファイルの更新時刻で見るのは、checkout や pull で入った変更は、コミットの時刻がビルドより前でも、ファイルの更新時刻が
+ * 入れた時になるため
+ */
+export async function changedSinceBuild(repoRoot, builtAt) {
+	const { stdout } = await execFileAsync(
+		'git',
+		['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+		{ cwd: repoRoot, maxBuffer: 16 * 1024 * 1024 }
+	);
+	let newest = null;
+	for (const file of stdout.split('\0')) {
+		if (!file || notBuilt(file)) continue;
+		const stat = await fs.stat(path.join(repoRoot, file)).catch(() => null);
+		if (stat && stat.mtimeMs > builtAt && (!newest || stat.mtimeMs > newest.mtimeMs)) {
+			newest = { file, mtimeMs: stat.mtimeMs };
+		}
+	}
+	return newest;
+}
+

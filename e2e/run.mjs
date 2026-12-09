@@ -25,6 +25,7 @@ import {
 	stopPowerShell
 } from './lib/os.mjs';
 import { APP_PATH } from './lib/paths.mjs';
+import { installDeps } from './lib/deps.mjs';
 import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -97,6 +98,14 @@ try {
 } catch (error) {
 	console.error(`[e2e] ${error.message}`);
 	process.exit(2);
+}
+
+try {
+	await installDeps(e2eDir);
+	if (!options.flags.has('--no-build')) await installDeps(repoRoot);
+} catch (error) {
+	console.error(`[e2e] ${error.message}`);
+	process.exit(1);
 }
 
 // 中断されたら、テスト側が 設定の置き場を書き戻して終わるのを待ってから、画面を点けておく要求を取り消す

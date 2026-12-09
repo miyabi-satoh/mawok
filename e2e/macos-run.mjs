@@ -1,13 +1,19 @@
 // `just macos-check` の入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
 //
-// Terminal.app から回す。ビルドはせず、常用の Mawok を使う (別のものは環境変数 MAWOK_APP で指す)。
+// Terminal.app から回す。e2e/ とリポジトリ直下の依存を入れ、今のツリーをビルドして /Applications/Mawok.app を差し替えてから回す
+// (常用の Mawok がこのビルドになる)。差し替えと新しさの確かめは lib/macos-install.mjs。
+// ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
+// 利用者がたどる道を確かめられないため。
+// `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
 // 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`。
 // `--restore` は、中断して残った控えから、設定・履歴・クリップボードなどを戻すだけ
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, runTests, testFiles } from './lib/runner.mjs';
+import { installDeps } from './lib/deps.mjs';
+import { assertInstalledIsCurrent, assertNoTestTargetOverride, installBuild } from './lib/macos-install.mjs';
+import { parseArgs, run, runTests, testFiles } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -15,12 +21,21 @@ if (process.platform !== 'darwin') {
 }
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(e2eDir, '..');
 let options;
 try {
-	options = parseArgs(process.argv.slice(2), ['--restore']);
+	options = parseArgs(process.argv.slice(2), ['--restore', '--no-build']);
 } catch (error) {
 	console.error(`[macos-check] ${error.message}`);
 	process.exit(2);
+}
+
+try {
+	assertNoTestTargetOverride();
+	await installDeps(e2eDir);
+} catch (error) {
+	console.error(`[macos-check] ${error.message}`);
+	process.exit(1);
 }
 
 const {
@@ -29,6 +44,9 @@ const {
 	assertGuiSession,
 	assertPermissions,
 	assertScreenUnlocked,
+	isMawokRunning,
+	launchMawok,
+	quitMawok,
 	restoreUserState,
 	watchSystemDialogs
 } = await import('./lib/macos.mjs');
@@ -49,6 +67,23 @@ if (options.flags.has('--restore')) {
 		restored === null ? '[macos-check] 戻す控えはありません' : '[macos-check] 控えから戻しました'
 	);
 	process.exit(0);
+}
+
+try {
+	if (!options.flags.has('--no-build')) {
+		await installDeps(repoRoot);
+		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
+		const code = await run('pnpm', ['tauri', 'build', '--bundles', 'app'], repoRoot, { CI: 'true' });
+		if (code !== 0) {
+			console.error('[macos-check] ビルドに失敗しました');
+			process.exit(code);
+		}
+	}
+	await installBuild({ quitMawok, isMawokRunning, launchRegular: () => launchMawok({ regular: true }) });
+	await assertInstalledIsCurrent(repoRoot);
+} catch (error) {
+	console.error(`[macos-check] ${error.message}`);
+	process.exit(1);
 }
 
 // 前の実行で落ちた時点の記録と混ざらないよう、回す前に空にする

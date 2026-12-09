@@ -40,12 +40,7 @@ just e2e --no-build tray
 tauri-driver は各テストファイルの `before` フックが自分で起動・終了するので、事前に手動で
 立ち上げておく必要はない。
 
-初回だけ依存のインストールが要る:
-
-```
-cd e2e
-pnpm install
-```
+依存は、入口のスクリプト（`run.mjs`・`msix-run.mjs`・`macos-run.mjs`・`linux-run.mjs`・`linux-vm-run.mjs`）が回す前に、`e2e/` で `pnpm install --frozen-lockfile --prefer-offline` を流して入れる（ビルドするときはリポジトリ直下も）。新しい worktree でも、手で入れずに回せる。
 
 ## 描かれ方と画面の撮影
 
@@ -77,7 +72,7 @@ just msix-check msix        # msix/msix.test.mjs だけ
 ## 注意点
 
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（すべてのモニター）と、表示中のトップレベルウィンドウの一覧（手前から順に、プロセス・タイトル・クラス・位置と大きさ（物理ピクセル）・最前面か・隠れている (cloaked) か、前面のウィンドウ）を `e2e/screenshots/windows-failures/` に置く（gitignore 済み。`just e2e`・`just msix-check` を回すたびに消す。描かれ方のテストが撮った画面を消すときも、これは残す）。テストファイルの `afterEach` がアプリを閉じる（`lib/setup.mjs` の `closeClient`）前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める（全体の `afterEach` はファイルの `afterEach` より後に回るので、閉じる所でも残す）。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/windows-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。記録に失敗しても、ログに出すだけでテストの結果は変えない。
-- **設定の置き場の名前の書き方**: 設定は置き場の TOML のファイル（`settings.toml`・`snippets.toml`・`replacements.toml`。docs/config.md）に、ログイン時の起動はアプリ設定フォルダーの `device.json` にあり、項目名は snake_case、既定と違う値だけが書かれる。ホットキーとキー操作は OS の名前（`macos`・`windows`・`linux`）の表に分かれる。テストは画面とのやり取りと同じ camelCase の名前（`textWindowKeys`・`hideTextWindowOnBlur` など）で読み書きし、`lib/settings-files.mjs` が名前を付け替える。Windows の `lib/config.mjs` は、書いていない項目を既定値で埋める（既定値は `src-tauri/src/config.rs`・`draft_keys.rs` の写しなので、既定値を変えたら揃える）。TOML の読み書きは、依存を増やさないよう `lib/settings-files.mjs` に、アプリが書く形に足りる分だけを持つ。テストは置き場を選ばずに回す（書き換えるときに `device.json` の置き場を既定に戻す）。
+- **設定の置き場の名前の書き方**: 設定は置き場の TOML のファイル（`settings.toml`・`snippets.toml`・`replacements.toml`。docs/config.md）に、ログイン時の起動はアプリ設定フォルダーの `device.json` にあり、項目名は snake_case、既定と違う値だけが書かれる。ホットキーとキー操作は OS の名前（`macos`・`windows`・`linux`）の表に分かれる。テストは画面とのやり取りと同じ camelCase の名前（`textWindowKeys`・`hideTextWindowOnBlur` など）で読み書きし、`lib/settings-files.mjs` が名前を付け替える。Windows の `lib/config.mjs` は、書いていない項目を既定値で埋める（既定値は `src-tauri/src/config.rs`・`draft_keys.rs` の写しなので、既定値を変えたら揃える）。TOML の読み書きは `smol-toml` で行う。テストは置き場を選ばずに回す（書き換えるときに `device.json` の置き場を既定に戻す）。
 - **設定・履歴は常用のものと分ける**: テストが起動するアプリは、プロファイル `e2e` で動く (`tauri-driver` を起動するときに環境変数 `MAWOK_PROFILE=e2e` を渡す。→ docs/platform.md「プロファイル」)。設定と履歴は `%APPDATA%\com.amiiby.mawok.e2e`、ログは `%LOCALAPPDATA%\com.amiiby.mawok.e2e` に置かれる。プロファイルを見ない前の版を起動したら、プロファイルのログが書かれないので、起動したところで止まる (`lib/setup.mjs`)。
 - **設定の置き場の後始末**: `%APPDATA%\com.amiiby.mawok.e2e` の設定のファイル・`device.json`・`history` フォルダーを書き換えるテストは、
   前後でバックアップ・復元する (`lib/config.mjs`)。落ちても壊れた設定が残らないよう、必ず
@@ -184,14 +179,16 @@ just msix-check msix        # msix/msix.test.mjs だけ
 macOS の WKWebView には WebDriver がないので、macOS だけの作り（フォーカスの戻し方・クリップボードへの書き込み・隠し方など、OS ごとに作りが分かれているところの macOS の側）と、OS の窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）は、`osascript` の JXA で動かして見る。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API（AXUIElement）、マウスは CGEvent、ウィンドウの重なりの層はウィンドウサーバーの一覧（CGWindowList）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。
 
 ```
-just macos-check          # macos/*.test.mjs を全部
-just macos-check draft    # macos/draft.test.mjs だけ
-just macos-check --restore  # 中断して残った控えから戻すだけ
+just macos-check             # ビルドして入れ、macos/*.test.mjs を全部
+just macos-check draft       # macos/draft.test.mjs だけ
+just macos-check --no-build  # ビルドを飛ばす
+just macos-check --restore   # 中断して残った控えから戻すだけ
 ```
 
-- **ビルドしない**。常用のアプリを `/Applications` からバンドル識別子で探す（環境変数 `MAWOK_REGULAR_APP` で変更できる）。テスト対象は `MAWOK_APP` の指定先、または常用のアプリ。変更を見るときは、先に `just bundle` して入れ直しておく。
-- **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。プロファイルを見ない前の版を指すと、起動したところで止まる。
-- **依存は要らない**（`pnpm install` しなくても回る）。
+- **今のビルドを `/Applications` に入れて回す**。`pnpm tauri build --bundles app` で今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えてから回す。常用の Mawok はこのビルドになる（動いていれば終了し、差し替えた後に起動し直す）。Dock とログイン項目からの起動は `/Applications` に入れた版を開くので、ほかの場所のビルドを指しては回さない（前に使えた環境変数 `MAWOK_APP`・`MAWOK_REGULAR_APP` を付けていると、始める前に止まる）。
+  - `--no-build` を付けると、ビルドだけを飛ばし、前に作ったビルドを（入っている版と違えば）入れる。そのビルドの後にアプリのソースが変わっていれば（`linux-check-vm` と同じ見方）、古い版で回さないよう止まる。
+  - 入っている版が管理者の権限で入れたもの（App Store・TestFlight から入れた版）だと差し替えられずに止まるので、Finder でゴミ箱に入れて（管理者のパスワードを聞かれる）から回し直す。同じ識別子のアプリがほかにもある（TestFlight の「Mawok 2.app」など）ときも、Dock やログイン項目からそちらが開くことがあるので止まる。
+- **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。プロファイルを見ない版が起動したら、そこで止まる。
 - **許可**: Terminal.app から回し、システム設定の「プライバシーとセキュリティ」でアクセシビリティ・画面収録とシステムオーディオ録音・フルディスクアクセスを許可する。「オートメーション」の System Events も許可する（初回は、始める前の確かめで尋ねられるので「許可」を選ぶ）。フルディスクアクセスにより、Mawok のコンテナを読み書きするときの「ほかのアプリのデータへのアクセス」の確認が出なくなる。Terminal.app は Apple の署名があるので更新後も許可が保たれるが、Alacritty などのアドホック署名の端末は更新で許可が外れる。Herdr・hc のタブはログインした画面のセッションの外なので使えない。
 - **エージェントから回す**: リポジトリに移動して実行し、ログと終了コードをファイルに書く `.command` を作って Terminal.app で開く。Terminal.app は、スクリプトが終わってもウィンドウを開いたままにするので、最後に自分のウィンドウを閉じる（シェルが終わってから閉じるので、プロセスを終了するかの確認は出ない）。
 
@@ -233,7 +230,7 @@ just linux-check --restore               # 中断して残った控えから戻�
   - `ubuntu-2604`: GNOME 50。GlobalShortcuts の portal があり、初めてのアプリ ID には確かめの画面（「Add Keyboard Shortcuts」）を出すので、起動のたびに出ていれば AT-SPI で「Add」を押す。
   - `ubuntu-2404`: GNOME 46。GlobalShortcuts の portal が無く、portal のテストは飛ばす。
   - `linux-check-vm` は、VM が止まっていれば画面なしで起動し、今のビルド（`src-tauri/target/release/mawok`）と `e2e/` を写して回し、落ちた時点の記録を `e2e/screenshots/linux-vm-failures/<VM>/` に持ち帰って止める（`--keep` で動かしたまま）。ビルドが無いときと、ビルドの後にアプリのソース（`e2e/`・テスト・文書を除く。checkout や pull で入ったものも含む）が変わっているときは、古い版で通らないよう、VM を起動せずに止まるので、`pnpm tauri build --no-bundle` でビルドし直してから回す。画面つきで見るときは `vm.sh <名前> start`。
-- **ビルドしない**。`linux-check` は入れてある `/usr/bin/mawok` を動かす（ほかのものは環境変数 `MAWOK_APP` で指す）。
+- **ビルドしない**。`linux-check` は入れてある `/usr/bin/mawok` を動かす。起動の入口（アプリの一覧・`mawok --toggle`・ログイン時の起動）はどれも `/usr/bin/mawok` を起動するので、ほかの場所のビルドを指しては回さない（前に使えた環境変数 `MAWOK_APP` を付けていると、始める前に止まる）。変更を見るときは、ビルドを `/usr/bin/mawok` に入れてから回す。
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。portal は名乗ったアプリ ID の .desktop が無いと登録を断るので、回している間だけ `~/.local/share/applications/com.amiiby.mawok.e2e.desktop` を置く。
 - **後始末**: 常用の Mawok を終了し、ログイン時の起動の .desktop（`~/.config/autostart/Mawok.desktop`。プロファイルでは分かれない）とクリップボードの文字、GNOME のカスタムショートカットの一覧を `e2e/.linux-backup/` に控えてから始める。終わったら戻し、Hyprland は設定を読み直して割り当てを戻し、動いていた Mawok を起動し直す。中断したときは `just linux-check --restore` で戻す。
 - **ホットキーの道**: Hyprland の portal は登録を受けても自分ではキーを付けないので、確かめる間だけ Hyprland の割り当てを替える（portal の道は `global` で登録へ、`mawok --toggle` の道は `exec` で）。GNOME は portal が付けたキーをそのまま押し、`mawok --toggle` はカスタムショートカット（Ctrl+Alt+M）に割り当てる。

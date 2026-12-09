@@ -20,8 +20,8 @@ import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-/** 回す Mawok。ビルドはせず、入れてある常用の版で回す (別のものは MAWOK_APP で指す) */
-export const APP_PATH = process.env.MAWOK_APP ?? '/usr/bin/mawok';
+/** 回す Mawok。ビルドはせず、入れてある常用の版で回す (ほかの場所のビルドを指せない理由は linux-run.mjs) */
+export const APP_PATH = '/usr/bin/mawok';
 const PROCESS_NAME = 'mawok';
 
 const CONFIG_HOME = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config');
