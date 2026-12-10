@@ -1,7 +1,7 @@
 // Tailwind の任意値クラスで、数値や色を直接書いたもの (`text-[13px]`・`rounded-[0.1em]`・`[margin:4px]`・
-// `bg-[#fff]`) を見る (→ AGENTS.md「画面」)。定義済みのクラスで表せない値 (`calc()`・`min()`・
-// `dvh`・グリッドの型・`inherit` などのキーワード・`var()`) と、`data-[size=default]:` のような
-// 任意値の variant は対象外。
+// `bg-[#fff]`)、修飾の任意値 (`bg-black/[0.5]`・`text-sm/[1.2]`) を見る (→ AGENTS.md「画面」)。
+// 定義済みのクラスで表せない値 (`calc()`・`min()`・`dvh`・グリッドの型・`inherit` などのキーワード・
+// `var()`。`/(--o)` のような変数も同じ) と、`data-[size=default]:` のような任意値の variant は対象外。
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,9 @@ const ignored = ['lib/components/ui/', 'lib/paraglide/', 'lib/bindings/'];
 // 直後が `:` (または `/名前:`) なら variant なので除く。直前が英数字や `-` なら、より長いクラスの途中。
 const pattern =
 	/(?<![\w-])!?(?:-?[a-z][\w-]*-\[([^\]\s]+)\]|\[-?[a-z-]+:([^\]\s]+)\])(?![\w:\]-])(?!\/[\w-]+:)/g;
+// 修飾の任意値 (`bg-black/[0.5]`・`bg-[#fff]/[50%]` の `/` から後ろ)。クラスの途中に付くので、上とは別に探す。
+// ルートのパス (`/help/[slug]`) も形が同じだが、中身が数値や色でないので下の isLiteral で外れる。
+const modifierPattern = /(?<=[\w\])])\/\[([^\]\s]+)\](?![\w:\]-])/g;
 
 // 数値 (単位つきを含む) か色の値だけのもの。定義済みのクラスの近い段階に丸められる。
 // 型の指定 (`length:`・`color:`) は外し、`_` で並べた値 (`4px_8px`) はどれも数値か色なら当てる。
@@ -35,7 +38,7 @@ for (const entry of readdirSync(root, { recursive: true })) {
 
 	const lines = readFileSync(path.join(root, entry), 'utf8').split('\n');
 	lines.forEach((line, index) => {
-		for (const match of line.matchAll(pattern)) {
+		for (const match of [...line.matchAll(pattern), ...line.matchAll(modifierPattern)]) {
 			const value = match[1] ?? match[2];
 			if (isLiteral(value)) violations.push(`src/${relative}:${index + 1}: ${match[0]}`);
 		}
