@@ -27,7 +27,7 @@ fmt:
 # CI (.github/workflows/ci.yml) が PR ごとに macOS・Windows・Linux で流す
 [doc('CI と同じ検査をまとめて流す (整形・lint・型検査・生成物・テスト)')]
 [group('検査')]
-ci: fmt-check lint check licenses-check pinned-deps-check tauri-versions-check test bindings-check
+ci: fmt-check lint check pinned-deps-check tauri-versions-check test bindings-check
 
 [doc('Rust の整形の崩れを見る (書き換えない)')]
 [group('検査')]
@@ -73,13 +73,6 @@ pinned-deps-check:
 [group('検査')]
 tauri-versions-check:
     node scripts/check-tauri-versions.mjs
-
-# 依存を変えたら `just licenses` の結果をコミットする。入力 (依存・数え方の設定・作る手順) と結果が
-# 前に作ったときのままなら、作り直さずに通す (scripts/rust-licenses-stamp.mjs)
-[doc('Rust の依存のライセンス表示が最新か見る')]
-[group('検査')]
-licenses-check:
-    node scripts/check-rust-licenses.mjs
 
 # tauri-driver + WebdriverIO。既定では、インストーラー抜き・LTO なしでビルドし直してから回す
 # (e2e/run.mjs が、画面を点けたままビルドとテストを続けて行う)。
@@ -180,7 +173,8 @@ icons:
     pnpm tauri icon src-tauri/assets/tray-template.svg --png 36 -o src-tauri/icons/tray-template
     node -e "for (const dir of ['android', 'ios']) require('fs').rmSync('src-tauri/icons/' + dir, { recursive: true, force: true })"
 
-# 要: cargo-about。→ docs/third-party-licenses.md「第三者のソフトウェア」
+# 要: cargo-about。画面のビルド (pnpm build) が始めに流すので、ふだんは手で流さなくてよい。
+# 入力と結果が前に作ったときのままなら作り直さない。→ docs/third-party-licenses.md「第三者のソフトウェア」
 [doc('配布物に入る Rust の依存のライセンス表示を作る')]
 [group('生成')]
 licenses:

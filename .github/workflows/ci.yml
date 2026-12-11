@@ -62,12 +62,6 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # licenses-check が使う。版は DEVELOPMENT.md のセットアップと揃える。
-      - uses: taiki-e/install-action@v2
-        if: steps.scope.outputs.run == 'true'
-        with:
-          tool: cargo-about@0.9.2
-
       - uses: extractions/setup-just@v4
         if: steps.scope.outputs.run == 'true'
 
