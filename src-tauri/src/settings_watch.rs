@@ -241,6 +241,44 @@ mod tests {
         assert!(watch.targets_changed(&dir));
     }
 
+    /// OS の知らせ（notify）が、見に行く間隔より先に届くか。見に行く分だけでも気づけるので、知らせが来なくなっても
+    /// ほかのテストは落ちない。OS ごとの知らせの作りは notify の版で変わるので、CI がどの OS でもここで確かめる
+    #[test]
+    fn os_notifications_arrive_before_polling() {
+        let dir = crate::test_support::TempDir::new("settings-watch-os");
+        let history = dir.join("history");
+        let (sender, receiver) = mpsc::channel();
+        // 見に行く分は、始めてから POLL たって初めて見に行く。それより前に届いたものは OS の知らせ
+        let deadline = std::time::Instant::now() + POLL;
+        let _watch = start(dir.path(), &history, move |changed| {
+            let _ = sender.send(changed);
+        })
+        .unwrap();
+        // macOS の FSEvents は、見張りを付ける前の変化を知らせないので、付くのを待つ
+        thread::sleep(Duration::from_millis(300));
+        let collect = |until: fn(Changed) -> bool| {
+            let mut seen = Changed::default();
+            while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+                let Ok(changed) = receiver.recv_timeout(left) else {
+                    break;
+                };
+                seen.settings |= changed.settings;
+                seen.history |= changed.history;
+                if until(seen) {
+                    break;
+                }
+            }
+            seen
+        };
+        // その場で書き換える
+        std::fs::write(dir.join(settings_files::SETTINGS), "a = 1").unwrap();
+        assert!(collect(|seen| seen.settings).settings);
+        // 一時ファイルに書いて差し替える（同期のアプリや、差し替えて保存するエディター）
+        std::fs::write(history.join("a1b2.json.tmp"), "{}").unwrap();
+        std::fs::rename(history.join("a1b2.json.tmp"), history.join("a1b2.json")).unwrap();
+        assert!(collect(|seen| seen.history).history);
+    }
+
     #[test]
     fn polling_notices_changes_without_os_notifications() {
         let dir = crate::test_support::TempDir::new("settings-watch-poll");
