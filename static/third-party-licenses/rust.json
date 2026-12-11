@@ -486,7 +486,7 @@
 		{
 			"name": "ashpd",
 			"versions": [
-				"0.14.0"
+				"0.14.3"
 			],
 			"license": "MIT",
 			"repository": "https://github.com/bilelmoussaoui/ashpd",
@@ -1924,7 +1924,7 @@
 		{
 			"name": "notify",
 			"versions": [
-				"8.2.2"
+				"9.0.0"
 			],
 			"license": "CC0-1.0",
 			"repository": "https://github.com/notify-rs/notify",
@@ -1935,7 +1935,7 @@
 		{
 			"name": "notify-types",
 			"versions": [
-				"2.3.0"
+				"2.3.1"
 			],
 			"license": "MIT OR Apache-2.0",
 			"repository": "https://github.com/notify-rs/notify",
@@ -2961,7 +2961,7 @@
 		{
 			"name": "toml_edit",
 			"versions": [
-				"0.25.19+spec-1.1.0"
+				"0.25.21+spec-1.1.0"
 			],
 			"license": "MIT OR Apache-2.0",
 			"repository": "https://github.com/toml-rs/toml",
@@ -2972,7 +2972,7 @@
 		{
 			"name": "toml_parser",
 			"versions": [
-				"1.1.5+spec-1.1.0"
+				"1.1.7+spec-1.1.0"
 			],
 			"license": "MIT OR Apache-2.0",
 			"repository": "https://github.com/toml-rs/toml",
@@ -3521,6 +3521,17 @@
 			"repository": "https://github.com/notgull/xkeysym",
 			"texts": [
 				79
+			]
+		},
+		{
+			"name": "xxhash-rust",
+			"versions": [
+				"0.8.21"
+			],
+			"license": "BSL-1.0",
+			"repository": "https://github.com/DoumanAsh/xxhash-rust",
+			"texts": [
+				26
 			]
 		},
 		{
