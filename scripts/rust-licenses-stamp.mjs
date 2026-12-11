@@ -27,7 +27,7 @@ const INPUTS = [
 export function computeStamp() {
 	const hash = createHash('sha256');
 	// cargo-about の版が変わると、同じ依存でも条文の読み取りが変わりうる
-	hash.update(execFileSync('cargo', ['about', '--version'], { encoding: 'utf8' }).trim());
+	hash.update(cargoAboutVersion());
 	hash.update('\0');
 	try {
 		// 差し替えの本文は .txt だけ。.DS_Store のような手元にだけあるファイルで、印が機ごとに変わらないようにする
@@ -45,6 +45,18 @@ export function computeStamp() {
 		throw err;
 	}
 	return hash.digest('hex');
+}
+
+/** 入っている cargo-about の版。入っていなければ、入れ方を添えて止める */
+function cargoAboutVersion() {
+	try {
+		return execFileSync('cargo', ['about', '--version'], { encoding: 'utf8' }).trim();
+	} catch (err) {
+		throw new Error(
+			'cargo-about が要る (画面のビルドが Rust の依存のライセンス表示を作るのに使う。入れ方は DEVELOPMENT.md「セットアップ」)',
+			{ cause: err }
+		);
+	}
 }
 
 /** 前に作ったときの印。無ければ `null` */
