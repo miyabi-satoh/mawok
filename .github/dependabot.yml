@@ -5,6 +5,8 @@ version: 2
 # まとめるのは minor / patch のみ。major は破壊的変更を含みうるので、個別の PR のままにする。
 # security update は groups の対象外 (applies-to の既定値が version-updates のため) で、
 # advisory を起点に依存ごとに PR が作られる。
+# 届いた PR は全部を1本のブランチにまとめて取り込む。Tauri の minor が上がると、npm と cargo の PR が片側ずつ上げて
+# どちらも scripts/check-tauri-versions.mjs で落ちるが、まとめれば両側が揃う。
 updates:
   - package-ecosystem: 'cargo'
     directory: '/src-tauri'
