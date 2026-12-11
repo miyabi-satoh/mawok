@@ -37,12 +37,6 @@ updates:
     ignore:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
-      # Rust の tauri と minor を揃えないと tauri build が止まる。Dependabot は npm と cargo を別の PR にし、
-      # just ci も版のずれを見ないので、minor は Rust の tauri と一緒に手で上げる
-      - dependency-name: '@tauri-apps/api'
-        update-types: ['version-update:semver-minor', 'version-update:semver-major']
-      - dependency-name: '@tauri-apps/cli'
-        update-types: ['version-update:semver-minor', 'version-update:semver-major']
     groups:
       npm-minor-patch:
         patterns: ['*']
