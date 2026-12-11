@@ -27,7 +27,7 @@ arboard = { version = "3.6.1", default-features = false }
 tauri-plugin-window-state = "2.5.0"
 sys-locale = "0.3.2"
 log = "0.4.34"
-tauri-plugin-log = "2.10.1"
+tauri-plugin-log = "2.10.2"
 getrandom = "0.4.3"
 # 設定のバックアップ・履歴・デバイスの設定の JSON
 serde_json = "1.0.151"

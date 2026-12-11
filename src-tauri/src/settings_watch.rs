@@ -59,7 +59,8 @@ pub fn start(
 ) -> notify::Result<Watch> {
     std::fs::create_dir_all(history_dir)?;
     let (sender, receiver) = mpsc::channel::<Changed>();
-    // 知らせのパスは、OS によって実体のパスで届く（macOS の /var は /private/var）ので、比べる側も実体のパスにする
+    // 見張るのも比べるのも実体のパスにする。知らせは見張ったパスに名前を付けたパスで届くので、揃えておけば比べられる。
+    // symlink の先のファイルを選ぶのにも、実体のパスが要る
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let history = real(history_dir);
     let history_watched = history.clone();
@@ -89,7 +90,7 @@ pub fn start(
                 }
             })?;
         // まだ無いファイルは見張れないので、フォルダーを見張って名前で選ぶ
-        // 比べるのと同じ実体のパスで見張る。Windows と Linux は、見張ったパスに名前を付けたパスで知らせるため
+        // 比べるのと同じ実体のパスで見張る。知らせは見張ったパスに名前を付けたパスで届くため
         for settings_dir in &watched {
             watcher.watch(settings_dir, RecursiveMode::NonRecursive)?;
         }
@@ -254,29 +255,43 @@ mod tests {
             let _ = sender.send(changed);
         })
         .unwrap();
-        // macOS の FSEvents は、見張りを付ける前の変化を知らせないので、付くのを待つ
-        thread::sleep(Duration::from_millis(300));
-        let collect = |until: fn(Changed) -> bool| {
+        // 変えてから、知らせが落ち着いて届くまで待ち、届かなければまた変える。OS の見張りが付くまでの間
+        // （macOS の FSEvents は、付く前の変化を知らせない）に変えた分を、取りこぼしても落ちないように
+        let noticed = |change: &dyn Fn(usize), wanted: fn(Changed) -> bool| {
             let mut seen = Changed::default();
-            while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
-                let Ok(changed) = receiver.recv_timeout(left) else {
-                    break;
+            for round in 0.. {
+                change(round);
+                let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+                    return false;
                 };
-                seen.settings |= changed.settings;
-                seen.history |= changed.history;
-                if until(seen) {
-                    break;
+                if let Ok(changed) = receiver.recv_timeout(left.min(SETTLE * 2)) {
+                    seen.settings |= changed.settings;
+                    seen.history |= changed.history;
+                    if wanted(seen) {
+                        return true;
+                    }
                 }
             }
-            seen
+            unreachable!()
         };
         // その場で書き換える
-        std::fs::write(dir.join(settings_files::SETTINGS), "a = 1").unwrap();
-        assert!(collect(|seen| seen.settings).settings);
+        assert!(noticed(
+            &|round| std::fs::write(dir.join(settings_files::SETTINGS), format!("a = {round}"))
+                .unwrap(),
+            |seen| seen.settings
+        ));
         // 一時ファイルに書いて差し替える（同期のアプリや、差し替えて保存するエディター）
-        std::fs::write(history.join("a1b2.json.tmp"), "{}").unwrap();
-        std::fs::rename(history.join("a1b2.json.tmp"), history.join("a1b2.json")).unwrap();
-        assert!(collect(|seen| seen.history).history);
+        assert!(noticed(
+            &|round| {
+                std::fs::write(
+                    history.join("a1b2.json.tmp"),
+                    format!("{{\"round\":{round}}}"),
+                )
+                .unwrap();
+                std::fs::rename(history.join("a1b2.json.tmp"), history.join("a1b2.json")).unwrap();
+            },
+            |seen| seen.history
+        ));
     }
 
     #[test]
