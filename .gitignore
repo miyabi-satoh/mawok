@@ -24,5 +24,5 @@ __screenshots__/
 # 手元だけの設定 (Claude Code の settings.local.json など)
 *.local.*
 
-# Rust の依存のライセンス表示。画面のビルドの前に just licenses が作る (docs/third-party-licenses.md)
+# Rust の依存のライセンス表示。画面のビルド (pnpm build) の始めに scripts/generate-rust-licenses.mjs が作る (docs/third-party-licenses.md)
 /static/third-party-licenses/rust.json

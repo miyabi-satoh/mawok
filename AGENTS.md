@@ -78,7 +78,7 @@
 
 - `src/lib/components/ui/` は shadcn-svelte の registry から取得したもので、整形と lint の対象から外している。shadcn-svelte の部品（`src/lib/components/ui/`）を直すときは、取得し直し（`shadcn-svelte add`）で上書きされて消えることを考えに入れ、直した所に理由をコメントで残す。
 - `src-tauri/icons/` は `just icons` が `src-tauri/assets/` の SVG から作る。
-- 依存のライセンス表示は、どちらもビルドのたびに作り、リポジトリには入れない。Rust の分（`static/third-party-licenses/rust.json`）は画面のビルドの前に `just licenses` が、npm の分はビルドの中で `scripts/third-party-licenses.ts` が作る（→ docs/third-party-licenses.md）。
+- 依存のライセンス表示は、どちらもビルドのたびに作り、リポジトリには入れない。Rust の分（`static/third-party-licenses/rust.json`）は画面のビルド（`pnpm build`）の始めに `scripts/generate-rust-licenses.mjs`（手で流すときは `just licenses`）が、npm の分はビルドの中で `scripts/third-party-licenses.ts` が作る（→ docs/third-party-licenses.md）。
 
 ## レビューの観点
 
