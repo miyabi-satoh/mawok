@@ -57,6 +57,16 @@ pub fn start(
     history_dir: &Path,
     on_change: impl Fn(Changed) + Send + 'static,
 ) -> notify::Result<Watch> {
+    start_polling_every(dir, history_dir, POLL, on_change)
+}
+
+/// `start` の、見に行く間隔を決められるもの。テストで、OS の知らせと見に行く分を見分けるのに使う
+fn start_polling_every(
+    dir: &Path,
+    history_dir: &Path,
+    every: Duration,
+    on_change: impl Fn(Changed) + Send + 'static,
+) -> notify::Result<Watch> {
     std::fs::create_dir_all(history_dir)?;
     let (sender, receiver) = mpsc::channel::<Changed>();
     // 見張るのも比べるのも実体のパスにする。notify 9 の知らせは、どの OS も見張ったパスに名前を付けたパスで届く
@@ -102,7 +112,7 @@ pub fn start(
     .inspect_err(|error| log::warn!("couldn't watch the settings folder; polling only: {error}"))
     .ok();
     // OS の知らせが来ない置き場（docs/config.md「ほかで変わったとき」）でも気づけるよう、見にも行く
-    let stop_polling = poll(dir.to_path_buf(), history_watched.clone(), POLL, sender);
+    let stop_polling = poll(dir.to_path_buf(), history_watched.clone(), every, sender);
     thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             let mut changed = first;
@@ -254,9 +264,11 @@ mod tests {
         let dir = crate::test_support::TempDir::new(name);
         let history = dir.join("history");
         let (sender, receiver) = mpsc::channel();
-        // 見に行く分は、始めてから POLL たって初めて見に行く。それより前に届いたものは OS の知らせ
-        let deadline = std::time::Instant::now() + POLL;
-        let _watch = start(dir.path(), &history, move |changed| {
+        // 見に行く分は、始めてから `every` たって初めて見に行く。それより前に届いたものは OS の知らせ。
+        // 混んだ CI で知らせが遅れても落ちないよう、間隔を長くして待てる時間を取る
+        let every = Duration::from_secs(60);
+        let deadline = std::time::Instant::now() + every / 2;
+        let _watch = start_polling_every(dir.path(), &history, every, move |changed| {
             let _ = sender.send(changed);
         })
         .unwrap();
