@@ -57,9 +57,21 @@ pub fn start(
     history_dir: &Path,
     on_change: impl Fn(Changed) + Send + 'static,
 ) -> notify::Result<Watch> {
+    start_polling_every(dir, history_dir, POLL, on_change)
+}
+
+/// `start` の、見に行く間隔を決められるもの。テストで、OS の知らせと見に行く分を見分けるのに使う
+fn start_polling_every(
+    dir: &Path,
+    history_dir: &Path,
+    every: Duration,
+    on_change: impl Fn(Changed) + Send + 'static,
+) -> notify::Result<Watch> {
     std::fs::create_dir_all(history_dir)?;
     let (sender, receiver) = mpsc::channel::<Changed>();
-    // 知らせのパスは、OS によって実体のパスで届く（macOS の /var は /private/var）ので、比べる側も実体のパスにする
+    // 見張るのも比べるのも実体のパスにする。notify 9 の知らせは、どの OS も見張ったパスに名前を付けたパスで届く
+    // （notify の CHANGELOG「Event paths preserve the registered path」）ので、揃えておけば比べられる。
+    // symlink の先のファイルを選ぶのにも、実体のパスが要る
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let history = real(history_dir);
     let history_watched = history.clone();
@@ -89,7 +101,7 @@ pub fn start(
                 }
             })?;
         // まだ無いファイルは見張れないので、フォルダーを見張って名前で選ぶ
-        // 比べるのと同じ実体のパスで見張る。Windows と Linux は、見張ったパスに名前を付けたパスで知らせるため
+        // 比べるのと同じ実体のパスで見張る。知らせは見張ったパスに名前を付けたパスで届くため
         for settings_dir in &watched {
             watcher.watch(settings_dir, RecursiveMode::NonRecursive)?;
         }
@@ -100,7 +112,7 @@ pub fn start(
     .inspect_err(|error| log::warn!("couldn't watch the settings folder; polling only: {error}"))
     .ok();
     // OS の知らせが来ない置き場（docs/config.md「ほかで変わったとき」）でも気づけるよう、見にも行く
-    let stop_polling = poll(dir.to_path_buf(), history_watched.clone(), POLL, sender);
+    let stop_polling = poll(dir.to_path_buf(), history_watched.clone(), every, sender);
     thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             let mut changed = first;
@@ -239,6 +251,75 @@ mod tests {
         std::fs::remove_file(&link).unwrap();
         symlink(dotfiles.join("b.toml"), &link).unwrap();
         assert!(watch.targets_changed(&dir));
+    }
+
+    /// OS の知らせ（notify）が、見に行く間隔より先に届くか。見に行く分だけでも気づけるので、知らせが来なくなっても
+    /// ほかのテストは落ちない。OS ごとの知らせの作りは notify の版で変わるので、CI がどの OS でもここで確かめる。
+    /// `change` で設定の置き場と履歴のフォルダーを変え、`wanted` の知らせが届いたかを返す
+    fn noticed_before_polling(
+        name: &str,
+        change: impl Fn(&Path, &Path, usize),
+        wanted: fn(Changed) -> bool,
+    ) -> bool {
+        let dir = crate::test_support::TempDir::new(name);
+        let history = dir.join("history");
+        let (sender, receiver) = mpsc::channel();
+        // 見に行く分は、始めてから `every` たって初めて見に行く。それより前に届いたものは OS の知らせ。
+        // 混んだ CI で知らせが遅れても落ちないよう、間隔を長くして待てる時間を取る
+        let every = Duration::from_secs(60);
+        let deadline = std::time::Instant::now() + every / 2;
+        let _watch = start_polling_every(dir.path(), &history, every, move |changed| {
+            let _ = sender.send(changed);
+        })
+        .unwrap();
+        // FIX: macOS の FSEvents は、見張りが付く前の変化を知らせない。付くまでに変えた分を取りこぼしても落ちないよう、
+        // 変えてから知らせが落ち着いて届くまで待ち、届かなければまた変える
+        let mut seen = Changed::default();
+        for round in 0.. {
+            change(dir.path(), &history, round);
+            let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+                return false;
+            };
+            if let Ok(changed) = receiver.recv_timeout(left.min(SETTLE * 2)) {
+                seen.settings |= changed.settings;
+                seen.history |= changed.history;
+                if wanted(seen) {
+                    return true;
+                }
+            }
+        }
+        unreachable!()
+    }
+
+    /// 設定のファイルをその場で書き換える
+    #[test]
+    fn os_notifications_report_settings_written_in_place() {
+        assert!(noticed_before_polling(
+            "settings-watch-os-settings",
+            |dir, _, round| std::fs::write(
+                dir.join(settings_files::SETTINGS),
+                format!("a = {round}")
+            )
+            .unwrap(),
+            |seen| seen.settings
+        ));
+    }
+
+    /// 履歴のファイルを、一時ファイルに書いて差し替える（同期のアプリや、差し替えて保存するエディター）
+    #[test]
+    fn os_notifications_report_history_replaced() {
+        assert!(noticed_before_polling(
+            "settings-watch-os-history",
+            |_, history, round| {
+                std::fs::write(
+                    history.join("a1b2.json.tmp"),
+                    format!("{{\"round\":{round}}}"),
+                )
+                .unwrap();
+                std::fs::rename(history.join("a1b2.json.tmp"), history.join("a1b2.json")).unwrap();
+            },
+            |seen| seen.history
+        ));
     }
 
     #[test]

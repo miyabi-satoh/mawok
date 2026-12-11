@@ -27,7 +27,7 @@ arboard = { version = "3.6.1", default-features = false }
 tauri-plugin-window-state = "2.5.0"
 sys-locale = "0.3.2"
 log = "0.4.34"
-tauri-plugin-log = "2.10.1"
+tauri-plugin-log = "2.10.2"
 getrandom = "0.4.3"
 # 設定のバックアップ・履歴・デバイスの設定の JSON
 serde_json = "1.0.151"
@@ -38,7 +38,7 @@ tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # 設定のファイルを、手で書いたコメントと並びを残して書き換える（settings_files.rs）
 toml_edit = "0.25.15"
 # 設定の置き場のファイルが、ほかのデバイスやエディターで変わったのを知る（settings_watch.rs）
-notify = "8.2.1"
+notify = "9.0.0"
 # 設定の置き場を選ぶ・symlink の先を読む許可を求めるフォルダーの窓と、テキストウィンドウのファイルを開く・保存の窓（lib.rs の pick_settings_dir・ask_access・open_draft_file・save_draft_file）
 tauri-plugin-dialog = "2.8.4"
 

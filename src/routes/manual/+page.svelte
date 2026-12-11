@@ -90,8 +90,10 @@
 				href="#{section.id}"
 				aria-current={current === section.id ? 'location' : undefined}
 				class="rounded-md px-2 py-1.5 text-sm leading-snug hover:bg-sidebar-accent/60 aria-[current]:bg-sidebar-accent aria-[current]:font-medium aria-[current]:text-sidebar-accent-foreground"
-				onclick={(event) => jump(event, section.id)}>{section.title}</a
+				onclick={(event) => jump(event, section.id)}
 			>
+				{section.title}
+			</a>
 		{/each}
 	</nav>
 	<!-- 本文だけをスクロールし、目次は残す -->

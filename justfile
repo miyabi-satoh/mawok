@@ -27,7 +27,7 @@ fmt:
 # CI (.github/workflows/ci.yml) が PR ごとに macOS・Windows・Linux で流す
 [doc('CI と同じ検査をまとめて流す (整形・lint・型検査・生成物・テスト)')]
 [group('検査')]
-ci: fmt-check lint check licenses-check pinned-deps-check test bindings-check
+ci: fmt-check lint check licenses-check pinned-deps-check tauri-versions-check test bindings-check
 
 [doc('Rust の整形の崩れを見る (書き換えない)')]
 [group('検査')]
@@ -68,6 +68,11 @@ bindings-check:
 [group('検査')]
 pinned-deps-check:
     node scripts/check-pinned-deps.mjs
+
+[doc('Tauri の Rust の crate と npm のパッケージの major・minor が揃っているか見る')]
+[group('検査')]
+tauri-versions-check:
+    node scripts/check-tauri-versions.mjs
 
 # 依存を変えたら `just licenses` の結果をコミットする。入力 (依存・数え方の設定・作る手順) と結果が
 # 前に作ったときのままなら、作り直さずに通す (scripts/rust-licenses-stamp.mjs)

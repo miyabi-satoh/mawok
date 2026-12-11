@@ -88,17 +88,19 @@
 									/>
 									<!-- 下線の後ろでも折れるようにする。ハイフンと違い、下線では折れないので、
 									     windows_x86_64_msvc のような名前がライセンスの欄を枠の外へ押し出す -->
-									<span class="font-medium"
-										>{#each pkg.name.split(/(?<=_)/) as part, i (i)}{#if i > 0}<wbr
-												/>{/if}{part}{/each}</span
-									>
+									<span class="font-medium">
+										{#each pkg.name.split(/(?<=_)/) as part, i (i)}{#if i > 0}<wbr
+												/>{/if}{part}{/each}
+									</span>
 									<span class="text-muted-foreground">{pkg.versions.join(', ')}</span>
 									<!-- 幅に上限を付け、長い式（rustix の「Apache-2.0 WITH LLVM-exception OR …」）は語の間で折る。
 									     上限が無いと最小幅で枠の外へはみ出す。Apache-2.0 のような識別子はハイフンで折らない -->
 									<span class="ml-auto max-w-3/5 shrink-0 pl-4 text-right text-muted-foreground">
 										{#each pkg.license.split(' ') as part, i (i)}{i > 0 ? ' ' : ''}<span
-												class="whitespace-nowrap">{part}</span
-											>{/each}
+												class="whitespace-nowrap"
+											>
+												{part}
+											</span>{/each}
 									</span>
 								</summary>
 								{#if opened.has(key)}

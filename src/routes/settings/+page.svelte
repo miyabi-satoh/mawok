@@ -637,9 +637,9 @@
 					}
 				>
 					{#each options as option (option.value)}
-						<ToggleGroup.Item value={option.value} lang={option.lang}
-							>{option.name()}</ToggleGroup.Item
-						>
+						<ToggleGroup.Item value={option.value} lang={option.lang}>
+							{option.name()}
+						</ToggleGroup.Item>
 					{/each}
 				</ToggleGroup.Root>
 			</Field.Field>
@@ -681,9 +681,9 @@
 							}[view.platform]()}
 						</strong>
 						<span>{m.settings_app_catchphrase()}</span>
-						<span class="text-muted-foreground"
-							>{m.settings_version({ version: view.version })}</span
-						>
+						<span class="text-muted-foreground">
+							{m.settings_version({ version: view.version })}
+						</span>
 						<!-- この画面の primary は文字と同じ色なので、下線を常に引いてリンクと分かるようにする -->
 						<div class="flex gap-3">
 							<Button
@@ -774,9 +774,9 @@
 							<SettingsRow modified={modifiedName(view, 'text_history_size')}>
 								<Field.Field orientation="horizontal" class="min-h-8">
 									<div class="flex-auto">
-										<Field.Label class="inline" for="draft-history-size"
-											>{m.settings_draft_history_size()}</Field.Label
-										>
+										<Field.Label class="inline" for="draft-history-size">
+											{m.settings_draft_history_size()}
+										</Field.Label>
 									</div>
 									<Input
 										id="draft-history-size"
@@ -788,9 +788,9 @@
 										onchange={commitHistorySize}
 									/>
 								</Field.Field>
-								<Button variant="destructive" size="sm" class="mt-2 w-fit" onclick={clearHistory}
-									><TrashIcon data-icon="inline-start" />{m.settings_draft_history_clear()}</Button
-								>
+								<Button variant="destructive" size="sm" class="mt-2 w-fit" onclick={clearHistory}>
+									<TrashIcon data-icon="inline-start" />{m.settings_draft_history_clear()}
+								</Button>
 							</SettingsRow>
 						</SettingsSection>
 						<SettingsSection title={m.settings_section_appearance()}>
@@ -826,9 +826,9 @@
 									<Field.Field orientation="horizontal" class="flex-wrap">
 										<Field.Title class="shrink-0">{m.settings_hotkey()}</Field.Title>
 										{#if view.desktopHotkeyKeys}
-											<span class="ml-auto"
-												><KeyCaps key={view.desktopHotkeyKeys} platform={view.platform} /></span
-											>
+											<span class="ml-auto">
+												<KeyCaps key={view.desktopHotkeyKeys} platform={view.platform} />
+											</span>
 										{:else}
 											<span class="ml-auto text-sm">{view.desktopHotkey}</span>
 										{/if}
@@ -853,9 +853,9 @@
 										<Field.Description class="leading-snug">
 											{m.settings_hotkey_by_desktop()}
 										</Field.Description>
-										<code class="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-sm select-all"
-											>mawok --toggle</code
-										>
+										<code class="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-sm select-all">
+											mawok --toggle
+										</code>
 									</Field.Field>
 								{/if}
 							</SettingsRow>
@@ -974,8 +974,9 @@
 									<span
 										id="draft-font-size-label"
 										class="text-xs whitespace-nowrap text-muted-foreground"
-										>{m.settings_draft_font_size()}</span
 									>
+										{m.settings_draft_font_size()}
+									</span>
 									<Input
 										id="draft-font-size"
 										type="number"
@@ -1040,9 +1041,9 @@
 							<!-- ほかの行のボタンと同じ高さにして、説明文までの間隔を揃える -->
 							<Field.Field orientation="horizontal" class="min-h-8">
 								<div class="flex-auto">
-									<Field.Label class="inline" for="draft-guidance"
-										>{m.settings_draft_guidance()}</Field.Label
-									>
+									<Field.Label class="inline" for="draft-guidance">
+										{m.settings_draft_guidance()}
+									</Field.Label>
 								</div>
 								<!-- 既定のままなら戻すものがないので押せなくする -->
 								<Button variant="outline" disabled={guidance === null} onclick={resetGuidance}>
@@ -1086,9 +1087,9 @@
 							<!-- 句読点は幅でなく形を選ぶ。「、。」と「，．」はどちらも全角で、「、。」にはふつうに使う半角が無いため -->
 							<Field.Field orientation="horizontal" class="flex-wrap justify-between">
 								<div class="flex items-center gap-1">
-									<span id="char-width-punctuation" class="text-sm"
-										>{m.settings_char_width_punctuation()}</span
-									>
+									<span id="char-width-punctuation" class="text-sm">
+										{m.settings_char_width_punctuation()}
+									</span>
 								</div>
 								<ToggleGroup.Root
 									type="single"
