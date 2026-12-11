@@ -1,21 +1,49 @@
 // Rust の tauri・tauri-plugin-* と、npm の @tauri-apps/api・@tauri-apps/plugin-* の major・minor が揃っているかを見る (`just ci` から呼ぶ)。
 // 揃っていないと `tauri build`・`tauri dev` が止まる (Tauri CLI の check_mismatched_packages。照らす組み合わせもそれに合わせ、
 // @tauri-apps/cli は照らさない)。Dependabot は npm と cargo を別の PR にし、just ci はビルドまでしないので、片側だけ上がってもここでしか気づけない。
-// 両側ともコミットするロックファイルから読む。node_modules を読むと、pnpm install し忘れた手元で、コミットと違う状態を見るため。
+// ADR: 両側ともコミットするロックファイルから読む。node_modules を読むと、pnpm install し忘れた手元で、コミットと違う状態を見るため。
+// ADR: npm のプラグインに対応する crate が無いときも止める (Tauri CLI は照らさずに通す)。JS の側から呼んでも Rust の側に無く、動かないため。
 
 import { readFileSync } from 'node:fs';
 
-/** Cargo.lock にある crate の名前と版。同じ名前が2版あれば両方。 */
-const crates = [];
-for (const block of readFileSync('src-tauri/Cargo.lock', 'utf8').split('[[package]]')) {
-	const name = block.match(/^name = "([^"]+)"/m)?.[1];
-	const version = block.match(/^version = "([^"]+)"/m)?.[1];
-	if (name && version) crates.push({ name, version });
+/** Cargo.lock の [[package]] ごとの名前・版・依存。 */
+const packages = readFileSync('src-tauri/Cargo.lock', 'utf8')
+	.split('[[package]]')
+	.map((block) => ({
+		name: block.match(/^name = "([^"]+)"/m)?.[1],
+		version: block.match(/^version = "([^"]+)"/m)?.[1],
+		dependencies: [
+			...(block.match(/^dependencies = \[\n([\s\S]*?)^\]/m)?.[1] ?? '').matchAll(/"([^"]+)"/g)
+		].map((match) => match[1])
+	}))
+	.filter((pkg) => pkg.name && pkg.version);
+
+/** mawok が直接使う crate の版。同じ名前が2版あると、依存の欄に「名前 版」の形で書かれる。 */
+const root = packages.find((pkg) => pkg.name === 'mawok');
+if (!root) {
+	console.error('src-tauri/Cargo.lock に mawok が見つからない (読み方を見直す)');
+	process.exit(1);
 }
+const crates = new Map(
+	root.dependencies.map((entry) => {
+		const [name, version] = entry.split(' ');
+		return [name, version ?? packages.find((pkg) => pkg.name === name)?.version];
+	})
+);
 
 /** pnpm-lock.yaml の importers (直接の依存) にある @tauri-apps/* の名前と版。`specifier:` の行は importers にしか無い */
+const lock = readFileSync('pnpm-lock.yaml', 'utf8');
+const lockfileVersions = [...lock.matchAll(/^lockfileVersion: '([^']+)'/gm)].map(
+	(match) => match[1]
+);
+if (lockfileVersions.length === 0 || lockfileVersions.some((version) => version !== '9.0')) {
+	console.error(
+		`pnpm-lock.yaml の lockfileVersion が 9.0 でない (${lockfileVersions.join(', ')})。形が変わっていないか見て、読み方を直す`
+	);
+	process.exit(1);
+}
 const npm = new Map();
-for (const [, name, version] of readFileSync('pnpm-lock.yaml', 'utf8').matchAll(
+for (const [, name, version] of lock.matchAll(
 	/^ {6}'(@tauri-apps\/[^']+)':\n {8}specifier: .*\n {8}version: ([^\s(]+)/gm
 )) {
 	npm.set(name, version);
@@ -39,11 +67,11 @@ const errors = [];
 for (const [name, version] of npm) {
 	const crate = crateName(name);
 	if (!crate) continue;
-	const versions = crates.filter((pkg) => pkg.name === crate).map((pkg) => pkg.version);
-	if (versions.length === 0) {
-		errors.push(`${name} ${version} に対応する ${crate} が Cargo.lock に無い`);
-	} else if (versions.some((crateVersion) => minor(crateVersion) !== minor(version))) {
-		errors.push(`${crate} ${versions.join(', ')} と ${name} ${version}`);
+	const crateVersion = crates.get(crate);
+	if (!crateVersion) {
+		errors.push(`${name} ${version} に対応する ${crate} を src-tauri/Cargo.toml で使っていない`);
+	} else if (minor(crateVersion) !== minor(version)) {
+		errors.push(`${crate} ${crateVersion} と ${name} ${version}`);
 	}
 }
 
