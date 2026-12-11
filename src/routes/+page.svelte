@@ -876,12 +876,14 @@
 			aria-hidden="true"
 		>
 			<div style="transform: translate({-scrollLeft}px, {-scrollTop}px);">
-				{#if text === '' && guidance}<span class="draft-guidance">{guidance}</span
-					>{/if}{#each previewSegmentsList as segment, index (index)}{#if segment.highlighted}<mark
+				{#if text === '' && guidance}<span class="draft-guidance">
+						{guidance}
+					</span>{/if}{#each previewSegmentsList as segment, index (index)}{#if segment.highlighted}<mark
 							bind:this={markElements[index]}
 							class="rounded-xs bg-yellow-300/60 text-transparent dark:bg-yellow-400/40"
-							>{segment.text}</mark
-						>{:else}{segment.text}{/if}{/each}
+						>
+							{segment.text}
+						</mark>{:else}{segment.text}{/if}{/each}
 			</div>
 		</div>
 		<Textarea

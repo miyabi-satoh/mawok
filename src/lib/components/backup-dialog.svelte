@@ -112,8 +112,9 @@
 						{#if same}<span>{m.backup_restore_same()}</span>{/if}
 						{#if changes.changes}<span class="text-muted-foreground">{changes.changes}</span>{/if}
 						{#if changes.removes}<span class="text-muted-foreground">{changes.removes}</span>{/if}
-						{#if changes.bringsBack}<span class="text-muted-foreground">{changes.bringsBack}</span
-							>{/if}
+						{#if changes.bringsBack}<span class="text-muted-foreground">
+								{changes.bringsBack}
+							</span>{/if}
 					</span>
 				</label>
 			{/each}
