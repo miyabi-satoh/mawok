@@ -25,7 +25,7 @@
 
 - [Tauri 2 の前提環境](https://v2.tauri.app/start/prerequisites/)（Rust と、OS ごとのビルドツール）
 - Node.js と pnpm
-- [cargo-about](https://github.com/EmbarkStudios/cargo-about)（`cargo install --locked cargo-about@0.9.3 --features cli`。画面のビルドが、Rust の依存のライセンス表示を作るのに使う）
+- [cargo-about](https://github.com/EmbarkStudios/cargo-about)（`cargo install --locked cargo-about@0.9.2 --features cli`。画面のビルドが、Rust の依存のライセンス表示を作るのに使う）
 - [just](https://github.com/casey/just) と [lefthook](https://github.com/evilmartians/lefthook)
 
 ```sh
