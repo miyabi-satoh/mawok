@@ -8,7 +8,6 @@
 		"just bundle",
 		"just e2e",
 		"just licenses",
-		"just licenses-check",
 		"just icons",
 		{ "regex": "^(pnpm|npm|yarn)( run)? (lint|check|vitest|svelte-check|tauri|dev)\\b" },
 		{ "regex": "^(npx|pnpx|pnpm (exec|dlx)) (tauri|vitest|svelte-check|vite)\\b" },

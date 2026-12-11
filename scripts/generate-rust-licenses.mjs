@@ -1,13 +1,15 @@
 // 配布物に入る Rust の依存のライセンス表示を、画面が読む JSON にする (→ docs/third-party-licenses.md「第三者のソフトウェア」)。
 // cargo-about で抽出し、実際にリンクされるクレートに絞って差し替えを当ててから、
 // 画面に出す形に整える (scripts/license-display.mjs。npm の分と共通)。
+// 結果はリポジトリに入れず、画面のビルド (pnpm build) が始めに作る。入力と結果が前に作ったときのままなら
+// 作り直さない (scripts/rust-licenses-stamp.mjs)。
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildLicenseDisplay } from './license-display.mjs';
-import { computeStamp, OUTPUT, STAMP } from './rust-licenses-stamp.mjs';
+import { computeStamp, OUTPUT, readStamp, STAMP } from './rust-licenses-stamp.mjs';
 
 const MANIFEST = 'src-tauri/Cargo.toml';
 const TEXTS_DIR = 'src-tauri/license-texts';
@@ -35,6 +37,12 @@ const OVERRIDES = {
 	'objc2-foundation@0.3.2': { texts: [{ id: 'MIT', file: 'objc2.txt' }] }
 };
 const OVERRIDDEN_NAMES = new Set(Object.keys(OVERRIDES).map((key) => key.replace(/@[^@]+$/, '')));
+
+const stamp = computeStamp();
+if (stamp !== null && stamp === readStamp()) {
+	console.log('Rust の依存のライセンス表示は、入力が変わっていないので作り直しません');
+	process.exit(0);
+}
 
 // cargo-about が内部で呼ぶ `cargo metadata` は、どのプラットフォーム向けの依存も手元に要求する。
 // 片方の OS でビルドしただけのレジストリには、もう片方の OS 向けのクレートが無く、`--frozen` のまま
@@ -115,7 +123,8 @@ const display = buildLicenseDisplay(
 
 mkdirSync(dirname(OUTPUT), { recursive: true });
 writeFileSync(OUTPUT, JSON.stringify(display, null, '\t') + '\n');
-// 次の検査が、入力と結果が変わっていなければ作り直しを飛ばせるよう、印を残す
+// 次のビルドが、入力と結果が変わっていなければ作り直しを飛ばせるよう、印を残す
+mkdirSync(dirname(STAMP), { recursive: true });
 writeFileSync(STAMP, computeStamp() + '\n');
 
 /**

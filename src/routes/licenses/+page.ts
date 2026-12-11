@@ -32,11 +32,11 @@ export interface LicenseList {
 	packages: LicensePackage[];
 }
 
-// Rust の分はリポジトリに入れてあり（`just licenses`）、画面の分はビルドのたびに作る
-// （scripts/third-party-licenses.ts）。どちらも配布物に入る静的なファイルなので、そのまま取る。
+// どちらもビルドのたびに作る。Rust の分は画面のビルドの前に static/ へ（`just licenses`）、画面の分は
+// ビルドの出力へ（scripts/third-party-licenses.ts）。どちらも配布物に入る静的なファイルなので、そのまま取る。
+// 型は static/ にあるファイルだけを数え、どちらもリポジトリに無いので、名前を言い切る。
 const FILES = {
-	rust: asset('third-party-licenses/rust.json'),
-	// 型は static/ にあるファイルだけを数えるので、ビルドで足す分は名前を言い切る
+	rust: asset('third-party-licenses/rust.json' as AssetPath),
 	npm: asset('third-party-licenses/npm.json' as AssetPath)
 } as const;
 
@@ -52,7 +52,7 @@ export const load: PageLoad = async ({ fetch, url }) => {
 /**
  * 一覧を取る。取れなければ `null`。
  *
- * 開発サーバーにはビルドで作る分（npm）が無いので、片方が欠けてもページは出す。
+ * 開発サーバーには画面の分（npm）が無く、一度もビルドしていなければ Rust の分も無いので、欠けてもページは出す。
  */
 async function fetchLicenses(
 	fetch: typeof globalThis.fetch,

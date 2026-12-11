@@ -6,7 +6,7 @@
 	"packageManager": "pnpm@12.10.1",
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build",
+		"build": "node scripts/generate-rust-licenses.mjs && vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"paraglide": "paraglide-js compile --project ./project.inlang",
