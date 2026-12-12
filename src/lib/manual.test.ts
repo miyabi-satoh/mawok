@@ -139,8 +139,9 @@ describe('selectPlatform', () => {
 			`Cmd\\+|Option\\+|macOS|メニューバー|Finder|キーチェーン|menu bar|Keychain|${linuxWords}|^\\s*:::`,
 			'm'
 		),
+		// Linux の「システムトレイ」は、Windows の「システム トレイ」と空白の有無で見分ける。英語の呼び名は同じ
 		linux:
-			/Cmd\+|Option\+|macOS|Windows|メニューバー|システム ?トレイ|Finder|エクスプローラー|キーチェーン|menu bar|system tray|File Explorer|Keychain|^\s*:::/m
+			/Cmd\+|Option\+|macOS|Windows|メニューバー|システム トレイ|Finder|エクスプローラー|キーチェーン|menu bar|File Explorer|Keychain|^\s*:::/m
 	};
 	it.each([
 		['ja', 'macos'],

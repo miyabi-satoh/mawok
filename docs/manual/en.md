@@ -13,7 +13,7 @@ If your desktop asks to add a shortcut the first time Mawok starts, add it. On d
 3. Press {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`}. The text is copied, the text window closes, and you return to the app you came from. Paste it there.
 
 You can also insert snippets and bring back text you copied earlier.
-Mawok stays in the {macos:menu bar}{windows:system tray}{linux:tray}. Use “Launch at login” under “General” in Settings to choose whether it starts when you log in.
+Mawok stays in the {macos:menu bar}{windows:system tray}{linux:system tray}. Use “Launch at login” under “General” in Settings to choose whether it starts when you log in.
 
 ::: linux
 ## Assign the hotkey
@@ -108,7 +108,7 @@ You can change the keys under “Keyboard shortcuts” in Settings.
 
 ## Settings
 
-Choose “Settings…” in the {macos:menu bar}{windows:system tray}{linux:tray} menu, or press {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} in the text window.
+Choose “Settings…” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu, or press {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} in the text window.
 You can change the hotkey, the text's appearance, and the cleanup applied when copying (such as removing trailing whitespace, unifying full-width and half-width characters, and replacements). Changes take effect immediately.
 Settings you've changed from the default show a vertical line at the left edge of the row.
 
@@ -116,12 +116,12 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 
 ## If something does not work
 
-- **⚠ appears in the {macos:menu bar}{windows:system tray}{linux:tray} menu**: Select that item to open Settings. The reason appears on the row with the problem.
+- **⚠ appears in the {macos:menu bar}{windows:system tray}{linux:system tray} menu**: Select that item to open Settings. The reason appears on the row with the problem.
 - **The hotkey does not work**: {macos:Another}{windows:Another}{linux:If you set it in Mawok's Settings, another} app uses the same key.{macos:}{windows: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.}{linux: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.} Choose a different key under “Keyboard shortcuts” in Settings.
 ::: linux
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
-- **Mawok's icon does not appear in the tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the tray. On Hyprland, add the tray to your bar's configuration (such as waybar).
+- **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar).
 :::
 - **“Couldn't read the settings file ...” appears**: There is a mistake from editing it in a text editor. The log shows the number of the line that can't be read. Fix it and save, and Mawok reads it again right away. If you can't fix it, delete the file, or select “Restore from backup...” under “About” in Settings to go back to your earlier settings.
 - **“Couldn't find ...” appears**: The drive with the folder you chose isn't connected, or the folder was deleted. Once it's connected, Mawok reads it again right away. If you deleted the folder, choose it again under “Settings folder” in “General” in Settings. If your settings files are symlinks, this also appears when the file a link points to is missing.
@@ -165,6 +165,6 @@ sudo apt install mawok
 
 ::: linux
 1. Turn off “Launch at login” under “General”.
-2. Choose “Quit” in the tray menu, then run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
+2. Choose “Quit” in the system tray menu, then run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
 3. To also remove settings and history, delete `~/.config/com.amiiby.mawok/` and `~/.local/share/com.amiiby.mawok/`. If you changed the settings folder, also delete the settings files and the `history` folder there.
 :::
