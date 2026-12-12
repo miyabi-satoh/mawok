@@ -92,7 +92,7 @@ Linux 版は、`tauri.conf.json` のバージョンと同じ `v<バージョン>
 
 ## 設定とデータの置き場所
 
-設定の保存先の形と場所は [設定の置き場](docs/config.md)、MSIX（Microsoft Store）パッケージの置き場所は [OS ごとの作り](docs/platform.md)「Windows の MSIX 版」にあります。
+設定の保存先の形と場所は [設定の置き場](docs/config.md)、Microsoft Store（MSIX）で入れたときの設定とログの置き場所は [OS ごとの作り](docs/platform.md)「Windows の MSIX 版」にあります。
 
 ## その他のコマンド
 
