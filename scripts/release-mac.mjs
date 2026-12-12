@@ -1,4 +1,4 @@
-// Mac 版の配る版を作る (→ docs/platform.md「Mac 版の配る版」)。
+// Mac 版の配布用のビルドを作る (→ docs/platform.md「Mac 版の配布」)。
 // `just release-mac`: ユニバーサル版を Developer ID で署名・公証し、DMG を src-tauri/target/release-mac/<版>/ に置く。
 // `just release-mas`: ユニバーサル版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。
 
@@ -79,7 +79,7 @@ function identity(prefixes, policy) {
 		}
 	}
 	fail(
-		`キーチェーンに ${prefixes[0]} の証明書がありません。要るものと作り方は docs/platform.md「Mac 版の配る版」にあります`
+		`キーチェーンに ${prefixes[0]} の証明書がありません。要るものと作り方は docs/platform.md「Mac 版の配布」にあります`
 	);
 }
 

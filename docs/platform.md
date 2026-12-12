@@ -1,4 +1,4 @@
-# OS ごとの作り
+# OS ごとの実装
 
 常駐・ログ・クリップボードと、検証して分かった OS ごとの注意。
 
@@ -42,7 +42,7 @@
 
 環境変数 `MAWOK_PROFILE` に名前（英小文字・数字・`-` の 32 文字まで）を入れて起動すると、アプリの識別子の後ろに `.<名前>` を付けて動く（`src-tauri/src/profile.rs`）。常用の Mawok と分かれるのは、識別子で決まるもの。
 
-- 設定・履歴・ログのフォルダー（`<identifier>.<名前>`）。設定の置き場を選んでいれば、その置き場はプロファイルごとのデバイスの設定（docs/config.md「デバイスの手元に置くもの」）で決まる。
+- 設定・履歴・ログのフォルダー（`<identifier>.<名前>`）。設定の置き場を選んでいれば、その置き場はプロファイルごとのデバイスの設定（docs/config.md「デバイスごとに保存するもの」）で決まる。
 - 単一起動の見分け。
 
 自動の確認（`e2e/`）は `e2e`、開発版（デバッグビルド）は何も付けなければ `dev` で動く。常用の設定のまま動かすと、テストの設定や履歴が常用の置き場に書かれ、置き場を同期していればほかのデバイスへも届くため。開発版を常用の置き場で動かすときは、`MAWOK_PROFILE=` と空にする。
@@ -95,7 +95,7 @@
 - ログアウトのとき、GNOME と uwsm（Omarchy の Hyprland など）は、アプリを入れた systemd の scope を止めて SIGTERM を送る。既定のままだと終了の処理（書き込み中の履歴を書き切る）を通らずにすぐ終わるので、SIGTERM と SIGINT を受けたらふつうの終了に回す。ログイン管理の無いコンポジターでは、コンポジターが先に終わって GTK が画面とのつながりを失い、その場で終わる（アプリの側では止められない）。
 - トレイは StatusNotifierItem で出し、`libayatana-appindicator3` を実行時に読み込む（無いと起動できない）。押すとメニューが出るだけで、押したことは受け取れない。メニューの項目にホットキーは添わない（muda はウィンドウに付かないメニューにキーを付けない）。GNOME は AppIndicator の拡張が要る（Ubuntu には最初から入っている）。
 
-## Linux の配る版
+## Linux の配布
 
 - 配るのは amd64 の .deb だけ。Ubuntu には自前の apt リポジトリで、Arch Linux には .deb を展開するだけの AUR の `mawok-bin` で届ける。どちらも、更新は OS のふつうの更新で届く。
 - `.github/workflows/release-linux.yml` が、版のタグの push で .deb を作り、GitHub Releases に上げ、apt リポジトリと AUR を新しい版にする。PR でこの workflow か `packaging/` を変えたときは、使い捨ての鍵で公開の手前まで流し、apt と pacman で実際に入れて確かめる。
@@ -114,7 +114,7 @@
 
 ## macOS のサンドボックス
 
-Mac 版は Mac App Store で配るので、どのビルドもサンドボックスで動かす。権限は `src-tauri/Entitlements.plist` に置き、`tauri.conf.json` の `bundle.macOS.entitlements` で、Tauri が署名するときに付ける（`just bundle` の ad-hoc 署名・`just release-mac` の Developer ID の署名・`just release-mas` の Store の署名のどれも。Store の版に足す権限は「Mac 版の配る版」）。`pnpm tauri dev` の開発版は署名しないので、サンドボックスの外で動く。
+Mac 版は Mac App Store で配るので、どのビルドもサンドボックスで動かす。権限は `src-tauri/Entitlements.plist` に置き、`tauri.conf.json` の `bundle.macOS.entitlements` で、Tauri が署名するときに付ける（`just bundle` の ad-hoc 署名・`just release-mac` の Developer ID の署名・`just release-mas` の Store の署名のどれも。Store の版に足す権限は「Mac 版の配布」）。`pnpm tauri dev` の開発版は署名しないので、サンドボックスの外で動く。
 
 - `com.apple.security.app-sandbox`: サンドボックスで動かす。`~/Library` はコンテナ（`~/Library/Containers/com.amiiby.mawok/Data/Library/`）に回され、設定・ログ・バックアップ・ロックファイルはその中に置かれる。コンテナは署名の識別子で決まるので、プロファイル（「プロファイル」）を付けても同じコンテナの中で、フォルダー名だけが分かれる。
 - `com.apple.security.files.user-selected.read-write`: 窓で選んだ設定の保存先・symlink の先のフォルダーと、テキストウィンドウで開く・保存するファイルを読み書きする。
@@ -125,11 +125,11 @@ Mac 版は Mac App Store で配るので、どのビルドもサンドボック�
 
 ## macOS の手元のビルドの署名
 
-- 手元のビルド（`just bundle`）には、アプリ全体に ad-hoc 署名を付ける（`tauri.conf.json` の `bundle.macOS.signingIdentity` を `"-"`）。配る版は Developer ID で署名する（「Mac 版の配る版」）。付けない場合と付けた場合の違いは次のとおり（2026-09 に macOS 26.6 の実機で検証）。
+- 手元のビルド（`just bundle`）には、アプリ全体に ad-hoc 署名を付ける（`tauri.conf.json` の `bundle.macOS.signingIdentity` を `"-"`）。配る版は Developer ID で署名する（「Mac 版の配布」）。付けない場合と付けた場合の違いは次のとおり（2026-09 に macOS 26.6 の実機で検証）。
 - 付けない場合、実行ファイルにリンカーが付けた署名だけになり、`Info.plist` とリソースが署名に含まれない（`codesign -dv` で `Info.plist=not bound`・`Sealed Resources=none`）。ブラウザーで落とした（隔離の印 `com.apple.quarantine` の付いた）DMG からは「壊れているため開けません」となり、システム設定からも開けない。
 - 付けた場合、同じように落とした DMG の中のアプリを開くと、確認できないとして止められるが、システム設定の「プライバシーとセキュリティ」に出る「このまま開く」で開ける。署名の識別子は `com.amiiby.mawok` になり、Tauri の既定で hardened runtime も付く。
 
-## Mac 版の配る版
+## Mac 版の配布
 
 Mac App Store に出す版を `just release-mas` で作って上げる。審査が通らないときに Store の外で配る版は `just release-mac` で作る。どちらも手元の Mac で流し（`scripts/release-mac.mjs`）、Intel と Apple Silicon の両方で動くユニバーサル版（`universal-apple-darwin`）にし、`.app` が両方の CPU 向けを含むことを確かめる。
 

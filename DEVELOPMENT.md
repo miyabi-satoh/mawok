@@ -15,8 +15,8 @@
 
 技術の説明:
 
-- [設定の置き場](docs/config.md)
-- [OS ごとの作り](docs/platform.md)
+- [設定の保存先](docs/config.md)
+- [OS ごとの実装](docs/platform.md)
 - [第三者のソフトウェア](docs/third-party-licenses.md)
 
 ## セットアップ
@@ -59,7 +59,7 @@ Linux（Ubuntu 24.04 以上の GNOME と Hyprland を支える）でも、`just 
 
 vitest は、失敗したテストを2回まで再実行します。再実行して成功したテストは、最後に `⚠ Flaky test` の行で出ます（GitHub Actions では警告の注記と実行の概要）。テストは成功しても時々失敗しているので、出たら原因を調べて直します。
 
-Windows では、これらに加えて E2E テスト（`just e2e`）があります。`tauri-driver` + WebdriverIO で、インストーラー抜き・LTO なしでビルドしたリリース版（配る版と最適化だけが違う）を操作し、ホットキー・フォーカスの戻り・貼り付け・IME・トレイ・設定・ファイルを開く・保存の窓・画面の描かれ方などを通しで見ます。何を見ているかは `e2e/tests/` の各ファイルにあります。すべてを実行すると、ビルドし直す分を入れて10分ほどかかります。`just e2e draft-clipboard` のように実行するテストファイルを選べ、コードを変えずに続けて実行するときは `just e2e --no-build` でビルドを飛ばせます。始めるときに画面が点いていてロックされていなければ、その後は画面を点けたままにするので、離席してもかまいません（始めるときに画面が消えているかロック中なら、テストを始めずに失敗します）。`tauri-driver` と `msedgedriver` が必要なので `just ci` には含めず、機能がまとまったときに手で実行します。macOS は WKWebView に外部ドライバーがなく `tauri-driver` を直接使えないため対象外です。前提と注意点は [e2e/README.md](e2e/README.md) にあります。
+Windows では、これらに加えて E2E テスト（`just e2e`）があります。`tauri-driver` + WebdriverIO で、インストーラー抜き・LTO なしでビルドしたリリース版（配布するビルドと最適化だけが違う）を操作し、ホットキー・フォーカスの戻り・貼り付け・IME・トレイ・設定・ファイルを開く・保存の窓・画面の描かれ方などを通しで見ます。何を見ているかは `e2e/tests/` の各ファイルにあります。すべてを実行すると、ビルドし直す分を入れて10分ほどかかります。`just e2e draft-clipboard` のように実行するテストファイルを選べ、コードを変えずに続けて実行するときは `just e2e --no-build` でビルドを飛ばせます。始めるときに画面が点いていてロックされていなければ、その後は画面を点けたままにするので、離席してもかまいません（始めるときに画面が消えているかロック中なら、テストを始めずに失敗します）。`tauri-driver` と `msedgedriver` が必要なので `just ci` には含めず、機能がまとまったときに手で実行します。macOS は WKWebView に外部ドライバーがなく `tauri-driver` を直接使えないため対象外です。前提と注意点は [e2e/README.md](e2e/README.md) にあります。
 
 MSIX 版だけの実装（StartupTask でのログイン時の起動、タスクバーのアイコンの下地、設定とログの置き場所とアンインストールでの消え方）と、スタートメニューからの起動、サインアウト・シャットダウンの終了の通知は、`just msix-check` で見ます。`just msix` で作成し直した MSIX を常用版と入れ替えて入れ、パッケージの中から起動して、画面と同じコマンドを送り、結果をレジストリ・エクスプローラー・タスクバーの画素などで読みます。ビルドし直す分を入れて5分ほどです。元から MSIX 版が入っていれば、終わると試したバージョンが常用版として残ります（入っていなければ外します）。詳しくは [e2e/README.md](e2e/README.md) の「MSIX 版の確認」にあります。
 
@@ -79,7 +79,7 @@ just bundle   # 配布用にビルドする（macOS と Windows だけ。macOS �
 # Windows で、Microsoft Store 向けの MSIX を作る（要: Windows SDK と、試しに入れるための証明書。→ docs/platform.md「Windows の MSIX 版」）
 just msix
 
-# macOS で、Mac App Store に出すユニバーサル版の pkg を作り、App Store Connect に上げる（要: 証明書とプロビジョニングプロファイル。→ docs/platform.md「Mac 版の配る版」）
+# macOS で、Mac App Store に出すユニバーサル版の pkg を作り、App Store Connect に上げる（要: 証明書とプロビジョニングプロファイル。→ docs/platform.md「Mac 版の配布」）
 just release-mas
 # 上げずに pkg までを作る（作り方を変えたときに試す。同じ版は2度上げられない）
 just release-mas --no-upload
@@ -88,11 +88,11 @@ just release-mas --no-upload
 just release-mac
 ```
 
-Linux 版は、`tauri.conf.json` のバージョンと同じ `v<バージョン>` のタグを push すると、GitHub Actions（`.github/workflows/release-linux.yml`）が .deb を作成し、GitHub Releases・apt リポジトリ（GitHub Pages）・AUR の `mawok-bin` に出します（→ docs/platform.md「Linux の配る版」）。
+Linux 版は、`tauri.conf.json` のバージョンと同じ `v<バージョン>` のタグを push すると、GitHub Actions（`.github/workflows/release-linux.yml`）が .deb を作成し、GitHub Releases・apt リポジトリ（GitHub Pages）・AUR の `mawok-bin` に出します（→ docs/platform.md「Linux の配布」）。
 
 ## 設定とデータの置き場所
 
-設定の保存先の形と場所は [設定の置き場](docs/config.md)、Microsoft Store（MSIX）で入れたときの設定とログの置き場所は [OS ごとの作り](docs/platform.md)「Windows の MSIX 版」にあります。
+設定の保存先の形と場所は [設定の保存先](docs/config.md)、Microsoft Store（MSIX）で入れたときの設定とログの置き場所は [OS ごとの実装](docs/platform.md)「Windows の MSIX 版」にあります。
 
 ## その他のコマンド
 

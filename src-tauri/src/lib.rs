@@ -145,7 +145,7 @@ struct AppState {
     /// このデバイスだけの設定のファイル（device.rs）。OS 標準のアプリ設定フォルダーにある
     device_path: PathBuf,
     device: Mutex<device::Device>,
-    /// 設定の置き場（docs/config.md「置き場」）。利用者が選んだフォルダーか、OS 標準のアプリ設定フォルダー
+    /// 設定の置き場（docs/config.md「保存先」）。利用者が選んだフォルダーか、OS 標準のアプリ設定フォルダー
     settings_dir: Mutex<PathBuf>,
     /// 置き場を選んでいないときの置き場。OS 標準のアプリ設定フォルダー
     default_settings_dir: PathBuf,
@@ -1598,7 +1598,7 @@ fn settings_dir_ready(app: &AppHandle) -> bool {
     false
 }
 
-/// 置き場のうち読めないもの（docs/config.md「置き場」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
+/// 置き場のうち読めないもの（docs/config.md「保存先」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
 /// サンドボックスが読ませない。既定の置き場は、無ければ作ってよい
 fn unavailable_settings_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
     // 既定の置き場が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
@@ -2393,7 +2393,7 @@ fn picked_dir(state: &AppState, path: PathBuf) -> PickedSettingsDir {
     }
 }
 
-/// 設定の置き場を替える（docs/config.md「置き場」）。`path` が None なら既定に戻す。
+/// 設定の置き場を替える（docs/config.md「保存先」）。`path` が None なら既定に戻す。
 /// `use_existing` なら、替えた先の設定を読んで使う。でなければ、今の設定を替えた先に書く（そちらの設定は上書きする）。
 /// このデバイスの履歴は、替えた先の履歴に混ぜて持っていく。前の置き場のファイルは消さない（ほかのデバイスが使っているかもしれないため）
 #[tauri::command]
@@ -2410,7 +2410,7 @@ fn set_settings_dir(
     if !next_dir.is_absolute() {
         return Err("the settings folder must be an absolute path".to_string());
     }
-    // 先の無い symlink に書くと、普通のファイルに置き換えるので、替えない（docs/config.md「置き場」）。
+    // 先の無い symlink に書くと、普通のファイルに置き換えるので、替えない（docs/config.md「保存先」）。
     // フォルダーそのものが先の無い symlink だと、作るところで OS のエラーになるので、作る前に見る
     if next_dir.is_symlink() && !next_dir.is_dir() {
         return Err(error_codes::SETTINGS_FOLDER_UNAVAILABLE.to_string());
@@ -3898,7 +3898,7 @@ pub fn run() {
             diagnostics::watch_webview_process(&main);
 
             let config_dir = app.path().app_config_dir()?;
-            // デバイスの手元に置くもの（docs/config.md「デバイスの手元に置くもの」）は、既定の置き場と別のフォルダーに置く。
+            // デバイスごとの設定（docs/config.md「デバイスごとに保存するもの」）は、既定の置き場と別のフォルダーに置く。
             // 既定の置き場を dotfiles などで同期しても、デバイスの見分けやバックアップがほかのデバイスに渡らないため
             let local_dir = app.path().app_local_data_dir()?;
             let device_path = local_dir.join(device::FILE_NAME);
