@@ -29,7 +29,7 @@ import {
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
-// メニューバーのアイコンのメニューを macOS で見る。トレイは OS ごとに別の作り (Windows はタスクトレイ) なので、
+// メニューバーのアイコンのメニューを macOS で見る。トレイは OS ごとに別の作り (Windows はシステムトレイ) なので、
 // Windows の E2E とは別に見る。項目の名前で押すので、日本語で起動する
 
 test.describe('macOS: メニューバー', () => {

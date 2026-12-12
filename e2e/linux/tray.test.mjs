@@ -18,7 +18,7 @@ import {
 import { waitFor } from '../lib/wait.mjs';
 
 // トレイのアイコンを、デスクトップのパネルが使う D-Bus (StatusNotifierItem と dbusmenu) から見て押す。
-// Linux のトレイは libayatana-appindicator の作りで、Windows のタスクトレイ・macOS のメニューバーとは別に見る。
+// Linux のトレイは libayatana-appindicator の作りで、Windows のシステムトレイ・macOS のメニューバーとは別に見る。
 // 項目の名前で押すので、日本語で起動する
 
 test.describe('Linux: トレイ', () => {

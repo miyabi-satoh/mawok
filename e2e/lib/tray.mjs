@@ -2,7 +2,7 @@ import { runPowerShell } from './os.mjs';
 import { clickScreenPoint, sendKeySequence, VK } from './input.mjs';
 import { expectStays, waitFor } from './wait.mjs';
 
-// タスクトレイ (通知領域) のアイコンとメニューを操作する。
+// システムトレイ (Windows 10 では通知領域) のアイコンとメニューを操作する。
 //
 // アイコンは UI Automation で押す (`Invoke`)。Tauri は show_menu_on_left_click(true) なので、
 // 左クリックでメニューが出る。アイコンをタスクバーに常設で出すかどうかは実行ファイルごとの設定なので、

@@ -101,7 +101,7 @@ const TRAY_ID: &str = "main";
 /// macOS のメニューバーでは、明暗に合わせて OS が色を付けるモノクロのテンプレート画像を使う
 #[cfg(target_os = "macos")]
 const TRAY_ICON: Image<'_> = include_image!("icons/tray-template/36x36.png");
-/// タスクトレイは小さいので、アプリのアイコンの余白を削ったものを使う
+/// システムトレイは小さいので、アプリのアイコンの余白を削ったものを使う
 #[cfg(not(target_os = "macos"))]
 const TRAY_ICON: Image<'_> = include_image!("icons/tray/32x32.png");
 
