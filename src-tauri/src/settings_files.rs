@@ -199,7 +199,7 @@ pub fn write(
     }
 }
 
-/// 置き場のうち、読めないもの（docs/config.md「置き場」）。現れる・許可されるまで、置き場に何も書かない
+/// 置き場のうち、読めないもの（docs/config.md「保存先」）。現れる・許可されるまで、置き場に何も書かない
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreachable {
     /// 無い。パスは、設定画面に出す無いもの。symlink なら、`..` を畳んだその先
@@ -209,7 +209,7 @@ pub enum Unreachable {
 }
 
 /// 先を読めない、設定のファイルか履歴のフォルダーの symlink。先が無い（dotfiles でそのファイルの無いブランチに
-/// 切り替えた間など）ものは、置き場が無いときと同じく扱う（docs/config.md「置き場」）。既定の値で読み直したり、
+/// 切り替えた間など）ものは、置き場が無いときと同じく扱う（docs/config.md「保存先」）。既定の値で読み直したり、
 /// symlink を普通のファイルに置き換えて書いたりしないため。サンドボックスが読ませないものも、許可されるまで同じく扱う
 pub fn unreachable_link(dir: &Path) -> Option<Unreachable> {
     for name in FILE_NAMES {

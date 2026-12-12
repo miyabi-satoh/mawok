@@ -52,7 +52,7 @@ function renameEntry(name, value, rename) {
 
 /**
  * device.json を置くフォルダー。アプリ設定フォルダー (`configDir`) と同じ識別子の、OS 標準のアプリのデータのフォルダー
- * (Tauri の app_local_data_dir。docs/config.md「デバイスの手元に置くもの」)。macOS は `configDir` と同じ
+ * (Tauri の app_local_data_dir。docs/config.md「デバイスごとに保存するもの」)。macOS は `configDir` と同じ
  */
 export function deviceDirOf(configDir) {
 	const identifier = path.basename(configDir);

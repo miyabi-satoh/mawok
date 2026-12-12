@@ -68,7 +68,7 @@
   - 部品（shadcn-svelte の nova）が説明文に付ける `text-balance`・`md:text-pretty` は、日本語では `layout.css` で外している。そうした部品を追加したら、そこの一覧にも追加する。
 - Tailwind の任意値で、数値や色を直接書かない（`text-[13px]` など）。数値を書いたクラスが増えると大きさの段階が揃わなくなるので、定義済みのクラス（`text-xs`・`gap-4` など）から近いものを選ぶ。定義済みのクラスで表せないもの（`calc()`・`min()`・`dvh`・グリッドの型・`inherit` などのキーワード）と、shadcn-svelte の部品（`src/lib/components/ui/`）は除く。`just lint`（`scripts/check-tailwind-arbitrary.mjs`）が見る。
 
-### テストの置き場
+### テストの置き場所
 
 共通の「テストの層」を、このリポジトリでは次の場所で守る。
 

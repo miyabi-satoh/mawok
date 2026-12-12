@@ -1,6 +1,6 @@
 name: Release (Linux)
 
-# 版のタグ (v<版>) を push すると、.deb を作って GitHub Releases に上げ、apt リポジトリ (GitHub Pages) と AUR の mawok-bin を新しい版にする (docs/platform.md「Linux の配る版」)。
+# 版のタグ (v<版>) を push すると、.deb を作って GitHub Releases に上げ、apt リポジトリ (GitHub Pages) と AUR の mawok-bin を新しい版にする (docs/platform.md「Linux の配布」)。
 # PR でこのファイルか packaging/ を変えたときは、使い捨ての鍵で公開の手前まで流し、apt と pacman で入れられるかを確かめる。
 on:
   push:
