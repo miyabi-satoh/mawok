@@ -17,7 +17,7 @@
 
 ## 使い方
 
-使い方は、アプリのメニューバー（Windows はタスクトレイ、Linux はトレイ）のメニューの「使い方」で読めます。原典は [docs/manual/ja.md](docs/manual/ja.md)（英語は [docs/manual/en.md](docs/manual/en.md)）です。OS で違う所は `{macos:…}{windows:…}{linux:…}` や `::: macos` の印で書き分けてあり、アプリでは開いた OS の分だけを出します。
+使い方は、アプリのメニューバー（Windows と Linux はシステムトレイ）のメニューの「使い方」で読めます。原典は [docs/manual/ja.md](docs/manual/ja.md)（英語は [docs/manual/en.md](docs/manual/en.md)）です。OS で違う所は `{macos:…}{windows:…}{linux:…}` や `::: macos` の印で書き分けてあり、アプリでは開いた OS の分だけを出します。
 
 ## ライセンス
 
