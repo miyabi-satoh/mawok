@@ -129,10 +129,10 @@ describe('selectPlatform', () => {
 
 	// 書き分け忘れを拾う。開いた OS と違う OS の言葉が残っていれば、併記のままの所がある
 	const linuxWords =
-		'Linux|GNOME|Hyprland|Wayland|X11|\\bapt\\b|AUR|(?<!システム ?)トレイ|(?<!system )\\btray\\b';
+		'Linux|GNOME|Hyprland|Wayland|X11|\\bapt\\b|AUR|(?<!システム )トレイ|(?<!system )\\btray\\b';
 	const other = {
 		macos: new RegExp(
-			`Ctrl\\+|Windows|システム トレイ|エクスプローラー|system tray|File Explorer|${linuxWords}|^\\s*:::`,
+			`Ctrl\\+|Windows|システム ?トレイ|エクスプローラー|system tray|File Explorer|${linuxWords}|^\\s*:::`,
 			'm'
 		),
 		windows: new RegExp(
@@ -140,7 +140,7 @@ describe('selectPlatform', () => {
 			'm'
 		),
 		linux:
-			/Cmd\+|Option\+|macOS|Windows|メニューバー|システム トレイ|Finder|エクスプローラー|キーチェーン|menu bar|system tray|File Explorer|Keychain|^\s*:::/m
+			/Cmd\+|Option\+|macOS|Windows|メニューバー|システム ?トレイ|Finder|エクスプローラー|キーチェーン|menu bar|system tray|File Explorer|Keychain|^\s*:::/m
 	};
 	it.each([
 		['ja', 'macos'],
