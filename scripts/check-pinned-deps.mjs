@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 // 手元が直接使う crate と、同じ版を使っているはずの相手。
 const PINNED = [
 	{ name: 'webview2-com', partner: 'wry' },
+	{ name: 'windows', partner: 'wry' },
 	{ name: 'windows-core', partner: 'wry' },
 	{ name: 'webkit2gtk', partner: 'wry' },
 	{ name: 'gtk', partner: 'tao' },
