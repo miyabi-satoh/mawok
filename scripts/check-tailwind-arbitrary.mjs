@@ -5,6 +5,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { reportViolations } from './check-report.mjs';
 
 const root = path.join(import.meta.dirname, '..', 'src');
 
@@ -46,10 +47,7 @@ for (const entry of readdirSync(root, { recursive: true })) {
 	});
 }
 
-if (violations.length > 0) {
-	console.error(
-		'Tailwind の任意値で数値や色を直接書かず、定義済みのクラスの近い段階に丸めてください (→ AGENTS.md「画面」):'
-	);
-	for (const violation of violations) console.error(`  ${violation}`);
-	process.exit(1);
-}
+reportViolations(
+	'Tailwind の任意値で数値や色を直接書かず、定義済みのクラスの近い段階に丸めてください (→ AGENTS.md「画面」):',
+	violations
+);

@@ -20,7 +20,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { DEFAULT_DRAFT_FONT_SIZE, draftFontFamily } from '#lib/font.ts';
-	import { draftGuidance, guidanceHotkey } from '#lib/guidance.ts';
+	import { viewGuidance } from '#lib/guidance.ts';
 	import { draftFileProblem, errorCode, settingsSaveProblem } from '#lib/errors.ts';
 	import { insertAsTyped } from '#lib/insert-text.ts';
 	import {
@@ -29,12 +29,14 @@
 		historyDirection,
 		type HistoryDirection
 	} from '#lib/history.svelte.ts';
+	import { DraftHistorySync } from '#lib/history-sync.ts';
 	import { historyPreview, type HistoryItem } from '#lib/history-search.ts';
 	import { caretLine } from '#lib/caret-line.ts';
-	import { clamp } from '#lib/clamp.ts';
+	import { tooltipPosition } from '#lib/tooltip-position.ts';
 	import {
 		draftActionFor,
 		formatKeys,
+		isBrowserKey,
 		isDismissKey,
 		isTabKey,
 		keyHint,
@@ -44,7 +46,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { EVENTS } from '#lib/bindings/constants.ts';
 	import type { Shown } from '#lib/bindings/Shown.ts';
-	import { coalesced } from '#lib/coalesce.ts';
 	import {
 		previewSegments,
 		ReplacementPreview,
@@ -58,15 +59,7 @@
 	const fontSize = $derived(settings.current?.textFontSize ?? DEFAULT_DRAFT_FONT_SIZE);
 	// 入力欄の案内。プレースホルダーは原則使わないが、使い方を伝える場所がほかにないので、ここだけ意図して置く
 	const guidance = $derived(
-		settings.current
-			? draftGuidance(
-					settings.current.inputGuidance,
-					guidanceHotkey(settings.current),
-					settings.current.textWindowKeys,
-					settings.current.platform,
-					settings.current.hotkeyUnavailable
-				)
-			: ''
+		settings.current ? viewGuidance(settings.current.inputGuidance, settings.current) : ''
 	);
 
 	// ボタンの説明に添える、操作のキーと、その表し方を決める OS。設定が届く前は undefined
@@ -122,23 +115,16 @@
 		bottom: number;
 	} | null>(null);
 	let tooltip = $state<HTMLElement | null>(null);
-	let tooltipPosition = $state({ left: 0, top: 0 });
-	/**
-	 * ツールチップはハイライトの上に出し、上に余地がなければ下に出す。左右は窓に収める。
-	 * 大きさは出してみないと分からないので、描いた後に測って置き直す
-	 */
+	let tooltipPlace = $state({ left: 0, top: 0 });
+	/** ツールチップの置き場（tooltip-position.ts）。大きさは出してみないと分からないので、描いた後に測って置き直す */
 	$effect(() => {
 		if (!hoveredMatch || !tooltip) return;
 		const { width, height } = tooltip.getBoundingClientRect();
-		const margin = 4;
-		const above = hoveredMatch.top - margin - height;
-		// 下に出すときは、マウスのカーソルに隠れないよう少し離す
-		const below = Math.max(hoveredMatch.bottom, hoveredMatch.y + 16) + margin;
-		// 上下どちらにも入りきらないときも、窓の中に収める（大きさの上限は class で窓より小さくしてある）
-		tooltipPosition = {
-			left: clamp(hoveredMatch.x - width / 2, margin, window.innerWidth - margin - width),
-			top: above >= margin ? above : clamp(below, margin, window.innerHeight - margin - height)
-		};
+		tooltipPlace = tooltipPosition(
+			hoveredMatch,
+			{ width, height },
+			{ width: window.innerWidth, height: window.innerHeight }
+		);
 	});
 	/**
 	 * ハイライト部分にマウスが乗ったら、置き換えた後の文字列をツールチップで見せる。
@@ -198,100 +184,16 @@
 	let shownCount = 0;
 	// コピーした下書きの履歴。本文はディスクにも保存する
 	const draftHistory = new DraftHistory();
-	let historyStarted = false;
-	let historyReady = false;
-	let historySavePending = false;
-	// 「履歴を削除する」の回数。読み込みの最中に消されたら、その読み込みの結果は捨てる
-	let historyClearedCount = 0;
-	// 読み込み・読み直しの最中に、ほかのデバイスの履歴を混ぜて履歴が替わった知らせが届いた。終わってから読み直す
-	let historyReloadPending = false;
-
-	// 保存を待つ間に履歴が変わる（消される）ことがあるので、送る直前の中身を読む
-	const saveHistory = coalesced(async () => {
-		// 順番を待つ間に読み直しが始まった。読み直す前の一覧は送らず、読み直した後に保存する
-		if (draftHistory.isReloading) {
-			historySavePending = true;
-			return;
-		}
-		const deleted = draftHistory.takeDeleted();
-		await invoke('save_draft_history', { entries: draftHistory.entries, deleted }).catch(() =>
-			draftHistory.restoreDeleted(deleted)
-		);
+	const historySync = new DraftHistorySync(draftHistory, {
+		load: () => invoke<string[] | undefined>('load_draft_history'),
+		save: (entries, deleted) => invoke('save_draft_history', { entries, deleted }),
+		clear: () => invoke('clear_draft_history')
 	});
-
-	function saveDraftHistory() {
-		if (!historyReady || draftHistory.isReloading) {
-			historySavePending = true;
-			return;
-		}
-		saveHistory();
-	}
-
-	function savePendingDraftHistory() {
-		if (!historySavePending) return;
-		historySavePending = false;
-		saveDraftHistory();
-	}
-
-	/**
-	 * ほかのデバイスの履歴を混ぜて履歴が替わったので、読み直す。読み直す前の一覧を保存すると、届いた履歴を古い一覧で上書きするので、
-	 * 読み直している間は保存を待たせ、その間に覚えた履歴を、読み直した履歴の後ろに足してから保存する
-	 */
-	function reloadDraftHistory() {
-		if (!historyReady || draftHistory.isReloading) {
-			historyReloadPending = true;
-			return;
-		}
-		draftHistory.beginReload();
-		loadHistoryEntries()
-			.then((entries) => {
-				if (draftHistory.finishReload(entries)) historySavePending = true;
-			})
-			.catch(() => draftHistory.cancelReload())
-			.finally(() => {
-				savePendingDraftHistory();
-				if (!historyReloadPending) return;
-				historyReloadPending = false;
-				reloadDraftHistory();
-			});
-	}
-
-	/** 保存した履歴を読む。読んでいる間に履歴を消したら、消す前の履歴を戻さないよう空にする */
-	async function loadHistoryEntries(): Promise<string[]> {
-		const clearedCountAtStart = historyClearedCount;
-		const loaded = await invoke<string[] | undefined>('load_draft_history');
-		return clearedCountAtStart === historyClearedCount ? (loaded ?? []) : [];
-	}
-
-	/** 初めの読み込みが済んだ。待たせていた保存と読み直しを流す */
-	function onDraftHistoryReady() {
-		historyReady = true;
-		savePendingDraftHistory();
-		if (!historyReloadPending) return;
-		historyReloadPending = false;
-		reloadDraftHistory();
-	}
 
 	$effect(() => {
 		const size = settings.current?.textHistorySize ?? DEFAULT_DRAFT_HISTORY_SIZE;
-		const resized = draftHistory.resize(size);
-		if (historyReady && resized) saveDraftHistory();
-		if (historyStarted || !settings.current) return;
-		historyStarted = true;
-		if (size === 0) {
-			invoke('clear_draft_history').catch(() => {});
-			historyReady = true;
-			historySavePending = false;
-			return;
-		}
-		loadHistoryEntries()
-			.then((entries) => {
-				draftHistory.load(entries);
-				// 読み込み前に record された履歴を、読み込んだ履歴と合わせて保存し直す
-				if (entries.length > 0) historySavePending = true;
-				onDraftHistoryReady();
-			})
-			.catch(onDraftHistoryReady);
+		historySync.resize(size);
+		if (settings.current) historySync.start(size);
 	});
 
 	// 定型文の一覧を出したときの入力欄のカーソルと選択範囲。差し込む先・書き直す範囲で、閉じたときにも戻す。
@@ -454,7 +356,7 @@
 			const copied = await invoke<boolean>('commit', { text: committed });
 			// クリップボードを変えたかどうかに関わらず、隠したので履歴をたどっていた状態は終える
 			draftHistory.stopBrowsing();
-			if (copied && draftHistory.record(committed)) saveDraftHistory();
+			if (copied && draftHistory.record(committed)) historySync.save();
 			// コピーの完了を待つ間に再表示されていたら、そこで空にしてから打ち直した内容なので消さない
 			if (shownCount === shownAtCommit && text === committed) text = '';
 			error = '';
@@ -484,7 +386,7 @@
 		}
 		// 隠してから設定の時間がたった。書きかけは履歴に入れ、「前」で戻せるようにしてから空にする
 		if (shown?.clearText) {
-			if (draftHistory.setAside(text)) saveDraftHistory();
+			if (draftHistory.setAside(text)) historySync.save();
 			text = '';
 		}
 		// 隠れている間に置き換え辞書が変わっていても、本文が同じだとプレビューを求め直さないため
@@ -530,19 +432,6 @@
 		if (direction && textarea) recallHistory(event, direction, textarea);
 	}
 
-	/**
-	 * WebView のブラウザーとしてのキー。読み込み直す（F5・Ctrl+R）と書きかけが消え、
-	 * 印刷（Ctrl+P）・ページ内検索（Ctrl+F・Ctrl+G・F3）・キャレットブラウズ（F7）は、窓やバーを出して入力欄からフォーカスを奪う。
-	 * Shift や Ctrl を足したものも同じ。読み込み直す以外は WebView2 のキーで、macOS では Ctrl+F・Ctrl+P が入力欄のカーソル移動なので Windows だけ止める
-	 */
-	function isBrowserKey(event: KeyboardEvent): boolean {
-		if (event.altKey || event.metaKey) return false;
-		if (event.key === 'F5' || (event.ctrlKey && event.code === 'KeyR')) return true;
-		if (settings.current?.platform !== 'windows') return false;
-		if (['F3', 'F7'].includes(event.key)) return true;
-		return event.ctrlKey && ['KeyP', 'KeyF', 'KeyG'].includes(event.code);
-	}
-
 	// 打っている最中に余白などを押しても、入力欄からフォーカスを外さない（draft-focus.ts）
 	function onWindowMousedown(event: MouseEvent) {
 		if (
@@ -564,7 +453,7 @@
 		const handled = event.defaultPrevented;
 		// WebView2 のブラウザーとしてのキー（F5 で読み込み直す・Ctrl+P で印刷する など）は、どこにフォーカスがあっても既定の動作を止める。
 		// 操作に割り当てたキーなら、止めたうえで下で操作を呼ぶ
-		if (isBrowserKey(event)) event.preventDefault();
+		if (isBrowserKey(event, settings.current?.platform)) event.preventDefault();
 		if (handled || event.target === textarea) return;
 		const view = settings.current;
 		const action = view ? draftActionFor(event, view.textWindowKeys, view.platform) : null;
@@ -618,7 +507,7 @@
 		try {
 			const opened = await invoke<string | null>('open_draft_file');
 			if (opened === null) return;
-			if (draftHistory.setAside(text)) saveDraftHistory();
+			if (draftHistory.setAside(text)) historySync.save();
 			text = opened;
 			snippetsOpen = false;
 			historySearchOpen = false;
@@ -667,7 +556,7 @@
 	function startNew(): boolean {
 		if (text === '' && !draftHistory.isBrowsing && !snippetsOpen && !historySearchOpen)
 			return false;
-		if (draftHistory.setAside(text)) saveDraftHistory();
+		if (draftHistory.setAside(text)) historySync.save();
 		text = '';
 		snippetsOpen = false;
 		historySearchOpen = false;
@@ -680,7 +569,7 @@
 	function deleteHistoryEntry(): boolean {
 		if (!draftHistory.isBrowsing) return false;
 		text = draftHistory.delete() ?? '';
-		saveDraftHistory();
+		historySync.save();
 		textarea?.focus();
 		return true;
 	}
@@ -739,16 +628,13 @@
 	}
 
 	onMount(() => {
+		// page_ready は全部の受け口を登録し終えてから呼ぶので、onEvent でなく listen の Promise をそろえて待つ
 		const unlisten = Promise.all([
 			listen<Shown>(EVENTS.SHOWN, (event) => onShown(event.payload)),
 			listen(EVENTS.SETTINGS_CHANGED, () => replacementPreview.refresh()),
 			listen(EVENTS.HIDE_REQUESTED, commit),
-			listen(EVENTS.DRAFT_HISTORY_CLEARED, () => {
-				historyClearedCount += 1;
-				draftHistory.clear();
-				historySavePending = false;
-			}),
-			listen(EVENTS.DRAFT_HISTORY_MERGED, reloadDraftHistory)
+			listen(EVENTS.DRAFT_HISTORY_CLEARED, () => historySync.cleared()),
+			listen(EVENTS.DRAFT_HISTORY_MERGED, () => historySync.reload())
 		]).then((fns) => {
 			// 読み込みが終わる前に表示されると shown を取り逃がすので、表示中かを Rust 側に確かめる。
 			// 表示中なら Rust 側が WebView にキーボードのフォーカスを移すので、ここでは表示時の処理をする
@@ -907,7 +793,7 @@
 			<div
 				bind:this={tooltip}
 				class="pointer-events-none fixed z-20 max-h-[calc(100vh-0.5rem)] w-max max-w-[calc(100vw-0.5rem)] overflow-hidden rounded-md border bg-popover px-2 py-1 text-xs break-words whitespace-pre-wrap text-popover-foreground shadow-md"
-				style="left: {tooltipPosition.left}px; top: {tooltipPosition.top}px;"
+				style="left: {tooltipPlace.left}px; top: {tooltipPlace.top}px;"
 			>
 				{hoveredMatch.to || m.draft_replacement_preview_removed()}
 			</div>

@@ -15,6 +15,7 @@ import { recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
+import { isMawokRunning, mawokPids, PROCESS_NAME } from './posix.mjs';
 import { writeSettings } from './settings-files.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
@@ -22,7 +23,6 @@ const execFileAsync = promisify(execFile);
 
 /** 回す Mawok。ビルドはせず、入れてある常用の版で回す (ほかの場所のビルドを指せない理由は linux-run.mjs) */
 export const APP_PATH = '/usr/bin/mawok';
-const PROCESS_NAME = 'mawok';
 
 const CONFIG_HOME = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config');
 const DATA_HOME = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share');
@@ -396,19 +396,7 @@ export async function pressTrayItem(label) {
 
 // ── Mawok のプロセス ──
 
-export async function mawokPids() {
-	try {
-		const { stdout } = await execFileAsync('pgrep', ['-x', PROCESS_NAME]);
-		return stdout.trim().split('\n').map(Number);
-	} catch (error) {
-		if (error.code === 1) return [];
-		throw error;
-	}
-}
-
-async function isMawokRunning() {
-	return (await mawokPids()).length > 0;
-}
+export { mawokPids };
 
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;

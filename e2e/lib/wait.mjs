@@ -6,24 +6,30 @@ export function sleep(ms) {
 /**
  * 値が変わるまで待つ (クリップボードや window handle のように非同期に変化する状態を、
  * 固定の sleep 一発で読まずにポーリングする)。タイムアウトしたら最後に読んだ値を含めて失敗させる。
+ * `onTimeout` を渡すと、失敗させる代わりに、最後に読んだ値でそれを呼んで結果を返す
  *
  * @param {() => Promise<unknown>} read
  * @param {(value: unknown) => boolean} predicate
- * @param {{ timeout?: number, interval?: number, label?: string }} [options]
+ * @param {{ timeout?: number, interval?: number, label?: string, onTimeout?: (last: unknown) => unknown }} [options]
  */
-export async function waitFor(read, predicate, { timeout = 5000, interval = 100, label } = {}) {
+export async function waitFor(
+	read,
+	predicate,
+	{ timeout = 5000, interval = 100, label, onTimeout } = {}
+) {
 	const deadline = Date.now() + timeout;
 	let last;
 	for (;;) {
 		last = await read();
 		if (predicate(last)) return last;
 		if (Date.now() > deadline) {
+			if (onTimeout) return onTimeout(last);
 			const what = label ? `${label} ` : '';
 			throw new Error(
 				`${what}がタイムアウトまでに条件を満たしませんでした (最後の値: ${JSON.stringify(last)})`
 			);
 		}
-		await new Promise((resolve) => setTimeout(resolve, interval));
+		await sleep(interval);
 	}
 }
 
@@ -49,6 +55,6 @@ export async function expectStays(read, expected, { label, duration = 1000 }) {
 			);
 		}
 		if (pastDeadline) return;
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await sleep(100);
 	}
 }

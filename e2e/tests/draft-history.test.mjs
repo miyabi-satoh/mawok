@@ -22,7 +22,7 @@ import {
 import { cancelComposition, startComposingInDraft, turnImeOff } from '../lib/ime.mjs';
 import { beginTestConfig, clearHistory, historyEntryCount } from '../lib/config.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 // 下書きの履歴。↑↓ は WebDriver ではなく本物のキー入力で送る
 // (IME の変換中の ↑↓ を同じ送り方で見るため)
@@ -31,7 +31,7 @@ const suite = createSuite();
 const DEFAULT_HISTORY_SIZE = 50;
 
 /** ↑↓ を送った後、入力欄の中身を読むまでの待ち */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 700));
+const settle = () => sleep(700);
 
 /** ↑ を送った後、入力欄が空のまま (履歴が出ない) であることを見続ける */
 const expectDraftStaysEmpty = (client, label) =>
@@ -249,7 +249,7 @@ test.describe('下書きの履歴', () => {
 			});
 			await sendKeySequence([[VK.ESCAPE]]);
 			await waitDraftHidden('Esc で隠す');
-			await new Promise((resolve) => setTimeout(resolve, 31_000));
+			await sleep(31_000);
 
 			await showDraftAndWaitVisible('30 秒たってから出す');
 			await waitFor(

@@ -9,10 +9,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildLicenseDisplay } from './license-display.mjs';
-import { computeStamp, OUTPUT, readStamp, STAMP } from './rust-licenses-stamp.mjs';
+import { computeStamp, OUTPUT, readStamp, STAMP, TEXTS_DIR } from './rust-licenses-stamp.mjs';
 
 const MANIFEST = 'src-tauri/Cargo.toml';
-const TEXTS_DIR = 'src-tauri/license-texts';
 const ABOUT_CONFIG = 'src-tauri/about.toml';
 
 // cargo-about の本文をそのまま出せないクレートの版と、代わりに出す条文 (TEXTS_DIR に置いたもの)。

@@ -1,9 +1,9 @@
 // tauri-driver はドライバーの問題で起動前に終了すると原因を示さないので、先に確かめる。
 // ADR: worktree にコピーすると WebView2 の更新後に古くなるため、元の clone のファイルを使う。
 import { execFile } from 'node:child_process';
-import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { fileExists } from './files.mjs';
 
 export const MSEDGEDRIVER_ENV = 'MAWOK_E2E_MSEDGEDRIVER';
 
@@ -64,12 +64,7 @@ export async function resolveMsedgedriver(repoRoot) {
 	}
 	let driver;
 	for (const candidate of candidates) {
-		if (
-			await access(candidate).then(
-				() => true,
-				() => false
-			)
-		) {
+		if (await fileExists(candidate)) {
 			driver = candidate;
 			break;
 		}

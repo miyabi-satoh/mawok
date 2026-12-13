@@ -20,7 +20,7 @@ export type SettingsView = {
  */
 revision: number, 
 /**
- * 下書きウィンドウを出すグローバルホットキー
+ * テキストウィンドウを出すグローバルホットキー
  */
 hotkey: string, 
 /**
@@ -56,11 +56,11 @@ desktopHotkeyConfigurable: boolean,
  */
 autostart: boolean, language: Language, theme: Theme, 
 /**
- * 下書きウィンドウを常に最前面に表示するか
+ * テキストウィンドウを常に最前面に表示するか
  */
 textWindowAlwaysOnTop: boolean, 
 /**
- * 下書きウィンドウからフォーカスが外れたら、コピーせずに隠すか
+ * テキストウィンドウからフォーカスが外れたら、コピーせずに隠すか
  */
 hideTextWindowOnBlur: boolean, 
 /**
@@ -68,7 +68,7 @@ hideTextWindowOnBlur: boolean,
  */
 showTextWindowButtons: boolean, 
 /**
- * 下書きウィンドウを出すディスプレイ。Linux では選べない（画面は行を出さない）
+ * テキストウィンドウを出すディスプレイ。Linux では選べない（画面は行を出さない）
  */
 textWindowDisplay: TextWindowDisplay, 
 /**

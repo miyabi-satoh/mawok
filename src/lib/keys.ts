@@ -189,6 +189,23 @@ const LABELS: Record<Platform, Record<string, string>> = {
 };
 
 /**
+ * WebView のブラウザーとしてのキー。読み込み直す（F5・Ctrl+R）と書きかけが消え、
+ * 印刷（Ctrl+P）・ページ内検索（Ctrl+F・Ctrl+G・F3）・キャレットブラウズ（F7）は、窓やバーを出して入力欄からフォーカスを奪う。
+ * Shift や Ctrl を足したものも同じ。読み込み直す以外は WebView2 のキーで、macOS では Ctrl+F・Ctrl+P が入力欄のカーソル移動なので Windows だけ止める。
+ * platform は設定が届く前は undefined で、そのときは読み込み直すキーだけを当てる
+ */
+export function isBrowserKey(
+	event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'metaKey'>,
+	platform: Platform | undefined
+): boolean {
+	if (event.altKey || event.metaKey) return false;
+	if (event.key === 'F5' || (event.ctrlKey && event.code === 'KeyR')) return true;
+	if (platform !== 'windows') return false;
+	if (['F3', 'F7'].includes(event.key)) return true;
+	return event.ctrlKey && ['KeyP', 'KeyF', 'KeyG'].includes(event.code);
+}
+
+/**
  * 設定・ライセンス・使い方のウィンドウを閉じるキーか。OS 標準の Cmd+W（Windows は Ctrl+W）と、このアプリで「閉じる」として
  * 定着している Esc の両方で閉じる。ホットキーの記録中の Esc は記録の中止なので、呼ぶ側で分ける
  */

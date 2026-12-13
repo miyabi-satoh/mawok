@@ -10,10 +10,10 @@
 	import { tick } from 'svelte';
 	import type { SettingsCategory } from '#lib/bindings/SettingsCategory.ts';
 	import { commandCaller, okValue } from '#lib/call.ts';
-	import { clamp } from '#lib/clamp.ts';
+	import { committedInteger } from '#lib/clamp.ts';
 	import { DEFAULT_TEXT_COLORS, normalizeTextColor, type TextColorTheme } from '#lib/color.ts';
 	import { EVENTS } from '#lib/bindings/constants.ts';
-	import { errorCode, settingsSaveProblem } from '#lib/errors.ts';
+	import { settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import BackupDialog from '#lib/components/backup-dialog.svelte';
 	import SettingsSnippets from '#lib/components/settings-snippets.svelte';
 	import SettingsFolder from '#lib/components/settings-folder.svelte';
@@ -30,7 +30,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
 	import { DEFAULT_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE } from '#lib/font.ts';
-	import { draftGuidance, guidanceHotkey } from '#lib/guidance.ts';
+	import { viewGuidance } from '#lib/guidance.ts';
 	import { focusFirstField } from '#lib/focus-field.ts';
 	import { isBlankReplacement } from '#lib/blank-rows.ts';
 	import { DEFAULT_DRAFT_HISTORY_SIZE, MAX_DRAFT_HISTORY_SIZE } from '#lib/history.svelte.ts';
@@ -118,9 +118,7 @@
 	let error = $state('');
 
 	const showError = (message: string) => (error = message);
-	const settingsFailed = (e: unknown) =>
-		settingsSaveProblem(e) ?? m.settings_failed({ error: errorCode(e) });
-	const callSettings = commandCaller(settingsFailed, showError);
+	const callSettings = commandCaller(settingsFailure, showError);
 
 	/** バックアップから戻す窓を出しているか */
 	let backupOpen = $state(false);
@@ -319,14 +317,13 @@
 	 * 消しかけの 0 で、下書きの履歴がその場で消えてしまう（件数を減らすとすぐ忘れるため）
 	 */
 	function commitHistorySize() {
-		const size = Number(historySizeInput);
+		const size = committedInteger(historySizeInput, 0, MAX_DRAFT_HISTORY_SIZE);
 		// 空のまま離れたら、保存せずに今の件数へ戻す。0 は履歴を使わない値なので保存する
-		if (historySizeInput == null || String(historySizeInput) === '' || !Number.isFinite(size)) {
+		if (size === null) {
 			historySizeInput = historySize;
 			return;
 		}
-		// 画面側でも範囲に収める。整数でない値や u16 に収まらない値は、invoke が受け取れずに保存が落ちる
-		historySize = clamp(Math.round(size), 0, MAX_DRAFT_HISTORY_SIZE);
+		historySize = size;
 		historySizeInput = historySize;
 		historySizeChanges++;
 		return saveHistorySize();
@@ -334,14 +331,13 @@
 
 	/** 文字の大きさの欄の確定（離れたとき・Enter・上下のボタンと矢印キー）。空のまま離れたら、今の大きさへ戻す */
 	function commitFontSize() {
-		const size = Number(fontSizeInput);
-		if (fontSizeInput == null || String(fontSizeInput) === '' || !Number.isFinite(size)) {
+		// 画面側でも範囲に収める。Rust 側も収めるが、そちらだけだと画面の表示と実際の値がずれたまま残る
+		const size = committedInteger(fontSizeInput, MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE);
+		if (size === null) {
 			fontSizeInput = fontSize;
 			return;
 		}
-		// 画面側でも範囲に収める。Rust 側も収めるが、そちらだけだと画面の表示と実際の値がずれたまま残る。
-		// 整数でない値や u16 に収まらない値は、そもそも invoke が受け取れずに保存が落ちる
-		fontSize = clamp(Math.round(size), MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE);
+		fontSize = size;
 		fontSizeInput = fontSize;
 		return saveFont();
 	}
@@ -367,17 +363,7 @@
 	/** 入力欄の案内。null は既定の案内。打っている途中に Rust 側からの反映で打ち消されないよう、フォントと同じく画面側で持つ */
 	let guidance = $state(settings.current?.inputGuidance ?? null);
 	/** 欄に出す文。既定のときは、下書きに出るのと同じ既定の案内を、今の言語とホットキーで作って見せる */
-	const guidanceText = $derived(
-		settings.current
-			? draftGuidance(
-					guidance,
-					guidanceHotkey(settings.current),
-					settings.current.textWindowKeys,
-					settings.current.platform,
-					settings.current.hotkeyUnavailable
-				)
-			: ''
-	);
+	const guidanceText = $derived(settings.current ? viewGuidance(guidance, settings.current) : '');
 
 	const saveGuidance = coalesced(() => run('set_draft_guidance', { guidance }));
 

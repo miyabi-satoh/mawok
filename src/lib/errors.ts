@@ -40,6 +40,11 @@ export function settingsSaveProblem(error: unknown): string | undefined {
 	}
 }
 
+/** 設定を保存できなかったときの文。置き場の都合なら理由の文、ほかは符号を添えた失敗の文にする */
+export function settingsFailure(error: unknown): string {
+	return settingsSaveProblem(error) ?? m.settings_failed({ error: errorCode(error) });
+}
+
 /** 設定の保存先を替えられなかったときの文。置き場の都合でなければ、符号を添えた失敗の文にする */
 export function settingsFolderProblem(error: unknown): string {
 	const code = errorCode(error);

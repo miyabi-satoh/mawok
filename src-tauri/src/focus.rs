@@ -166,14 +166,13 @@ tauri_nspanel::tauri_panel! {
 /// 前面にすると、フルスクリーンの Space から外れてほかのディスプレイに出るため（docs/platform.md「実装上の注意」）
 #[cfg(target_os = "macos")]
 pub fn make_draft_panel<R: Runtime>(window: &WebviewWindow<R>) {
-    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask};
+    use objc2_app_kit::{NSWindowCollectionBehavior, NSWindowStyleMask};
     use tauri_nspanel::WebviewWindowExt;
-    let Ok(pointer) = window.ns_window() else {
+    // setup の中で呼ぶので、メインスレッドで読む
+    let Some(ns_window) = crate::window_frame::ns_window_of(window) else {
         log::warn!("couldn't get the NSWindow of the draft window");
         return;
     };
-    // SAFETY: Tauri が返す NSWindow を、メインスレッドで動く setup の中で、窓が生きている間に読む
-    let ns_window = unsafe { &*pointer.cast::<NSWindow>() };
     let (style, behavior) = (ns_window.styleMask(), ns_window.collectionBehavior());
     let panel = match window.to_panel::<DraftPanel<R>>() {
         Ok(panel) => panel,

@@ -5,16 +5,21 @@ use objc2_app_kit::{NSApplication, NSWindow};
 use objc2_foundation::NSString;
 use tauri::{Runtime, WebviewWindow};
 
+/// Tauri の窓の NSWindow。取れなければ None。メインスレッドで呼ぶ
+pub fn ns_window_of<R: Runtime>(window: &WebviewWindow<R>) -> Option<&NSWindow> {
+    let pointer = window.ns_window().ok()?;
+    // SAFETY: Tauri が返す NSWindow を、メインスレッドで、窓が生きている間（借りた window と同じ間）に読む
+    Some(unsafe { &*pointer.cast::<NSWindow>() })
+}
+
 /// 記録があれば窓をその位置と大きさにし、以後は動かす・大きさを変えるたびに AppKit が記録する。
 /// 出す前に、メインスレッドで呼ぶ。記録が無ければ（初めて開いたとき）、作ったときの大きさで画面の中央に置く。
 /// 窓は、Tauri に中央に置かせずに作る（docs/platform.md「macOS の窓の位置と大きさ」）
 pub fn restore_and_track<R: Runtime>(window: &WebviewWindow<R>, name: &str) {
-    let Ok(pointer) = window.ns_window() else {
+    let Some(ns_window) = ns_window_of(window) else {
         log::warn!("couldn't get the NSWindow of the {} window", window.label());
         return;
     };
-    // SAFETY: Tauri が返す NSWindow を、メインスレッドで、窓が生きている間に読む
-    let ns_window = unsafe { &*pointer.cast::<NSWindow>() };
     let name = NSString::from_str(name);
     // Tauri には中央に置かせずに作っているので、記録が無ければここで置く
     if !ns_window.setFrameUsingName(&name) {

@@ -41,3 +41,28 @@ export function guidanceHotkey(
 ): string {
 	return view.hotkeyByDesktop ? (view.desktopHotkeyKeys ?? '') : view.hotkey;
 }
+
+/**
+ * 設定の今のキー・ホットキー・OS で作る、入力欄の案内の文。setting は案内の設定で、設定の画面が打っている途中の値を
+ * 渡せるよう分けている
+ */
+export function viewGuidance(
+	setting: string | null,
+	view: Pick<
+		SettingsView,
+		| 'hotkey'
+		| 'hotkeyByDesktop'
+		| 'desktopHotkeyKeys'
+		| 'textWindowKeys'
+		| 'platform'
+		| 'hotkeyUnavailable'
+	>
+): string {
+	return draftGuidance(
+		setting,
+		guidanceHotkey(view),
+		view.textWindowKeys,
+		view.platform,
+		view.hotkeyUnavailable
+	);
+}

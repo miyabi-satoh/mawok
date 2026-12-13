@@ -54,6 +54,13 @@ export function run(command, args, cwd, env = {}, { input, stdin = 'inherit' } =
 	});
 }
 
+/** `run` で pnpm を動かす。Node は .cmd を直には起動できないので、Windows では cmd.exe 経由で呼ぶ */
+export function runPnpm(args, cwd, env = {}, options = {}) {
+	return process.platform === 'win32'
+		? run('cmd.exe', ['/c', 'pnpm', ...args], cwd, env, options)
+		: run('pnpm', args, cwd, env, options);
+}
+
 let interrupted = false;
 
 /**

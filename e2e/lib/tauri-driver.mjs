@@ -2,6 +2,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
 import { PROFILE, PROFILE_ENV } from './app-conf.mjs';
+import { sleep } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -93,7 +94,7 @@ export async function startTauriDriver({ port = 4444, nativePort = 9515, msedged
 					});
 					return;
 				}
-				await new Promise((wake) => setTimeout(wake, 200));
+				await sleep(200);
 			}
 		};
 		void poll();

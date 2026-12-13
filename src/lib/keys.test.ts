@@ -5,6 +5,7 @@ import {
 	DRAFT_ACTIONS,
 	DRAFT_ACTIONS_IN_SETTINGS,
 	draftActionFor,
+	isBrowserKey,
 	isCloseWindowKey,
 	isDismissKey,
 	isTabKey,
@@ -266,6 +267,56 @@ describe('keyRejectionMessage', () => {
 			'keys.action.unknown'
 		);
 		expect(keyRejectionMessage('saving failed', 'Alt+KeyV', 'macos')).toBe('saving failed');
+	});
+});
+
+describe('isBrowserKey', () => {
+	const key = (key: string, code: string, overrides: Partial<KeyboardEvent> = {}) => ({
+		key,
+		code,
+		ctrlKey: false,
+		altKey: false,
+		metaKey: false,
+		...overrides
+	});
+
+	it('読み込み直すキー（F5・Ctrl+R）は、どの OS でも、設定が届く前でも当たる', () => {
+		for (const platform of ['macos', 'windows', 'linux', undefined] as const) {
+			expect(isBrowserKey(key('F5', 'F5'), platform)).toBe(true);
+			expect(isBrowserKey(key('r', 'KeyR', { ctrlKey: true }), platform)).toBe(true);
+		}
+	});
+
+	it('Shift を足しても当たる', () => {
+		expect(isBrowserKey(key('R', 'KeyR', { ctrlKey: true, shiftKey: true }), 'macos')).toBe(true);
+		expect(isBrowserKey(key('F', 'KeyF', { ctrlKey: true, shiftKey: true }), 'windows')).toBe(true);
+	});
+
+	it('印刷・ページ内検索・キャレットブラウズのキーは Windows だけで当たる', () => {
+		const keys = [
+			key('F3', 'F3'),
+			key('F7', 'F7'),
+			key('p', 'KeyP', { ctrlKey: true }),
+			key('f', 'KeyF', { ctrlKey: true }),
+			key('g', 'KeyG', { ctrlKey: true })
+		];
+		for (const event of keys) {
+			expect(isBrowserKey(event, 'windows')).toBe(true);
+			expect(isBrowserKey(event, 'macos')).toBe(false);
+			expect(isBrowserKey(event, 'linux')).toBe(false);
+			expect(isBrowserKey(event, undefined)).toBe(false);
+		}
+	});
+
+	it('Alt や Meta を押していれば当たらない', () => {
+		expect(isBrowserKey(key('F5', 'F5', { altKey: true }), 'windows')).toBe(false);
+		expect(isBrowserKey(key('r', 'KeyR', { ctrlKey: true, metaKey: true }), 'windows')).toBe(false);
+		expect(isBrowserKey(key('p', 'KeyP', { ctrlKey: true, altKey: true }), 'windows')).toBe(false);
+	});
+
+	it('Ctrl の無い文字キーは当たらない', () => {
+		expect(isBrowserKey(key('r', 'KeyR'), 'windows')).toBe(false);
+		expect(isBrowserKey(key('p', 'KeyP'), 'windows')).toBe(false);
 	});
 });
 

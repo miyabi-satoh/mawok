@@ -24,7 +24,7 @@ import { sendKeySequence, VK } from '../lib/input.mjs';
 import { turnImeOff, turnImeOn, typeRomaji } from '../lib/ime.mjs';
 import { beginTestConfig } from '../lib/config.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 // 定型文。絞り込みと差し込む位置は部品テストで見ているので、ここでは実際の WebView での
 // キー (本物の入力の Ctrl+K・Enter・Esc・Ctrl+Z)、IME、ほかのアプリに移ったときを見る。
@@ -236,7 +236,7 @@ test.describe('定型文', () => {
 		const before = await listVisibleMawokTreeWindows({ includeChildren: true });
 
 		await openPalette(client);
-		await new Promise((resolve) => setTimeout(resolve, 1000));
+		await sleep(1000);
 		assert.deepEqual(
 			await listVisibleMawokTreeWindows({ includeChildren: true }),
 			before,

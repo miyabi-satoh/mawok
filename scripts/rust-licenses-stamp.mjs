@@ -11,7 +11,7 @@ import { join } from 'node:path';
 export const OUTPUT = 'static/third-party-licenses/rust.json';
 // target/ は cargo が使う置き場で、もともと git の外。cargo clean で消えれば、次は作り直す
 export const STAMP = 'src-tauri/target/rust-licenses.stamp';
-const TEXTS_DIR = 'src-tauri/license-texts';
+export const TEXTS_DIR = 'src-tauri/license-texts';
 
 /** 結果を左右するファイル。依存とその版、数え方と差し替えの設定、整える手順 */
 const INPUTS = [

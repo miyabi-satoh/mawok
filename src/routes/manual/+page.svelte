@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { invoke } from '@tauri-apps/api/core';
-	import { isCloseWindowKey } from '#lib/keys.ts';
 	import { renderManual } from '#lib/manual.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { closeOnKey, showWhenRendered } from '#lib/reader-window.ts';
 	import en from '../../../docs/manual/en.md?raw';
 	import ja from '../../../docs/manual/ja.md?raw';
 	import type { PageProps } from './$types';
@@ -27,13 +26,7 @@
 	/** 見出しが本文の区画の上端からこの距離に入ったら、その節を読んでいるとみなす (見出しの scroll-margin と揃える) */
 	const READING_OFFSET = 24;
 
-	/** 設定ウィンドウと同じく、Esc と Cmd+W（Windows は Ctrl+W）で閉じる */
-	function onKeydown(event: KeyboardEvent) {
-		if (isCloseWindowKey(event, data.platform)) {
-			event.preventDefault();
-			invoke('close_manual_window');
-		}
-	}
+	const onKeydown = closeOnKey(() => data.platform, 'close_manual_window');
 
 	/**
 	 * 目次から節へ移る。スクロールするのはページではなく本文の区画なので、URL の # に任せず、
@@ -70,10 +63,7 @@
 		if (reading) current = reading;
 	}
 
-	/** ウィンドウは隠して作られるので、画面を描いてから表示させる */
-	function showWindow() {
-		invoke('show_manual_window');
-	}
+	const showWindow = showWhenRendered('show_manual_window');
 </script>
 
 <svelte:window onkeydown={onKeydown} onclick={onArticleClick} />

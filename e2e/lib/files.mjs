@@ -100,6 +100,9 @@ function listRotatedLogs(file) {
 	}
 }
 
+/** 終了まで書き切ったことを示す、RunEvent::Exit で書くログの行 (「exit requested」は、トレイの「終了」のときだけ出る) */
+export const EXIT_LOG_LINE = /\[INFO\] exit$/m;
+
 /** ログの今の位置。起動する前に取っておき、`readLogSince` で起動した後の分だけを読む */
 export function markLog(file) {
 	return {

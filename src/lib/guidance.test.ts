@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { baseLocale, overwriteGetLocale, type Locale } from '#lib/paraglide/runtime.js';
-import { draftGuidance } from '#lib/guidance.ts';
-import { DEFAULT_DRAFT_KEYS } from '#lib/test-support/settings-view.ts';
+import { draftGuidance, viewGuidance } from '#lib/guidance.ts';
+import { DEFAULT_DRAFT_KEYS, settingsView } from '#lib/test-support/settings-view.ts';
 
 const HOTKEY = 'CommandOrControl+Shift+Space';
 
@@ -54,5 +54,27 @@ describe('draftGuidance', () => {
 			'自分用のメモ {copy}'
 		);
 		expect(draftGuidance('', HOTKEY, DEFAULT_DRAFT_KEYS, 'macos')).toBe('');
+	});
+});
+
+describe('viewGuidance', () => {
+	it('設定のキー・OS・ホットキーの状態で案内を作る', () => {
+		inLocale('en');
+		const view = settingsView({ platform: 'windows', hotkeyUnavailable: true });
+		expect(viewGuidance(null, view)).toBe(
+			draftGuidance(null, view.hotkey, view.textWindowKeys, 'windows', true)
+		);
+	});
+
+	it('デスクトップで割り当てたホットキーは、portal で読めたキーを書く', () => {
+		inLocale('ja');
+		const view = settingsView({ hotkeyByDesktop: true, desktopHotkeyKeys: 'Ctrl+Alt+M' });
+		expect(viewGuidance(null, view)).toBe(
+			draftGuidance(null, 'Ctrl+Alt+M', view.textWindowKeys, 'macos')
+		);
+	});
+
+	it('自分で書いた案内はそのまま返す', () => {
+		expect(viewGuidance('メモ', settingsView())).toBe('メモ');
 	});
 });

@@ -4,7 +4,7 @@
 	import type { Backup } from '#lib/bindings/Backup.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { ERROR_CODES } from '#lib/bindings/constants.ts';
-	import { errorCode, settingsSaveProblem } from '#lib/errors.ts';
+	import { errorCode, settingsFailure } from '#lib/errors.ts';
 	import { OpenLoader } from '#lib/open-loader.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Locale } from '#lib/paraglide/runtime.js';
@@ -38,7 +38,7 @@
 	const failure = (error: unknown) =>
 		errorCode(error) === ERROR_CODES.BACKUP_RESTORE_PARTIAL
 			? m.backup_restore_partial()
-			: (settingsSaveProblem(error) ?? m.settings_failed({ error: errorCode(error) }));
+			: settingsFailure(error);
 
 	async function load(message = '') {
 		const current = loader.begin();

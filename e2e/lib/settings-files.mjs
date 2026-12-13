@@ -8,8 +8,8 @@ import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { readTextIfExists } from './files.mjs';
 
 export const SETTINGS_FILE = 'settings.toml';
-export const SNIPPETS_FILE = 'snippets.toml';
-export const REPLACEMENTS_FILE = 'replacements.toml';
+const SNIPPETS_FILE = 'snippets.toml';
+const REPLACEMENTS_FILE = 'replacements.toml';
 /** デバイスの見分け・選んだ置き場・ログイン時の起動。置き場でなく、OS 標準のアプリのデータのフォルダーに置く (deviceDirOf) */
 export const DEVICE_FILE = 'device.json';
 /** 置き場の中の、デバイスごとの履歴 (`<デバイスの見分け>.json`) のフォルダー */
@@ -23,7 +23,7 @@ const PER_OS = ['hotkey', 'text_window_keys'];
 const DEVICE_ITEMS = ['autostart'];
 
 /** 回している OS の、ファイルの中の名前 (config.rs の choice_name) */
-export const HOST_OS = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform];
+const HOST_OS = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform];
 
 /** `text_window_keys` → `textWindowKeys` */
 function toCamelCase(name) {
@@ -54,7 +54,7 @@ function renameEntry(name, value, rename) {
  * device.json を置くフォルダー。アプリ設定フォルダー (`configDir`) と同じ識別子の、OS 標準のアプリのデータのフォルダー
  * (Tauri の app_local_data_dir。docs/config.md「デバイスごとに保存するもの」)。macOS は `configDir` と同じ
  */
-export function deviceDirOf(configDir) {
+function deviceDirOf(configDir) {
 	const identifier = path.basename(configDir);
 	switch (process.platform) {
 		case 'win32':
@@ -78,11 +78,6 @@ export function deviceFileOf(configDir) {
 async function readDevice(configDir) {
 	const text = await readTextIfExists(deviceFileOf(configDir));
 	return text === null ? null : JSON.parse(text);
-}
-
-/** 今の置き場のフォルダー。device.json で選んでいなければ、OS 標準のアプリ設定フォルダー (`configDir`) */
-export async function settingsDirOf(configDir) {
-	return (await readDevice(configDir))?.settings_dir ?? configDir;
 }
 
 /** このデバイスの履歴のファイル。デバイスの見分けがまだ無ければ (一度も起動していない) null */

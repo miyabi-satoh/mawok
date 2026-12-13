@@ -3,6 +3,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { reportViolations } from './check-report.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 
@@ -45,10 +46,7 @@ for (const file of files) {
 	}
 }
 
-if (violations.length > 0) {
-	console.error(
-		'画面の説明文は、取り返しの付かない操作の確認・入力の条件・結果が見えにくい設定・外へ送るものの告知だけに置きます (→ AGENTS.md「文言」)。当たるなら scripts/check-screen-descriptions.mjs の一覧に足し、当たらないなら外してください:'
-	);
-	for (const violation of violations) console.error(`  ${violation}`);
-	process.exit(1);
-}
+reportViolations(
+	'画面の説明文は、取り返しの付かない操作の確認・入力の条件・結果が見えにくい設定・外へ送るものの告知だけに置きます (→ AGENTS.md「文言」)。当たるなら scripts/check-screen-descriptions.mjs の一覧に足し、当たらないなら外してください:',
+	violations
+);
