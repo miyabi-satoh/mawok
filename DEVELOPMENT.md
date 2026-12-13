@@ -79,6 +79,9 @@ just bundle   # 配布用にビルドする（macOS と Windows だけ。macOS �
 # Windows で、Microsoft Store 向けの MSIX を作る（要: Windows SDK と、試しに入れるための証明書。→ docs/platform.md「Windows の MSIX 版」）
 just msix
 
+# macOS で、公証とアップロードの Apple Account とアプリ用パスワードをキーチェーンに入れる（Mac ごとに一度）
+just mac-credentials
+
 # macOS で、Mac App Store に出すユニバーサル版の pkg を作り、App Store Connect に上げる（要: 証明書とプロビジョニングプロファイル。→ docs/platform.md「Mac 版の配布」）
 just release-mas
 # 上げずに pkg までを作る（作り方を変えたときに試す。同じ版は2度上げられない）

@@ -5,10 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
 // 証明書とプロファイルの Team ID (developer.apple.com/account の Membership details)
 const TEAM_ID = 'V6W6CVP93A';
+// アプリ用パスワードはどのアプリでも使えるので、項目をアプリ間で共有する (weblav と同じ項目)
+const APPLE_PASSWORD_SERVICE = 'com.amiiby.apple-app-password';
 const TARGET = 'universal-apple-darwin';
 const BUNDLE_DIR = `src-tauri/target/${TARGET}/release/bundle`;
 // Store の外の版と Store の版を、同じ版でも互いに消さないよう分けて置く
@@ -19,8 +22,8 @@ function run(command, args, options = {}) {
 	execFileSync(command, args, { stdio: 'inherit', ...options });
 }
 
-function read(command, args) {
-	return execFileSync(command, args, { encoding: 'utf8' }).trim();
+function read(command, args, options = {}) {
+	return execFileSync(command, args, { encoding: 'utf8', ...options }).trim();
 }
 
 function fail(message) {
@@ -36,37 +39,79 @@ function appVersion() {
 	return tauriConfig().version;
 }
 
-// 端末に出さずにパスワードを読む。貼り付けは1回の data でまとめて届く
-function askSecret(label) {
-	const { stdin, stdout } = process;
-	if (!stdin.isTTY) {
-		fail(`${label}を読めません。端末から実行してください`);
+// 登録してある Apple Account (同じ service の項目のアカウント)。dump-keychain は値を出さず、属性だけを読む
+function appleAccounts() {
+	let dump;
+	try {
+		// 項目の多いキーチェーンでは、出力が既定の上限 (1 MB) を超える
+		dump = read('security', ['dump-keychain'], {
+			stdio: ['ignore', 'pipe', 'pipe'],
+			maxBuffer: 64 * 1024 * 1024
+		});
+	} catch (error) {
+		fail(`キーチェーンを読めません: ${String(error.stderr ?? '').trim() || error.message}`);
 	}
-	stdout.write(`${label}: `);
-	stdin.setRawMode(true);
-	stdin.setEncoding('utf8');
-	stdin.resume();
-	return new Promise((resolve) => {
-		let value = '';
-		const onData = (chunk) => {
-			for (const char of chunk) {
-				if (char === '\r' || char === '\n') {
-					stdin.setRawMode(false);
-					stdin.pause();
-					stdin.off('data', onData);
-					stdout.write('\n');
-					resolve(value);
-					return;
-				}
-				if (char === '\u0003') {
-					stdout.write('\n');
-					process.exit(130);
-				}
-				value = char === '\u007f' ? value.slice(0, -1) : value + char;
-			}
-		};
-		stdin.on('data', onData);
-	});
+	return dump
+		.split(/^keychain: /m)
+		.filter(
+			(block) =>
+				/^class: "genp"/m.test(block) && block.includes(`"svce"<blob>="${APPLE_PASSWORD_SERVICE}"`)
+		)
+		.map((block) => /^\s*"acct"<blob>="([^"]*)"/m.exec(block)?.[1])
+		.filter(Boolean);
+}
+
+async function storeCredentials() {
+	if (!process.stdin.isTTY) fail('認証情報の登録は端末から実行してください');
+	const prompt = createInterface({ input: process.stdin, output: process.stdout });
+	let appleId;
+	try {
+		appleId = (await prompt.question('Apple Account のメールアドレス: ')).trim();
+	} finally {
+		prompt.close();
+	}
+	if (!appleId) fail('Apple Account のメールアドレスを入力してください');
+	// 新しい項目を入れてから古い項目を消す。パスワードの入力を取りやめても、前の登録が残るように。
+	// -w を最後に置くと、security が値を伏せて聞く (コマンドラインに載せない)
+	run('security', [
+		'add-generic-password',
+		'-U',
+		'-s',
+		APPLE_PASSWORD_SERVICE,
+		'-a',
+		appleId,
+		'-w'
+	]);
+	for (const account of appleAccounts().filter((account) => account !== appleId)) {
+		run('security', ['delete-generic-password', '-s', APPLE_PASSWORD_SERVICE, '-a', account]);
+	}
+}
+
+// ADR: altool の -p @keychain: に直に読ませると、項目を作った security にだけ読む許可があるので許可のダイアログが出る。
+// security で読んで、環境変数で渡す
+function readCredentials() {
+	const accounts = appleAccounts();
+	if (accounts.length !== 1) {
+		fail(
+			accounts.length === 0
+				? 'Apple Account の認証情報がキーチェーンにありません。just mac-credentials を実行してください'
+				: 'Apple Account の認証情報がキーチェーンに複数あります。just mac-credentials で登録し直してください'
+		);
+	}
+	const [appleId] = accounts;
+	try {
+		const password = read(
+			'security',
+			['find-generic-password', '-s', APPLE_PASSWORD_SERVICE, '-a', appleId, '-w'],
+			{ stdio: ['ignore', 'pipe', 'pipe'] }
+		);
+		return { appleId, password };
+	} catch (error) {
+		// キーチェーンがロックされている・読むのを断ったときも、理由が分かるよう security の出力を添える
+		fail(
+			`アプリ用パスワードをキーチェーンから読めません: ${String(error.stderr ?? '').trim() || 'security が失敗しました'}`
+		);
+	}
 }
 
 // キーチェーンにある証明書の名前。インストーラーの証明書はコード署名の用途に出ないので、policy で分ける
@@ -81,14 +126,6 @@ function identity(prefixes, policy) {
 	fail(
 		`キーチェーンに ${prefixes[0]} の証明書がありません。要るものと作り方は docs/platform.md「Mac 版の配布」にあります`
 	);
-}
-
-function requireAppleId(purpose) {
-	const appleId = process.env.APPLE_ID;
-	if (!appleId) {
-		fail(`APPLE_ID に、${purpose}に使う Apple Account のメールアドレスを入れてください`);
-	}
-	return appleId;
 }
 
 function addRustTargets() {
@@ -116,9 +153,9 @@ function freshOutDir(root, version) {
 }
 
 async function buildDeveloperId() {
+	const { appleId, password } = readCredentials();
 	const version = appVersion();
 	const signing = identity(['Developer ID Application'], 'codesigning');
-	const appleId = requireAppleId('公証');
 	addRustTargets();
 
 	const env = {
@@ -128,7 +165,7 @@ async function buildDeveloperId() {
 		APPLE_SIGNING_IDENTITY: signing,
 		APPLE_ID: appleId,
 		APPLE_TEAM_ID: TEAM_ID,
-		APPLE_PASSWORD: await askSecret('公証のアプリ用パスワード')
+		APPLE_PASSWORD: password
 	};
 
 	console.log(`Mawok ${version} を ${signing} で作ります`);
@@ -138,7 +175,8 @@ async function buildDeveloperId() {
 	checkUniversal(app);
 	// 公証の結果が .app に綴じてあり、Gatekeeper が通すことを確かめる。Tauri は APPLE_* が欠けると公証を飛ばすだけで止まらない
 	run('xcrun', ['stapler', 'validate', app]);
-	run('spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
+	// FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
+	run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
 
 	const outDir = freshOutDir(OUT_ROOT, version);
 	const dmg = `Mawok_${version}_universal.dmg`;
@@ -163,6 +201,8 @@ function checkProfile(profile, bundleId) {
 
 // upload: false は上げずに pkg までを作る (同じ版は2度上げられないので、作り方を変えたときに上げ直さずに試す)
 async function buildAppStore({ upload }) {
+	// ビルドの後でなく前に読む。無いと分かるのが、数分のビルドの後にならないため
+	const credentials = upload ? readCredentials() : undefined;
 	const version = appVersion();
 	const bundleId = tauriConfig().identifier;
 	const signing = identity(['Apple Distribution'], 'codesigning');
@@ -175,13 +215,6 @@ async function buildAppStore({ upload }) {
 		);
 	}
 	checkProfile(profile, bundleId);
-	// ビルドの後でなく前に聞く。端末が無いと分かるのが、数分のビルドの後にならないため
-	const credentials = upload
-		? {
-				appleId: requireAppleId('アップロード'),
-				password: await askSecret('アップロードのアプリ用パスワード')
-			}
-		: undefined;
 	addRustTargets();
 	const outDir = freshOutDir(APP_STORE_OUT_ROOT, version);
 
@@ -240,7 +273,8 @@ async function buildAppStore({ upload }) {
 
 	const pkg = join(outDir, `Mawok_${version}_universal.pkg`);
 	run('xcrun', ['productbuild', '--sign', installer, '--component', app, '/Applications', pkg]);
-	run('pkgutil', ['--check-signature', pkg]);
+	// FIX: spctl と同じく /usr/sbin が PATH に無い端末でも実行できるようにする
+	run('/usr/sbin/pkgutil', ['--check-signature', pkg]);
 	if (!credentials) {
 		console.log(`\n${pkg} に置きました (上げていません)。`);
 		return;
@@ -269,16 +303,25 @@ async function buildAppStore({ upload }) {
 let options;
 try {
 	({ values: options } = parseArgs({
-		options: { 'app-store': { type: 'boolean' }, 'no-upload': { type: 'boolean' } },
+		options: {
+			'app-store': { type: 'boolean' },
+			'no-upload': { type: 'boolean' },
+			'store-credentials': { type: 'boolean' }
+		},
 		strict: true
 	}));
 } catch (error) {
 	fail(error.message);
 }
+if (options['store-credentials'] && (options['app-store'] || options['no-upload'])) {
+	fail('--store-credentials はほかのオプションと一緒に使えません');
+}
 if (options['no-upload'] && !options['app-store']) {
 	fail('--no-upload は --app-store と一緒に使います');
 }
-if (options['app-store']) {
+if (options['store-credentials']) {
+	await storeCredentials();
+} else if (options['app-store']) {
 	await buildAppStore({ upload: !options['no-upload'] });
 } else {
 	await buildDeveloperId();

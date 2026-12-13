@@ -146,8 +146,15 @@ msix *args:
     pnpm tauri build --no-bundle
     node scripts/msix.mjs {{ args }}
 
+# 公証とアップロードの Apple Account とアプリ用パスワードを、ログインのキーチェーンに入れる (→ docs/platform.md「Mac 版の配布」)
+[doc('公証とアップロードの認証情報をキーチェーンに入れる')]
+[group('ビルド')]
+[macos]
+mac-credentials:
+    node scripts/release-mac.mjs --store-credentials
+
 # ユニバーサル版を署名・公証し、DMG を src-tauri/target/release-mac/<版>/ に置く。
-# 要: Developer ID の証明書と環境変数 APPLE_ID (→ docs/platform.md「Mac 版の配布」)
+# 要: Developer ID の証明書とキーチェーンの認証情報 (→ docs/platform.md「Mac 版の配布」)
 [doc('Store の外で配る Mac 版の DMG を作る')]
 [group('ビルド')]
 [macos]
@@ -155,7 +162,7 @@ release-mac:
     node scripts/release-mac.mjs
 
 # ユニバーサル版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。--no-upload で上げずに pkg までにする。
-# 要: Apple Distribution と Mac Installer Distribution の証明書、環境変数 APPLE_PROVISIONING_PROFILE と (上げるとき) APPLE_ID (→ docs/platform.md「Mac 版の配布」)
+# 要: Apple Distribution と Mac Installer Distribution の証明書、環境変数 APPLE_PROVISIONING_PROFILE と (上げるとき) キーチェーンの認証情報 (→ docs/platform.md「Mac 版の配布」)
 [doc('Mac App Store に出す版を作って上げる')]
 [group('ビルド')]
 [macos]
