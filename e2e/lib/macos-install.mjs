@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { APP_IDENTIFIER } from './app-conf.mjs';
-import { assertBuildIsCurrent as assertBuiltAfterSources } from './build-freshness.mjs';
+import { staleBuildMessage } from './build-freshness.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -80,12 +80,13 @@ async function identical() {
  * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
  */
 export async function assertBuildIsCurrent() {
-	await assertBuiltAfterSources(repoRoot, {
+	const message = await staleBuildMessage(repoRoot, {
 		binary: BUILT_BINARY,
 		shownAs: BUILT_APP,
 		buildHint: '--no-build を外して回してください',
 		rebuildHint: '--no-build を外して回してください'
 	});
+	if (message) throw new Error(message);
 }
 
 /**

@@ -15,7 +15,7 @@ import { recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
-import { isMawokRunning, PROCESS_NAME } from './posix.mjs';
+import { isMawokRunning, mawokPids, PROCESS_NAME } from './posix.mjs';
 import { writeSettings } from './settings-files.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
@@ -396,7 +396,7 @@ export async function pressTrayItem(label) {
 
 // ── Mawok のプロセス ──
 
-export { mawokPids } from './posix.mjs';
+export { mawokPids };
 
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;

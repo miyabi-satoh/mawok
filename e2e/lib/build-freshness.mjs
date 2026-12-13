@@ -40,22 +40,17 @@ async function changedSinceBuild(repoRoot, builtAt) {
 }
 
 /**
- * `binary` のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
+ * `binary` のビルドが無いか、そのビルドの後にアプリのソースが変わっていれば、そのことを伝える文を返す。どちらでもなければ null。
  * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`buildHint`・`rebuildHint` は
  * 無いとき・古いときに添える直し方
  */
-export async function assertBuildIsCurrent(
+export async function staleBuildMessage(
 	repoRoot,
 	{ binary, shownAs = binary, buildHint, rebuildHint }
 ) {
 	const built = await fs.stat(binary).catch(() => null);
-	if (!built) {
-		throw new Error(`${shownAs} がありません。${buildHint}`);
-	}
+	if (!built) return `${shownAs} がありません。${buildHint}`;
 	const changed = await changedSinceBuild(repoRoot, built.mtimeMs);
-	if (changed) {
-		throw new Error(
-			`ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${rebuildHint}`
-		);
-	}
+	if (!changed) return null;
+	return `ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${rebuildHint}`;
 }

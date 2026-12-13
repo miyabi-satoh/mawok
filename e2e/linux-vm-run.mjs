@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { assertBuildIsCurrent } from './lib/build-freshness.mjs';
+import { staleBuildMessage } from './lib/build-freshness.mjs';
 import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import { parseArgs, run, waitForChildOnInterrupt } from './lib/runner.mjs';
 
@@ -48,16 +48,16 @@ function tar(args, cwd) {
 	return child.stdout;
 }
 
-try {
-	await assertBuildIsCurrent(repoRoot, {
-		binary: BUILT,
-		buildHint: 'pnpm tauri build --no-bundle でビルドしてから回してください',
-		rebuildHint: 'pnpm tauri build --no-bundle でビルドし直してから回してください'
-	});
-} catch (error) {
-	console.error(`[linux-check-vm] ${error.message}`);
+const staleBuild = await staleBuildMessage(repoRoot, {
+	binary: BUILT,
+	buildHint: 'pnpm tauri build --no-bundle でビルドしてから回してください',
+	rebuildHint: 'pnpm tauri build --no-bundle でビルドし直してから回してください'
+});
+if (staleBuild) {
+	console.error(`[linux-check-vm] ${staleBuild}`);
 	process.exit(1);
 }
+const built = await fs.stat(BUILT);
 
 // VM の中には pnpm が無いので、手元で入れた e2e/node_modules を写す
 try {
