@@ -99,7 +99,7 @@
 
 - 配るのは amd64 の .deb だけ。Ubuntu には自前の apt リポジトリで、Arch Linux には .deb を展開するだけの AUR の `mawok-bin` で届ける。どちらも、更新は OS のふつうの更新で届く。
 - `.github/workflows/release-linux.yml` が、バージョンのタグの push で .deb を作成し、GitHub Releases に上げ、apt リポジトリと AUR を最新バージョンにする。PR でこの workflow か `packaging/` を変えたときは、使い捨ての鍵で公開の手前まで実行し、apt と pacman で実際に入れて確認する。
-- 公開しているバージョン（apt の `Packages` の Version）より古いバージョンのタグでは、.deb を作成するだけで公開しない。ストアの審査で断られたバージョンを直すブランチからは、main の新しいバージョンより後にタグを打つことがあり、公開すると apt・AUR・GitHub Releases の最新が古いバージョンに戻るため。
+- 公開しているバージョン（GitHub Releases にある最新のバージョン）より古いバージョンのタグでは、.deb を作成するだけで公開しない。ストアの審査で断られたバージョンを直すブランチからは、main の新しいバージョンより後にタグを打つことがあり、公開すると apt・AUR・GitHub Releases の最新が古いバージョンに戻るため。
 - .deb は、支える中でいちばん古い Ubuntu（24.04）で作成する。glibc などのライブラリは、古いバージョンに合わせて作成すれば新しいバージョンでも動くため。依存（WebKitGTK・GTK・トレイの `libayatana-appindicator3-1`）は Tauri が control に書く。
 - apt リポジトリは GitHub Pages（`https://miyabi-satoh.github.io/mawok`）に置く（`packaging/apt/build-repo.sh`）。apt は Packages の `Filename` をリポジトリの URL からの相対で引くので、GitHub Releases の .deb は指せず、.deb も Pages に置く。置くのは現在のバージョンだけにし、前のバージョンは GitHub Releases に残す。apt が更新に使うのは最新バージョンだけで、バージョンを重ねると Pages の容量の上限（1 GB）に近づくため。
 - 初めてタグを打つ前に、Pages の公開元を GitHub Actions にし、`github-pages` の環境の配備のルールに `v*` のタグを追加する（既定では main からしか配備できず、タグの push からの配備が止められる）。

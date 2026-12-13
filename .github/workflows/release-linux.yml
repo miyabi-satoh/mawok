@@ -13,9 +13,9 @@ on:
 permissions:
   contents: read
 
-# 同じ版を2回並べて公開しない
+# 公開は1つずつ流す。別の版のタグを続けて push しても、後の流れは前の流れが公開した版と比べる
 concurrency:
-  group: release-linux-${{ github.ref }}
+  group: release-linux-${{ github.event_name == 'push' && 'publish' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -41,24 +41,22 @@ jobs:
 
       # 審査で断られた版を直す release/<版> のブランチからは、main の新しい版より後にタグを打つことがある。
       # 配っている版より古い版は、apt・AUR・Releases の最新を古い版に戻すので出さない (docs/platform.md「Linux の配布」)。
+      # 配っている版は、公開するときにだけ作る GitHub Releases から読む (Pages はキャッシュで古い版が返ることがある)。版は x.y.z の形に限る (scripts/msix.mjs も同じ)。
       - name: Decide whether to publish
         id: publish
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/dists/stable/main/binary-amd64/Packages"
-          status=$(curl -sSL -o "$RUNNER_TEMP/Packages" -w '%{http_code}' "$url")
-          case "$status" in
-            200) published=$(sed -n 's/^Version: //p' "$RUNNER_TEMP/Packages" | head -n 1) ;;
-            404) published= ;;
-            *) echo "::error::Could not read $url (HTTP $status)"; exit 1 ;;
-          esac
-          if [[ -n "$published" ]] && dpkg --compare-versions "$VERSION" lt "$published"; then
+          published=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | sed -n 's/^v//p' | sort -V | tail -n 1)
+          if [[ -n "$published" && "$(printf '%s\n' "$VERSION" "$published" | sort -V | tail -n 1)" != "$VERSION" ]]; then
             echo "::notice::$published is already published, so $VERSION is built but not published"
+            echo "Not published: $published is already published, and $VERSION is older." >> "$GITHUB_STEP_SUMMARY"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
