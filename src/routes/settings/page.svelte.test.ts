@@ -417,7 +417,7 @@ describe('設定画面の定型文', () => {
 		expect(lastSavedSnippets()).toEqual([confirm, { name: '状態', body: 'git status\ngit diff' }]);
 	});
 
-	it('下書きウィンドウから足した定型文を、開いている画面の並びにも足し、並び全体を保存し直す', async () => {
+	it('テキストウィンドウから足した定型文を、開いている画面の並びにも足し、並び全体を保存し直す', async () => {
 		settings.current = { ...view(), snippets: snippetRows([confirm]) };
 		const screen = await renderAt(m.settings_category_snippets);
 

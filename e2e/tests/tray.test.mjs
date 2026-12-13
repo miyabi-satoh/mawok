@@ -35,7 +35,7 @@ import { sendKeySequence, VK } from '../lib/input.mjs';
 import { beginTestConfig } from '../lib/config.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
 import { isWindowAbove } from '../lib/window.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 
 // トレイ。アイコンを押してメニューを出し、「テキストウィンドウを表示／非表示」「設定…」
 // 「使い方」「終了」がそれぞれ効くことと、「テキストウィンドウを表示／非表示」に今のホットキーが添えてあることを見る。
@@ -183,7 +183,7 @@ test.describe('トレイ', () => {
 			// 隠したときに戻り先 (A) へフォーカスを戻すと前面を奪うので、しばらく見る。
 			// 前面は B ではなく、アイコンを押した時点で Mawok のトレイのウィンドウ (tray_icon_app) に移っている。
 			// そこで、前面が A でないことに加えて、重なり順でも A が B の前に出てこないことを見る
-			await new Promise((resolve) => setTimeout(resolve, 500));
+			await sleep(500);
 			assert.notEqual(
 				await getForegroundWindowHandle(),
 				appA.hwnd,

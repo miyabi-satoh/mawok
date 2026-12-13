@@ -18,7 +18,7 @@ import {
 	assertNoTestTargetOverride,
 	installBuild
 } from './lib/macos-install.mjs';
-import { parseArgs, run, runTests, testFiles } from './lib/runner.mjs';
+import { parseArgs, runPnpm, runTests, testFiles } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -78,7 +78,7 @@ try {
 	if (!options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
 		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
-		const code = await run('pnpm', ['tauri', 'build', '--bundles', 'app'], repoRoot, {
+		const code = await runPnpm(['tauri', 'build', '--bundles', 'app'], repoRoot, {
 			CI: 'true'
 		});
 		if (code !== 0) {
@@ -86,7 +86,7 @@ try {
 			process.exit(code);
 		}
 	}
-	await assertBuildIsCurrent(repoRoot);
+	await assertBuildIsCurrent();
 	// 前の回が中断して控えが残っていれば、差し替えで常用版を起動し直す前に戻す。テストの設定のまま常用版を起動すると、
 	// 外れたログイン項目に合わせて、利用者の「ログイン時に起動」がオフにそろってしまう
 	if ((await restoreUserState()) !== null) console.log('[macos-check] 前の回の控えから戻しました');

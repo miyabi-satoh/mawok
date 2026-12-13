@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { powerShellArgs, runPowerShell } from './os.mjs';
 import { displayStateOf, judgeSession, shouldWakeDisplay } from './session-state.mjs';
+import { sleep } from './wait.mjs';
 
 // 入力を受けているデスクトップの名前、リモートデスクトップのセッションか、画面の状態
 // (GUID_CONSOLE_DISPLAY_STATE と GUID_SESSION_DISPLAY_STATUS) を読む。どちらを見るかは session-state.mjs が決める。
@@ -126,7 +127,7 @@ export async function ensureSessionReady() {
 		// Modern Standby からの戻りは遅いことがあるので、点くまで期限つきで読み直す
 		const deadline = Date.now() + 10_000;
 		for (;;) {
-			await new Promise((resolve) => setTimeout(resolve, 1000));
+			await sleep(1000);
 			state = await readSessionState();
 			if (displayStateOf(state) !== 0 || Date.now() > deadline) break;
 		}

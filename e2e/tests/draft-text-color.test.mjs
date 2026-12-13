@@ -15,7 +15,7 @@ import {
 import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { findVisibleMawokWindow, isDraftWindowVisible, snapshotAppsTheme } from '../lib/os.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 import { beginTestConfig, tryReadConfig } from '../lib/config.mjs';
 
 // 下書きの文字色。設定画面の欄に書いた色が下書きの入力欄に当たること、
@@ -124,7 +124,7 @@ test.describe('下書きの文字色', () => {
 				await client.$('input[type="color"][aria-label="ライトの文字色を選ぶ"]')
 			);
 			// ポップアップが出てフォーカスが移るまで待つ (出たことは UI Automation からは見えない)
-			await new Promise((resolve) => setTimeout(resolve, 800));
+			await sleep(800);
 			// R・G・B の欄は 10 進で打つ。0x12・0x34・0x56
 			const typeNumber = (text) =>
 				sendKeySequence([[VK.CONTROL, VK.A], ...[...text].map((digit) => [digit.charCodeAt(0)])]);

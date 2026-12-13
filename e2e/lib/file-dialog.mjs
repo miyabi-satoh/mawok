@@ -61,7 +61,7 @@ $ids = [uint32[]]@(Get-Process -Name mawok -ErrorAction SilentlyContinue | Selec
 `;
 
 /** Mawok が出している、表示中のファイルの窓。`{ hwnd, owner }` (10 進の文字列。オーナーがなければ '0')。なければ null */
-export async function findFileDialog() {
+async function findFileDialog() {
 	const stdout = (
 		await runPowerShell(
 			`${FILE_DIALOG_TYPE}\nif ($ids.Count -gt 0) { [E2EFileDialog]::Find($ids) }`

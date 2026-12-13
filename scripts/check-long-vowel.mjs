@@ -2,6 +2,7 @@
 // 見る (→ AGENTS.md「文言」)。macOS などが長音なしで書く語は、書く人の手元の表記に引かれて戻りやすい。
 // 決まりそのもの (-er・-or・-ar は付ける) は機械では見分けられないので、取り違えやすい語だけを並べる。
 
+import { reportViolations } from './check-report.mjs';
 import { wordingLines } from './wording-targets.mjs';
 
 const words = [
@@ -32,10 +33,7 @@ for (const { file, line, text } of wordingLines()) {
 	for (const match of text.matchAll(pattern)) violations.push(`${file}:${line}: ${match[0]}`);
 }
 
-if (violations.length > 0) {
-	console.error(
-		'外来語の語末の長音を付けてください (→ AGENTS.md「文言」。長音の無い別の語なら scripts/check-long-vowel.mjs の exceptions に足す):'
-	);
-	for (const violation of violations) console.error(`  ${violation}`);
-	process.exit(1);
-}
+reportViolations(
+	'外来語の語末の長音を付けてください (→ AGENTS.md「文言」。長音の無い別の語なら scripts/check-long-vowel.mjs の exceptions に足す):',
+	violations
+);

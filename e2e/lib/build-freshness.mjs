@@ -9,7 +9,7 @@ const execFileAsync = promisify(execFile);
  * ビルドの新しさの判定で見ないファイル。ビルドに入らないもの (変えても作り直さずに回せる。Markdown のうち docs/manual だけは、
  * 使い方の窓に入る) と、ほかのソースから書き出すもの
  */
-export function notBuilt(file) {
+function notBuilt(file) {
 	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
 	// cargo test (just ci) が中身を変えずに書き出し直し、更新時刻だけが進む。中身は src-tauri のソースから作られ、そちらの変更で見る
 	if (file.startsWith('src/lib/bindings/')) return true;
@@ -22,7 +22,7 @@ export function notBuilt(file) {
  * ファイルの更新時刻で見るのは、checkout や pull で入った変更は、コミットの時刻がビルドより前でも、ファイルの更新時刻が
  * 入れた時になるため
  */
-export async function changedSinceBuild(repoRoot, builtAt) {
+async function changedSinceBuild(repoRoot, builtAt) {
 	const { stdout } = await execFileAsync(
 		'git',
 		['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -37,4 +37,25 @@ export async function changedSinceBuild(repoRoot, builtAt) {
 		}
 	}
 	return newest;
+}
+
+/**
+ * `binary` のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
+ * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`buildHint`・`rebuildHint` は
+ * 無いとき・古いときに添える直し方
+ */
+export async function assertBuildIsCurrent(
+	repoRoot,
+	{ binary, shownAs = binary, buildHint, rebuildHint }
+) {
+	const built = await fs.stat(binary).catch(() => null);
+	if (!built) {
+		throw new Error(`${shownAs} がありません。${buildHint}`);
+	}
+	const changed = await changedSinceBuild(repoRoot, built.mtimeMs);
+	if (changed) {
+		throw new Error(
+			`ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${rebuildHint}`
+		);
+	}
 }

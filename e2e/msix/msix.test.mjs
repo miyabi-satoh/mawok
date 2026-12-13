@@ -22,7 +22,7 @@ import {
 } from '../lib/config.mjs';
 import { SETTINGS_FILE } from '../lib/settings-files.mjs';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { markLog, readLogSince } from '../lib/files.mjs';
+import { EXIT_LOG_LINE, markLog, readLogSince } from '../lib/files.mjs';
 import { VK, sendKeySequence } from '../lib/input.mjs';
 import {
 	describeForegroundWindow,
@@ -364,7 +364,7 @@ describe('スタートメニューからの起動と、サインアウト・シ�
 		await requestSessionEnd(await getMawokProcessId());
 		await waitFor(isMawokRunning, (running) => !running, { label, timeout: 10000 });
 		const log = readLogSince(LOG_FILE, mark);
-		assert.match(log, /\[INFO\] exit$/m, `${label}: 終了の処理を通る`);
+		assert.match(log, EXIT_LOG_LINE, `${label}: 終了の処理を通る`);
 		// 「exit requested」は、トレイの「終了」など、アプリが自分で終わるときだけ出る
 		assert.ok(!log.includes('exit requested'), `${label}: 終了の知らせで終わる (ログ: ${log})`);
 	}

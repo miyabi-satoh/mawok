@@ -202,7 +202,7 @@ impl AppState {
     /// このデバイスの履歴のファイル。ほかのデバイスのファイルは読むだけで書かない
     fn history_path(&self) -> PathBuf {
         let id = self.device.lock().unwrap().id.clone();
-        self.history_dir().join(format!("{id}.json"))
+        history_store::path_in(&self.settings_dir(), &id)
     }
 }
 
@@ -293,7 +293,7 @@ static SETTINGS_REVISION: AtomicU64 = AtomicU64::new(0);
 struct SettingsView {
     /// 何回目に渡した設定か。画面は、コマンドの返事より前の設定か後の設定かを、これで見分ける
     revision: u64,
-    /// 下書きウィンドウを出すグローバルホットキー
+    /// テキストウィンドウを出すグローバルホットキー
     hotkey: String,
     /// 設定画面で既定から変えた印を付ける項目名
     modified_settings: Vec<String>,
@@ -314,13 +314,13 @@ struct SettingsView {
     autostart: bool,
     language: Language,
     theme: Theme,
-    /// 下書きウィンドウを常に最前面に表示するか
+    /// テキストウィンドウを常に最前面に表示するか
     text_window_always_on_top: bool,
-    /// 下書きウィンドウからフォーカスが外れたら、コピーせずに隠すか
+    /// テキストウィンドウからフォーカスが外れたら、コピーせずに隠すか
     hide_text_window_on_blur: bool,
     /// 下書きの入力欄の上下に、操作のボタンを出すか
     show_text_window_buttons: bool,
-    /// 下書きウィンドウを出すディスプレイ。Linux では選べない（画面は行を出さない）
+    /// テキストウィンドウを出すディスプレイ。Linux では選べない（画面は行を出さない）
     text_window_display: TextWindowDisplay,
     /// 隠してからこれだけたったら、次に出すときに入力欄を空から始める
     clear_text_after: ClearTextAfter,
@@ -667,14 +667,7 @@ fn start_portal_hotkey(app: AppHandle, show_after: bool) {
             },
             move || {
                 let app = changed.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) =
-                        portal_hotkey::refresh(&app.state::<AppState>().portal_hotkey).await
-                    {
-                        warn!("couldn't read the desktop hotkey: {error}");
-                    }
-                    emit_settings(&app);
-                });
+                tauri::async_runtime::spawn(async move { refresh_desktop_hotkey(&app).await });
             },
         )
         .await;
@@ -688,20 +681,26 @@ fn start_portal_hotkey(app: AppHandle, show_after: bool) {
     });
 }
 
+/// デスクトップに割り当てられたホットキーを読み直して、設定画面に知らせる
+#[cfg(target_os = "linux")]
+async fn refresh_desktop_hotkey(app: &AppHandle) {
+    if let Err(error) = portal_hotkey::refresh(&app.state::<AppState>().portal_hotkey).await {
+        warn!("couldn't read the desktop hotkey: {error}");
+    }
+    emit_settings(app);
+}
+
 /// デスクトップの、ホットキーを割り当て直す画面を開く
 #[tauri::command]
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 async fn configure_desktop_hotkey(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         portal_hotkey::configure(&app.state::<AppState>().portal_hotkey)
             .await
             .map_err(|error| error.to_string())?;
-        if let Err(error) = portal_hotkey::refresh(&app.state::<AppState>().portal_hotkey).await {
-            warn!("couldn't read the desktop hotkey: {error}");
-        }
-        emit_settings(&app);
+        refresh_desktop_hotkey(&app).await;
     }
-    let _ = app;
     Ok(())
 }
 
@@ -786,18 +785,16 @@ fn move_to_pointer_display(window: &WebviewWindow) {
 #[cfg(target_os = "macos")]
 fn move_to_pointer_display(window: &WebviewWindow) {
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSEvent, NSScreen, NSWindow};
+    use objc2_app_kit::{NSEvent, NSScreen};
     use objc2_foundation::{NSPoint, NSRect};
 
     let Some(mtm) = MainThreadMarker::new() else {
         warn!("move to the pointer display: not on the main thread");
         return;
     };
-    let Ok(pointer) = window.ns_window() else {
+    let Some(ns_window) = window_frame::ns_window_of(window) else {
         return;
     };
-    // SAFETY: Tauri が返す NSWindow を、メインスレッドで、窓が生きている間に読む
-    let ns_window = unsafe { &*pointer.cast::<NSWindow>() };
     let rect = |frame: NSRect| placement::Rect {
         x: frame.origin.x.round() as i32,
         y: frame.origin.y.round() as i32,
@@ -1239,7 +1236,7 @@ fn write_config(
     next: &Config,
     restoring: bool,
 ) -> Result<(), String> {
-    let autostart = (next.autostart != Config::default().autostart).then_some(next.autostart);
+    let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
     {
         let mut device = state.device.lock().unwrap();
         if device.autostart != autostart {
@@ -1251,11 +1248,9 @@ fn write_config(
             *device = updated;
         }
     }
-    let mut entries = config::stored_entries(next);
-    entries.remove(config::key::AUTOSTART);
+    let entries = config::file_entries(next);
     // 置き場の設定と今の設定が同じなら書かない。置き場が無い間に、デバイスの設定（ログイン時の起動）だけを変えたときのため
-    let mut unchanged = config::stored_entries(current);
-    unchanged.remove(config::key::AUTOSTART);
+    let unchanged = config::file_entries(current);
     if !state.settings_dir_available.load(Ordering::SeqCst) {
         let denied = matches!(
             state.problems.lock().unwrap().config,
@@ -1405,17 +1400,25 @@ fn apply_theme_to_windows(app: &AppHandle, theme: Theme) {
     }
 }
 
+/// 設定・ライセンス・使い方のウィンドウの、表示言語でのタイトル。タイトルを出さないウィンドウは None
+fn window_title(lang: Lang, label: &str) -> Option<&'static str> {
+    match label {
+        SETTINGS_WINDOW => Some(lang.settings_title()),
+        LICENSES_WINDOW => Some(lang.licenses_title()),
+        MANUAL_WINDOW => Some(lang.manual()),
+        _ => None,
+    }
+}
+
 /// 開いているウィンドウのタイトルを、今の表示言語にする
 fn retitle_windows(app: &AppHandle) {
     let lang = app.state::<AppState>().lang();
-    if let Some(window) = app.get_webview_window(SETTINGS_WINDOW) {
-        let _ = window.set_title(lang.settings_title());
-    }
-    if let Some(window) = app.get_webview_window(LICENSES_WINDOW) {
-        let _ = window.set_title(lang.licenses_title());
-    }
-    if let Some(window) = app.get_webview_window(MANUAL_WINDOW) {
-        let _ = window.set_title(lang.manual());
+    for label in [SETTINGS_WINDOW, LICENSES_WINDOW, MANUAL_WINDOW] {
+        if let (Some(window), Some(title)) =
+            (app.get_webview_window(label), window_title(lang, label))
+        {
+            let _ = window.set_title(title);
+        }
     }
 }
 
@@ -1603,16 +1606,11 @@ fn settings_dir_ready(app: &AppHandle) -> bool {
 fn unavailable_settings_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
     // 既定の置き場が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
     if chosen || dir.is_symlink() {
+        let target = || folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
         match folder_access::dir_reach(dir) {
             Reach::Readable => {}
-            Reach::Missing => {
-                let target = folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
-                return Some(Unreachable::Missing(target));
-            }
-            Reach::Denied => {
-                let target = folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
-                return Some(Unreachable::Denied(target));
-            }
+            Reach::Missing => return Some(Unreachable::Missing(target())),
+            Reach::Denied => return Some(Unreachable::Denied(target())),
         }
     }
     settings_files::unreachable_link(dir)
@@ -2440,22 +2438,18 @@ fn set_settings_dir(
         next.autostart = current.autostart;
         Some(next)
     } else {
-        let mut entries = config::stored_entries(&current);
-        entries.remove(config::key::AUTOSTART);
         settings_files::write(
             &next_dir,
             &os_name(),
             config::key::IN_FILES,
             settings_files::Scope::All,
-            &entries,
+            &config::file_entries(&current),
         )?;
         None
     };
     // 履歴は、混ぜた今の履歴を、替えた先の自分のファイルに混ぜて書く
     let old_history = state.history_path();
-    let next_history = next_dir
-        .join(history_store::DIR_NAME)
-        .join(old_history.file_name().unwrap_or_default());
+    let next_history = history_store::path_in(&next_dir, &device.id);
     {
         let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
         match (
@@ -2638,15 +2632,19 @@ fn registered_form(hotkey: &str) -> Option<String> {
     Some(hotkey.to_string())
 }
 
-/// 設定のホットキーが登録されている状態にし、登録できているかをトレイの ⚠ に反映する
-fn ensure_hotkey_registered(app: &AppHandle) {
-    let hotkey = app
-        .state::<AppState>()
+/// 設定のホットキー。設定のロックは返す前に外す
+fn current_hotkey(app: &AppHandle) -> String {
+    app.state::<AppState>()
         .config
         .lock()
         .unwrap()
         .hotkey
-        .clone();
+        .clone()
+}
+
+/// 設定のホットキーが登録されている状態にし、登録できているかをトレイの ⚠ に反映する
+fn ensure_hotkey_registered(app: &AppHandle) {
+    let hotkey = current_hotkey(app);
     let registered = hotkey::ensure_registered(&mut PluginRegistrar(app), &hotkey);
     show_hotkey_registered(app, registered);
 }
@@ -2809,13 +2807,7 @@ fn set_hotkey(app: AppHandle, accelerator: String) -> Result<(), String> {
 /// ホットキーを記録している間は、押したキーで下書きウィンドウが出ないように、今のホットキーを止める
 #[tauri::command]
 fn pause_hotkey(app: AppHandle) {
-    let hotkey = app
-        .state::<AppState>()
-        .config
-        .lock()
-        .unwrap()
-        .hotkey
-        .clone();
+    let hotkey = current_hotkey(&app);
     if let Err(error) = PluginRegistrar(&app).unregister(&hotkey) {
         warn!("couldn't pause the hotkey {hotkey}: {error}");
     }
@@ -2834,7 +2826,7 @@ fn pause_hotkey_for_menu(app: &AppHandle) {
     if state.menu_depth.fetch_add(1, Ordering::Relaxed) > 0 {
         return;
     }
-    let hotkey = state.config.lock().unwrap().hotkey.clone();
+    let hotkey = current_hotkey(app);
     let mut registrar = PluginRegistrar(app);
     if !registrar.is_registered(&hotkey) {
         return;
@@ -2992,7 +2984,7 @@ fn open_page(app: &AppHandle, url: &str) -> Result<(), String> {
 /// 設定と一緒に OS を受け取らないウィンドウ（ライセンス・使い方）の画面の URL。画面が閉じるキー（Cmd+W / Ctrl+W）や
 /// 本文の書き分けを OS で変えるので、OS の名前を `?platform=` で渡す（画面は `src/lib/keys.ts` の `platformFromUrl` で読む）
 fn url_with_platform(page: &str) -> WebviewUrl {
-    let platform = config::choice_name(&Platform::current());
+    let platform = os_name();
     WebviewUrl::App(format!("{page}?platform={platform}").into())
 }
 
@@ -3008,7 +3000,8 @@ fn open_licenses_window(app: AppHandle) {
     // Windows では、イベントの処理の中でウィンドウを作ると固まることがあるので、別のタスクで作る
     tauri::async_runtime::spawn(async move {
         let url = url_with_platform("licenses");
-        let title = app.state::<AppState>().lang().licenses_title();
+        let title =
+            window_title(app.state::<AppState>().lang(), LICENSES_WINDOW).unwrap_or_default();
         let result = build_hidden_window(
             &app,
             LICENSES_WINDOW,
@@ -3074,7 +3067,7 @@ fn open_manual(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let url = url_with_platform("manual");
-        let title = app.state::<AppState>().lang().manual();
+        let title = window_title(app.state::<AppState>().lang(), MANUAL_WINDOW).unwrap_or_default();
         let result = build_hidden_window(
             &app,
             MANUAL_WINDOW,
@@ -3293,7 +3286,7 @@ fn settle_autostart(
     }
 }
 
-/// 多重起動を防ぐロックファイル（設定の置き場所に置く）
+/// 多重起動を防ぐロックファイル。選んだ置き場ではなく、いつも既定の設定のフォルダー（app_config_dir）に置く
 #[cfg(target_os = "macos")]
 const LOCK_FILE_NAME: &str = "mawok.lock";
 
@@ -3404,7 +3397,8 @@ fn open_settings(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let _opening = OpeningGuard(app.clone());
-        let title = app.state::<AppState>().lang().settings_title();
+        let title =
+            window_title(app.state::<AppState>().lang(), SETTINGS_WINDOW).unwrap_or_default();
         let result = build_hidden_window(
             &app,
             SETTINGS_WINDOW,
@@ -3415,22 +3409,24 @@ fn open_settings(app: &AppHandle) {
         );
         // 作っている間に使い方の窓が閉じられると、その Destroyed がこの窓をまだ見つけられず、常駐のアプリに戻してしまう。
         // 作り終えたところで、もう一度 Dock に出す
-        #[cfg(target_os = "macos")]
-        if result.is_ok() {
-            set_activation_policy(&app, tauri::ActivationPolicy::Regular);
-        }
-        if let Err(error) = result {
-            error!("couldn't open the settings window: {error}");
-            // 作るのは1つだけなので、ここへ来たら設定ウィンドウはない。
-            // 念のため確かめてから、開く前の状態へ戻す
-            if app.get_webview_window(SETTINGS_WINDOW).is_none() {
-                // ウィンドウがないのに Dock と Cmd+Tab に出したままにしない
+        match result {
+            Ok(_) => {
                 #[cfg(target_os = "macos")]
-                settle_activation_policy(&app);
-                // 設定は出ないので Destroyed も来ない。隠した下書きは、ここで戻さないと消えたままになる
-                let hidden_for_settings = &app.state::<DraftState>().hidden_for_settings;
-                if hidden_for_settings.load(Ordering::Relaxed) && show_again(&app) {
-                    hidden_for_settings.store(false, Ordering::Relaxed);
+                set_activation_policy(&app, tauri::ActivationPolicy::Regular);
+            }
+            Err(error) => {
+                error!("couldn't open the settings window: {error}");
+                // 作るのは1つだけなので、ここへ来たら設定ウィンドウはない。
+                // 念のため確かめてから、開く前の状態へ戻す
+                if app.get_webview_window(SETTINGS_WINDOW).is_none() {
+                    // ウィンドウがないのに Dock と Cmd+Tab に出したままにしない
+                    #[cfg(target_os = "macos")]
+                    settle_activation_policy(&app);
+                    // 設定は出ないので Destroyed も来ない。隠した下書きは、ここで戻さないと消えたままになる
+                    let hidden_for_settings = &app.state::<DraftState>().hidden_for_settings;
+                    if hidden_for_settings.load(Ordering::Relaxed) && show_again(&app) {
+                        hidden_for_settings.store(false, Ordering::Relaxed);
+                    }
                 }
             }
         }

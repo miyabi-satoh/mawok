@@ -424,6 +424,13 @@ pub mod key {
     ];
 }
 
+/// 設定のファイルに書く項目。ログイン時の起動はデバイスごとの設定（device.json）に置くので除く
+pub fn file_entries(config: &Config) -> BTreeMap<String, Value> {
+    let mut entries = stored_entries(config);
+    entries.remove(key::AUTOSTART);
+    entries
+}
+
 /// 置き場に書く項目。既定と違う値だけを持つ（docs/config.md）。
 pub fn stored_entries(config: &Config) -> BTreeMap<String, Value> {
     let defaults = Config::default();

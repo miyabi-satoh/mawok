@@ -21,19 +21,17 @@ import {
 	showDraftWith,
 	watchLog
 } from '../lib/macos.mjs';
+import { EXIT_LOG_LINE } from '../lib/files.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // 利用者がたどる起動と終了の入口を、macOS で通す。ほかの確認は `open` で起動し (Finder・Launchpad・Spotlight と同じ
 // LaunchServices を通るが、起動の Apple event に起動の理由が付かない)、ここで Dock・ログイン項目からの起動と、
 // Dock の「終了」・ログアウトなどの終了の要求を通す。代えている所と違いは、知識ベースの e2e-coverage.md に書く
 
-// 終了まで書き切ったことを、RunEvent::Exit で書くログの行で見る (「exit requested」は、トレイの「終了」のときだけ出る)
-const EXIT_LINE = /\[INFO\] exit$/m;
-
 /** 終了の要求を送った後、プロセスが終わり、終了の処理 (履歴を書き切る) を通ったことを見る */
 async function waitExited(log, label) {
 	await waitFor(mawokPids, (pids) => pids.length === 0, { label });
-	assert.match(log(), EXIT_LINE, `${label}: 終了の処理を通って終わる`);
+	assert.match(log(), EXIT_LOG_LINE, `${label}: 終了の処理を通って終わる`);
 }
 
 test.describe('macOS: 起動と終了の入口', () => {

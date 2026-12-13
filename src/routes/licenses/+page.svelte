@@ -1,8 +1,8 @@
 <script lang="ts">
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { invoke } from '@tauri-apps/api/core';
-	import { isCloseWindowKey } from '#lib/keys.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { closeOnKey, showWhenRendered } from '#lib/reader-window.ts';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { LicenseList, LicensePackage } from './+page';
 	import type { PageProps } from './$types';
@@ -29,13 +29,7 @@
 		return pkg.texts.map((index) => list.texts[index]);
 	}
 
-	/** 設定ウィンドウと同じく、Esc と Cmd+W（Windows は Ctrl+W）で閉じる */
-	function onKeydown(event: KeyboardEvent) {
-		if (isCloseWindowKey(event, data.platform)) {
-			event.preventDefault();
-			invoke('close_licenses_window');
-		}
-	}
+	const onKeydown = closeOnKey(() => data.platform, 'close_licenses_window');
 
 	/**
 	 * ソースの置き場所は既定のブラウザーで開く。ウィンドウの中で開くと、アプリの画面がそのページに
@@ -50,10 +44,7 @@
 	/** ソースの置き場所を開けなかったか。押しても何も起きないと、押せていないのと見分けが付かないため */
 	let openFailed = $state(false);
 
-	/** ウィンドウは隠して作られるので、画面を描いてから表示させる */
-	function showWindow() {
-		invoke('show_licenses_window');
-	}
+	const showWindow = showWhenRendered('show_licenses_window');
 </script>
 
 <svelte:window onkeydown={onKeydown} />

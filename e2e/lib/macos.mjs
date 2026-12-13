@@ -23,6 +23,7 @@ import {
 import { INSTALLED_APP } from './macos-install.mjs';
 import { recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
+import { isMawokRunning, PROCESS_NAME, processPids } from './posix.mjs';
 import {
 	DEVICE_FILE,
 	HISTORY_DIR,
@@ -33,14 +34,13 @@ import {
 	snapshotConfigDir,
 	writeSettings
 } from './settings-files.mjs';
-import { expectStays, waitFor } from './wait.mjs';
+import { expectStays, sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
 const APP_BUNDLE = INSTALLED_APP;
 /** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る */
 export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
-const PROCESS_NAME = 'mawok';
 
 // サンドボックスで動くので、~/Library はアプリのコンテナの中に回される (docs/platform.md「macOS のサンドボックス」)。
 // コンテナは署名の識別子で決まり、プロファイルを付けても常用の版と同じコンテナになる
@@ -906,9 +906,7 @@ function writePasteboard(items) {
 
 // ── Mawok の起動と終了 ──
 
-export async function isMawokRunning() {
-	return (await mawokPids()).length > 0;
-}
+export { isMawokRunning, mawokPids } from './posix.mjs';
 
 /**
  * Dock の「終了」・ログアウト・再起動・App Store の更新と同じく、終了の Apple event を送る (`terminate:` の道)。
@@ -1060,27 +1058,6 @@ export async function writeConfigBytes(bytes) {
 /** 今の置き場の項目 (camelCase の名前。ファイルに書いてある値だけ。どのファイルも無ければ null) */
 export function readConfig() {
 	return readSettings(DATA_DIR);
-}
-
-/** 動いている Mawok のプロセス ID */
-export function mawokPids() {
-	return processPids(PROCESS_NAME);
-}
-
-/** 名前のプロセスの ID */
-function processPids(name) {
-	return pgrep(['-x', name]);
-}
-
-/** pgrep で見つかったプロセスの ID。pgrep は、見つからないと終了コード 1 で終わる */
-async function pgrep(args) {
-	try {
-		const { stdout } = await execFileAsync('pgrep', args);
-		return stdout.trim().split('\n').map(Number);
-	} catch (error) {
-		if (error.code === 1) return [];
-		throw error;
-	}
 }
 
 /**
@@ -1282,7 +1259,7 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 		);
 	let automation = await automationPermission(false);
 	if (automation === -600) {
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await sleep(500);
 		automation = await automationPermission(false);
 	}
 	// まだ一度も尋ねていないと、システム設定の「オートメーション」に項目が無く、オンにできない。ここで一度だけ尋ねる

@@ -28,7 +28,7 @@ import { clickTitleBar, dragBottomRightCorner, sendKeySequence, VK } from '../li
 import { hasUiaElementNamed, moveWindow, near, readWindow } from '../lib/window.mjs';
 import { beginTestConfig } from '../lib/config.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 
 // 設定ウィンドウ。開く・閉じるキーは本物のキー入力で送り、下書きが隠れる・出し直されることは
 // ネイティブウィンドウで見る。最小の大きさや位置の記憶は、端のドラッグの代わりに SetWindowPos で動かして見る
@@ -288,7 +288,7 @@ test.describe('設定ウィンドウ', () => {
 		assert.ok((await killMawokRenderers()) > 0, '描画プロセスを落とせたはず');
 		// 落ちた直後に読むと、落ちる前の画面の中身が残っていて、立て直していなくても見つかることがある。
 		// 立て直さなければ、この間に WebView2 のエラーの画面 (RESULT_CODE_KILLED) に替わる
-		await new Promise((resolve) => setTimeout(resolve, 2000));
+		await sleep(2000);
 
 		// 一度落ちた窓は、読み込み直した後も WebDriver からは "tab crashed" のままで読めないので、UI Automation で見る
 		for (const { label, hwnd, name } of marks) {

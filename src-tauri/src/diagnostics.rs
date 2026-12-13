@@ -15,7 +15,7 @@ pub fn log_plugin<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// WebView のプロセスが異常終了したら記録する（macOS は Builder の on_web_content_process_terminate で記録する）
+/// WebView のプロセスが異常終了したら記録し、レンダラーが終了したときは再読み込みする（macOS は Builder の on_web_content_process_terminate で記録する）
 #[cfg(windows)]
 pub fn watch_webview_process<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let label = window.label().to_owned();

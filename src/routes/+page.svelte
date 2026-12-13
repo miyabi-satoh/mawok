@@ -20,7 +20,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { DEFAULT_DRAFT_FONT_SIZE, draftFontFamily } from '#lib/font.ts';
-	import { draftGuidance, guidanceHotkey } from '#lib/guidance.ts';
+	import { viewGuidance } from '#lib/guidance.ts';
 	import { draftFileProblem, errorCode, settingsSaveProblem } from '#lib/errors.ts';
 	import { insertAsTyped } from '#lib/insert-text.ts';
 	import {
@@ -31,10 +31,11 @@
 	} from '#lib/history.svelte.ts';
 	import { historyPreview, type HistoryItem } from '#lib/history-search.ts';
 	import { caretLine } from '#lib/caret-line.ts';
-	import { clamp } from '#lib/clamp.ts';
+	import { tooltipPosition } from '#lib/tooltip-position.ts';
 	import {
 		draftActionFor,
 		formatKeys,
+		isBrowserKey,
 		isDismissKey,
 		isTabKey,
 		keyHint,
@@ -58,15 +59,7 @@
 	const fontSize = $derived(settings.current?.textFontSize ?? DEFAULT_DRAFT_FONT_SIZE);
 	// 入力欄の案内。プレースホルダーは原則使わないが、使い方を伝える場所がほかにないので、ここだけ意図して置く
 	const guidance = $derived(
-		settings.current
-			? draftGuidance(
-					settings.current.inputGuidance,
-					guidanceHotkey(settings.current),
-					settings.current.textWindowKeys,
-					settings.current.platform,
-					settings.current.hotkeyUnavailable
-				)
-			: ''
+		settings.current ? viewGuidance(settings.current.inputGuidance, settings.current) : ''
 	);
 
 	// ボタンの説明に添える、操作のキーと、その表し方を決める OS。設定が届く前は undefined
@@ -122,23 +115,16 @@
 		bottom: number;
 	} | null>(null);
 	let tooltip = $state<HTMLElement | null>(null);
-	let tooltipPosition = $state({ left: 0, top: 0 });
-	/**
-	 * ツールチップはハイライトの上に出し、上に余地がなければ下に出す。左右は窓に収める。
-	 * 大きさは出してみないと分からないので、描いた後に測って置き直す
-	 */
+	let tooltipPlace = $state({ left: 0, top: 0 });
+	/** ツールチップの置き場（tooltip-position.ts）。大きさは出してみないと分からないので、描いた後に測って置き直す */
 	$effect(() => {
 		if (!hoveredMatch || !tooltip) return;
 		const { width, height } = tooltip.getBoundingClientRect();
-		const margin = 4;
-		const above = hoveredMatch.top - margin - height;
-		// 下に出すときは、マウスのカーソルに隠れないよう少し離す
-		const below = Math.max(hoveredMatch.bottom, hoveredMatch.y + 16) + margin;
-		// 上下どちらにも入りきらないときも、窓の中に収める（大きさの上限は class で窓より小さくしてある）
-		tooltipPosition = {
-			left: clamp(hoveredMatch.x - width / 2, margin, window.innerWidth - margin - width),
-			top: above >= margin ? above : clamp(below, margin, window.innerHeight - margin - height)
-		};
+		tooltipPlace = tooltipPosition(
+			hoveredMatch,
+			{ width, height },
+			{ width: window.innerWidth, height: window.innerHeight }
+		);
 	});
 	/**
 	 * ハイライト部分にマウスが乗ったら、置き換えた後の文字列をツールチップで見せる。
@@ -530,19 +516,6 @@
 		if (direction && textarea) recallHistory(event, direction, textarea);
 	}
 
-	/**
-	 * WebView のブラウザーとしてのキー。読み込み直す（F5・Ctrl+R）と書きかけが消え、
-	 * 印刷（Ctrl+P）・ページ内検索（Ctrl+F・Ctrl+G・F3）・キャレットブラウズ（F7）は、窓やバーを出して入力欄からフォーカスを奪う。
-	 * Shift や Ctrl を足したものも同じ。読み込み直す以外は WebView2 のキーで、macOS では Ctrl+F・Ctrl+P が入力欄のカーソル移動なので Windows だけ止める
-	 */
-	function isBrowserKey(event: KeyboardEvent): boolean {
-		if (event.altKey || event.metaKey) return false;
-		if (event.key === 'F5' || (event.ctrlKey && event.code === 'KeyR')) return true;
-		if (settings.current?.platform !== 'windows') return false;
-		if (['F3', 'F7'].includes(event.key)) return true;
-		return event.ctrlKey && ['KeyP', 'KeyF', 'KeyG'].includes(event.code);
-	}
-
 	// 打っている最中に余白などを押しても、入力欄からフォーカスを外さない（draft-focus.ts）
 	function onWindowMousedown(event: MouseEvent) {
 		if (
@@ -564,7 +537,7 @@
 		const handled = event.defaultPrevented;
 		// WebView2 のブラウザーとしてのキー（F5 で読み込み直す・Ctrl+P で印刷する など）は、どこにフォーカスがあっても既定の動作を止める。
 		// 操作に割り当てたキーなら、止めたうえで下で操作を呼ぶ
-		if (isBrowserKey(event)) event.preventDefault();
+		if (isBrowserKey(event, settings.current?.platform)) event.preventDefault();
 		if (handled || event.target === textarea) return;
 		const view = settings.current;
 		const action = view ? draftActionFor(event, view.textWindowKeys, view.platform) : null;
@@ -739,6 +712,7 @@
 	}
 
 	onMount(() => {
+		// page_ready は全部の受け口を登録し終えてから呼ぶので、onEvent でなく listen の Promise をそろえて待つ
 		const unlisten = Promise.all([
 			listen<Shown>(EVENTS.SHOWN, (event) => onShown(event.payload)),
 			listen(EVENTS.SETTINGS_CHANGED, () => replacementPreview.refresh()),
@@ -907,7 +881,7 @@
 			<div
 				bind:this={tooltip}
 				class="pointer-events-none fixed z-20 max-h-[calc(100vh-0.5rem)] w-max max-w-[calc(100vw-0.5rem)] overflow-hidden rounded-md border bg-popover px-2 py-1 text-xs break-words whitespace-pre-wrap text-popover-foreground shadow-md"
-				style="left: {tooltipPosition.left}px; top: {tooltipPosition.top}px;"
+				style="left: {tooltipPlace.left}px; top: {tooltipPlace.top}px;"
 			>
 				{hoveredMatch.to || m.draft_replacement_preview_removed()}
 			</div>

@@ -27,7 +27,7 @@ import {
 import { APP_PATH } from './lib/paths.mjs';
 import { installDeps } from './lib/deps.mjs';
 import { MSEDGEDRIVER_ENV, resolveMsedgedriver } from './lib/msedgedriver.mjs';
-import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
+import { parseArgs, runPnpm, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 const execFileAsync = promisify(execFile);
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
@@ -134,9 +134,8 @@ try {
 		if (!(await reportBuild())) code = 2;
 	} else {
 		// ADR: インストーラー抜きで、LTO を切って組み直す。配る版と同じコードで最適化だけが違い、
-		// ビルドの時間の大半を占める LTO を省ける。LTO ありの配る形 (MSIX) は msix-check が見る。
-		// Node は .cmd を直には起動できないので、cmd.exe 経由で pnpm を呼ぶ
-		code = await run('cmd.exe', ['/c', 'pnpm', 'tauri', 'build', '--no-bundle'], repoRoot, {
+		// ビルドの時間の大半を占める LTO を省ける。LTO ありの配る形 (MSIX) は msix-check が見る
+		code = await runPnpm(['tauri', 'build', '--no-bundle'], repoRoot, {
 			CARGO_PROFILE_RELEASE_LTO: 'false',
 			CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
 		});

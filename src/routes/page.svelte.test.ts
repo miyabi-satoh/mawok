@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import { type Platform } from '#lib/keys.ts';
 import { settings, type SettingsView } from '#lib/settings.svelte.ts';
 import { EVENTS } from '#lib/bindings/constants.ts';
 import { callsOf } from '#lib/test-support/calls.ts';
+import { emit as emitEvent } from '#lib/test-support/events.ts';
 import { newSnippet } from '#lib/snippets.ts';
 import { DEFAULT_DRAFT_KEYS, settingsView } from '#lib/test-support/settings-view.ts';
 import Page from './+page.svelte';
@@ -16,28 +18,18 @@ import Page from './+page.svelte';
 import './layout.css';
 
 // Rust 側とのやり取りは、呼ばれた内容と、こちらから起こすイベントだけを見る
-const { listeners } = vi.hoisted(() => ({
-	listeners: new Map<string, Set<(event: { payload: unknown }) => void>>()
-}));
-
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve(undefined)) }));
-vi.mock('@tauri-apps/api/event', () => ({
-	listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
-		const handlers = listeners.get(name) ?? new Set();
-		handlers.add(handler);
-		listeners.set(name, handlers);
-		return Promise.resolve(() => handlers.delete(handler));
-	})
-}));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 
 const invoked = vi.mocked(invoke);
+const listened = vi.mocked(listen);
 
 /** Rust 側から届くイベントを起こす */
 function emit(
 	name: typeof EVENTS.SHOWN | typeof EVENTS.HIDE_REQUESTED | typeof EVENTS.DRAFT_HISTORY_MERGED,
 	payload?: unknown
 ) {
-	for (const handler of listeners.get(name) ?? []) handler({ payload });
+	emitEvent(listened, name, payload);
 }
 
 function view(
@@ -96,11 +88,12 @@ function pressWhileComposing(element: Element, key: string, modifiers: KeyboardE
 }
 
 beforeEach(() => {
-	listeners.clear();
+	listened.mockReset();
+	listened.mockImplementation(() => Promise.resolve(() => {}));
 	invoked.mockClear();
 });
 
-describe('下書きウィンドウ', () => {
+describe('テキストウィンドウ', () => {
 	beforeEach(() => {
 		invoked.mockImplementation(() => Promise.resolve(undefined));
 		settings.current = view();

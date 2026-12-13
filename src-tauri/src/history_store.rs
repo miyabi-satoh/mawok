@@ -15,6 +15,14 @@ use crate::atomic_file;
 /// 設定の置き場の中で、履歴のファイルを置くフォルダー
 pub const DIR_NAME: &str = "history";
 const VERSION: u8 = 1;
+
+/// 設定の置き場 `settings_dir` での、デバイス `device_id` の履歴のファイル
+pub fn path_in(settings_dir: &Path, device_id: &str) -> PathBuf {
+    settings_dir
+        .join(DIR_NAME)
+        .join(format!("{device_id}.json"))
+}
+
 /// 混ぜた履歴の件数の上限。どのデバイスの件数の設定も、これより多くはできない
 pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as usize;
 

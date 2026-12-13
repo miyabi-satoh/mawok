@@ -1,6 +1,6 @@
 import { runPowerShell } from './os.mjs';
 import { clickScreenPoint, sendKeySequence, VK } from './input.mjs';
-import { expectStays, waitFor } from './wait.mjs';
+import { expectStays, sleep, waitFor } from './wait.mjs';
 
 // システムトレイ (Windows 10 では通知領域) のアイコンとメニューを操作する。
 //
@@ -475,7 +475,7 @@ async function setTrayOverflowOpen(wanted) {
 			);
 		}
 		await pressTrayOverflowChevron();
-		await new Promise((resolve) => setTimeout(resolve, 400));
+		await sleep(400);
 		return isTrayOverflowOpen();
 	};
 	try {

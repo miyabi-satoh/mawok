@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { DRAFT_TITLE } from './app-conf.mjs';
 import { failureBase, writeFailureState } from './failure-record.mjs';
 import { readBackupRecord, recordPath, writeJsonAtomic } from './files.mjs';
+import { waitFor } from './wait.mjs';
 
 /**
  * PowerShell に `script` を渡す引数を作る。
@@ -218,11 +219,13 @@ $procs | Stop-Process -Force -ErrorAction SilentlyContinue`
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter(Boolean);
-	const deadline = Date.now() + 5000;
-	while (await isMawokRunning()) {
-		if (Date.now() > deadline) throw new Error('mawok.exe を終了できませんでした。');
-		await new Promise((resolve) => setTimeout(resolve, 150));
-	}
+	await waitFor(isMawokRunning, (running) => !running, {
+		timeout: 5000,
+		interval: 150,
+		onTimeout: () => {
+			throw new Error('mawok.exe を終了できませんでした。');
+		}
+	});
 	return paths;
 }
 
@@ -249,14 +252,13 @@ export async function restartMawok(paths, skip) {
  * 少し待ってから、まだ動いていれば (常用版が起動し直された場合など) 終了する
  */
 export async function ensureMawokNotRunning() {
-	const deadline = Date.now() + 3000;
-	while (await isMawokRunning()) {
-		if (Date.now() > deadline) {
+	await waitFor(isMawokRunning, (running) => !running, {
+		timeout: 3000,
+		interval: 150,
+		onTimeout: async () => {
 			await stopRunningMawok();
-			return;
 		}
-		await new Promise((resolve) => setTimeout(resolve, 150));
-	}
+	});
 }
 
 // EnumWindows で mawok.exe の各ウィンドウの実際の表示状態 (IsWindowVisible) を見る。

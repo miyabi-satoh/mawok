@@ -4,6 +4,7 @@ import { m } from '#lib/paraglide/messages.js';
 import {
 	describeError,
 	errorCode,
+	settingsFailure,
 	settingsFolderProblem,
 	settingsProblemNotice,
 	settingsSaveProblem
@@ -54,6 +55,20 @@ describe('settingsSaveProblem', () => {
 			m.settings_file_unreadable()
 		);
 		expect(settingsSaveProblem(ERROR_CODES.KEYS_INVALID)).toBeUndefined();
+	});
+});
+
+describe('settingsFailure', () => {
+	it('置き場の都合で保存しなかった符号は、その理由の文にする', () => {
+		expect(settingsFailure(ERROR_CODES.SETTINGS_FOLDER_UNAVAILABLE)).toBe(
+			m.settings_folder_unavailable()
+		);
+	});
+
+	it('ほかの失敗は、受け取った文を添えて出す', () => {
+		expect(settingsFailure(new Error('disk full'))).toBe(
+			m.settings_failed({ error: 'Error: disk full' })
+		);
 	});
 });
 

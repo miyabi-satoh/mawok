@@ -6,12 +6,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { APP_IDENTIFIER } from './app-conf.mjs';
-import { changedSinceBuild } from './build-freshness.mjs';
+import { assertBuildIsCurrent as assertBuiltAfterSources } from './build-freshness.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
-export const BUILT_APP = path.join(repoRoot, 'src-tauri/target/release/bundle/macos/Mawok.app');
+const BUILT_APP = path.join(repoRoot, 'src-tauri/target/release/bundle/macos/Mawok.app');
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
 const WORK_DIR = path.join(repoRoot, 'e2e/.macos-install');
@@ -79,17 +79,13 @@ async function identical() {
  * 手元のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
  * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
  */
-export async function assertBuildIsCurrent(root) {
-	const built = await fs.stat(BUILT_BINARY).catch(() => null);
-	if (!built) {
-		throw new Error(`${BUILT_APP} がありません。--no-build を外して回してください`);
-	}
-	const changed = await changedSinceBuild(root, built.mtimeMs);
-	if (changed) {
-		throw new Error(
-			`ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。--no-build を外して回してください`
-		);
-	}
+export async function assertBuildIsCurrent() {
+	await assertBuiltAfterSources(repoRoot, {
+		binary: BUILT_BINARY,
+		shownAs: BUILT_APP,
+		buildHint: '--no-build を外して回してください',
+		rebuildHint: '--no-build を外して回してください'
+	});
 }
 
 /**

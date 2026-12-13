@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markLog, readLogSince } from '../lib/files.mjs';
+import { EXIT_LOG_LINE, markLog } from '../lib/files.mjs';
 import {
 	activeWindow,
 	bindHotkey,
@@ -12,6 +12,7 @@ import {
 	launchFromAppList,
 	launchOtherWindow,
 	LOG_PATH,
+	logSince,
 	mawokPids,
 	pressHotkey,
 	pressKeys,
@@ -34,16 +35,14 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 // ADR: ログアウトは、GNOME (gnome-session) も uwsm (Omarchy の Hyprland) も、アプリの入った systemd の scope を止めて
 // SIGTERM を送る。本物のログアウトはセッションごと切れて続きを回せないので、起動した scope を `systemctl --user stop` で止める
 
-// 終了まで書き切ったことを、RunEvent::Exit で書くログの行で見る
-const EXIT_LINE = /\[INFO\] exit$/m;
 const SIGTERM_LINE = /\[INFO\] received signal 15: exit$/m;
 
 /** 終わらせた後、プロセスが終わり、SIGTERM から終了の処理 (履歴を書き切る) を通ったことを見る */
 async function waitExited(mark, label) {
 	await waitFor(mawokPids, (pids) => pids.length === 0, { timeout: 10_000, label });
-	const log = readLogSince(LOG_PATH, mark);
+	const log = logSince(mark);
 	assert.match(log, SIGTERM_LINE, `${label}: SIGTERM を受けて終わる (ログ: ${log})`);
-	assert.match(log, EXIT_LINE, `${label}: 終了の処理を通って終わる`);
+	assert.match(log, EXIT_LOG_LINE, `${label}: 終了の処理を通って終わる`);
 }
 
 async function onlyPid() {

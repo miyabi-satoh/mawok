@@ -25,7 +25,7 @@ import {
 	closeTrayOverflow,
 	openTrayMenu
 } from '../lib/tray.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 import { beginTestConfig } from '../lib/config.mjs';
 import { launchPasteTarget, expectPasted } from '../lib/paste-target.mjs';
 import { clickWindow, sendKeySequence, VK } from '../lib/input.mjs';
@@ -140,7 +140,7 @@ test.describe('下書き → クリップボード → 貼り付け先', () => {
 			await typeIntoDraft(client, text);
 
 			await bystander.activate();
-			await new Promise((resolve) => setTimeout(resolve, STAY_AWAY_MS));
+			await sleep(STAY_AWAY_MS);
 			assert.equal(
 				await isDraftWindowVisible(),
 				true,
@@ -177,7 +177,7 @@ test.describe('下書き → クリップボード → 貼り付け先', () => {
 			await waitFor(getForegroundWindowHandle, (handle) => handle === manualHwnd, {
 				label: '使い方のウィンドウが前面になる'
 			});
-			await new Promise((resolve) => setTimeout(resolve, STAY_AWAY_MS));
+			await sleep(STAY_AWAY_MS);
 			await returnToDraft();
 
 			await hideDraftWithoutCopy(client);

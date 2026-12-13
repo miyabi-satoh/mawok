@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { changedSinceBuild } from './lib/build-freshness.mjs';
+import { assertBuildIsCurrent } from './lib/build-freshness.mjs';
 import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import { parseArgs, run, waitForChildOnInterrupt } from './lib/runner.mjs';
 
@@ -42,25 +42,20 @@ const runWithInput = (command, args, input) =>
 const vmSh = (...args) => runWithInput(VM_SH, [vm, ...args]);
 const ssh = (command, input) => runWithInput(VM_SH, [vm, 'ssh', command], input);
 
-/** tar の出力を VM の中で展開する */
+/** 手元で tar を動かし、書き出したアーカイブを流す標準出力を返す (VM の中で展開するのは受け取った側) */
 function tar(args, cwd) {
 	const child = spawn('tar', args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
 	return child.stdout;
 }
 
-const built = await fs.stat(BUILT).catch(() => null);
-if (!built) {
-	console.error(
-		`[linux-check-vm] ${BUILT} がありません。pnpm tauri build --no-bundle でビルドしてから回してください`
-	);
-	process.exit(1);
-}
-const changed = await changedSinceBuild(repoRoot, built.mtimeMs);
-if (changed) {
-	console.error(
-		`[linux-check-vm] ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。` +
-			'古い版で回さないよう止めます。pnpm tauri build --no-bundle でビルドし直してから回してください'
-	);
+try {
+	await assertBuildIsCurrent(repoRoot, {
+		binary: BUILT,
+		buildHint: 'pnpm tauri build --no-bundle でビルドしてから回してください',
+		rebuildHint: 'pnpm tauri build --no-bundle でビルドし直してから回してください'
+	});
+} catch (error) {
+	console.error(`[linux-check-vm] ${error.message}`);
 	process.exit(1);
 }
 
