@@ -99,6 +99,7 @@
 
 - 配るのは amd64 の .deb だけ。Ubuntu には自前の apt リポジトリで、Arch Linux には .deb を展開するだけの AUR の `mawok-bin` で届ける。どちらも、更新は OS のふつうの更新で届く。
 - `.github/workflows/release-linux.yml` が、バージョンのタグの push で .deb を作成し、GitHub Releases に上げ、apt リポジトリと AUR を最新バージョンにする。PR でこの workflow か `packaging/` を変えたときは、使い捨ての鍵で公開の手前まで実行し、apt と pacman で実際に入れて確認する。
+- 公開しているバージョン（apt の `Packages` の Version）より古いバージョンのタグでは、.deb を作成するだけで公開しない。ストアの審査で断られたバージョンを直すブランチからは、main の新しいバージョンより後にタグを打つことがあり、公開すると apt・AUR・GitHub Releases の最新が古いバージョンに戻るため。
 - .deb は、支える中でいちばん古い Ubuntu（24.04）で作成する。glibc などのライブラリは、古いバージョンに合わせて作成すれば新しいバージョンでも動くため。依存（WebKitGTK・GTK・トレイの `libayatana-appindicator3-1`）は Tauri が control に書く。
 - apt リポジトリは GitHub Pages（`https://miyabi-satoh.github.io/mawok`）に置く（`packaging/apt/build-repo.sh`）。apt は Packages の `Filename` をリポジトリの URL からの相対で引くので、GitHub Releases の .deb は指せず、.deb も Pages に置く。置くのは現在のバージョンだけにし、前のバージョンは GitHub Releases に残す。apt が更新に使うのは最新バージョンだけで、バージョンを重ねると Pages の容量の上限（1 GB）に近づくため。
 - 初めてタグを打つ前に、Pages の公開元を GitHub Actions にし、`github-pages` の環境の配備のルールに `v*` のタグを追加する（既定では main からしか配備できず、タグの push からの配備が止められる）。
@@ -136,7 +137,7 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
 - `just release-mas`: Apple Distribution で署名し、Mac Installer Distribution で署名した pkg にして、`altool` で App Store Connect に上げる。上げたビルドは、処理が完了すると TestFlight に出る。
   - Store 版だけに、プロファイルを埋め込み（`Contents/embedded.provisionprofile`）、`Entitlements.plist` にプロファイルと結ぶ権限（`com.apple.application-identifier`・`com.apple.developer.team-identifier`）を追加して署名する。この権限をプロファイルのないビルドに付けると起動できないので、`Entitlements.plist` には書かず、script を実行するたびに追加する。Store が求めるアプリの分類（`bundle.category`）も Store 版だけに付ける。
   - pkg は `src-tauri/target/release-mas/<版>/` に置く。`just release-mas --no-upload` は、上げずに pkg までを作成する（作り方を変えたときに、上げ直さずに試す）。
-  - App Store Connect は同じバージョンを2度受け付けないので、上げ直すときはバージョンを上げる。
+  - App Store Connect は同じビルド番号を2度受け付けないので、上げ直すときはバージョンを上げる。ビルド番号（`CFBundleVersion`）は `bundle.macOS.bundleVersion` を書かず、Tauri の既定でバージョンと同じにしている。バージョンを上げずに上げ直すことがないので、ビルド番号もバージョンをまたいで重ならない。
 - `just release-mac`: Developer ID で署名・公証し、公証の結果が綴じてあり Gatekeeper が通すことを確認して、DMG を `src-tauri/target/release-mac/<版>/` に置く。
 - 必要なもの:
   - キーチェーンの証明書。Store 版は Apple Distribution と Mac Installer Distribution（キーチェーンでは 3rd Party Mac Developer Installer と出ることがある。Xcode の「Manage Certificates…」で作成できる）。Store 外の配布版は Developer ID Application（作成できるのは Apple Developer の Account Holder だけで、作り方は Apple の「Create Developer ID certificates」 https://developer.apple.com/help/account/certificates/create-developer-id-certificates/ 。中間の認証局は G2 Sub-CA を選ぶ）。

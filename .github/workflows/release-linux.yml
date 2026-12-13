@@ -18,15 +18,13 @@ concurrency:
   group: release-linux-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  PUBLISH: ${{ github.event_name == 'push' }}
-
 jobs:
   deb:
     # glibc などは古い版に合わせて作れば新しい版でも動くので、支える中でいちばん古い Ubuntu で作る
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.publish.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
@@ -40,6 +38,31 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "deb=src-tauri/target/release/bundle/deb/Mawok_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+
+      # 審査で断られた版を直す release/<版> のブランチからは、main の新しい版より後にタグを打つことがある。
+      # 配っている版より古い版は、apt・AUR・Releases の最新を古い版に戻すので出さない (docs/platform.md「Linux の配布」)。
+      - name: Decide whether to publish
+        id: publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/dists/stable/main/binary-amd64/Packages"
+          status=$(curl -sSL -o "$RUNNER_TEMP/Packages" -w '%{http_code}' "$url")
+          case "$status" in
+            200) published=$(sed -n 's/^Version: //p' "$RUNNER_TEMP/Packages" | head -n 1) ;;
+            404) published= ;;
+            *) echo "::error::Could not read $url (HTTP $status)"; exit 1 ;;
+          esac
+          if [[ -n "$published" ]] && dpkg --compare-versions "$VERSION" lt "$published"; then
+            echo "::notice::$published is already published, so $VERSION is built but not published"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install Linux build dependencies
         uses: ./.github/actions/linux-deps
@@ -81,7 +104,7 @@ jobs:
 
   release:
     needs: deb
-    if: github.event_name == 'push'
+    if: needs.deb.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -113,6 +136,8 @@ jobs:
   apt:
     needs: deb
     runs-on: ubuntu-24.04
+    env:
+      PUBLISH: ${{ needs.deb.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
@@ -154,8 +179,8 @@ jobs:
           path: site
 
   pages:
-    needs: [apt, release]
-    if: github.event_name == 'push'
+    needs: [deb, apt, release]
+    if: needs.deb.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       pages: write
@@ -169,10 +194,12 @@ jobs:
 
   aur:
     needs: [deb, release]
-    # PR では release が飛ぶので、飛んだときも流す
+    # PR と出さない版では release が飛ぶので、飛んだときも流す
     if: ${{ !cancelled() && needs.deb.result == 'success' && needs.release.result != 'failure' }}
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
+    env:
+      PUBLISH: ${{ needs.deb.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
