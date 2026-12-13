@@ -712,7 +712,7 @@ async fn configure_desktop_hotkey(app: AppHandle) -> Result<(), String> {
 fn exit_on_termination_signals(app: &AppHandle) {
     for signal in [libc::SIGTERM, libc::SIGINT] {
         let app = app.clone();
-        gtk::glib::unix_signal_add_local(signal, move || {
+        glib_unix::unix_signal_add_local(signal, move || {
             info!("received signal {signal}: exit");
             app.exit(0);
             gtk::glib::ControlFlow::Continue
@@ -3567,8 +3567,7 @@ fn tray_tooltip(app: &AppHandle) -> String {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(TRAY_ICON)
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_templated(TRAY_ICON)
         .tooltip(tray_tooltip(app))
         .menu(&tray_menu(app)?)
         .show_menu_on_left_click(true)
