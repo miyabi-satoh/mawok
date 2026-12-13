@@ -142,7 +142,7 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
 - 必要なもの:
   - キーチェーンの証明書。Store 版は Apple Distribution と Mac Installer Distribution（キーチェーンでは 3rd Party Mac Developer Installer と出ることがある。Xcode の「Manage Certificates…」で作成できる）。Store 外の配布版は Developer ID Application（作成できるのは Apple Developer の Account Holder だけで、作り方は Apple の「Create Developer ID certificates」 https://developer.apple.com/help/account/certificates/create-developer-id-certificates/ 。中間の認証局は G2 Sub-CA を選ぶ）。
   - `APPLE_PROVISIONING_PROFILE`（Store 版だけ）: Mac App Store Connect のプロビジョニングプロファイル（App ID `com.amiiby.mawok`、Apple Distribution の証明書と結ぶ）のパス。App ID が違えば、ビルドの前に止める。
-  - `APPLE_ID`: 公証とアップロードに使う Apple Account のメールアドレス（`--no-upload` では必要ない）。パスワードは、そのアカウントのアプリ用パスワード（https://account.apple.com の「サインインとセキュリティ」で作成する）を実行するときに聞く。Tauri は公証のとき、このパスワードを `notarytool` の引数で渡すので、公証を待つ間は同じ Mac のほかのプロセスから見える。アップロードでは環境変数で渡す。
+  - キーチェーンの認証情報: 公証とアップロードに使う Apple Account のメールアドレスとアプリ用パスワード（`just release-mas --no-upload` では必要ない）。アプリ用パスワードは https://account.apple.com の「サインインとセキュリティ」で作成し、`just mac-credentials` で、ログインのキーチェーンの汎用パスワードの項目 `com.amiiby.apple-app-password`（アカウントはメールアドレス）に入れる。メールアドレスを聞いた後に、`security` がパスワードを2回聞く。入れ直すと前の項目と置き換わる。項目がないか複数あると、ビルドの前に止まる。Tauri は公証のとき、このパスワードを `notarytool` の引数で渡すので、公証を待つ間は同じ Mac のほかのプロセスから見える。アップロードでは環境変数で渡す。
 
 ## Windows の MSIX 版
 
