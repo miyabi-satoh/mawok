@@ -13,7 +13,8 @@ on:
 permissions:
   contents: read
 
-# 公開は1つずつ流す。別の版のタグを続けて push しても、後の流れは前の流れが公開した版と比べる
+# 公開は1つずつ流す。別の版のタグを続けて push しても、後の流れは前の流れが公開した版と比べる。
+# 待っている流れは group に1つだけで、3つ目のタグを push すると待っていた流れは取り消される。取り消された流れは、前の流れが終わってから流し直す。
 concurrency:
   group: release-linux-${{ github.event_name == 'push' && 'publish' || github.ref }}
   cancel-in-progress: false
@@ -53,7 +54,9 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          published=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | sed -n 's/^v//p' | sort -V | tail -n 1)
+          # gh が失敗したら止める (空のまま進むと、古い版を出してしまう)
+          tags=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
+          published=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | sed 's/^v//' | sort -V | tail -n 1 || true)
           if [[ -n "$published" && "$(printf '%s\n' "$VERSION" "$published" | sort -V | tail -n 1)" != "$VERSION" ]]; then
             echo "::notice::$published is already published, so $VERSION is built but not published"
             echo "Not published: $published is already published, and $VERSION is older." >> "$GITHUB_STEP_SUMMARY"
