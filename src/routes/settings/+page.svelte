@@ -12,8 +12,8 @@
 	import { commandCaller, okValue } from '#lib/call.ts';
 	import { committedInteger } from '#lib/clamp.ts';
 	import { DEFAULT_TEXT_COLORS, normalizeTextColor, type TextColorTheme } from '#lib/color.ts';
-	import { EVENTS } from '#lib/bindings/constants.ts';
-	import { logFailure, settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
+	import { EVENTS, ERROR_CODES } from '#lib/bindings/constants.ts';
+	import { errorCode, logFailure, settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import BackupDialog from '#lib/components/backup-dialog.svelte';
 	import SettingsSnippets from '#lib/components/settings-snippets.svelte';
 	import SettingsFolder from '#lib/components/settings-folder.svelte';
@@ -302,16 +302,26 @@
 	let historySizeInput = $state<number | null>(initialHistorySize);
 	/** 件数を保存しに行った回数。保存を待つ間に入れ直されたかを見分ける */
 	let historySizeChanges = 0;
+	let historySizeError = $state('');
 
 	const saveHistorySize = coalesced(async () => {
 		const change = historySizeChanges;
 		// 保存できなければ、画面の値を Rust 側に残っている今の件数に戻す。戻さないと、保存されていない値が欄に残る。
 		// 保存を待つ間に入れ直されていたら戻さない。その値は、この後の保存し直しで保存する。
 		// 値ではなく回数で見るのは、10 → 20 → 10 と入れ直して同じ値に戻ったときも、最後に入れた値を残すため
-		if (
-			!(await run('set_draft_history_size', { size: historySize })) &&
-			historySizeChanges === change
-		) {
+		let ok = false;
+		try {
+			await invoke('set_draft_history_size', { size: historySize });
+			historySizeError = '';
+			ok = true;
+		} catch (error) {
+			const code = errorCode(error);
+			if (code.startsWith(ERROR_CODES.HISTORY_SIZE_BELOW_PINNED)) {
+				const count = Number(code.slice(ERROR_CODES.HISTORY_SIZE_BELOW_PINNED.length));
+				historySizeError = m.settings_history_size_pinned_error({ count });
+			} else showError(settingsFailure(error));
+		}
+		if (!ok && historySizeChanges === change) {
 			historySize = settings.current?.textHistorySize ?? DEFAULT_DRAFT_HISTORY_SIZE;
 			historySizeInput = historySize;
 		}
@@ -773,6 +783,7 @@
 									</div>
 									<Input
 										id="draft-history-size"
+										aria-invalid={historySizeError !== ''}
 										type="number"
 										class="w-20 text-sm"
 										min={0}
@@ -781,6 +792,7 @@
 										onchange={commitHistorySize}
 									/>
 								</Field.Field>
+								{#if historySizeError}<Field.Error>{historySizeError}</Field.Error>{/if}
 								<Button
 									variant="destructive"
 									size="sm"

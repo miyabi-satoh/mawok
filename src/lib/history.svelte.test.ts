@@ -2,6 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { DraftHistory, historyDirection } from '#lib/history.svelte.ts';
 
 describe('DraftHistory', () => {
+	it('ピン留めを残して古い履歴から忘れ、削除は Delete だけを送る', () => {
+		const history = new DraftHistory(3);
+		history.load(['P', 'A', 'B']);
+		expect(history.togglePin()).toBe(false);
+		history.jump(0, '');
+		expect(history.togglePin()).toBe(true);
+		const pinOps = history.takeOps();
+		history.restoreOps(pinOps);
+		expect(history.takeOps()).toEqual([{ kind: 'pin', text: 'P' }]);
+		history.record('C');
+		expect(history.entries).toEqual(['P', 'B', 'C']);
+		history.takeOps();
+		history.jump(0, '');
+		history.delete();
+		const ops = history.takeOps();
+		expect(ops).toEqual([{ kind: 'delete', text: 'P' }]);
+		history.restoreOps(ops);
+		expect(history.takeOps()).toEqual(ops);
+	});
+
+	it('ピン留めが満杯なら未ピンの履歴はピン留めできない', () => {
+		const history = new DraftHistory(1);
+		history.load(['Q']);
+		history.jump(0, '');
+		history.beginReload();
+		history.finishReload(['P'], ['P']);
+		expect(history.canPin).toBe(false);
+		expect(history.togglePin()).toBe(false);
+	});
 	it('新しいものから古い方へたどり、最後まで戻ると打っていた内容を返す', () => {
 		const history = new DraftHistory();
 		history.record('git status');

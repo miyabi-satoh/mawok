@@ -60,8 +60,9 @@ Copied text is kept in history.
 - Press `↑` at the start of the text box to show text you copied earlier. Each press goes further back; press `↓` at the end of the text box to go forward again. The “Previous” and “Next” buttons at the top do the same.
 - Press {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} or the “Search history” button to list your history. Type to filter it, select one, and press `Enter` to put it in the text box.
 - Delete the text shown from history with the trash button at the top. If the buttons are hidden, assign a key to “Delete from history” under “Keyboard shortcuts” in Settings.
+- Show an entry and press “Pin” at the top to keep it past the size limit and show it first in search. Press it again to unpin. Pinned entries count toward the history size and remain when you use “Clear history...”.
 - Change how many are kept under “General” in Settings. Set it to 0 to keep no history; text cleared by “New” or “Clear text box after hiding” then can’t be brought back.
-- While history is synced, clearing history with “Clear history...” in Settings or setting the number to 0 also clears the history on your other devices (see “[Change the settings folder](#change-the-settings-folder)”).
+- While history is synced, clearing history with “Clear history...” in Settings also clears unpinned history on your other devices; setting the number to 0 clears pinned entries too (see “[Change the settings folder](#change-the-settings-folder)”).
 
 ## Use snippets
 

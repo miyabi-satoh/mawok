@@ -1506,9 +1506,29 @@ fn set_draft_history_size(app: AppHandle, size: u16) -> Result<(), String> {
         .lock()
         .unwrap()
         .text_history_size;
+    if size != 0 && settings_dir_ready(&app) {
+        let _guard = HISTORY_FILE_LOCK.lock().unwrap();
+        let path = app.state::<AppState>().history_path();
+        // 読めなければ断らない。履歴が読めないことで、件数の設定まで変えられなくしないため
+        match history_store::load_merged(&path) {
+            Ok(history) => validate_history_size(size, history.pinned_texts().len())?,
+            Err(error) => warn!("couldn't read draft history to count pins: {error}"),
+        }
+    }
     update_config(&app, |config| config.text_history_size = size)?;
     if size == 0 {
         clear_draft_history_file(&app, previous != 0)?;
+    }
+    Ok(())
+}
+
+/// ピン留めは件数の内側に数えるので、0 でない件数はピン留めの数より小さくできない（0 は履歴を覚えない設定で、ピン留めも消す）
+fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), String> {
+    if size != 0 && usize::from(size) < pinned_count {
+        return Err(format!(
+            "{}{pinned_count}",
+            error_codes::HISTORY_SIZE_BELOW_PINNED
+        ));
     }
     Ok(())
 }
@@ -1530,13 +1550,22 @@ fn draft_history_size(app: &AppHandle) -> usize {
         .text_history_size as usize
 }
 
+/// 画面へ渡す履歴。本文（古い順）と、そのうちピン留めした本文
+#[derive(serde::Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+struct DraftHistoryView {
+    texts: Vec<String>,
+    pinned: Vec<String>,
+}
+
 #[tauri::command]
-fn load_draft_history(app: AppHandle) -> Result<Vec<String>, String> {
+fn load_draft_history(app: AppHandle) -> Result<DraftHistoryView, String> {
     let size = draft_history_size(&app);
     let path = app.state::<AppState>().history_path();
     if size == 0 {
         clear_draft_history_file(&app, false)?;
-        return Ok(Vec::new());
+        return Ok(DraftHistoryView::default());
     }
     // 無い間に預かった消去が書けないうちは読まない。消す前の履歴を画面に戻さないため
     if settings_dir_ready(&app) {
@@ -1544,13 +1573,15 @@ fn load_draft_history(app: AppHandle) -> Result<Vec<String>, String> {
     }
     let _guard = HISTORY_FILE_LOCK.lock().unwrap();
     if !settings_dir_ready(&app) {
-        return Ok(Vec::new());
+        return Ok(DraftHistoryView::default());
     }
     match history_store::load_merged(&path) {
         Ok(history) => {
-            let entries = history.truncated(size).texts();
-            info!("loaded draft history: {} entries", entries.len());
-            Ok(entries)
+            let history = history.truncated(size);
+            let pinned = history.pinned_texts();
+            let texts = history.texts();
+            info!("loaded draft history: {} entries", texts.len());
+            Ok(DraftHistoryView { texts, pinned })
         }
         Err(error) => {
             warn!("couldn't read draft history: {error}");
@@ -1566,7 +1597,7 @@ fn load_draft_history(app: AppHandle) -> Result<Vec<String>, String> {
                     Err(error) => warn!("couldn't set aside the unreadable draft history: {error}"),
                 }
             }
-            Ok(Vec::new())
+            Ok(DraftHistoryView::default())
         }
     }
 }
@@ -1795,7 +1826,11 @@ fn clear_history_file_at(
     if !always && matches!(&merged, Ok(history) if history.entries.is_empty()) {
         return Ok(());
     }
-    let cleared = merged.unwrap_or_default().cleared(now);
+    let mut history = merged.unwrap_or_default();
+    if draft_history_size(app) == 0 {
+        history.pinned.clear();
+    }
+    let cleared = history.cleared(now);
     history_store::save(&path, &cleared).map_err(|error| error.to_string())?;
     info!("cleared draft history");
     Ok(())
@@ -4021,6 +4056,19 @@ mod tests {
 
     /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
     #[cfg(unix)]
+    #[test]
+    fn history_size_allows_zero_and_rejects_less_than_pins() {
+        assert!(super::validate_history_size(0, 2).is_ok());
+        assert!(super::validate_history_size(2, 2).is_ok());
+        assert_eq!(
+            super::validate_history_size(1, 2),
+            Err(format!(
+                "{}2",
+                crate::error_codes::HISTORY_SIZE_BELOW_PINNED
+            ))
+        );
+    }
+
     #[test]
     fn names_the_normalized_target_of_a_missing_settings_folder_link() {
         let dir = test_support::TempDir::new("lib-missing-folder-link");

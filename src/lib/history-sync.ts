@@ -2,13 +2,14 @@
  * 下書きの履歴の読み込み・保存・読み直しの順番を決める。履歴の中身は DraftHistory が持ち、ここはディスクとのやり取りを待たせたり流したりする。
  */
 
+import type { DraftHistoryView } from '#lib/bindings/DraftHistoryView.ts';
 import type { HistoryOp } from '#lib/bindings/HistoryOp.ts';
 import { coalesced } from '#lib/coalesce.ts';
 import type { DraftHistory } from '#lib/history.svelte.ts';
 
 /** 履歴を Rust 側のディスクと読み書きする口 */
 export interface DraftHistoryBackend {
-	load(): Promise<string[] | undefined>;
+	load(): Promise<DraftHistoryView | undefined>;
 	save(ops: HistoryOp[]): Promise<unknown>;
 	clear(): Promise<unknown>;
 }
@@ -66,7 +67,7 @@ export class DraftHistorySync {
 		this.#history.beginReload();
 		this.#loadEntries()
 			.then((entries) => {
-				if (this.#history.finishReload(entries)) this.#savePending = true;
+				if (this.#history.finishReload(entries.texts, entries.pinned)) this.#savePending = true;
 			})
 			.catch(() => this.#history.cancelReload())
 			.finally(() => {
@@ -95,7 +96,7 @@ export class DraftHistorySync {
 		}
 		this.#loadEntries()
 			.then((entries) => {
-				this.#history.load(entries);
+				this.#history.load(entries.texts, entries.pinned);
 				// 読み込み前に行った操作を保存する
 				if (this.#history.hasPendingOps) this.#savePending = true;
 				this.#onReady();
@@ -108,13 +109,16 @@ export class DraftHistorySync {
 		this.#clearedCount += 1;
 		this.#history.clear();
 		this.#savePending = false;
+		// ピン留めした履歴は残り、Rust 側で消した時刻の後へ付け直されるので、残った履歴を読み直して並びを揃える
+		if (this.#ready) this.reload();
 	}
 
 	/** 保存した履歴を読む。読んでいる間に履歴を消したら、消す前の履歴を戻さないよう空にする */
-	async #loadEntries(): Promise<string[]> {
+	async #loadEntries(): Promise<DraftHistoryView> {
 		const clearedCountAtStart = this.#clearedCount;
 		const loaded = await this.#backend.load();
-		return clearedCountAtStart === this.#clearedCount ? (loaded ?? []) : [];
+		if (clearedCountAtStart !== this.#clearedCount || !loaded) return { texts: [], pinned: [] };
+		return loaded;
 	}
 
 	/** 初めの読み込みが済んだ。待たせていた保存と読み直しを流す */

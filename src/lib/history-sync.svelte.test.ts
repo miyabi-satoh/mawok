@@ -15,7 +15,7 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
-/** 読み込みは呼ぶたびに待たせ、テストから解く。保存と削除はすぐ済み、呼ばれた内容を残す */
+/** 読み込みは呼ぶたびに待たせ、テストから本文の一覧で解く（ピン留めはなし）。保存と削除はすぐ済み、呼ばれた内容を残す */
 function fakeBackend() {
 	const loads: ReturnType<typeof deferred<string[] | undefined>>[] = [];
 	const saves: HistoryOp[][] = [];
@@ -24,7 +24,7 @@ function fakeBackend() {
 		load() {
 			const load = deferred<string[] | undefined>();
 			loads.push(load);
-			return load.promise;
+			return load.promise.then((texts) => texts && { texts, pinned: [] });
 		},
 		save(ops) {
 			saves.push(ops);
@@ -87,7 +87,7 @@ describe('DraftHistorySync', () => {
 		const first = deferred<unknown>();
 		const saves: HistoryOp[][] = [];
 		const backend: DraftHistoryBackend = {
-			load: async () => [],
+			load: async () => ({ texts: [], pinned: [] }),
 			clear: async () => {},
 			save: (ops) => {
 				saves.push(ops);

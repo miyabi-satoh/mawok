@@ -55,6 +55,7 @@ export const DRAFT_ACTIONS_IN_SETTINGS = [
 	'historyNewer',
 	'historySearch',
 	'delete',
+	'pin',
 	'snippets',
 	'settings',
 	'new',
@@ -105,6 +106,7 @@ export function draftActionLabel(action: DraftAction): string {
 		historySearch: m.settings_key_historySearch,
 		new: m.settings_key_new,
 		delete: m.settings_key_delete,
+		pin: m.settings_key_pin,
 		open: m.settings_key_open,
 		save: m.settings_key_save
 	}[action]();

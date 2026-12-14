@@ -2,6 +2,7 @@
  * 下書きの履歴。コピーして隠した下書きを覚え、履歴の本文は Rust 側でディスクにも保存する。
  */
 
+import { SvelteSet } from 'svelte/reactivity';
 import { hasNoModifiers, isImeKey } from '#lib/keys.ts';
 import { CONSTANTS } from '#lib/bindings/constants.ts';
 import type { HistoryOp } from '#lib/bindings/HistoryOp.ts';
@@ -19,6 +20,7 @@ export class DraftHistory {
 	#entries = $state.raw<string[]>([]);
 	/** たどっている位置。たどっていなければ null */
 	#index = $state<number | null>(null);
+	#pinned = $state.raw<Set<string>>(new SvelteSet());
 	/** 履歴を出す前に打っていた内容。下キーで最後まで戻ったときに入力欄へ戻す */
 	#draft = '';
 	#size: number;
@@ -53,13 +55,42 @@ export class DraftHistory {
 		return this.#index !== null;
 	}
 
+	isPinned(text: string): boolean {
+		return this.#pinned.has(text);
+	}
+
+	get currentPinned(): boolean {
+		return this.#index !== null && this.isPinned(this.#entries[this.#index]);
+	}
+
+	get canPin(): boolean {
+		return this.#index !== null && (this.currentPinned || this.#pinned.size < this.#size);
+	}
+
+	get pinLimit(): number {
+		return this.#size;
+	}
+
+	togglePin(): boolean {
+		if (!this.canPin || this.#index === null) return false;
+		const text = this.#entries[this.#index];
+		const pinned = new SvelteSet(this.#pinned);
+		const kind = pinned.has(text) ? 'unpin' : 'pin';
+		if (kind === 'pin') pinned.add(text);
+		else pinned.delete(text);
+		this.#pinned = pinned;
+		this.#ops.push({ kind, text });
+		return true;
+	}
+
 	/** 件数を変える。減らしたら、その場で古いものから忘れる */
 	resize(size: number): boolean {
 		const changed = this.#size !== size || this.#entries.length > size;
 		this.#size = size;
 		if (this.#entries.length > size) {
 			// 位置がずれるので、たどっている途中ならやめる
-			this.#entries = this.#entries.slice(this.#entries.length - size);
+			if (size === 0) this.#pinned = new SvelteSet();
+			this.#entries = this.#fit(this.#entries);
 			this.stopBrowsing();
 		}
 		return changed;
@@ -70,7 +101,7 @@ export class DraftHistory {
 		this.stopBrowsing();
 		if (this.#size === 0 || this.#entries.at(-1) === text) return false;
 		const entries = [...this.#entries, text];
-		this.#entries = entries.length > this.#size ? entries.slice(1) : entries;
+		this.#entries = this.#fit(entries);
 		this.#recordedWhileReloading?.push(text);
 		this.#ops.push({ kind: 'record', text });
 		return true;
@@ -99,6 +130,7 @@ export class DraftHistory {
 		if (this.#reloaded) this.#reloaded = without(this.#reloaded);
 		if (this.#recordedWhileReloading)
 			this.#recordedWhileReloading = without(this.#recordedWhileReloading);
+		this.#pinned = new SvelteSet([...this.#pinned].filter((item) => item !== text));
 		this.#ops.push({ kind: 'delete', text });
 		this.stopBrowsing();
 		return draft;
@@ -140,7 +172,8 @@ export class DraftHistory {
 	 * たどっている途中なら、出している履歴の位置がずれないよう、たどり終えてから入れ替える。
 	 * 読み直している間に覚えたものがあって、保存が要るかを返す
 	 */
-	finishReload(entries: string[]): boolean {
+	finishReload(entries: string[], pinned: string[] = []): boolean {
+		this.#setPins(pinned);
 		const recorded = this.#recordedWhileReloading ?? [];
 		this.#recordedWhileReloading = null;
 		// 消してまだ保存していない本文は、読み直した履歴に残っているので除く。消した後に覚え直した分（recorded）は残す
@@ -163,19 +196,44 @@ export class DraftHistory {
 		for (const entry of entries) {
 			if (fitted.at(-1) !== entry) fitted.push(entry);
 		}
-		if (fitted.length > this.#size) fitted.splice(0, fitted.length - this.#size);
-		return fitted;
+		if (this.#size === 0) return [];
+		const pins = new SvelteSet(fitted.filter((entry) => this.#pinned.has(entry)));
+		let slots = Math.max(0, this.#size - pins.size);
+		const seenPins = new SvelteSet<string>();
+		return fitted
+			.reverse()
+			.filter((entry) => {
+				if (pins.has(entry)) {
+					if (seenPins.has(entry)) return false;
+					seenPins.add(entry);
+					return true;
+				}
+				if (slots === 0) return false;
+				slots--;
+				return true;
+			})
+			.reverse();
 	}
 
 	/** ディスクから読んだ履歴を入れる。読み込み前に record されたものは新しい方として後ろに残す */
-	load(entries: string[]) {
+	#setPins(pinned: string[]) {
+		const pins = new SvelteSet(pinned);
+		for (const op of this.#ops) {
+			if (op.kind === 'pin') pins.add(op.text);
+			if (op.kind === 'unpin' || op.kind === 'delete') pins.delete(op.text);
+		}
+		this.#pinned = pins;
+	}
+
+	load(entries: string[], pinned: string[] = []) {
+		this.#setPins(pinned);
 		this.#entries = this.#fit([...entries, ...this.#entries]);
 		this.stopBrowsing();
 	}
 
 	/** 履歴をすべて消す */
 	clear() {
-		this.#entries = [];
+		this.#entries = this.#entries.filter((entry) => this.#pinned.has(entry));
 		this.#ops = [];
 		// 消す前に読み直した履歴と、消す前に覚えた履歴は、戻さない
 		this.#reloaded = null;
@@ -217,7 +275,7 @@ export class DraftHistory {
 	}
 
 	/** 検索の一覧に出す履歴（historyItems）。一覧で打つたびに作り直さないよう、履歴が変わったときだけ求める */
-	readonly searchItems: HistoryItem[] = $derived(historyItems(this.#entries));
+	readonly searchItems: HistoryItem[] = $derived(historyItems(this.#entries, this.#pinned));
 
 	/**
 	 * 検索の一覧で選んだ履歴へ移る。上下キーで出したときと同じく、たどり始めるときは今の入力欄の中身を覚えておき、

@@ -32,8 +32,20 @@ pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as u
 #[cfg_attr(test, ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HistoryOp {
-    Record { text: String },
-    Delete { text: String },
+    Record {
+        text: String,
+    },
+    Delete {
+        text: String,
+    },
+    /// 本文ごとに時刻を残し、ほかのデバイスにも状態を伝える
+    Pin {
+        text: String,
+    },
+    /// 古いピン留めが戻らないよう、解除した時刻を残す
+    Unpin {
+        text: String,
+    },
 }
 
 /// 履歴の1件（docs/config.md「履歴」）
@@ -54,6 +66,12 @@ pub struct History {
     /// 消した時刻を残さないと、ほかのデバイスのファイルから同じ本文が戻るため
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deleted: Vec<Entry>,
+    /// ピン留めした本文と時刻。ほかのデバイスの解除と新しい方を選ぶため残す
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<Entry>,
+    /// ピン留めを外した本文と時刻。古いピン留めがほかのデバイスから戻るのを防ぐ
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unpinned: Vec<Entry>,
 }
 
 impl History {
@@ -64,9 +82,58 @@ impl History {
             .collect()
     }
 
-    /// 新しい方から `max_entries` 件を残す。
+    /// 履歴にある本文のうち、最新の記録がピン留めのもの。同時刻は解除を優先する
+    pub fn pinned_texts(&self) -> Vec<String> {
+        let mut marks: HashMap<&str, (u64, bool)> = HashMap::new();
+        for (entry, pinned) in self
+            .pinned
+            .iter()
+            .map(|e| (e, true))
+            .chain(self.unpinned.iter().map(|e| (e, false)))
+        {
+            let mark = marks.entry(&entry.text).or_insert((entry.at, pinned));
+            if entry.at > mark.0 || (entry.at == mark.0 && !pinned) {
+                *mark = (entry.at, pinned);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        self.entries
+            .iter()
+            .filter(|entry| {
+                marks.get(entry.text.as_str()).is_some_and(|mark| mark.1)
+                    && seen.insert(entry.text.as_str())
+            })
+            .map(|entry| entry.text.clone())
+            .collect()
+    }
+
+    /// ピン留めを残し、残りの枠に新しい履歴を入れる。ピン留めが上限を超えても消さない。
     pub fn truncated(mut self, max_entries: usize) -> Self {
-        self.entries = truncate(self.entries, max_entries);
+        if max_entries == 0 {
+            self.entries.clear();
+            self.pinned.clear();
+            self.unpinned.clear();
+            return self;
+        }
+        let pins: std::collections::HashSet<String> = self.pinned_texts().into_iter().collect();
+        let mut slots = max_entries.saturating_sub(pins.len());
+        let mut seen_pins = std::collections::HashSet::new();
+        self.entries = self
+            .entries
+            .into_iter()
+            .rev()
+            .filter(|entry| {
+                if pins.contains(&entry.text) {
+                    seen_pins.insert(entry.text.clone())
+                } else if slots > 0 {
+                    slots -= 1;
+                    true
+                } else {
+                    false
+                }
+            })
+            .collect();
+        self.entries.reverse();
         self
     }
 
@@ -76,6 +143,34 @@ impl History {
     pub fn apply(&self, op: &HistoryOp, at: u64) -> Self {
         match op {
             HistoryOp::Delete { text } => self.without(text, at),
+            HistoryOp::Pin { text } | HistoryOp::Unpin { text } => {
+                if !self.entries.iter().any(|entry| entry.text == *text) {
+                    return self.clone();
+                }
+                let latest = self
+                    .entries
+                    .iter()
+                    .chain(&self.pinned)
+                    .chain(&self.unpinned)
+                    .chain(&self.deleted)
+                    .filter(|entry| entry.text == *text)
+                    .map(|entry| entry.at)
+                    .max()
+                    .unwrap_or(0);
+                let mark = Entry {
+                    text: text.clone(),
+                    at: at
+                        .max(latest.saturating_add(1))
+                        .max(self.cleared_at.saturating_add(1)),
+                };
+                let mut next = self.clone();
+                if matches!(op, HistoryOp::Pin { .. }) {
+                    next.pinned.push(mark);
+                } else {
+                    next.unpinned.push(mark);
+                }
+                next
+            }
             HistoryOp::Record { text } => {
                 let at = at
                     .max(self.cleared_at.saturating_add(1))
@@ -111,6 +206,15 @@ impl History {
             .map(|entry| entry.at)
             .max()
             .unwrap_or(0);
+        let newest = self
+            .pinned
+            .iter()
+            .chain(&self.unpinned)
+            .filter(|entry| entry.text == text)
+            .map(|entry| entry.at)
+            .max()
+            .unwrap_or(0)
+            .max(newest);
         let mut deleted = self.deleted.clone();
         deleted.push(Entry {
             text: text.to_string(),
@@ -125,6 +229,18 @@ impl History {
                 .collect(),
             cleared_at: self.cleared_at,
             deleted: merge_deleted(&deleted, &[], self.cleared_at),
+            pinned: self
+                .pinned
+                .iter()
+                .filter(|entry| entry.text != text)
+                .cloned()
+                .collect(),
+            unpinned: self
+                .unpinned
+                .iter()
+                .filter(|entry| entry.text != text)
+                .cloned()
+                .collect(),
         }
     }
 
@@ -132,11 +248,39 @@ impl History {
     /// （時計が戻っていると、消した履歴がほかのデバイスから戻るため）。
     pub fn cleared(&self, now: u64) -> Self {
         let newest = self.entries.iter().map(|entry| entry.at).max().unwrap_or(0);
-        // 1件ずつ消した記録は、消した時刻より前のものしか無いので要らない
+        let cleared_at = now.max(self.cleared_at).max(newest).max(
+            self.pinned
+                .iter()
+                .chain(&self.unpinned)
+                .map(|entry| entry.at)
+                .max()
+                .unwrap_or(0),
+        );
+        let kept = self.pinned_texts();
+        let kept_set: std::collections::HashSet<&str> = kept.iter().map(String::as_str).collect();
+        let mut entries: Vec<Entry> = self
+            .entries
+            .iter()
+            .filter(|entry| kept_set.contains(entry.text.as_str()))
+            .map(|entry| Entry {
+                text: entry.text.clone(),
+                at: cleared_at.saturating_add(1),
+            })
+            .collect();
+        entries.sort_by(|a, b| (a.at, &a.text).cmp(&(b.at, &b.text)));
+        let pinned = kept
+            .into_iter()
+            .map(|text| Entry {
+                text,
+                at: cleared_at.saturating_add(1),
+            })
+            .collect();
         Self {
-            entries: Vec::new(),
-            cleared_at: now.max(self.cleared_at).max(newest),
+            entries,
+            cleared_at,
             deleted: Vec::new(),
+            pinned,
+            unpinned: Vec::new(),
         }
     }
 }
@@ -151,20 +295,47 @@ pub fn merge(local: &History, remote: &History) -> History {
         .iter()
         .map(|entry| (entry.text.as_str(), entry.at))
         .collect();
-    let mut entries: Vec<Entry> =
-        newest_per_text(local.entries.iter().chain(&remote.entries), cleared_at)
-            .into_iter()
-            .filter(|entry| {
-                deleted_at
+    let marks = |a: &[Entry], b: &[Entry]| {
+        let mut result = newest_per_text(a.iter().chain(b), cleared_at);
+        result.retain(|entry| {
+            deleted_at
+                .get(entry.text.as_str())
+                .is_none_or(|at| entry.at > *at)
+        });
+        result.sort_by(|a, b| a.text.cmp(&b.text));
+        result
+    };
+    let pinned = marks(&local.pinned, &remote.pinned);
+    let unpinned = marks(&local.unpinned, &remote.unpinned);
+    let unpin_times: HashMap<&str, u64> = unpinned
+        .iter()
+        .map(|entry| (entry.text.as_str(), entry.at))
+        .collect();
+    let active_pins: std::collections::HashSet<&str> = pinned
+        .iter()
+        .filter(|entry| {
+            unpin_times
+                .get(entry.text.as_str())
+                .is_none_or(|at| entry.at > *at)
+        })
+        .map(|entry| entry.text.as_str())
+        .collect();
+    let mut entries: Vec<Entry> = newest_per_text(local.entries.iter().chain(&remote.entries), 0)
+        .into_iter()
+        .filter(|entry| {
+            (entry.at > cleared_at || active_pins.contains(entry.text.as_str()))
+                && deleted_at
                     .get(entry.text.as_str())
-                    .is_none_or(|deleted| entry.at > *deleted)
-            })
-            .collect();
+                    .is_none_or(|at| entry.at > *at)
+        })
+        .collect();
     entries.sort_by(|a, b| (a.at, &a.text).cmp(&(b.at, &b.text)));
     History {
         entries,
         cleared_at,
         deleted,
+        pinned,
+        unpinned,
     }
     .truncated(MAX_MERGED_ENTRIES)
 }
@@ -248,14 +419,6 @@ pub fn format(history: &History) -> String {
         history: history.clone(),
     })
     .expect("history entries are serializable")
-}
-
-/// 古い順の一覧から、新しい方の `max_entries` 件を残す
-pub fn truncate<T>(mut entries: Vec<T>, max_entries: usize) -> Vec<T> {
-    if entries.len() > max_entries {
-        entries.drain(..entries.len() - max_entries);
-    }
-    entries
 }
 
 /// ファイルがなければ空を返す。ほかの読み込み失敗は理由の種類だけを返す
@@ -381,6 +544,64 @@ mod tests {
 
     fn texts(texts: &[&str]) -> Vec<String> {
         texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    #[test]
+    fn pins_survive_truncation_and_clear_but_not_deletion() {
+        let pin = HistoryOp::Pin { text: "P".into() };
+        let record = HistoryOp::Record { text: "C".into() };
+        let original = history(&[("P", 1), ("A", 2), ("B", 3)], 0).apply(&pin, 4);
+        let next = original.apply(&record, 5).truncated(3);
+        assert_eq!(next.texts(), texts(&["P", "B", "C"]));
+        assert_eq!(next.entries[0].at, 1);
+        assert_eq!(next.clone().truncated(1).texts(), texts(&["P"]));
+        let copied_pin = next
+            .apply(&HistoryOp::Record { text: "P".into() }, 6)
+            .truncated(3);
+        assert_eq!(copied_pin.texts(), texts(&["B", "C", "P"]));
+        let cleared = next.cleared(6);
+        assert_eq!(merge(&cleared, &original).texts(), texts(&["P"]));
+        let deleted = original.without("P", 0);
+        let merged = merge(&deleted, &original);
+        assert!(!merged.texts().contains(&"P".to_string()));
+        let copied = merged.apply(&HistoryOp::Record { text: "P".into() }, 1);
+        assert!(copied.pinned_texts().is_empty());
+    }
+
+    #[test]
+    fn newest_pin_state_wins_and_unpin_wins_ties() {
+        let original = history(&[("P", 1)], 0).apply(&HistoryOp::Pin { text: "P".into() }, 2);
+        let unpinned = original.apply(&HistoryOp::Unpin { text: "P".into() }, 3);
+        assert_eq!(merge(&original, &unpinned), merge(&unpinned, &original));
+        assert!(merge(&original, &unpinned).pinned_texts().is_empty());
+        let mut tie = original.clone();
+        tie.unpinned = tie.pinned.clone();
+        assert!(merge(&original, &tie).pinned_texts().is_empty());
+        assert!(merge(&unpinned.cleared(4), &original).texts().is_empty());
+    }
+
+    #[test]
+    fn pins_over_limit_and_legacy_files() {
+        let legacy = parse(
+            r#"{"version":1,"entries":[{"text":"P","at":1},{"text":"Q","at":2}],"cleared_at":0}"#,
+        )
+        .unwrap();
+        assert!(legacy.pinned_texts().is_empty());
+        let pinned = legacy
+            .apply(&HistoryOp::Pin { text: "P".into() }, 3)
+            .apply(&HistoryOp::Pin { text: "Q".into() }, 4);
+        assert_eq!(pinned.clone().truncated(1).texts(), texts(&["P", "Q"]));
+        assert!(pinned.truncated(0).pinned_texts().is_empty());
+    }
+
+    #[test]
+    fn deletion_beats_future_pin_after_clock_moves_back() {
+        let old = history(&[("P", 2)], 0).apply(&HistoryOp::Pin { text: "P".into() }, 100);
+        let deleted = old.without("P", 1);
+        assert_eq!(deleted.deleted[0].at, 100);
+        let merged = merge(&old, &deleted);
+        assert!(merged.entries.is_empty());
+        assert!(merged.pinned.is_empty());
     }
 
     #[test]
@@ -650,6 +871,19 @@ mod tests {
                 .collect(),
             ..History::default()
         };
+        let left = side("a").apply(
+            &HistoryOp::Pin {
+                text: "a000001".into(),
+            },
+            count + 1,
+        );
+        let right = side("b").apply(
+            &HistoryOp::Pin {
+                text: "b000001".into(),
+            },
+            count + 2,
+        );
+        assert_eq!(merge(&left, &right), merge(&right, &left));
         let merged = merge(&side("a"), &side("b"));
         assert_eq!(merged, merge(&side("b"), &side("a")));
         assert_eq!(merged.entries.len(), MAX_MERGED_ENTRIES);

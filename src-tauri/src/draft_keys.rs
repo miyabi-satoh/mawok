@@ -22,6 +22,7 @@ pub enum DraftAction {
     New,
     /// 出している履歴を履歴から消す
     Delete,
+    Pin,
     /// 選んだファイルの中身をテキストにする。書きかけは履歴に入れる
     Open,
     /// テキストを、選んだファイルに保存する
@@ -29,7 +30,7 @@ pub enum DraftAction {
 }
 
 impl DraftAction {
-    pub const ALL: [DraftAction; 10] = [
+    pub const ALL: [DraftAction; 11] = [
         DraftAction::Copy,
         DraftAction::Settings,
         DraftAction::Snippets,
@@ -38,6 +39,7 @@ impl DraftAction {
         DraftAction::HistorySearch,
         DraftAction::New,
         DraftAction::Delete,
+        DraftAction::Pin,
         DraftAction::Open,
         DraftAction::Save,
     ];
@@ -53,6 +55,7 @@ impl DraftAction {
             DraftAction::HistorySearch => "history_search",
             DraftAction::New => "new",
             DraftAction::Delete => "delete",
+            DraftAction::Pin => "pin",
             DraftAction::Open => "open",
             DraftAction::Save => "save",
         }
@@ -73,6 +76,7 @@ impl DraftAction {
             DraftAction::New => "CommandOrControl+KeyN",
             // 確かめずに消すので、うっかり押して消さないよう、既定では割り当てない
             DraftAction::Delete => "",
+            DraftAction::Pin => "",
             // エディターの開く・保存と同じ英字
             DraftAction::Open => "CommandOrControl+KeyO",
             DraftAction::Save => "CommandOrControl+KeyS",
@@ -94,6 +98,7 @@ pub struct DraftKeys {
     pub history_search: String,
     pub new: String,
     pub delete: String,
+    pub pin: String,
     pub open: String,
     pub save: String,
 }
@@ -110,6 +115,7 @@ impl Default for DraftKeys {
             history_search: key(DraftAction::HistorySearch),
             new: key(DraftAction::New),
             delete: key(DraftAction::Delete),
+            pin: key(DraftAction::Pin),
             open: key(DraftAction::Open),
             save: key(DraftAction::Save),
         }
@@ -127,6 +133,7 @@ impl DraftKeys {
             DraftAction::HistorySearch => &self.history_search,
             DraftAction::New => &self.new,
             DraftAction::Delete => &self.delete,
+            DraftAction::Pin => &self.pin,
             DraftAction::Open => &self.open,
             DraftAction::Save => &self.save,
         }
@@ -142,6 +149,7 @@ impl DraftKeys {
             DraftAction::HistorySearch => &mut self.history_search,
             DraftAction::New => &mut self.new,
             DraftAction::Delete => &mut self.delete,
+            DraftAction::Pin => &mut self.pin,
             DraftAction::Open => &mut self.open,
             DraftAction::Save => &mut self.save,
         }
@@ -619,6 +627,14 @@ mod tests {
     use super::*;
 
     use serde_json::json;
+
+    #[test]
+    fn pin_has_no_default_and_can_be_parsed() {
+        assert_eq!(DraftKeys::default().pin, "");
+        let value = serde_json::json!({ "pin": "CommandOrControl+KeyP" });
+        let parsed = parse(Some(&value), Platform::Windows);
+        assert_eq!(parsed.keys.pin, "CommandOrControl+KeyP");
+    }
 
     #[test]
     fn names_platforms_for_the_screen() {

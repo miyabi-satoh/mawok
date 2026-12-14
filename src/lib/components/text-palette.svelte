@@ -12,6 +12,8 @@
 </script>
 
 <script lang="ts" generics="T extends NamedText">
+	import PinIcon from '@lucide/svelte/icons/pin';
+	import { m } from '#lib/paraglide/messages.js';
 	import { clamp } from '#lib/clamp.ts';
 	import PaletteFrame from '#lib/components/palette-frame.svelte';
 	import { hasNoModifiers, isImeKey, toDraftKey, type Platform } from '#lib/keys.ts';
@@ -72,11 +74,12 @@
 	let rendered = $state(RENDER_STEP);
 	const usable = $derived(filterSnippets(all, ''));
 	const filtered = $derived(filterSnippets(all, query));
-	type Entry = Omit<PaletteAction, 'run'> & { pick: () => void };
+	type Entry = Omit<PaletteAction, 'run'> & { pick: () => void; pinned?: boolean };
 	// 絞り込んだ項目と、端に添える操作の項目を、選ぶ・描く側からは同じに扱う
 	const items = $derived.by(() => {
 		const entries: Entry[] = filtered.slice(0, rendered).map((item) => ({
 			label: snippetLabel(item),
+			pinned: 'pinned' in item && item.pinned === true,
 			preview: preview(item, query),
 			pick: () => onpick(item)
 		}));
@@ -87,7 +90,7 @@
 		return [...entries, entry];
 	});
 	// アイコンのある行があれば、ない行にもその幅を空ける
-	const hasIcons = $derived(items.some((item) => item.icon));
+	const hasIcons = $derived(items.some((item) => item.icon || item.pinned));
 	// 当たる項目がなければ、操作の項目があっても案内を出す。案内は、項目があるはずの側に置く
 	const status = $derived(
 		filtered.length > 0 ? null : usable.length === 0 ? emptyMessage : noMatchMessage
@@ -183,7 +186,13 @@
 						if (index === selected) element.scrollIntoView({ block: 'nearest' });
 					}}
 				>
-					{#if item.icon}
+					{#if item.pinned}
+						<PinIcon
+							class="size-4 shrink-0 text-muted-foreground"
+							role="img"
+							aria-label={m.history_pinned()}
+						/>
+					{:else if item.icon}
 						<item.icon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 					{:else if hasIcons}
 						<!-- アイコンのある行（「テキストを定型文に登録」など）と、文字の左端を揃える -->

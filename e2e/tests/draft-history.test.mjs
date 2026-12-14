@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { createSuite } from '../lib/setup.mjs';
 import {
 	copyDraft,
+	hideDraft,
 	invokeApp,
 	listDraftButtons,
 	readDraft,
@@ -20,7 +23,8 @@ import {
 	listVisibleMawokTreeWindows
 } from '../lib/os.mjs';
 import { cancelComposition, startComposingInDraft, turnImeOff } from '../lib/ime.mjs';
-import { beginTestConfig, clearHistory, historyEntryCount } from '../lib/config.mjs';
+import { APP_DATA_DIRS, beginTestConfig, clearHistory, historyEntryCount } from '../lib/config.mjs';
+import { historyFileOf } from '../lib/settings-files.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
@@ -77,6 +81,99 @@ test.describe('下書きの履歴', () => {
 		} finally {
 			await suite.closeClient(client);
 		}
+	});
+
+	test('ピン留めは件数を減らして再起動しても呼び出せる', async () => {
+		try {
+			await copyDraft(client, 'pinned text');
+			await showDraftAndWaitVisible();
+			await sendKeySequence([[VK.UP]]);
+			await waitFor(
+				() => readDraft(client),
+				(draft) => draft.value === 'pinned text',
+				{ label: '履歴を表示' }
+			);
+			await client.$('[aria-label="ピン留め"]').click();
+			await waitFor(
+				() => invokeApp(client, 'load_draft_history'),
+				(history) => history.pinned.includes('pinned text'),
+				{ label: 'ピン留めの保存' }
+			);
+			await typeIntoDraft(client, 'newer text');
+			await hideDraft(client);
+			await waitDraftHidden();
+			await invokeApp(client, 'set_draft_history_size', { size: 1 });
+			await suite.closeClient(client);
+			client = await suite.newClient();
+			await setJapanese(client);
+			await showDraftAndWaitVisible();
+			await sendKeySequence([[VK.UP]]);
+			await waitFor(
+				() => readDraft(client),
+				(draft) => draft.value === 'pinned text',
+				{ label: '再起動後のピン留め' }
+			);
+		} finally {
+			await invokeApp(client, 'set_draft_history_size', { size: DEFAULT_HISTORY_SIZE });
+		}
+	});
+
+	test('履歴の削除でピン留めが残る', async () => {
+		await copyDraft(client, 'pinned text');
+		await showDraftAndWaitVisible();
+		await sendKeySequence([[VK.UP]]);
+		await waitFor(
+			() => readDraft(client),
+			(draft) => draft.value === 'pinned text',
+			{ label: '履歴を表示' }
+		);
+		await client.$('[aria-label="ピン留め"]').click();
+		await waitFor(
+			() => invokeApp(client, 'load_draft_history'),
+			(history) => history.pinned.includes('pinned text'),
+			{ label: 'ピン留めの保存' }
+		);
+		await typeIntoDraft(client, 'unpinned text');
+		await hideDraft(client);
+		await waitDraftHidden();
+		await invokeApp(client, 'clear_draft_history');
+		const history = await invokeApp(client, 'load_draft_history');
+		assert.deepEqual(history.texts, ['pinned text']);
+		assert.deepEqual(history.pinned, ['pinned text']);
+	});
+
+	test('ほかのデバイスのピン留めを表示する', async () => {
+		const own = await historyFileOf(APP_DATA_DIRS.roaming);
+		const other = path.join(path.dirname(own), 'e2e-other.json');
+		await fs.mkdir(path.dirname(other), { recursive: true });
+		const at = Date.now();
+		await fs.writeFile(
+			other,
+			JSON.stringify({
+				version: 1,
+				entries: [{ text: 'remote pin', at }],
+				cleared_at: 0,
+				pinned: [{ text: 'remote pin', at }]
+			})
+		);
+		await waitFor(
+			() => invokeApp(client, 'load_draft_history'),
+			(history) => history.pinned.includes('remote pin'),
+			{ label: 'ほかのデバイスのピン留め' }
+		);
+		await showDraftAndWaitVisible();
+		await waitFor(
+			async () => client.execute(() => !!document.querySelector('[aria-label="履歴を検索"]')),
+			Boolean,
+			{ label: '履歴の読み直し' }
+		);
+		await sendKeySequence([[VK.UP]]);
+		await waitFor(
+			() => readDraft(client),
+			(draft) => draft.value === 'remote pin',
+			{ label: 'ほかのデバイスの履歴' }
+		);
+		assert.equal(await client.$('[aria-label="ピン留め"]').getAttribute('aria-pressed'), 'true');
 	});
 
 	test('先頭の ↑ で古い履歴を出し、末尾の ↓ で新しい方と書きかけに戻る', async () => {

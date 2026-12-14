@@ -49,8 +49,8 @@
 	"settings_clear_text_after_1h": "1 時間後",
 	"settings_draft_history_size": "履歴の件数",
 	"settings_draft_history_clear": "履歴を削除...",
-	"settings_draft_history_clear_title": "履歴をすべて削除しますか？",
-	"settings_draft_history_clear_description": "このデバイスと、同期しているほかのデバイスの履歴が消えます。元には戻せません。",
+	"settings_draft_history_clear_title": "履歴を削除しますか？",
+	"settings_draft_history_clear_description": "このデバイスと、同期しているほかのデバイスの履歴が消えます。ピン留めした履歴は残ります。元には戻せません。",
 	"settings_draft_history_clear_confirm": "削除",
 	"settings_language": "表示言語",
 	"settings_language_system": "システム",
@@ -231,5 +231,10 @@
 	"settings_folder_grant_access": "アクセスを許可...",
 	"settings_folder_access_denied": "このフォルダーにある symlink の先を読む許可が無いため、変更できませんでした。",
 	"settings_access_denied": "設定を読む許可が無いため、保存できませんでした。",
-	"settings_folder_unavailable": "設定の保存先が見つからないため、保存できませんでした。"
+	"settings_folder_unavailable": "設定の保存先が見つからないため、保存できませんでした。",
+	"draft_pin": "ピン留め",
+	"draft_pins_full": "ピン留めできるのは、履歴の件数と同じ {count} 件までです。",
+	"settings_history_size_pinned_error": "ピン留めした履歴が {count} 件あるので、{count} 件以上にしてください。",
+	"settings_key_pin": "ピン留め",
+	"history_pinned": "ピン留め"
 }

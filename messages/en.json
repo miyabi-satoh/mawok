@@ -49,8 +49,8 @@
 	"settings_clear_text_after_1h": "After 1 hour",
 	"settings_draft_history_size": "History size",
 	"settings_draft_history_clear": "Clear history...",
-	"settings_draft_history_clear_title": "Clear all history?",
-	"settings_draft_history_clear_description": "History on this device and on other devices that sync with it will be deleted. This can't be undone.",
+	"settings_draft_history_clear_title": "Clear history?",
+	"settings_draft_history_clear_description": "History on this device and on other devices that sync with it will be deleted, except pinned history. This can't be undone.",
 	"settings_draft_history_clear_confirm": "Clear",
 	"settings_language": "Language",
 	"settings_language_system": "System",
@@ -231,5 +231,10 @@
 	"settings_folder_grant_access": "Allow access...",
 	"settings_folder_access_denied": "Couldn't change the folder because Mawok doesn't have permission to read where a symlink in it points to.",
 	"settings_access_denied": "Couldn't save because Mawok doesn't have permission to read the settings.",
-	"settings_folder_unavailable": "Couldn't save because the settings folder isn't available."
+	"settings_folder_unavailable": "Couldn't save because the settings folder isn't available.",
+	"draft_pin": "Pin",
+	"draft_pins_full": "You can pin up to {count} items, the history size.",
+	"settings_history_size_pinned_error": "{count} items are pinned. Enter {count} or more.",
+	"settings_key_pin": "Pin",
+	"history_pinned": "Pinned"
 }

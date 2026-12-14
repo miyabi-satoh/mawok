@@ -243,6 +243,7 @@ const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
     ModifiedSetting::DraftKey(DraftAction::HistorySearch),
     ModifiedSetting::DraftKey(DraftAction::New),
     ModifiedSetting::DraftKey(DraftAction::Delete),
+    ModifiedSetting::DraftKey(DraftAction::Pin),
     ModifiedSetting::DraftKey(DraftAction::Open),
     ModifiedSetting::DraftKey(DraftAction::Save),
     ModifiedSetting::Value {

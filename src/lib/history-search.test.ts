@@ -4,9 +4,16 @@ import { historyItems, historyPreview } from '#lib/history-search.ts';
 describe('historyItems', () => {
 	it('新しいものから並べ、同じ本文は新しい方だけを残す', () => {
 		expect(historyItems(['git status', 'git diff', 'git status', 'git log'])).toEqual([
-			{ name: '', body: 'git log', index: 3 },
-			{ name: '', body: 'git status', index: 2 },
-			{ name: '', body: 'git diff', index: 1 }
+			{ name: '', body: 'git log', index: 3, pinned: false },
+			{ name: '', body: 'git status', index: 2, pinned: false },
+			{ name: '', body: 'git diff', index: 1, pinned: false }
+		]);
+	});
+	it('ピン留めを先に並べる', () => {
+		expect(historyItems(['P', 'A', 'B'], new Set(['P'])).map((item) => item.body)).toEqual([
+			'P',
+			'B',
+			'A'
 		]);
 	});
 });

@@ -3,4 +3,4 @@
 /**
  * 前に保存してから画面で行った履歴の操作。画面は一覧でなく操作を送り、Rust 側が今の履歴に順に当てる
  */
-export type HistoryOp = { "kind": "record", text: string, } | { "kind": "delete", text: string, };
+export type HistoryOp = { "kind": "record", text: string, } | { "kind": "delete", text: string, } | { "kind": "pin", text: string, } | { "kind": "unpin", text: string, };

@@ -5,6 +5,7 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+	import PinIcon from '@lucide/svelte/icons/pin';
 	import SaveIcon from '@lucide/svelte/icons/save';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -44,6 +45,7 @@
 	} from '#lib/keys.ts';
 	import { keepsDraftFocus } from '#lib/draft-focus.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { DraftHistoryView } from '#lib/bindings/DraftHistoryView.ts';
 	import { EVENTS } from '#lib/bindings/constants.ts';
 	import type { Shown } from '#lib/bindings/Shown.ts';
 	import {
@@ -185,7 +187,7 @@
 	// コピーした下書きの履歴。本文はディスクにも保存する
 	const draftHistory = new DraftHistory();
 	const historySync = new DraftHistorySync(draftHistory, {
-		load: () => invoke<string[] | undefined>('load_draft_history'),
+		load: () => invoke<DraftHistoryView | undefined>('load_draft_history'),
 		save: (ops) => invoke('save_draft_history', { ops }),
 		clear: () => invoke('clear_draft_history')
 	});
@@ -489,6 +491,8 @@
 				return openHistorySearch();
 			case 'new':
 				return startNew();
+			case 'pin':
+				return toggleHistoryPin();
 			case 'delete':
 				return deleteHistoryEntry();
 			case 'open':
@@ -565,6 +569,14 @@
 		snippetsOpen = false;
 		historySearchOpen = false;
 		clearNotice();
+		textarea?.focus();
+		return true;
+	}
+
+	/** 出している履歴のピン留めを切り替えて保存し、入力欄にフォーカスを戻す。切り替えられなければ false */
+	function toggleHistoryPin(): boolean {
+		if (!draftHistory.togglePin()) return false;
+		historySync.save();
 		textarea?.focus();
 		return true;
 	}
@@ -720,6 +732,20 @@
 					onclick={deleteHistoryEntry}
 				>
 					<Trash2Icon />
+				</Button>
+				<Button
+					tabindex={-1}
+					variant="ghost"
+					size="icon-sm"
+					disabled={!draftHistory.canPin}
+					aria-label={m.draft_pin()}
+					aria-pressed={draftHistory.currentPinned}
+					title={draftHistory.isBrowsing && !draftHistory.canPin
+						? m.draft_pins_full({ count: draftHistory.pinLimit })
+						: keyHint(m.draft_pin(), keys.pin, platform)}
+					onclick={toggleHistoryPin}
+				>
+					<PinIcon />
 				</Button>
 			{/if}
 			<div class="ml-auto flex items-center gap-1">

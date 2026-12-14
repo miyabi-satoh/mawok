@@ -377,6 +377,52 @@ describe('下書きの履歴', () => {
 		await expect.element(textarea).toHaveValue('書きかけ');
 	});
 
+	it('ほかのデバイスのピン留めで満杯になった理由を出す', async () => {
+		let loaded = { texts: ['Q'], pinned: [] as string[] };
+		invoked.mockImplementation((command) =>
+			Promise.resolve(command === 'load_draft_history' ? loaded : undefined)
+		);
+		settings.current = settingsView({ textHistorySize: 1 });
+		const screen = await render(Page);
+		const textarea = draftField(screen);
+		await expect
+			.element(screen.getByRole('button', { name: m.draft_history_search() }))
+			.toBeEnabled();
+		await textarea.click();
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.element(textarea).toHaveValue('Q');
+		loaded = { texts: ['P'], pinned: ['P'] };
+		emit(EVENTS.DRAFT_HISTORY_MERGED);
+		const pin = screen.getByRole('button', { name: m.draft_pin() });
+		await expect.element(pin).toBeDisabled();
+		await expect.element(pin).toHaveAttribute('title', m.draft_pins_full({ count: 1 }));
+	});
+
+	it('履歴のピン留めと検索の印を表示する', async () => {
+		invoked.mockImplementation((command) =>
+			Promise.resolve(
+				command === 'load_draft_history' ? { texts: ['P', 'Q'], pinned: ['P'] } : undefined
+			)
+		);
+		settings.current = settingsView({ textHistorySize: 2 });
+		const screen = await render(Page);
+		const pin = screen.getByRole('button', { name: m.draft_pin() });
+		await expect.element(pin).toBeDisabled();
+		const textarea = draftField(screen);
+		await expect
+			.element(screen.getByRole('button', { name: m.draft_history_search() }))
+			.toBeEnabled();
+		await textarea.click();
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.element(textarea).toHaveValue('Q');
+		await expect.element(pin).toHaveAttribute('aria-pressed', 'false');
+		await pin.click();
+		await expect.element(pin).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(textarea).toHaveFocus();
+		await screen.getByRole('button', { name: m.draft_history_search() }).click();
+		await expect.element(screen.getByLabelText(m.history_pinned()).first()).toBeInTheDocument();
+	});
+
 	it('履歴を出して「履歴から削除」を押すと、その履歴を消して保存し、打っていた内容に戻る', async () => {
 		const screen = await render(Page);
 		const textarea = draftField(screen);
@@ -507,7 +553,7 @@ describe('下書きの履歴', () => {
 	it('多い履歴は少しずつ描き、一覧の端までスクロールすると続きを描く', async () => {
 		const entries = Array.from({ length: 250 }, (_, index) => `entry ${index}`);
 		invoked.mockImplementation((command) =>
-			Promise.resolve(command === 'load_draft_history' ? entries : undefined)
+			Promise.resolve(command === 'load_draft_history' ? { texts: entries, pinned: [] } : undefined)
 		);
 		const screen = await render(Page);
 		await expect
@@ -533,8 +579,8 @@ describe('下書きの履歴', () => {
 			if (command !== 'load_draft_history') return Promise.resolve(undefined);
 			loads += 1;
 			// 1回目は起動のときの読み込み
-			if (loads === 1) return Promise.resolve(['git status']);
-			return new Promise((resolve) => (finishReload = resolve));
+			if (loads === 1) return Promise.resolve({ texts: ['git status'], pinned: [] });
+			return new Promise((resolve) => (finishReload = (texts) => resolve({ texts, pinned: [] })));
 		});
 		const screen = await render(Page);
 		const textarea = draftField(screen);
