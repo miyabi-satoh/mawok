@@ -1346,6 +1346,28 @@ export function watchSystemDialogs(onFound) {
 	};
 }
 
+// テキストウィンドウの位置と大きさは、AppKit が NSUserDefaults に記録する。バンドル ID で決まるので、常用とプロファイル e2e で共通
+const DRAFT_FRAME_KEY = 'NSWindow Frame main';
+
+/** 記録されたテキストウィンドウの位置と大きさ。記録が無ければ null */
+async function readDraftFrame() {
+	try {
+		const { stdout } = await execFileAsync('defaults', ['read', APP_IDENTIFIER, DRAFT_FRAME_KEY]);
+		return stdout.replace(/\n$/, '');
+	} catch (error) {
+		if (error.stderr?.includes('does not exist')) return null;
+		throw error;
+	}
+}
+
+/** テキストウィンドウの位置と大きさの記録を書く。null なら消して、次は画面の中央に出させる */
+async function writeDraftFrame(frame) {
+	if (frame !== null)
+		await execFileAsync('defaults', ['write', APP_IDENTIFIER, DRAFT_FRAME_KEY, '-string', frame]);
+	else if ((await readDraftFrame()) !== null)
+		await execFileAsync('defaults', ['delete', APP_IDENTIFIER, DRAFT_FRAME_KEY]);
+}
+
 /**
  * 常用の Mawok を終了し、設定・履歴・位置の記録・クリップボードと、ログイン時の起動が効いているかを控える。
  * 前に中断されて控えが残っていれば、先にそれを戻す
@@ -1364,12 +1386,16 @@ export async function holdUserState() {
 	await writeJsonAtomic(path.join(BACKUP_DIR, 'files.json'), await snapshotConfigDir(DATA_DIR));
 	const clipboard = await readPasteboard(path.join(BACKUP_DIR, 'clipboard'));
 	const autostartOn = await readAutostartOn();
+	const draftFrame = await readDraftFrame();
 	// 記録は最後に書く。これがあることを、控えが揃った印にする
 	await writeJsonAtomic(path.join(BACKUP_DIR, 'state.json'), {
 		wasRunning,
 		clipboard,
-		autostartOn
+		autostartOn,
+		draftFrame
 	});
+	// ADR: 記録を消してから回す。記録された位置が貼り付け先のクリックする点に重なると、クリックが Mawok に当たって落ちるため
+	await writeDraftFrame(null);
 }
 
 /**
@@ -1407,6 +1433,8 @@ export async function restoreUserState({ relaunch = true } = {}) {
 	await quitMawok();
 	const held = JSON.parse(await fs.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8'));
 	await restoreConfigDir(DATA_DIR, held);
+	// 位置を控える前の版の控えには、この項目が無い
+	if (state.draftFrame !== undefined) await writeDraftFrame(state.draftFrame);
 	await writePasteboard(state.clipboard);
 	// 戻し終えたら、控えを「起動し直すだけ」に縮めてから起動する。起動の途中で止まっても、次の回は起動し直すだけで、
 	// その間に利用者が変えた設定や履歴を古い控えで上書きしないように
