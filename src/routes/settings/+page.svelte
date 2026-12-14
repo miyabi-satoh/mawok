@@ -13,7 +13,7 @@
 	import { committedInteger } from '#lib/clamp.ts';
 	import { DEFAULT_TEXT_COLORS, normalizeTextColor, type TextColorTheme } from '#lib/color.ts';
 	import { EVENTS } from '#lib/bindings/constants.ts';
-	import { settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
+	import { logFailure, settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import BackupDialog from '#lib/components/backup-dialog.svelte';
 	import SettingsSnippets from '#lib/components/settings-snippets.svelte';
 	import SettingsFolder from '#lib/components/settings-folder.svelte';
@@ -215,14 +215,17 @@
 			// 成功しても失敗しても、止めていたホットキーは Rust 側で戻す
 			await invoke('set_hotkey', { accelerator });
 		} catch (e) {
-			// 下書きの操作と重なって断られたときは符号が返る。それ以外は OS に登録できなかった
-			hotkeyError =
-				isKeyRejection(e) || settingsSaveProblem(e)
-					? keyRejectionMessage(e, accelerator, view.platform)
-					: m.settings_hotkey_unavailable({
-							keys: formatKeys(accelerator, view.platform),
-							current: view.hotkey ? formatKeys(view.hotkey, view.platform) : m.settings_key_none()
-						});
+			// 下書きの操作と重なって断られたときは符号が返る
+			if (isKeyRejection(e) || settingsSaveProblem(e)) {
+				hotkeyError = keyRejectionMessage(e, accelerator, view.platform);
+				return;
+			}
+			// それ以外は OS に登録できなかった。OS の文は画面に出さずにログに残す
+			logFailure(e);
+			hotkeyError = m.settings_hotkey_unavailable({
+				keys: formatKeys(accelerator, view.platform),
+				current: view.hotkey ? formatKeys(view.hotkey, view.platform) : m.settings_key_none()
+			});
 		}
 	}
 

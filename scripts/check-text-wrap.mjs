@@ -6,9 +6,9 @@ import path from 'node:path';
 import { reportViolations } from './check-report.mjs';
 
 const root = path.join(import.meta.dirname, '..');
-// URL の「https://」を行のコメントと取り違えないよう、「:」の後の「//」は残す
+// URL の「https://」を行のコメントと取り違えないよう、URL は先に拾って残す
 const stripComments = (text) =>
-	text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(^|[^:])\/\/[^\n]*/g, '$1');
+	text.replace(/(https?:\/\/)|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|\/\/[^\n]*/g, (_, url) => url ?? '');
 
 export function checkTextWrap(files) {
 	const violations = [];
