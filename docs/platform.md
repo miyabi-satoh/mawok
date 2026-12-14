@@ -23,7 +23,7 @@
     - 出ていれば、ほかのウィンドウの裏にあって見えていなくても隠す（テキストウィンドウの「常に最前面に表示」と「ほかのアプリに移ったら非表示にする」をオフにしているとき）。切り替えなので、前へ出すことはしない。見たいときはもう一度押す。
     - 出すときは、メニューを開く前に使っていたアプリを戻り先にする。Windows では、メニューを出す間はトレイの見えないウィンドウが前面になるので、それを戻り先にせず、重なり順でその下の、戻れるウィンドウ（見えていて、最小化・ツールウィンドウ・タスクバーでないもの）を戻り先にする。そうしないと、Esc で隠した後に見えないウィンドウが前面に残り、どこにも打てなくなる。
     - 隠すとき、テキストウィンドウにフォーカスがあれば、Esc と同じく出す前のアプリへフォーカスを戻す。なければ、ウィンドウを隠すだけにする。ユーザーはすでにほかのアプリを使っていて、戻すとそこから前面を奪うため（フォーカスが外れたら隠すときと同じ）。macOS はメニューを開いてもフォーカスが移らないので、テキストウィンドウで書いていれば戻すほうになる。
-  - 項目の右端に、現在のホットキーを OS の書き方で添える（macOS は ⌘⇧Space、Windows は Ctrl+Shift+Space の形。OS のメニューの仕組みで出すので、書き方は OS に任せる）。ホットキーを変えたら添えるキーも変わる。登録に失敗しているあいだは、押しても効かないので添えない。
+  - 項目の右端に、現在のホットキーを OS の書き方で添える（macOS は ⇧⌘Space、Windows は Ctrl+Shift+Space の形。OS のメニューの仕組みで出すので、書き方は OS に任せる）。ホットキーを変えたら添えるキーも変わる。登録に失敗しているあいだは、押しても効かないので添えない。
   - Windows では、トレイのアイコンを押した時点でフォーカスがタスクバーへ移るので、テキストウィンドウの「ほかのアプリに移ったら非表示にする」がオンなら、テキストウィンドウはメニューを開く前に隠れる。そのため押すと出すほうになり、隠すほうが働くのは、その設定がオフのときと macOS。
   - Windows では、添えたキーは見せるためだけで、キーとして別に効くことはない（トレイのメニューがウィンドウに付かないため）。
   - macOS では、トレイのメニューを開いている間だけ、ホットキーの登録を外す。閉じたら登録し直す。開いたままホットキーを押すと、メニューの項目に添えたキーとして効き、メニューが閉じてテキストウィンドウが出し入れされる（macOS で確認した）。
@@ -75,7 +75,7 @@
 - テキストウィンドウは、作成時にフォーカスを取らない設定（`tauri.conf.json` の `"focus": false`）にする。wry 0.55 系は、WebView2 の作成の最後に `MoveFocus` を呼び、失敗すると WebView の作成全体を失敗として扱う。ウィンドウがフォーカスを取れない状態（Windows の Modern Standby 中に起動した場合など）では `MoveFocus` が E_INVALIDARG を返すので、テキストウィンドウが作成されず、ホットキーを押しても何も出なくなる（[wry #1798](https://github.com/tauri-apps/wry/issues/1798)）。wry 0.56.1 で修正済み（Tauri 2.12 は wry 0.57 を使う）。表示するたびに `set_focus()` を呼ぶので、作成時のフォーカスは不要。
 - 変換中の Esc と Cmd+Enter（Ctrl+Enter）の判定は `KeyboardEvent.isComposing` か keyCode 229 で行う（`src/lib/keys.ts`）。
 - ウィンドウの大きさ（2026-09 に macOS 26 で検証）: `set_size` に渡した高さはタイトルバーを含む外側の高さとして効き、`inner_size` もタイトルバーを含んだ値を返す。ドキュメントの説明（どちらも内側の大きさ）とは一致しない、未修正の不具合（[tauri#15136](https://github.com/tauri-apps/tauri/issues/15136)・[#6333](https://github.com/tauri-apps/tauri/issues/6333)・[#12152](https://github.com/tauri-apps/tauri/issues/12152)）。wry が `contentView` を差し替えるため、tao が持つ古いビューの大きさが当てにならないことが原因。内側の大きさに合わせる公式の API はなく、差分を自分で求めるのが Tauri のメンテナの回答（[discussion#11816](https://github.com/orgs/tauri-apps/discussions/11816)）。今は、この差分を求めて使っているところはない。
-- ホットキーの重複（2026-09 に macOS 26 で検証）: `RegisterEventHotKey` は、別のプロセスが登録済みの組み合わせでも、システムのショートカット（⌘Space・⌘⇧3・⌃Space）でも成功を返す。別のプロセスと重なった場合、押すと登録したすべてのプロセスに届き、前面のアプリの keydown には届かない。システムのショートカットは `CopySymbolicHotKeys` で照合できるが、ほかのアプリのホットキーを調べる公開 API はない。Windows の `RegisterHotKey` は重複を `ERROR_HOTKEY_ALREADY_REGISTERED` で返す（PowerToys はこれで重複を見つけている）。ただし Windows でも、ほかのアプリが登録済みのキーは記録中の WebView2 に届かない（2026-09 に検証）。そのため、どちらの OS でも重複は登録の失敗としては現れない。
+- ホットキーの重複（2026-09 に macOS 26 で検証）: `RegisterEventHotKey` は、別のプロセスが登録済みの組み合わせでも、システムのショートカット（⌘Space・⇧⌘3・⌃Space）でも成功を返す。別のプロセスと重なった場合、押すと登録したすべてのプロセスに届き、前面のアプリの keydown には届かない。システムのショートカットは `CopySymbolicHotKeys` で照合できるが、ほかのアプリのホットキーを調べる公開 API はない。Windows の `RegisterHotKey` は重複を `ERROR_HOTKEY_ALREADY_REGISTERED` で返す（PowerToys はこれで重複を見つけている）。ただし Windows でも、ほかのアプリが登録済みのキーは記録中の WebView2 に届かない（2026-09 に検証）。そのため、どちらの OS でも重複は登録の失敗としては現れない。
 
 ## Linux のホットキー
 
@@ -137,7 +137,8 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
 - `just release-mas`: Apple Distribution で署名し、Mac Installer Distribution で署名した pkg にして、`altool` で App Store Connect に上げる。上げたビルドは、処理が完了すると TestFlight に出る。
   - Store 版だけに、プロファイルを埋め込み（`Contents/embedded.provisionprofile`）、`Entitlements.plist` にプロファイルと結ぶ権限（`com.apple.application-identifier`・`com.apple.developer.team-identifier`）を追加して署名する。この権限をプロファイルのないビルドに付けると起動できないので、`Entitlements.plist` には書かず、script を実行するたびに追加する。Store が求めるアプリの分類（`bundle.category`）も Store 版だけに付ける。
   - pkg は `src-tauri/target/release-mas/<版>/` に置く。`just release-mas --no-upload` は、上げずに pkg までを作成する（作り方を変えたときに、上げ直さずに試す）。
-  - App Store Connect は同じビルド番号を2度受け付けないので、上げ直すときはバージョンを上げる。ビルド番号（`CFBundleVersion`）は `bundle.macOS.bundleVersion` を書かず、Tauri の既定でバージョンと同じにしている。バージョンを上げずに上げ直すことがないので、ビルド番号もバージョンをまたいで重ならない。
+  - ビルド番号（`CFBundleVersion`）は、配るビルド（`just release-mas`・`just release-mac`）では作成した時刻（UTC）を `<年月日>.<時分>` にする（`20261214.905`）。App Store Connect は、バージョンをまたいでも前に上げたどのビルドより大きいビルド番号しか受け付けない（Apple の TN2420 https://developer.apple.com/library/archive/technotes/tn2420/_index.html ）。バージョンと同じ値では、main から新しいバージョンを上げた後に `release/<バージョン>` から前のバージョンの直しを上げると、前に上げたものより小さくなる。1つの数にしないのは、32 ビットに収まらないため（「.」で区切った3つまでの数を使える）。script が `bundle.macOS.bundleVersion` を `--config` で渡し、ビルドした `.app` の値を確認する。手元のビルド（`just bundle`）は Tauri の既定（バージョンと同じ値）のまま。
+  - 時刻にしたので、同じバージョンのビルドも上げ直せる（App Store Connect が受け付けないのは同じビルド番号）。
 - `just release-mac`: Developer ID で署名・公証し、公証の結果が綴じてあり Gatekeeper が通すことを確認して、DMG を `src-tauri/target/release-mac/<版>/` に置く。
 - 必要なもの:
   - キーチェーンの証明書。Store 版は Apple Distribution と Mac Installer Distribution（キーチェーンでは 3rd Party Mac Developer Installer と出ることがある。Xcode の「Manage Certificates…」で作成できる）。Store 外の配布版は Developer ID Application（作成できるのは Apple Developer の Account Holder だけで、作り方は Apple の「Create Developer ID certificates」 https://developer.apple.com/help/account/certificates/create-developer-id-certificates/ 。中間の認証局は G2 Sub-CA を選ぶ）。

@@ -3,7 +3,16 @@
 // `just release-mas`: ユニバーサル版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
@@ -37,6 +46,31 @@ function tauriConfig() {
 
 function appVersion() {
 	return tauriConfig().version;
+}
+
+/**
+ * 配る版の CFBundleVersion。作成した時刻 (UTC) を `<年月日>.<時分>` にする (2026-12-14 09:05 なら `20261214.905`)。
+ * App Store Connect は、バージョンをまたいでも前に上げたどのビルドより大きいビルド番号しか受け付けない (Apple の TN2420)。
+ * バージョンと同じ値では、main から新しいバージョンを上げた後に release/<バージョン> から直しを上げると小さくなる
+ * (→ docs/platform.md「Mac 版の配布」)。
+ * ADR: 1つの数にすると 32 ビットに収まらないので、Apple が認める「.」区切り (3つまで・18 字まで) で2つに分ける。weblav と同じ形
+ */
+function releaseBuildNumber(now = new Date()) {
+	const date = now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate();
+	const time = now.getUTCHours() * 100 + now.getUTCMinutes();
+	return `${date}.${time}`;
+}
+
+// ビルドした .app の CFBundleVersion が、渡したビルド番号になっているかを確かめる
+function checkBundleVersion(app, buildNumber) {
+	const actual = read('/usr/libexec/PlistBuddy', [
+		'-c',
+		'Print :CFBundleVersion',
+		join(app, 'Contents/Info.plist')
+	]);
+	if (actual !== buildNumber) {
+		fail(`CFBundleVersion が ${actual} です (${buildNumber} のはずです)`);
+	}
 }
 
 // 登録してある Apple Account (同じ service の項目のアカウント)。dump-keychain は値を出さず、属性だけを読む
@@ -155,8 +189,13 @@ function freshOutDir(root, version) {
 async function buildDeveloperId() {
 	const { appleId, password } = readCredentials();
 	const version = appVersion();
+	const buildNumber = releaseBuildNumber();
 	const signing = identity(['Developer ID Application'], 'codesigning');
 	addRustTargets();
+	// 出力先は、ビルドと確認が通ってから作り直す (失敗しても、前に作った同じ版の DMG を消さない)
+	const configDir = mkdtempSync(join(tmpdir(), 'mawok-release-'));
+	const config = join(configDir, 'tauri.release.conf.json');
+	writeFileSync(config, JSON.stringify({ bundle: { macOS: { bundleVersion: buildNumber } } }));
 
 	const env = {
 		...process.env,
@@ -168,19 +207,26 @@ async function buildDeveloperId() {
 		APPLE_PASSWORD: password
 	};
 
-	console.log(`Mawok ${version} を ${signing} で作ります`);
-	run('pnpm', ['tauri', 'build', '--target', TARGET], { env });
+	console.log(`Mawok ${version} (${buildNumber}) を ${signing} で作ります`);
+	try {
+		run('pnpm', ['tauri', 'build', '--target', TARGET, '--config', config], { env });
+	} finally {
+		rmSync(configDir, { recursive: true, force: true });
+	}
 
 	const app = join(BUNDLE_DIR, 'macos', 'Mawok.app');
 	checkUniversal(app);
+	checkBundleVersion(app, buildNumber);
 	// 公証の結果が .app に綴じてあり、Gatekeeper が通すことを確かめる。Tauri は APPLE_* が欠けると公証を飛ばすだけで止まらない
 	run('xcrun', ['stapler', 'validate', app]);
 	// FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
 	run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
 
-	const outDir = freshOutDir(OUT_ROOT, version);
 	const dmg = `Mawok_${version}_universal.dmg`;
-	copyFileSync(join(BUNDLE_DIR, 'dmg', dmg), join(outDir, dmg));
+	const builtDmg = join(BUNDLE_DIR, 'dmg', dmg);
+	if (!existsSync(builtDmg)) fail(`${builtDmg} がありません`);
+	const outDir = freshOutDir(OUT_ROOT, version);
+	copyFileSync(builtDmg, join(outDir, dmg));
 	console.log(`\n${join(outDir, dmg)} に置きました。`);
 }
 
@@ -204,6 +250,7 @@ async function buildAppStore({ upload }) {
 	// ビルドの後でなく前に読む。無いと分かるのが、数分のビルドの後にならないため
 	const credentials = upload ? readCredentials() : undefined;
 	const version = appVersion();
+	const buildNumber = releaseBuildNumber();
 	const bundleId = tauriConfig().identifier;
 	const signing = identity(['Apple Distribution'], 'codesigning');
 	// Mac Installer Distribution は、キーチェーンでは古い名前で出ることがある
@@ -240,6 +287,7 @@ async function buildAppStore({ upload }) {
 			bundle: {
 				category: 'Productivity',
 				macOS: {
+					bundleVersion: buildNumber,
 					signingIdentity: signing,
 					entitlements,
 					files: { 'embedded.provisionprofile': resolve(profile) }
@@ -252,13 +300,14 @@ async function buildAppStore({ upload }) {
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([key]) => !key.startsWith('APPLE_'))
 	);
-	console.log(`Mawok ${version} を ${signing} で作ります`);
+	console.log(`Mawok ${version} (${buildNumber}) を ${signing} で作ります`);
 	run('pnpm', ['tauri', 'build', '--target', TARGET, '--bundles', 'app', '--config', config], {
 		env
 	});
 
 	const app = join(BUNDLE_DIR, 'macos', 'Mawok.app');
 	checkUniversal(app);
+	checkBundleVersion(app, buildNumber);
 	const signed = read('codesign', ['-d', '--entitlements', '-', '--xml', app]);
 	if (
 		!signed.includes('com.apple.application-identifier') ||

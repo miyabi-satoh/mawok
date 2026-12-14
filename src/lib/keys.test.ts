@@ -25,8 +25,8 @@ describe('DRAFT_ACTIONS_IN_SETTINGS', () => {
 });
 
 describe('keyLabels', () => {
-	it('Mac では CommandOrControl+Shift+Space を ⌘ ⇧ Space に分けて表示する', () => {
-		expect(keyLabels('CommandOrControl+Shift+Space', 'macos')).toEqual(['⌘', '⇧', 'Space']);
+	it('Mac では CommandOrControl+Shift+Space を ⇧ ⌘ Space に分けて表示する', () => {
+		expect(keyLabels('CommandOrControl+Shift+Space', 'macos')).toEqual(['⇧', '⌘', 'Space']);
 	});
 
 	it('Windows では CommandOrControl を Ctrl と表示する', () => {
@@ -45,6 +45,38 @@ describe('keyLabels', () => {
 		expect(keyLabels('Super+Alt+Space', 'windows')).toEqual(['Win', 'Alt', 'Space']);
 	});
 
+	it('修飾キーを、その OS の書き方の順に並べる', () => {
+		expect(keyLabels('CommandOrControl+Shift+KeyN', 'macos')).toEqual(['⇧', '⌘', 'N']);
+		expect(keyLabels('CommandOrControl+Alt+ArrowUp', 'macos')).toEqual(['⌥', '⌘', '↑']);
+		expect(keyLabels('CommandOrControl+Alt+Shift+KeyJ', 'macos')).toEqual(['⌥', '⇧', '⌘', 'J']);
+		expect(keyLabels('CommandOrControl+Control+Alt+Shift+KeyK', 'macos')).toEqual([
+			'⌃',
+			'⌥',
+			'⇧',
+			'⌘',
+			'K'
+		]);
+		expect(keyLabels('CommandOrControl+Alt+Shift+KeyJ', 'windows')).toEqual([
+			'Ctrl',
+			'Alt',
+			'Shift',
+			'J'
+		]);
+		expect(keyLabels('CommandOrControl+Super+Alt+Shift+KeyK', 'windows')).toEqual([
+			'Win',
+			'Ctrl',
+			'Alt',
+			'Shift',
+			'K'
+		]);
+		expect(keyLabels('CommandOrControl+Super+Shift+KeyK', 'linux')).toEqual([
+			'Super',
+			'Ctrl',
+			'Shift',
+			'K'
+		]);
+	});
+
 	it('英字と数字のキーは Key と Digit を外して表示する', () => {
 		expect(keyLabels('CommandOrControl+KeyK', 'windows')).toEqual(['Ctrl', 'K']);
 		expect(keyLabels('CommandOrControl+Digit1', 'macos')).toEqual(['⌘', '1']);
@@ -53,7 +85,7 @@ describe('keyLabels', () => {
 	it('記号と矢印のキーは刻印と同じ見た目にし、Mac の Backspace は ⌫ にする', () => {
 		expect(keyLabels('CommandOrControl+Comma', 'macos')).toEqual(['⌘', ',']);
 		expect(keyLabels('CommandOrControl+Alt+ArrowUp', 'windows')).toEqual(['Ctrl', 'Alt', '↑']);
-		expect(keyLabels('CommandOrControl+Shift+Backspace', 'macos')).toEqual(['⌘', '⇧', '⌫']);
+		expect(keyLabels('CommandOrControl+Shift+Backspace', 'macos')).toEqual(['⇧', '⌘', '⌫']);
 		expect(keyLabels('CommandOrControl+Shift+Backspace', 'windows')).toEqual([
 			'Ctrl',
 			'Shift',
@@ -74,7 +106,7 @@ const keydown = (
 });
 
 describe('toAccelerator', () => {
-	it('Mac で ⌘⇧K を押すと CommandOrControl+Shift+KeyK になる', () => {
+	it('Mac で ⇧⌘K を押すと CommandOrControl+Shift+KeyK になる', () => {
 		expect(toAccelerator(keydown('KeyK', { meta: true, shift: true }), 'macos')).toBe(
 			'CommandOrControl+Shift+KeyK'
 		);

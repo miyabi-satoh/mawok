@@ -15,7 +15,7 @@ describe('draftGuidance', () => {
 	it('設定がなければ、既定の案内を今のキーで作る', () => {
 		inLocale('ja');
 		expect(draftGuidance(null, HOTKEY, DEFAULT_DRAFT_KEYS, 'macos')).toBe(
-			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\n⌘⇧Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
+			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
 		);
 	});
 
@@ -32,10 +32,10 @@ describe('draftGuidance', () => {
 			draftGuidance(null, hotkey, { ...DEFAULT_DRAFT_KEYS, copy, settings }, 'macos');
 
 		expect(without(HOTKEY, '', DEFAULT_DRAFT_KEYS.settings)).toBe(
-			'ここに書いて「コピー」を押すと、コピーして閉じます。\n⌘⇧Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
+			'ここに書いて「コピー」を押すと、コピーして閉じます。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
 		);
 		expect(without(HOTKEY, DEFAULT_DRAFT_KEYS.copy, '')).toBe(
-			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\n⌘⇧Space でいつでも呼び出せます。\nこの案内は設定で変えたり消したりできます。'
+			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定で変えたり消したりできます。'
 		);
 		expect(without('', '', '')).toBe(
 			'ここに書いて「コピー」を押すと、コピーして閉じます。\nこの案内は設定で変えたり消したりできます。'
@@ -45,7 +45,7 @@ describe('draftGuidance', () => {
 	it('ホットキーを登録できていなければ、呼び出せると書かずに、登録できないことを書く', () => {
 		inLocale('ja');
 		expect(draftGuidance(null, HOTKEY, DEFAULT_DRAFT_KEYS, 'macos', true)).toBe(
-			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\nホットキー (⌘⇧Space) を登録できません。設定の「キー操作」で別のキーにします。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
+			'ここに書いて ⌘Enter を押すと、コピーして閉じます。\nホットキー (⇧⌘Space) を登録できません。設定の「キー操作」で別のキーにします。\nこの案内は設定 (⌘,) で変えたり消したりできます。'
 		);
 	});
 

@@ -1188,7 +1188,7 @@ describe('設定画面のホットキー', () => {
 		const screen = await renderAt(m.settings_category_keys);
 
 		await expect
-			.element(screen.getByText(m.settings_hotkey_unregistered({ keys: '⌘⇧Space' })))
+			.element(screen.getByText(m.settings_hotkey_unregistered({ keys: '⇧⌘Space' })))
 			.toBeVisible();
 	});
 
@@ -1305,7 +1305,7 @@ describe('設定画面のホットキー', () => {
 		await userEvent.keyboard('{Meta>}J{/Meta}');
 
 		await expect
-			.element(screen.getByText(m.settings_hotkey_unavailable({ keys: '⌘J', current: '⌘⇧Space' })))
+			.element(screen.getByText(m.settings_hotkey_unavailable({ keys: '⌘J', current: '⇧⌘Space' })))
 			.toBeVisible();
 	});
 
@@ -1316,7 +1316,7 @@ describe('設定画面のホットキー', () => {
 		const screen = await startRecording();
 		await userEvent.keyboard('{Meta>}J{/Meta}');
 		const unavailable = screen.getByText(
-			m.settings_hotkey_unavailable({ keys: '⌘J', current: '⌘⇧Space' })
+			m.settings_hotkey_unavailable({ keys: '⌘J', current: '⇧⌘Space' })
 		);
 		await expect.element(unavailable).toBeVisible();
 

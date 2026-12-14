@@ -162,7 +162,7 @@ export function keyCode(code, modifiers = []) {
 	return jxa('se.keyCode(args.code, { using: args.modifiers });', { code, modifiers });
 }
 
-/** 既定のホットキー (Cmd+Shift+Space) を送る */
+/** 既定のホットキー (Shift+Cmd+Space) を送る */
 export function pressHotkey() {
 	return keystroke(' ', ['command down', 'shift down']);
 }
