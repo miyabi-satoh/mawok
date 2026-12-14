@@ -251,10 +251,13 @@ impl History {
     /// （時計が戻っていると、消した履歴がほかのデバイスから戻るため）。
     pub fn cleared(&self, now: u64) -> Self {
         let newest = self.entries.iter().map(|entry| entry.at).max().unwrap_or(0);
+        // 1件ずつ消した記録とピン留めの記録も、消した時刻より前にする。消した記録は捨てるので、時計が戻っていて
+        // それより後の時刻の記録を残すと、ほかのデバイスから同じ本文が戻るため
         let cleared_at = now.max(self.cleared_at).max(newest).max(
             self.pinned
                 .iter()
                 .chain(&self.unpinned)
+                .chain(&self.deleted)
                 .map(|entry| entry.at)
                 .max()
                 .unwrap_or(0),
@@ -595,6 +598,17 @@ mod tests {
             .apply(&HistoryOp::Pin { text: "Q".into() }, 4);
         assert_eq!(pinned.clone().truncated(1).texts(), texts(&["P", "Q"]));
         assert!(pinned.truncated(0).pinned_texts().is_empty());
+    }
+
+    #[test]
+    fn clearing_after_a_future_deletion_keeps_the_text_from_coming_back() {
+        // 時計が戻っていて、消した時刻が今より後
+        let deleted = history(&[("a", 1)], 0).without("a", 100);
+        let cleared = deleted.cleared(50);
+        assert!(cleared.cleared_at >= 100);
+        assert!(merge(&cleared, &history(&[("a", 90)], 0))
+            .texts()
+            .is_empty());
     }
 
     #[test]
