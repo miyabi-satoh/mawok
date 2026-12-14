@@ -236,6 +236,20 @@ describe('DraftHistory の1件の削除', () => {
 		expect(history.entries).toEqual(['git log']);
 	});
 
+	it('読み直す前に消して覚え直した、まだ保存していない本文は残す', () => {
+		const history = new DraftHistory();
+		history.record('git status');
+		history.record('git log');
+		history.older('');
+		history.older('');
+		history.delete();
+		history.record('git status');
+		history.beginReload();
+		history.finishReload(['git status', 'git log']);
+
+		expect(history.entries).toEqual(['git log', 'git status']);
+	});
+
 	it('消した後、読み直している間に覚え直した同じ本文は残す', () => {
 		const history = new DraftHistory();
 		history.record('git status');
@@ -313,9 +327,11 @@ describe('DraftHistory の移れるかどうか', () => {
 	});
 
 	describe('ほかのデバイスの履歴を混ぜて替わった履歴の読み直し', () => {
+		/** 覚えて、保存まで済んだ履歴（読み直すファイルにも入っている） */
 		function recorded(...texts: string[]): DraftHistory {
 			const history = new DraftHistory(5);
 			for (const text of texts) history.record(text);
+			history.takeOps();
 			return history;
 		}
 

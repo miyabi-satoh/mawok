@@ -176,10 +176,13 @@ export class DraftHistory {
 		this.#setPins(pinned);
 		const recorded = this.#recordedWhileReloading ?? [];
 		this.#recordedWhileReloading = null;
-		// 消してまだ保存していない本文は、読み直した履歴に残っているので除く。消した後に覚え直した分（recorded）は残す
-		const deleted = (entry: string) =>
-			this.#ops.some((op) => op.kind === 'delete' && op.text === entry);
-		this.#reloaded = [...entries.filter((entry) => !deleted(entry)), ...recorded];
+		// 読み直した履歴は、まだ保存していない操作の前のもの。Rust 側が保存のときに当てるのと同じ順で当て、画面と保存する中身を揃える
+		let reloaded = entries;
+		for (const op of this.#ops) {
+			if (op.kind === 'record') reloaded = [...reloaded, op.text];
+			else if (op.kind === 'delete') reloaded = reloaded.filter((entry) => entry !== op.text);
+		}
+		this.#reloaded = reloaded;
 		if (this.#index === null) this.#applyReloaded();
 		return recorded.length > 0;
 	}
