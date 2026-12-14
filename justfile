@@ -42,6 +42,7 @@ lint:
     node scripts/check-parentheses.mjs
     node scripts/check-long-vowel.mjs
     node scripts/check-screen-descriptions.mjs
+    node scripts/check-text-wrap.mjs
     node scripts/check-tailwind-arbitrary.mjs
 
 # Rust 側の型検査は lint の clippy が兼ねる

@@ -18,7 +18,7 @@ export class DraftHistorySync {
 	#started = false;
 	#ready = false;
 	#savePending = false;
-	// 「履歴を削除する」の回数。読み込みの最中に消されたら、その読み込みの結果は捨てる
+	// 「履歴を削除...」の回数。読み込みの最中に消されたら、その読み込みの結果は捨てる
 	#clearedCount = 0;
 	// 読み込み・読み直しの最中に、ほかのデバイスの履歴を混ぜて履歴が替わった知らせが届いた。終わってから読み直す
 	#reloadPending = false;
@@ -105,7 +105,7 @@ export class DraftHistorySync {
 			.catch(() => this.#onReady());
 	}
 
-	/** 「履歴を削除する」で履歴が消えた */
+	/** 「履歴を削除...」で履歴が消えた */
 	cleared() {
 		this.#clearedCount += 1;
 		this.#history.clear();

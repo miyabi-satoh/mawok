@@ -21,7 +21,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { DEFAULT_DRAFT_FONT_SIZE, draftFontFamily } from '#lib/font.ts';
 	import { viewGuidance } from '#lib/guidance.ts';
-	import { draftFileProblem, errorCode, settingsSaveProblem } from '#lib/errors.ts';
+	import { draftFileProblem, logFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import { insertAsTyped } from '#lib/insert-text.ts';
 	import {
 		DEFAULT_DRAFT_HISTORY_SIZE,
@@ -301,7 +301,7 @@
 			});
 			showNotice(added ? m.draft_snippet_registered() : m.draft_snippet_already_registered());
 		} catch (e) {
-			showError(m.draft_snippet_register_failed(), settingsSaveProblem(e) ?? errorCode(e));
+			showError(m.draft_snippet_register_failed(), settingsSaveProblem(e) ?? logFailure(e));
 		}
 	}
 
@@ -328,6 +328,7 @@
 		if (shownLocale !== undefined && shownLocale !== locale) {
 			clearNotice();
 			error = '';
+			errorTitle = '';
 		}
 		shownLocale = locale;
 	});
@@ -360,8 +361,9 @@
 			// コピーの完了を待つ間に再表示されていたら、そこで空にしてから打ち直した内容なので消さない
 			if (shownCount === shownAtCommit && text === committed) text = '';
 			error = '';
+			errorTitle = '';
 		} catch (e) {
-			showError(m.copy_failed(), errorCode(e));
+			showError(m.copy_failed(), logFailure(e));
 			// 隠れずに残るので、コピーのボタンで押したときも、そのまま書き続けてキーを使えるよう入力欄に戻す
 			textarea?.focus();
 		} finally {
@@ -513,6 +515,7 @@
 			historySearchOpen = false;
 			clearNotice();
 			error = '';
+			errorTitle = '';
 			// 読んだ文の頭から読めるよう、先頭に置く。入力欄に中身が入ってから置く
 			await tick();
 			textarea?.setSelectionRange(0, 0);
@@ -541,11 +544,12 @@
 			const name = await invoke<string | null>('save_draft_file', { text: content });
 			if (name === null) return;
 			error = '';
+			errorTitle = '';
 			showNotice(m.draft_saved({ name }));
 		} catch (e) {
 			// 前の知らせ（保存しました など）を、失敗のエラーと並べて残さない
 			clearNotice();
-			showError(m.draft_save_failed(), errorCode(e));
+			showError(m.draft_save_failed(), logFailure(e));
 		} finally {
 			fileDialogOpen = false;
 			textarea?.focus();
@@ -854,11 +858,13 @@
 			</Button>
 		</div>
 	{/if}
-	{#if error}
+	{#if errorTitle}
 		<Alert.Root variant="destructive">
 			<CircleAlertIcon />
 			<Alert.Title>{errorTitle}</Alert.Title>
-			<Alert.Description class="whitespace-pre-line">{error}</Alert.Description>
+			{#if error}
+				<Alert.Description class="whitespace-pre-line">{error}</Alert.Description>
+			{/if}
 		</Alert.Root>
 	{/if}
 	{#if snippetsOpen && settings.current}

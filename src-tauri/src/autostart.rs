@@ -12,7 +12,7 @@ pub use imp::*;
 /// ログイン項目を読めなかった・登録や解除ができなかった理由
 #[derive(Clone, Debug)]
 pub enum SetError {
-    /// OS が返した失敗。OS の文をそのまま出す
+    /// OS が返した失敗と、その文。文はログにだけ残し、画面には出さない
     Os(String),
     /// 利用者がタスクマネージャーや Windows の設定（スタートアップ アプリ）でオフにしていて、アプリからは戻せない（MSIX 版）
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -20,6 +20,19 @@ pub enum SetError {
     /// 組織のポリシーで決められていて、アプリからは変えられない（MSIX 版）
     #[cfg_attr(not(windows), allow(dead_code))]
     SetByPolicy,
+}
+
+/// ログに残す形。OS の失敗は OS の文
+impl std::fmt::Display for SetError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Os(text) => formatter.write_str(text),
+            Self::TurnedOffInWindowsSettings => {
+                formatter.write_str("turned off in Startup apps in Windows Settings")
+            }
+            Self::SetByPolicy => formatter.write_str("set by policy"),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

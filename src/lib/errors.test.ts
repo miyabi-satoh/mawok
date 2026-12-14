@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { error as logError } from '@tauri-apps/plugin-log';
+
+vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined) }));
 import { ERROR_CODES } from '#lib/bindings/constants.ts';
 import { m } from '#lib/paraglide/messages.js';
 import {
@@ -65,10 +68,9 @@ describe('settingsFailure', () => {
 		);
 	});
 
-	it('ほかの失敗は、受け取った文を添えて出す', () => {
-		expect(settingsFailure(new Error('disk full'))).toBe(
-			m.settings_failed({ error: 'Error: disk full' })
-		);
+	it('ほかの失敗は、事実だけを表示しログに記録する', () => {
+		expect(settingsFailure(new Error('disk full'))).toBe(m.settings_failed());
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('Error: disk full'));
 	});
 });
 
@@ -85,8 +87,8 @@ describe('settingsFolderProblem', () => {
 		);
 	});
 
-	it('ほかの失敗は、受け取った文を添えて出す', () => {
-		expect(settingsFolderProblem('disk full')).toBe(m.settings_failed({ error: 'disk full' }));
+	it('ほかの失敗は、事実だけを表示しログに記録する', () => {
+		expect(settingsFolderProblem('disk full')).toBe(m.settings_failed());
 	});
 });
 

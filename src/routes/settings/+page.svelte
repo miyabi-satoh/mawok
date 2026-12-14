@@ -21,6 +21,7 @@
 	import SettingsRow from '#lib/components/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings-section.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -122,6 +123,7 @@
 
 	/** バックアップから戻す窓を出しているか */
 	let backupOpen = $state(false);
+	let clearHistoryOpen = $state(false);
 	/** 「今すぐバックアップ」の結果。設定が変わると今の設定のことでなくなるので消す */
 	let backupNotice = $state('');
 	$effect(() => {
@@ -709,9 +711,11 @@
 										}
 									/>
 								</Field.Field>
-								{#if view.autostartFailed}
+								{#if view.autostartFailed !== null}
 									{@render problemAlert(
-										m.settings_autostart_failed({ error: view.autostartFailed })
+										view.autostartFailed
+											? m.settings_autostart_failed_reason({ reason: view.autostartFailed })
+											: m.settings_autostart_failed()
 									)}
 								{/if}
 							</SettingsRow>
@@ -774,7 +778,12 @@
 										onchange={commitHistorySize}
 									/>
 								</Field.Field>
-								<Button variant="destructive" size="sm" class="mt-2 w-fit" onclick={clearHistory}>
+								<Button
+									variant="destructive"
+									size="sm"
+									class="mt-2 w-fit"
+									onclick={() => (clearHistoryOpen = true)}
+								>
 									<TrashIcon data-icon="inline-start" />{m.settings_draft_history_clear()}
 								</Button>
 							</SettingsRow>
@@ -1274,6 +1283,23 @@
 	</main>
 	<BackupDialog bind:open={backupOpen} locale={view.locale} />
 {/if}
+
+<AlertDialog.Root bind:open={clearHistoryOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.settings_draft_history_clear_title()}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.settings_draft_history_clear_description()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" onclick={clearHistory}>
+				{m.settings_draft_history_clear_confirm()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
 
 <style>
 	:global(.settings-page) {

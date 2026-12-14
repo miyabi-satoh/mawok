@@ -3129,14 +3129,15 @@ fn read_autostart(app: &AppHandle) -> Result<bool, String> {
 /// OS のログイン項目を登録する・外す。登録済みかは呼ぶ側が読んでおく。できなければ、トレイの ⚠ と設定画面に出す理由を返す
 fn write_autostart(app: &AppHandle, enabled: bool) -> Option<autostart::SetError> {
     let error = autostart::set(app, enabled).err()?;
-    warn!("couldn't configure launch at login: {error:?}");
+    warn!("couldn't configure launch at login: {error}");
     Some(error)
 }
 
-/// ログイン項目を設定できなかった理由を、設定画面の「ログイン時に起動」の行に出す文にする
+/// ログイン項目を設定できなかった理由を、設定画面の「ログイン時に起動」の行に出す文にする。理由を判別できなければ空
 fn autostart_error_text(error: &autostart::SetError, lang: Lang) -> String {
     match error {
-        autostart::SetError::Os(error) => error.clone(),
+        // OS の文は画面に出さない。write_autostart・read_autostart がログに残している
+        autostart::SetError::Os(_) => String::new(),
         autostart::SetError::TurnedOffInWindowsSettings => lang.autostart_turned_off_in_windows(),
         autostart::SetError::SetByPolicy => lang.autostart_set_by_policy(),
     }
