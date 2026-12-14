@@ -30,7 +30,7 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 // Cmd を使うキーの受け方が Windows と別の作りなので、本物のキー入力で記録して、そのキーで効くかを見る。
 // 設定画面の要素の名前で押すので、日本語で起動する
 
-// ほかのアプリがグローバルに取っていることの多い Cmd+Shift+〈文字〉は避ける (取られていると、記録に届かない)
+// ほかのアプリがグローバルに取っていることの多い Shift+Cmd+〈文字〉は避ける (取られていると、記録に届かない)
 const pressNewHotkey = () => keyCode(KEY.j, ['command down', 'option down', 'shift down']);
 // 既定のキーとも、入力欄の編集のキーとも重ならないキー
 const pressNewCopyKey = () => keyCode(KEY.g, ['command down']);
@@ -69,7 +69,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 
 	test('5. の 2.: ホットキーを別の組み合わせにすると、そのキーで下書きが出て、元のキーでは出ない', async () => {
 		await openKeySettings();
-		await record('ホットキーを変更', pressNewHotkey, '⌘⌥⇧J');
+		await record('ホットキーを変更', pressNewHotkey, '⌥⇧⌘J');
 		// 登録したその場で効くことを、設定を閉じる前に見る (閉じるときに登録し直すので、閉じた後だけでは見分けられない)
 		await pressNewHotkey();
 		await waitDraftFocused('設定を開いたまま、登録した組み合わせで下書きが出る');
@@ -87,10 +87,10 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 		await openKeySettings();
 		assert.match(
 			await elementName(SETTINGS_TITLE, 'AXButton', 'ホットキーを変更'),
-			/\(今は ⌘⌥⇧J\)/,
+			/\(今は ⌥⇧⌘J\)/,
 			'既定でない組み合わせから始める'
 		);
-		await record('ホットキーを変更', pressHotkey, '⌘⇧Space');
+		await record('ホットキーを変更', pressHotkey, '⇧⌘Space');
 		await closeSettings();
 		await showDraft();
 		await hideDraft();

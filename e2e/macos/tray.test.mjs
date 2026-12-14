@@ -46,7 +46,7 @@ test.describe('macOS: メニューバー', () => {
 		await restoreUserState();
 	});
 
-	test('アイコンを押すとメニューが出て、「テキストウィンドウを表示／非表示」に ⌘⇧Space が添えてあり、押すと下書きウィンドウが出る', async () => {
+	test('アイコンを押すとメニューが出て、「テキストウィンドウを表示／非表示」に ⇧⌘Space が添えてあり、押すと下書きウィンドウが出る', async () => {
 		await openTrayMenu();
 		await waitFor(isTrayMenuOpen, Boolean, { label: 'アイコンを押すとメニューが開く' });
 		const items = await trayMenuKeys();

@@ -231,15 +231,33 @@ export function platformFromUrl(url: URL): Platform {
 	return platform === 'macos' || platform === 'linux' ? platform : 'windows';
 }
 
-/** ホットキーの設定の文字列を、画面に並べるキーの表示に分ける */
+/**
+ * 修飾キーを表示する順。macOS は Apple の HIG「Keyboards」の Control・Option・Shift・Command の順（⇧⌘Space）。
+ * Windows・Linux は、Microsoft のサポートの書き方の Windows ロゴ キーを先頭に、Ctrl・Alt・Shift と続ける（Ctrl+Shift+Space）。
+ * ADR: 変えるのは表示だけで、設定に書く並び（Rust の draft_keys::MODIFIERS と toAccelerator）は変えない。
+ * 変えると、今の利用者の設定ファイルの値と照らし合わせが合わなくなるため
+ */
+const MODIFIER_ORDER: Record<Platform, string[]> = {
+	macos: ['Control', 'Alt', 'Shift', 'CommandOrControl', 'Super'],
+	windows: ['Super', 'CommandOrControl', 'Control', 'Alt', 'Shift'],
+	linux: ['Super', 'CommandOrControl', 'Control', 'Alt', 'Shift']
+};
+
+/** ホットキーの設定の文字列を、画面に並べるキーの表示に分ける。修飾キーはその OS の書き方の順に並べ替える */
 export function keyLabels(accelerator: string, platform: Platform): string[] {
+	const order = MODIFIER_ORDER[platform];
+	const parts = accelerator.split('+');
+	const modifiers = parts
+		.filter((part) => order.includes(part))
+		.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+	const keys = parts.filter((part) => !order.includes(part));
 	// 英字と数字のキーは KeyK → K、Digit1 → 1 のように、キーボードの刻印と同じ見た目にする
-	return accelerator
-		.split('+')
-		.map((part) => LABELS[platform][part] ?? part.replace(/^(?:Key|Digit)(.)$/, '$1'));
+	return [...modifiers, ...keys].map(
+		(part) => LABELS[platform][part] ?? part.replace(/^(?:Key|Digit)(.)$/, '$1')
+	);
 }
 
-/** キーの組み合わせを、文の中に書く形にする。macOS は記号を詰めて（⌘⇧Space）、Windows・Linux は + でつなぐ（Ctrl+Shift+Space） */
+/** キーの組み合わせを、文の中に書く形にする。macOS は記号を詰めて（⇧⌘Space）、Windows・Linux は + でつなぐ（Ctrl+Shift+Space） */
 export function formatKeys(accelerator: string, platform: Platform): string {
 	return keyLabels(accelerator, platform).join(platform === 'macos' ? '' : '+');
 }

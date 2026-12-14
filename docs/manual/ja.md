@@ -8,7 +8,7 @@
 初めて起動したときにデスクトップがショートカットの追加を尋ねてきたら、追加します。尋ねてこないデスクトップ (Ubuntu 24.04 の GNOME や Hyprland など) では、先にデスクトップの設定でホットキーを割り当てます (「[ホットキーを割り当てる](#ホットキーを割り当てる)」を参照)。
 :::
 
-1. {macos:`Cmd+Shift+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} を押して、テキストウィンドウを出します。
+1. {macos:`Shift+Cmd+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} を押して、テキストウィンドウを出します。
 2. 書きます。`Enter` は改行です。
 3. {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} を押すと、コピーしてテキストウィンドウが閉じ、元のアプリに戻ります。そこで貼り付けます。
 
@@ -92,11 +92,11 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 
 | 操作 | キー |
 | --- | --- |
-| テキストウィンドウを出す (前面にあればコピーして閉じる) | {macos:`Cmd+Shift+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} |
+| テキストウィンドウを出す (前面にあればコピーして閉じる) | {macos:`Shift+Cmd+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} |
 | コピーして閉じる | {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} |
 | コピーせずに閉じる | `Esc` |
 | 履歴をさかのぼる (入力欄の先頭で)・新しい方へ戻る (入力欄の末尾で) | `↑` / `↓` |
-| 履歴をさかのぼる・新しい方へ戻る (カーソルの位置にかかわらず) | {macos:`Cmd+Option+↑` / `Cmd+Option+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
+| 履歴をさかのぼる・新しい方へ戻る (カーソルの位置にかかわらず) | {macos:`Option+Cmd+↑` / `Option+Cmd+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
 | 履歴を検索 | {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} |
 | 新規 (書きかけを履歴に入れて空にする) | {macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} |
 | ファイルを開く | {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} |

@@ -74,7 +74,7 @@ class ManualRenderer extends Renderer {
 
 const KEY = '(?:Cmd|Ctrl|Shift|Option|Alt|Space|Enter|Esc|Tab|[↑↓←→A-Z0-9,])';
 const COMBO = `${KEY}(?:\\+${KEY})*`;
-/** 原典で `Cmd+Enter`・`Cmd+Option+↑ / Cmd+Option+↓` のようにキーだけを書いたコード。パスやコマンドはコードのまま */
+/** 原典で `Cmd+Enter`・`Option+Cmd+↑ / Option+Cmd+↓` のようにキーだけを書いたコード。パスやコマンドはコードのまま */
 const KEYS = new RegExp(`^${COMBO}(?: / ${COMBO})*$`);
 
 /**
