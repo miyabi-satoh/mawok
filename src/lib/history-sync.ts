@@ -33,7 +33,11 @@ export class DraftHistorySync {
 			return;
 		}
 		const ops = this.#history.takeOps();
-		await this.#backend.save(ops).catch(() => this.#history.restoreOps(ops));
+		const clearedCount = this.#clearedCount;
+		// 保存を待つ間に履歴を消したら、戻さない。消す前に覚えた本文を、消した後のものとして書き直すため
+		await this.#backend
+			.save(ops)
+			.catch(() => clearedCount === this.#clearedCount && this.#history.restoreOps(ops));
 	});
 
 	constructor(history: DraftHistory, backend: DraftHistoryBackend) {
@@ -67,7 +71,9 @@ export class DraftHistorySync {
 		this.#history.beginReload();
 		this.#loadEntries()
 			.then((entries) => {
-				if (this.#history.finishReload(entries.texts, entries.pinned)) this.#savePending = true;
+				if (!entries) this.#history.cancelReload();
+				else if (this.#history.finishReload(entries.texts, entries.pinned))
+					this.#savePending = true;
 			})
 			.catch(() => this.#history.cancelReload())
 			.finally(() => {
@@ -96,7 +102,7 @@ export class DraftHistorySync {
 		}
 		this.#loadEntries()
 			.then((entries) => {
-				this.#history.load(entries.texts, entries.pinned);
+				if (entries) this.#history.load(entries.texts, entries.pinned);
 				// 読み込み前に行った操作を保存する
 				if (this.#history.hasPendingOps) this.#savePending = true;
 				this.#onReady();
@@ -113,12 +119,18 @@ export class DraftHistorySync {
 		if (this.#ready) this.reload();
 	}
 
-	/** 保存した履歴を読む。読んでいる間に履歴を消したら、消す前の履歴を戻さないよう空にする */
-	async #loadEntries(): Promise<DraftHistoryView> {
+	/**
+	 * 保存した履歴を読む。読んでいる間に履歴を消したら、消す前の履歴を戻さないよう null を返し、読み直しを待たせる。
+	 * 消してもピン留めした履歴は残るので、空の履歴とはみなさず、消した後のファイルを読み直す
+	 */
+	async #loadEntries(): Promise<DraftHistoryView | null> {
 		const clearedCountAtStart = this.#clearedCount;
 		const loaded = await this.#backend.load();
-		if (clearedCountAtStart !== this.#clearedCount || !loaded) return { texts: [], pinned: [] };
-		return loaded;
+		if (clearedCountAtStart !== this.#clearedCount) {
+			this.#reloadPending = true;
+			return null;
+		}
+		return loaded ?? { texts: [], pinned: [] };
 	}
 
 	/** 初めの読み込みが済んだ。待たせていた保存と読み直しを流す */

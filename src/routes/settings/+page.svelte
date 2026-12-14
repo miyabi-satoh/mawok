@@ -310,9 +310,9 @@
 		// 保存を待つ間に入れ直されていたら戻さない。その値は、この後の保存し直しで保存する。
 		// 値ではなく回数で見るのは、10 → 20 → 10 と入れ直して同じ値に戻ったときも、最後に入れた値を残すため
 		let ok = false;
+		historySizeError = '';
 		try {
 			await invoke('set_draft_history_size', { size: historySize });
-			historySizeError = '';
 			ok = true;
 		} catch (error) {
 			const code = errorCode(error);

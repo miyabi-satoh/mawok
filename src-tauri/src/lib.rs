@@ -1766,14 +1766,13 @@ fn write_history(app: &AppHandle, ops: Vec<(history_store::HistoryOp, u64)>) -> 
             warn!("couldn't read draft history before saving: {error}");
             return Err(error.to_string());
         }
-    };
+    }
+    .truncated(size);
     let next = ops
         .iter()
-        .fold(merged.clone().truncated(size), |history, (op, at)| {
-            history.apply(op, *at)
-        })
+        .fold(merged.clone(), |history, (op, at)| history.apply(op, *at))
         .truncated(size);
-    // 変わっていなければ書かない（件数を変えた後の空の保存など）。置き場を同期していると、
+    // 変わっていなければ書かない。置き場を同期していると、
     // 書くたびにほかのデバイスへ送られるため
     if next == merged {
         return Ok(());
@@ -4054,8 +4053,6 @@ mod tests {
         assert_eq!(autostart_error_text(&error, Lang::En), "");
     }
 
-    /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
-    #[cfg(unix)]
     #[test]
     fn history_size_allows_zero_and_rejects_less_than_pins() {
         assert!(super::validate_history_size(0, 2).is_ok());
@@ -4069,6 +4066,8 @@ mod tests {
         );
     }
 
+    /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
+    #[cfg(unix)]
     #[test]
     fn names_the_normalized_target_of_a_missing_settings_folder_link() {
         let dir = test_support::TempDir::new("lib-missing-folder-link");

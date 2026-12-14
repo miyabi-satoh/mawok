@@ -195,7 +195,7 @@ describe('DraftHistorySync', () => {
 		expect(saves).toEqual([[{ kind: 'record', text: 'local' }]]);
 	});
 
-	it('読み込みの最中に履歴を消したら、その読み込みの結果は空にする', async () => {
+	it('読み込みの最中に履歴を消したら、その読み込みの結果は捨て、消した後の履歴を読み直す', async () => {
 		const { history, sync, loads, saves } = setup();
 		sync.start(10);
 		history.record('a');
@@ -206,6 +206,36 @@ describe('DraftHistorySync', () => {
 		expect(history.entries).toEqual([]);
 		// 消す前に頼まれた保存も流さない
 		expect(saves).toEqual([]);
+		// 消してもピン留めは残るので、消した後のファイルを読み直す
+		loads[1].resolve(['pinned']);
+		await settle();
+		expect(history.entries).toEqual(['pinned']);
+	});
+
+	it('保存を待つ間に履歴を消したら、失敗した保存の操作を戻さない', async () => {
+		const history = new DraftHistory(10);
+		const failed = deferred<unknown>();
+		const saves: HistoryOp[][] = [];
+		const sync = new DraftHistorySync(history, {
+			load: async () => ({ texts: [], pinned: [] }),
+			clear: async () => {},
+			save: (ops) => {
+				saves.push(ops);
+				return saves.length === 1 ? failed.promise : Promise.resolve();
+			}
+		});
+		sync.start(10);
+		await settle();
+		history.record('a');
+		sync.save();
+		await settle();
+		sync.cleared();
+		failed.reject(new Error('busy'));
+		await settle();
+		history.record('b');
+		sync.save();
+		await settle();
+		expect(saves.at(-1)).toEqual([{ kind: 'record', text: 'b' }]);
 	});
 
 	it('件数を変えて保存するのは、初めの読み込みが済んでから', async () => {

@@ -164,6 +164,9 @@ impl History {
                         .max(self.cleared_at.saturating_add(1)),
                 };
                 let mut next = self.clone();
+                // 本文ごとに新しい記録だけで決まるので、前の記録は残さない。切り替えるたびにファイルが伸びないため
+                next.pinned.retain(|entry| entry.text != *text);
+                next.unpinned.retain(|entry| entry.text != *text);
                 if matches!(op, HistoryOp::Pin { .. }) {
                     next.pinned.push(mark);
                 } else {
