@@ -236,6 +236,20 @@ describe('DraftHistory の1件の削除', () => {
 		expect(history.entries).toEqual(['git log']);
 	});
 
+	it('まだ保存していないピン留めと削除は、読み直した履歴にも削除が勝つ', () => {
+		const history = new DraftHistory();
+		history.record('P');
+		history.takeOps();
+		history.older('');
+		history.togglePin();
+		history.delete();
+		history.beginReload();
+		history.finishReload(['P'], ['P']);
+
+		expect(history.entries).toEqual([]);
+		expect(history.isPinned('P')).toBe(false);
+	});
+
 	it('読み直す前に消して覚え直した、まだ保存していない本文は残す', () => {
 		const history = new DraftHistory();
 		history.record('git status');
