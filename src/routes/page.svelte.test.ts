@@ -392,8 +392,7 @@ describe('下書きの履歴', () => {
 		await expect.element(textarea).toHaveValue('書きかけ');
 		await vi.waitFor(() =>
 			expect(invoked).toHaveBeenCalledWith('save_draft_history', {
-				entries: ['git status'],
-				deleted: ['git diff']
+				ops: [{ kind: 'delete', text: 'git diff' }]
 			})
 		);
 		await expect
@@ -552,8 +551,7 @@ describe('下書きの履歴', () => {
 		finishReload(['git log', 'git status']);
 		await vi.waitFor(() =>
 			expect(invoked).toHaveBeenCalledWith('save_draft_history', {
-				entries: ['git log', 'git status', 'git push'],
-				deleted: []
+				ops: [{ kind: 'record', text: 'git push' }]
 			})
 		);
 		(textarea.element() as HTMLTextAreaElement).setSelectionRange(0, 0);

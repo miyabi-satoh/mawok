@@ -2,13 +2,14 @@
  * 下書きの履歴の読み込み・保存・読み直しの順番を決める。履歴の中身は DraftHistory が持ち、ここはディスクとのやり取りを待たせたり流したりする。
  */
 
+import type { HistoryOp } from '#lib/bindings/HistoryOp.ts';
 import { coalesced } from '#lib/coalesce.ts';
 import type { DraftHistory } from '#lib/history.svelte.ts';
 
 /** 履歴を Rust 側のディスクと読み書きする口 */
 export interface DraftHistoryBackend {
 	load(): Promise<string[] | undefined>;
-	save(entries: string[], deleted: string[]): Promise<unknown>;
+	save(ops: HistoryOp[]): Promise<unknown>;
 	clear(): Promise<unknown>;
 }
 
@@ -25,15 +26,13 @@ export class DraftHistorySync {
 
 	// 保存を待つ間に履歴が変わる（消される）ことがあるので、送る直前の中身を読む
 	#saveNow = coalesced(async () => {
-		// 順番を待つ間に読み直しが始まった。読み直す前の一覧は送らず、読み直した後に保存する
+		// 順番を待つ間に読み直しが始まったら、終わってから保存する
 		if (this.#history.isReloading) {
 			this.#savePending = true;
 			return;
 		}
-		const deleted = this.#history.takeDeleted();
-		await this.#backend
-			.save(this.#history.entries, deleted)
-			.catch(() => this.#history.restoreDeleted(deleted));
+		const ops = this.#history.takeOps();
+		await this.#backend.save(ops).catch(() => this.#history.restoreOps(ops));
 	});
 
 	constructor(history: DraftHistory, backend: DraftHistoryBackend) {
@@ -57,8 +56,7 @@ export class DraftHistorySync {
 	}
 
 	/**
-	 * ほかのデバイスの履歴を混ぜて履歴が替わったので、読み直す。読み直す前の一覧を保存すると、届いた履歴を古い一覧で上書きするので、
-	 * 読み直している間は保存を待たせ、その間に覚えた履歴を、読み直した履歴の後ろに足してから保存する
+	 * ほかのデバイスの履歴を混ぜて履歴が替わったので、読み直す。読み直している間は保存を待たせ、その間に覚えた履歴を、読み直した履歴の後ろに足す
 	 */
 	reload() {
 		if (!this.#ready || this.#history.isReloading) {
@@ -98,8 +96,8 @@ export class DraftHistorySync {
 		this.#loadEntries()
 			.then((entries) => {
 				this.#history.load(entries);
-				// 読み込み前に record された履歴を、読み込んだ履歴と合わせて保存し直す
-				if (entries.length > 0) this.#savePending = true;
+				// 読み込み前に行った操作を保存する
+				if (this.#history.hasPendingOps) this.#savePending = true;
 				this.#onReady();
 			})
 			.catch(() => this.#onReady());

@@ -186,7 +186,7 @@
 	const draftHistory = new DraftHistory();
 	const historySync = new DraftHistorySync(draftHistory, {
 		load: () => invoke<string[] | undefined>('load_draft_history'),
-		save: (entries, deleted) => invoke('save_draft_history', { entries, deleted }),
+		save: (ops) => invoke('save_draft_history', { ops }),
 		clear: () => invoke('clear_draft_history')
 	});
 

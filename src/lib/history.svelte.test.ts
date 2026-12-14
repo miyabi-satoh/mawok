@@ -184,8 +184,8 @@ describe('DraftHistory の1件の削除', () => {
 		expect(history.delete()).toBe('書きかけ');
 		expect(history.entries).toEqual(['git diff']);
 		expect(history.isBrowsing).toBe(false);
-		expect(history.takeDeleted()).toEqual(['git status']);
-		expect(history.takeDeleted()).toEqual([]);
+		expect(history.takeOps().at(-1)).toEqual({ kind: 'delete', text: 'git status' });
+		expect(history.takeOps()).toEqual([]);
 	});
 
 	it('たどっていなければ何も消さない', () => {

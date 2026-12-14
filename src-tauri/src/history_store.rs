@@ -26,6 +26,16 @@ pub fn path_in(settings_dir: &Path, device_id: &str) -> PathBuf {
 /// 混ぜた履歴の件数の上限。どのデバイスの件数の設定も、これより多くはできない
 pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as usize;
 
+/// 前に保存してから画面で行った履歴の操作。画面は一覧でなく操作を送り、Rust 側が今の履歴に順に当てる
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum HistoryOp {
+    Record { text: String },
+    Delete { text: String },
+}
+
 /// 履歴の1件（docs/config.md「履歴」）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
@@ -60,41 +70,34 @@ impl History {
         self
     }
 
-    /// 画面が持つ一覧（古い順の本文）に、時刻を付ける。画面は本文しか持たないので、前に保存した履歴と照らす。
-    /// 画面の一覧は、古い方から忘れ、新しい方へ足すことでしか変わらない。前の履歴の末尾と、一覧の先頭が重なる
-    /// いちばん長い所を引き続きある本文とみて前の時刻を保ち、その後ろを新しく覚えた本文として今の時刻を付ける。
-    /// 本文が同じかどうかだけで照らすと、前にも覚えた本文をもう一度覚えたときに、古い時刻が付く。
-    pub fn restamped(&self, texts: Vec<String>, now: u64) -> Self {
-        let kept = (0..=self.entries.len().min(texts.len()))
-            .rev()
-            .find(|&kept| {
-                self.entries[self.entries.len() - kept..]
-                    .iter()
-                    .zip(&texts)
-                    .all(|(entry, text)| entry.text == *text)
-            })
-            .unwrap_or(0);
-        let mut entries = self.entries[self.entries.len() - kept..].to_vec();
-        // 新しく覚えた本文は、消した時刻より後で、引き続きある本文より後にする。時計が戻っていても、
-        // 消したはずの履歴として落ちたり、並びが入れ替わったりしないため。同じ回に覚えた本文も、1 ずつずらして順を保つ
-        let mut at = now
-            .max(self.cleared_at.saturating_add(1))
-            .max(entries.last().map_or(0, |entry| entry.at.saturating_add(1)))
-            .max(
-                self.deleted
-                    .iter()
-                    .map(|deleted| deleted.at.saturating_add(1))
-                    .max()
-                    .unwrap_or(0),
-            );
-        for text in texts.into_iter().skip(kept) {
-            entries.push(Entry { text, at });
-            at = at.saturating_add(1);
-        }
-        Self {
-            entries,
-            cleared_at: self.cleared_at,
-            deleted: self.deleted.clone(),
+    /// 操作を、受け取った時刻 `at` で当てる。覚えた本文の時刻は、消した時刻（履歴を消した時刻と1件ずつ消した時刻）と
+    /// 最後の履歴より後にする。時計が戻っている・ほかのデバイスの時計が進んでいるときに、今覚えた本文が、
+    /// 消したはずの履歴として落ちたり、古い方へ入ったりしないため
+    pub fn apply(&self, op: &HistoryOp, at: u64) -> Self {
+        match op {
+            HistoryOp::Delete { text } => self.without(text, at),
+            HistoryOp::Record { text } => {
+                let at = at
+                    .max(self.cleared_at.saturating_add(1))
+                    .max(
+                        self.entries
+                            .last()
+                            .map_or(0, |entry| entry.at.saturating_add(1)),
+                    )
+                    .max(
+                        self.deleted
+                            .iter()
+                            .map(|entry| entry.at.saturating_add(1))
+                            .max()
+                            .unwrap_or(0),
+                    );
+                let mut next = self.clone();
+                next.entries.push(Entry {
+                    text: text.clone(),
+                    at,
+                });
+                next
+            }
         }
     }
 
@@ -189,56 +192,6 @@ fn newest_per_text<'a>(entries: impl Iterator<Item = &'a Entry>, cleared_at: u64
             at,
         })
         .collect()
-}
-
-/// 画面が持つ履歴の写し。ほかのデバイスの履歴を混ぜてファイルを入れ替えてから、画面が読み直すまでの間だけ、ファイルと違う。
-/// その間に画面から届く保存は、入れ替える前の一覧を元にしている。今のファイルと照らして時刻を付けると、
-/// ほかのデバイスの履歴を混ぜた一覧を、画面の古い一覧で上書きするので、この写しと照らす。
-#[derive(Debug, Default)]
-pub struct ScreenCopy {
-    /// 画面がまだ読み直していない入れ替えがあるときの、画面が持つ履歴
-    stale: Option<History>,
-}
-
-impl ScreenCopy {
-    pub const fn new() -> Self {
-        Self { stale: None }
-    }
-
-    /// 画面が今のファイルと同じ履歴を持った（読み込んだ・消した）。
-    pub fn caught_up(&mut self) {
-        self.stale = None;
-    }
-
-    /// ファイルが、画面の持つ履歴と違うものになった（ほかのデバイスの履歴を混ぜて入れ替えた・置き場が無い間に空の一覧を渡した・
-    /// 置き場を替えた）。`before` は画面が持つ履歴。先の入れ替えを画面がまだ読み直していなければ、画面が持つのはそのときの履歴のまま
-    pub fn replaced_by_other_devices(&mut self, before: History) {
-        self.stale.get_or_insert(before);
-    }
-
-    /// 画面から届いた一覧（古い順の本文）を、保存する履歴にする。`file` は今のファイル。
-    pub fn saved(
-        &mut self,
-        file: &History,
-        texts: Vec<String>,
-        max_entries: usize,
-        now: u64,
-    ) -> History {
-        let Some(mut seen) = self.stale.take() else {
-            return file.restamped(texts, now);
-        };
-        // 消した時刻は今のファイルに合わせる。画面が持つ履歴の消した時刻は、混ぜて替える前のもの。
-        // 新しく覚えた本文は、届いた履歴と消した時刻より後にする。ほかのデバイスの時計が進んでいても、
-        // 今覚えた本文が、消したはずの履歴として落ちたり、届いた履歴より古い方へ入ったりしないため
-        seen.cleared_at = file.cleared_at;
-        // 1件ずつ消した記録も今のファイルに合わせる。新しく覚えた本文を、ほかのデバイスで消した時刻より後にするため
-        seen.deleted = file.deleted.clone();
-        let newest = file.entries.last().map_or(0, |entry| entry.at);
-        let seen = seen.restamped(texts, now.max(newest.saturating_add(1)));
-        let next = merge(&seen, file).truncated(max_entries);
-        self.stale = Some(seen);
-        next
-    }
 }
 
 #[derive(Deserialize)]
@@ -539,81 +492,17 @@ mod tests {
     }
 
     #[test]
-    fn restamping_keeps_the_times_of_entries_still_held() {
-        let saved = history(&[("a", 10), ("b", 20)], 0);
-        assert_eq!(saved.restamped(texts(&["a", "b"]), 500), saved);
-    }
-
-    #[test]
-    fn restamping_gives_the_current_time_to_added_entries() {
-        let saved = history(&[("a", 10), ("b", 20)], 0);
+    fn operations_preserve_times_and_order() {
+        let record = |text: &str| HistoryOp::Record { text: text.into() };
+        let file = history(&[("X", 1), ("A", 2), ("B", 3)], 0);
+        let next = file.truncated(3).apply(&record("C"), 10).truncated(3);
+        assert_eq!(next, history(&[("A", 2), ("B", 3), ("C", 10)], 0));
+        let next = next.apply(&record("D"), 5).apply(&record("E"), 5);
+        assert_eq!(next.entries[3].at, 11);
+        assert_eq!(next.entries[4].at, 12);
         assert_eq!(
-            saved.restamped(texts(&["a", "b", "c"]), 500),
-            history(&[("a", 10), ("b", 20), ("c", 500)], 0)
-        );
-        assert_eq!(
-            History::default().restamped(texts(&["a"]), 500),
-            history(&[("a", 500)], 0)
-        );
-    }
-
-    #[test]
-    fn restamping_follows_entries_forgotten_from_the_old_end() {
-        let saved = history(&[("a", 10), ("b", 20), ("c", 30)], 0);
-        // 件数を減らした
-        assert_eq!(
-            saved.restamped(texts(&["b", "c"]), 500),
-            history(&[("b", 20), ("c", 30)], 0)
-        );
-        // 件数がいっぱいで、覚えた分だけ古い方を忘れた
-        assert_eq!(
-            saved.restamped(texts(&["b", "c", "d"]), 500),
-            history(&[("b", 20), ("c", 30), ("d", 500)], 0)
-        );
-    }
-
-    #[test]
-    fn restamping_treats_a_text_recorded_again_as_new() {
-        let saved = history(&[("a", 10), ("b", 20)], 0);
-        assert_eq!(
-            saved.restamped(texts(&["a", "b", "a"]), 500),
-            history(&[("a", 10), ("b", 20), ("a", 500)], 0)
-        );
-        // 古い方の同じ本文を忘れたのと同じ回に、もう一度覚えた
-        assert_eq!(
-            saved.restamped(texts(&["b", "a"]), 500),
-            history(&[("b", 20), ("a", 500)], 0)
-        );
-    }
-
-    #[test]
-    fn restamping_keeps_the_newer_time_of_a_text_held_twice() {
-        let saved = history(&[("a", 10), ("b", 20), ("a", 30)], 0);
-        assert_eq!(
-            saved.restamped(texts(&["b", "a", "c"]), 500),
-            history(&[("b", 20), ("a", 30), ("c", 500)], 0)
-        );
-    }
-
-    #[test]
-    fn restamping_replaces_everything_when_nothing_overlaps() {
-        let saved = history(&[("a", 10), ("b", 20)], 0);
-        assert_eq!(
-            saved.restamped(texts(&["c", "d"]), 500),
-            history(&[("c", 500), ("d", 501)], 0)
-        );
-        assert_eq!(saved.restamped(Vec::new(), 500), history(&[], 0));
-    }
-
-    #[test]
-    fn restamping_stays_after_held_entries_and_the_clear_when_the_clock_went_back() {
-        assert_eq!(
-            history(&[("a", 900)], 0).restamped(texts(&["a", "b", "c"]), 500),
-            history(&[("a", 900), ("b", 901), ("c", 902)], 0)
-        );
-        assert_eq!(
-            history(&[], 900).restamped(texts(&["a"]), 500),
-            history(&[("a", 901)], 900)
+            history(&[], 900).apply(&record("a"), 500).entries[0].at,
+            901
         );
     }
 
@@ -654,7 +543,7 @@ mod tests {
     fn a_text_recorded_again_after_deleting_comes_back() {
         let deleted = history(&[("a", 1)], 0).without("a", 10);
         // 時計が戻っていても、消した時刻より後に覚えたことにする
-        let again = deleted.restamped(texts(&["a"]), 5);
+        let again = deleted.apply(&HistoryOp::Record { text: "a".into() }, 5);
         assert_eq!(again.entries[0].at, 11);
         assert_eq!(
             merge(&again, &history(&[("a", 1)], 0)).texts(),
@@ -786,74 +675,14 @@ mod tests {
         );
     }
 
-    fn stale_screen(seen: History) -> ScreenCopy {
-        let mut screen = ScreenCopy::new();
-        screen.replaced_by_other_devices(seen);
-        screen
-    }
-
     #[test]
-    fn a_save_from_a_screen_holding_the_file_is_stamped_against_the_file() {
-        let file = history(&[("a", 10), ("b", 20)], 0);
-        let mut screen = ScreenCopy::new();
-        assert_eq!(
-            screen.saved(&file, texts(&["a", "b", "c"]), 50, 500),
-            history(&[("a", 10), ("b", 20), ("c", 500)], 0)
-        );
-        // 読み直した後・消した後は、今のファイルと照らす
-        let mut screen = stale_screen(history(&[("a", 10)], 0));
-        screen.caught_up();
-        assert_eq!(
-            screen.saved(&file, texts(&["b", "c"]), 50, 500),
-            history(&[("b", 20), ("c", 500)], 0)
-        );
-    }
-
-    #[test]
-    fn a_save_from_a_screen_that_has_not_reread_keeps_the_merged_entries() {
-        let mut screen = stale_screen(history(&[("a", 10), ("c", 30)], 0));
-        let file = history(&[("a", 10), ("b", 20), ("c", 30), ("d", 40)], 0);
-        let next = screen.saved(&file, texts(&["a", "c", "e"]), 50, 500);
-        assert_eq!(
-            next,
-            history(&[("a", 10), ("b", 20), ("c", 30), ("d", 40), ("e", 500)], 0)
-        );
-        // 画面が持つのは、届いた履歴を除いた一覧のまま。続けて保存しても、同じ本文に新しい時刻を付け直さない
-        assert_eq!(screen.saved(&next, texts(&["a", "c", "e"]), 50, 900), next);
-        // 次の入れ替えがあっても、画面が持つ履歴は先のまま
-        screen.replaced_by_other_devices(next.clone());
-        assert_eq!(screen.saved(&next, texts(&["a", "c", "e"]), 50, 900), next);
-    }
-
-    #[test]
-    fn a_save_from_a_screen_that_has_not_reread_stays_after_a_deletion_that_arrived() {
-        // ほかのデバイスが、このデバイスの今より後の時刻で "c" を消した。画面は読み直す前にまた "c" をコピーした
-        let mut screen = stale_screen(history(&[("a", 10)], 0));
-        let file = history(&[("a", 10), ("c", 20)], 0).without("c", 700);
-        let next = screen.saved(&file, texts(&["a", "c"]), 50, 500);
-        assert_eq!(next.texts(), texts(&["a", "c"]));
-        assert_eq!(next.entries[1].at, 701);
-    }
-
-    #[test]
-    fn a_save_from_a_screen_that_has_not_reread_stays_after_what_arrived() {
-        // ほかのデバイスの時計が進んでいて、届いた履歴と消した時刻が、このデバイスの今より後
-        let mut screen = stale_screen(history(&[("a", 10)], 0));
-        let file = history(&[("b", 800)], 700);
-        assert_eq!(
-            screen.saved(&file, texts(&["a", "c"]), 50, 500),
-            history(&[("b", 800), ("c", 801)], 700)
-        );
-    }
-
-    #[test]
-    fn a_save_from_a_screen_that_has_not_reread_is_cut_to_the_device_size() {
-        let mut screen = stale_screen(history(&[("a", 10)], 0));
-        let file = history(&[("a", 10), ("b", 20)], 0);
-        assert_eq!(
-            screen.saved(&file, texts(&["a", "c"]), 2, 500),
-            history(&[("b", 20), ("c", 500)], 0)
-        );
+    fn saving_after_merge_keeps_merged_entries_and_obeys_deletions() {
+        let file = merge(&history(&[("a", 10)], 0), &history(&[("b", 800)], 700));
+        let next = file.apply(&HistoryOp::Record { text: "c".into() }, 500);
+        assert_eq!(next, history(&[("b", 800), ("c", 801)], 700));
+        let file = file.without("c", 900);
+        let next = file.apply(&HistoryOp::Record { text: "c".into() }, 500);
+        assert_eq!(next.entries.last().unwrap().at, 901);
     }
 
     #[test]

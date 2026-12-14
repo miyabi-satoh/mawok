@@ -4,6 +4,7 @@
 
 import { hasNoModifiers, isImeKey } from '#lib/keys.ts';
 import { CONSTANTS } from '#lib/bindings/constants.ts';
+import type { HistoryOp } from '#lib/bindings/HistoryOp.ts';
 import { historyItems, type HistoryItem } from '#lib/history-search.ts';
 
 /** 件数の既定値と上限。決めるのも収めるのも Rust 側（config.rs）で、ここは入力欄の max と設定が届く前に使う */
@@ -25,8 +26,8 @@ export class DraftHistory {
 	#recordedWhileReloading: string[] | null = null;
 	/** たどり終えたら入れ替える、読み直した履歴。無ければ null */
 	#reloaded: string[] | null = null;
-	/** 消して、まだ保存していない本文。保存するときに Rust 側へ渡し、ほかのデバイスの履歴からも戻らないようにする */
-	#deleted: string[] = [];
+	/** まだ保存していない操作（覚えた・消した本文）。行った順に Rust 側へ渡し、消した本文がほかのデバイスの履歴から戻らないようにする */
+	#ops: HistoryOp[] = [];
 
 	constructor(size = DEFAULT_DRAFT_HISTORY_SIZE) {
 		this.#size = size;
@@ -71,6 +72,7 @@ export class DraftHistory {
 		const entries = [...this.#entries, text];
 		this.#entries = entries.length > this.#size ? entries.slice(1) : entries;
 		this.#recordedWhileReloading?.push(text);
+		this.#ops.push({ kind: 'record', text });
 		return true;
 	}
 
@@ -97,23 +99,28 @@ export class DraftHistory {
 		if (this.#reloaded) this.#reloaded = without(this.#reloaded);
 		if (this.#recordedWhileReloading)
 			this.#recordedWhileReloading = without(this.#recordedWhileReloading);
-		this.#deleted.push(text);
+		this.#ops.push({ kind: 'delete', text });
 		this.stopBrowsing();
 		return draft;
 	}
 
-	/** 消して、まだ保存していない本文を取り出す。保存に失敗したら restoreDeleted で戻す */
-	takeDeleted(): string[] {
-		const deleted = this.#deleted;
-		this.#deleted = [];
-		return deleted;
+	/** まだ保存していない操作があるか */
+	get hasPendingOps(): boolean {
+		return this.#ops.length > 0;
 	}
 
-	restoreDeleted(deleted: string[]) {
-		this.#deleted = [...deleted, ...this.#deleted];
+	/** まだ保存していない操作を取り出す。保存に失敗したら restoreOps で前に戻す */
+	takeOps(): HistoryOp[] {
+		const ops = this.#ops;
+		this.#ops = [];
+		return ops;
 	}
 
-	/** ほかのデバイスの履歴を混ぜて替わった履歴を読み直している途中か。途中の一覧は古いので、保存しない */
+	restoreOps(ops: HistoryOp[]) {
+		this.#ops = [...ops, ...this.#ops];
+	}
+
+	/** ほかのデバイスの履歴を混ぜて替わった履歴を読み直している途中か。読み直しが終わるまで保存を待つ */
 	get isReloading(): boolean {
 		return this.#recordedWhileReloading !== null;
 	}
@@ -137,7 +144,9 @@ export class DraftHistory {
 		const recorded = this.#recordedWhileReloading ?? [];
 		this.#recordedWhileReloading = null;
 		// 消してまだ保存していない本文は、読み直した履歴に残っているので除く。消した後に覚え直した分（recorded）は残す
-		this.#reloaded = [...entries.filter((entry) => !this.#deleted.includes(entry)), ...recorded];
+		const deleted = (entry: string) =>
+			this.#ops.some((op) => op.kind === 'delete' && op.text === entry);
+		this.#reloaded = [...entries.filter((entry) => !deleted(entry)), ...recorded];
 		if (this.#index === null) this.#applyReloaded();
 		return recorded.length > 0;
 	}
@@ -167,6 +176,7 @@ export class DraftHistory {
 	/** 履歴をすべて消す */
 	clear() {
 		this.#entries = [];
+		this.#ops = [];
 		// 消す前に読み直した履歴と、消す前に覚えた履歴は、戻さない
 		this.#reloaded = null;
 		if (this.#recordedWhileReloading !== null) this.#recordedWhileReloading = [];
@@ -174,8 +184,7 @@ export class DraftHistory {
 	}
 
 	/**
-	 * 保存する履歴。古いものから順に返す。たどり終えるのを待っている読み直した履歴があれば、そちらを返す。
-	 * たどっている間の一覧は読み直す前のもので、保存すると、ほかのデバイスから届いた履歴を古い一覧で上書きする
+	 * 今の履歴。古いものから順に返す。たどり終えるのを待っている読み直した履歴があれば、そちらを返す
 	 */
 	get entries(): string[] {
 		return this.#fit(this.#reloaded ?? this.#entries);

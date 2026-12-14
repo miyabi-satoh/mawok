@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { HistoryOp } from '#lib/bindings/HistoryOp.ts';
 import { DraftHistory } from '#lib/history.svelte.ts';
 import { DraftHistorySync, type DraftHistoryBackend } from '#lib/history-sync.ts';
 
@@ -17,7 +18,7 @@ function deferred<T>() {
 /** 読み込みは呼ぶたびに待たせ、テストから解く。保存と削除はすぐ済み、呼ばれた内容を残す */
 function fakeBackend() {
 	const loads: ReturnType<typeof deferred<string[] | undefined>>[] = [];
-	const saves: { entries: string[]; deleted: string[] }[] = [];
+	const saves: HistoryOp[][] = [];
 	let clears = 0;
 	const backend: DraftHistoryBackend = {
 		load() {
@@ -25,8 +26,8 @@ function fakeBackend() {
 			loads.push(load);
 			return load.promise;
 		},
-		save(entries, deleted) {
-			saves.push({ entries, deleted });
+		save(ops) {
+			saves.push(ops);
 			return Promise.resolve();
 		},
 		clear() {
@@ -60,7 +61,7 @@ describe('DraftHistorySync', () => {
 
 		loads[0].resolve([]);
 		await settle();
-		expect(saves).toEqual([{ entries: ['a'], deleted: [] }]);
+		expect(saves).toEqual([[{ kind: 'record', text: 'a' }]]);
 	});
 
 	it('読み込み前に覚えた履歴は、読み込んだ履歴があればそれと合わせて保存する', async () => {
@@ -69,16 +70,62 @@ describe('DraftHistorySync', () => {
 		history.record('new');
 		loads[0].resolve(['old']);
 		await settle();
-		expect(saves).toEqual([{ entries: ['old', 'new'], deleted: [] }]);
+		expect(saves).toEqual([[{ kind: 'record', text: 'new' }]]);
 	});
 
-	it('読み込んだ履歴がなく、保存も頼まれていなければ保存しない', async () => {
+	it('読み込んだ履歴がなくても読み込み前の操作を保存する', async () => {
 		const { history, sync, loads, saves } = setup();
 		sync.start(10);
 		history.record('new');
 		loads[0].resolve([]);
 		await settle();
-		expect(saves).toEqual([]);
+		expect(saves).toEqual([[{ kind: 'record', text: 'new' }]]);
+	});
+
+	it('保存の失敗時は後から行った操作より前に戻す', async () => {
+		const history = new DraftHistory(10);
+		const first = deferred<unknown>();
+		const saves: HistoryOp[][] = [];
+		const backend: DraftHistoryBackend = {
+			load: async () => [],
+			clear: async () => {},
+			save: (ops) => {
+				saves.push(ops);
+				return saves.length === 1 ? first.promise : Promise.resolve();
+			}
+		};
+		const sync = new DraftHistorySync(history, backend);
+		sync.start(10);
+		await settle();
+		history.record('a');
+		sync.save();
+		history.record('b');
+		first.reject(new Error('save failed'));
+		await settle();
+		sync.save();
+		await settle();
+		expect(saves[1]).toEqual([
+			{ kind: 'record', text: 'a' },
+			{ kind: 'record', text: 'b' }
+		]);
+	});
+
+	it('消した後に同じ本文を覚える操作を順に送る', async () => {
+		const { history, sync, loads, saves } = setup();
+		sync.start(10);
+		loads[0].resolve(['a']);
+		await settle();
+		history.older('');
+		history.delete();
+		history.record('a');
+		sync.save();
+		await settle();
+		expect(saves).toEqual([
+			[
+				{ kind: 'delete', text: 'a' },
+				{ kind: 'record', text: 'a' }
+			]
+		]);
 	});
 
 	it('始めるのは一度だけ', async () => {
@@ -97,7 +144,7 @@ describe('DraftHistorySync', () => {
 		// 読み込みを待たずに保存できる
 		sync.save();
 		await settle();
-		expect(saves).toEqual([{ entries: [], deleted: [] }]);
+		expect(saves).toEqual([[]]);
 	});
 
 	it('読み込みの最中に履歴が替わった知らせが届いたら、読み込んだ後に読み直す', async () => {
@@ -145,7 +192,7 @@ describe('DraftHistorySync', () => {
 
 		loads[1].resolve(['remote']);
 		await settle();
-		expect(saves).toEqual([{ entries: ['remote', 'local'], deleted: [] }]);
+		expect(saves).toEqual([[{ kind: 'record', text: 'local' }]]);
 	});
 
 	it('読み込みの最中に履歴を消したら、その読み込みの結果は空にする', async () => {
@@ -172,7 +219,13 @@ describe('DraftHistorySync', () => {
 
 		loads[0].resolve([]);
 		await settle();
-		expect(saves).toEqual([]);
+		expect(saves).toEqual([
+			[
+				{ kind: 'record', text: 'a' },
+				{ kind: 'record', text: 'b' }
+			]
+		]);
+		saves.length = 0;
 
 		sync.resize(1);
 		await settle();
@@ -180,6 +233,6 @@ describe('DraftHistorySync', () => {
 
 		sync.resize(5);
 		await settle();
-		expect(saves).toEqual([{ entries: ['b'], deleted: [] }]);
+		expect(saves).toEqual([[]]);
 	});
 });
