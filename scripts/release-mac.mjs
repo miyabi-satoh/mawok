@@ -222,9 +222,11 @@ async function buildDeveloperId() {
 	// FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
 	run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
 
-	const outDir = freshOutDir(OUT_ROOT, version);
 	const dmg = `Mawok_${version}_universal.dmg`;
-	copyFileSync(join(BUNDLE_DIR, 'dmg', dmg), join(outDir, dmg));
+	const builtDmg = join(BUNDLE_DIR, 'dmg', dmg);
+	if (!existsSync(builtDmg)) fail(`${builtDmg} がありません`);
+	const outDir = freshOutDir(OUT_ROOT, version);
+	copyFileSync(builtDmg, join(outDir, dmg));
 	console.log(`\n${join(outDir, dmg)} に置きました。`);
 }
 
