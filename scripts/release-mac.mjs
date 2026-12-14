@@ -3,7 +3,16 @@
 // `just release-mas`: ユニバーサル版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
@@ -183,8 +192,9 @@ async function buildDeveloperId() {
 	const buildNumber = releaseBuildNumber();
 	const signing = identity(['Developer ID Application'], 'codesigning');
 	addRustTargets();
-	const outDir = freshOutDir(OUT_ROOT, version);
-	const config = join(outDir, 'tauri.release.conf.json');
+	// 出力先は、ビルドと確認が通ってから作り直す (失敗しても、前に作った同じ版の DMG を消さない)
+	const configDir = mkdtempSync(join(tmpdir(), 'mawok-release-'));
+	const config = join(configDir, 'tauri.release.conf.json');
 	writeFileSync(config, JSON.stringify({ bundle: { macOS: { bundleVersion: buildNumber } } }));
 
 	const env = {
@@ -198,7 +208,11 @@ async function buildDeveloperId() {
 	};
 
 	console.log(`Mawok ${version} (${buildNumber}) を ${signing} で作ります`);
-	run('pnpm', ['tauri', 'build', '--target', TARGET, '--config', config], { env });
+	try {
+		run('pnpm', ['tauri', 'build', '--target', TARGET, '--config', config], { env });
+	} finally {
+		rmSync(configDir, { recursive: true, force: true });
+	}
 
 	const app = join(BUNDLE_DIR, 'macos', 'Mawok.app');
 	checkUniversal(app);
@@ -208,6 +222,7 @@ async function buildDeveloperId() {
 	// FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
 	run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', app]);
 
+	const outDir = freshOutDir(OUT_ROOT, version);
 	const dmg = `Mawok_${version}_universal.dmg`;
 	copyFileSync(join(BUNDLE_DIR, 'dmg', dmg), join(outDir, dmg));
 	console.log(`\n${join(outDir, dmg)} に置きました。`);
