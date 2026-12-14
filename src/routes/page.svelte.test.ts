@@ -255,7 +255,7 @@ describe('テキストウィンドウ', () => {
 		await expect.element(textarea).toHaveValue('');
 	});
 
-	it('コピーできなかったら、その旨を表示して下書きを残す', async () => {
+	it('コピーできなかったら、その旨を表示して下書きを残し、エラーの原文は出さない', async () => {
 		invoked.mockImplementation((command) =>
 			command === 'commit'
 				? Promise.reject(new Error('clipboard busy'))
@@ -268,7 +268,7 @@ describe('テキストウィンドウ', () => {
 		await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
 
 		await expect.element(screen.getByText(m.copy_failed())).toBeInTheDocument();
-		await expect.element(screen.getByText('Error: clipboard busy')).toBeInTheDocument();
+		await expect.element(screen.getByText('Error: clipboard busy')).not.toBeInTheDocument();
 		await expect.element(textarea).toHaveValue('git status');
 	});
 
