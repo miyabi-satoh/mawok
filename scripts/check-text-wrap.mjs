@@ -1,4 +1,4 @@
-// 日本語の折り返しの指定が決まり (ui-preferences の decided.md「折り返し」) から外れていないかを見る (→ AGENTS.md「文言」)。
+// 日本語の折り返しの指定が決まり (ui-preferences の decided.md「折り返し」) から外れていないかを見る (→ AGENTS.md「画面」)。
 // text-balance・text-pretty は日本語の文で語の途中で折り返すので使わず、部品が付けるものは layout.css で外す。
 // auto-phrase は短い文の要素だけに当て、全体には当てない。
 import { readdirSync, readFileSync } from 'node:fs';
@@ -6,9 +6,12 @@ import path from 'node:path';
 import { reportViolations } from './check-report.mjs';
 
 const root = path.join(import.meta.dirname, '..');
-// URL の「https://」を行のコメントと取り違えないよう、URL は先に拾って残す
+// URL の「https://」などを行のコメントと取り違えないよう、「スキーム://」は先に拾って残す
 const stripComments = (text) =>
-	text.replace(/(https?:\/\/)|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|\/\/[^\n]*/g, (_, url) => url ?? '');
+	text.replace(
+		/([a-z][a-z0-9+.-]*:\/\/)|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|\/\/[^\n]*/g,
+		(_, url) => url ?? ''
+	);
 
 export function checkTextWrap(files) {
 	const violations = [];
