@@ -1,4 +1,4 @@
-import { errorCode, settingsSaveProblem } from '#lib/errors.ts';
+import { errorCode, settingsFailure } from '#lib/errors.ts';
 import { CONSTANTS, ERROR_CODES } from '#lib/bindings/constants.ts';
 import type { DraftAction as GeneratedDraftAction } from '#lib/bindings/DraftAction.ts';
 import type { DraftKeys as GeneratedDraftKeys } from '#lib/bindings/DraftKeys.ts';
@@ -128,7 +128,7 @@ export function isKeyRejection(error: unknown): boolean {
 
 /**
  * キーを割り当てられなかった理由を、画面に出す文にする。Rust 側は理由を符号（draft_keys::Rejection::code）で返す。
- * 符号でなければ、受け取ったものをそのまま出す
+ * 符号で判別できない失敗は、起きたことだけを出し、原文はログに残す
  */
 export function keyRejectionMessage(error: unknown, key: string, platform: Platform): string {
 	const code = errorCode(error);
@@ -145,7 +145,7 @@ export function keyRejectionMessage(error: unknown, key: string, platform: Platf
 			action: draftActionLabel(action as DraftAction)
 		});
 	}
-	return settingsSaveProblem(error) ?? code;
+	return settingsFailure(error);
 }
 
 /** 記号と矢印のキーは、名前ではなく刻印と同じ見た目にする。記号の位置は配列で変わるが、US 配列の刻印で出す */

@@ -6,6 +6,7 @@ import { ERROR_CODES } from '#lib/bindings/constants.ts';
 import { m } from '#lib/paraglide/messages.js';
 import {
 	describeError,
+	draftFileProblem,
 	errorCode,
 	settingsFailure,
 	settingsFolderProblem,
@@ -89,6 +90,7 @@ describe('settingsFolderProblem', () => {
 
 	it('ほかの失敗は、事実だけを表示しログに記録する', () => {
 		expect(settingsFolderProblem('disk full')).toBe(m.settings_failed());
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('disk full'));
 	});
 });
 
@@ -117,5 +119,16 @@ describe('settingsProblemNotice', () => {
 		expect(settingsProblemNotice({ kind: 'accessNeeded', path: '/a/settings.toml' }, dir)).toBe(
 			m.settings_folder_access_needed({ path: '/a/settings.toml' })
 		);
+	});
+});
+
+describe('draftFileProblem', () => {
+	it('UTF-8 でないファイルは、その理由の文にする', () => {
+		expect(draftFileProblem(ERROR_CODES.FILE_NOT_UTF8)).toBe(m.draft_file_not_utf8());
+	});
+
+	it('ほかの失敗は、本文を出さずにログに記録する', () => {
+		expect(draftFileProblem(new Error('permission denied'))).toBe('');
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('permission denied'));
 	});
 });

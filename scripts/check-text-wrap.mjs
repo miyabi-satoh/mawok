@@ -6,7 +6,9 @@ import path from 'node:path';
 import { reportViolations } from './check-report.mjs';
 
 const root = path.join(import.meta.dirname, '..');
-const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|\/\/[^\n]*/g, '');
+// URL の「https://」を行のコメントと取り違えないよう、「:」の後の「//」は残す
+const stripComments = (text) =>
+	text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(^|[^:])\/\/[^\n]*/g, '$1');
 
 export function checkTextWrap(files) {
 	const violations = [];

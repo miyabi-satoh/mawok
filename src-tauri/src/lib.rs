@@ -4068,6 +4068,14 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    /// OS が返したエラーの原文は画面に出さない（ログにだけ残す）
+    #[test]
+    fn autostart_error_text_hides_os_text() {
+        let error = autostart::SetError::Os("Access is denied. (os error 5)".into());
+        assert_eq!(autostart_error_text(&error, Lang::Ja), "");
+        assert_eq!(autostart_error_text(&error, Lang::En), "");
+    }
+
     /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
     #[cfg(unix)]
     #[test]
