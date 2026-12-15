@@ -185,23 +185,13 @@ describe('テキストウィンドウ', () => {
 		});
 
 		it('マウスを止めて2秒たつと消えるが、ボタンの上にある間は消えない', async () => {
-			vi.useFakeTimers();
-			try {
-				const screen = await render(Page);
-				window.dispatchEvent(new PointerEvent('pointermove'));
-				await tick();
-				const group = larger(screen).element().parentElement!;
-				group.dispatchEvent(new PointerEvent('pointerenter'));
-				vi.advanceTimersByTime(3000);
-				await tick();
-				expect(larger(screen).query()).not.toBeNull();
-				group.dispatchEvent(new PointerEvent('pointerleave'));
-				vi.advanceTimersByTime(2000);
-				await tick();
-				expect(larger(screen).query()).toBeNull();
-			} finally {
-				vi.useRealTimers();
-			}
+			const screen = await render(Page);
+			window.dispatchEvent(new PointerEvent('pointermove'));
+			await userEvent.hover(larger(screen));
+			await new Promise((resolve) => setTimeout(resolve, 2500));
+			await expect.element(larger(screen)).toBeVisible();
+			await userEvent.hover(draftField(screen));
+			await expect.element(larger(screen), { timeout: 3000 }).not.toBeInTheDocument();
 		});
 
 		it('ボタンで大きくすると、入力欄にフォーカスを戻す', async () => {

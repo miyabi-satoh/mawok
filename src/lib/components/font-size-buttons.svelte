@@ -1,7 +1,7 @@
 <!--
 	テキストウィンドウの入力欄の右上に重ねて出す、文字の大きさのボタン。
 	マウスを動かしたときだけ出し、キーを打つ・2秒動かさない・窓から出ると消す（前例は Chrome の PDF ビューアーのズームのボタン）。
-	上下の列を広げず、キーで使う人の邪魔にならないため。ボタンの上にマウスがある間は消さない
+	上下の列を広げず、キーで使う人の邪魔にならないため。ボタンの上にマウスがある間は、時間では消さない
 -->
 <script lang="ts">
 	import AArrowDownIcon from '@lucide/svelte/icons/a-arrow-down';
@@ -32,25 +32,21 @@
 	const HIDE_AFTER_MS = 2000;
 
 	let visible = $state(false);
-	let hovered = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
-
 	let group = $state<HTMLElement>();
 
-	function show(event?: PointerEvent) {
-		// キーで消した後に出し直したときは pointerenter が来ないので、マウスがボタンの上にあるかを動いた先で見直す
-		// 押せないボタンの上では、イベントの target がボタンにならないことがあるので、:hover で見る
-		if (event) hovered = group?.matches(':hover') ?? false;
+	/** 出して、マウスが止まってから消すまでを数え直す。数え終えたときにマウスがボタンの上にあれば、もう一度数える */
+	function show() {
 		visible = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
-			if (!hovered) visible = false;
+			if (group?.matches(':hover')) show();
+			else visible = false;
 		}, HIDE_AFTER_MS);
 	}
 
 	function hide() {
 		visible = false;
-		hovered = false;
 		clearTimeout(timer);
 	}
 
@@ -93,11 +89,6 @@
 		role="group"
 		data-font-size-buttons
 		class="absolute top-2 right-2 z-20 flex rounded-md border bg-background/90 shadow-sm"
-		onpointerenter={() => (hovered = true)}
-		onpointerleave={() => {
-			hovered = false;
-			show();
-		}}
 	>
 		{#each buttons as { action, label, disabled, Icon } (action)}
 			<!-- ほかのテキストウィンドウのボタンと同じく、Tab の順に入れず、説明にキーを出す -->
