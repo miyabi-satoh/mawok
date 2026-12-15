@@ -1506,6 +1506,15 @@ fn set_draft_history_size(app: AppHandle, size: u16) -> Result<(), String> {
         .lock()
         .unwrap()
         .text_history_size;
+    if size != 0 && settings_dir_ready(&app) {
+        let _guard = HISTORY_FILE_LOCK.lock().unwrap();
+        let path = app.state::<AppState>().history_path();
+        // 読めなければ断らない。履歴が読めないことで、件数の設定まで変えられなくしないため
+        match history_store::load_merged(&path) {
+            Ok(history) => validate_history_size(size, history.pinned_texts().len())?,
+            Err(error) => warn!("couldn't read draft history to count pins: {error}"),
+        }
+    }
     update_config(&app, |config| config.text_history_size = size)?;
     if size == 0 {
         clear_draft_history_file(&app, previous != 0)?;
@@ -1513,11 +1522,20 @@ fn set_draft_history_size(app: AppHandle, size: u16) -> Result<(), String> {
     Ok(())
 }
 
+/// ピン留めは件数の内側に数えるので、0 でない件数はピン留めの数より小さくできない（0 は履歴を覚えない設定で、ピン留めも消す）
+fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), String> {
+    if size != 0 && usize::from(size) < pinned_count {
+        return Err(format!(
+            "{}{pinned_count}",
+            error_codes::HISTORY_SIZE_BELOW_PINNED
+        ));
+    }
+    Ok(())
+}
+
 /// 履歴ファイルの読み込み・保存・消去を直列にする。保存の途中で消去が入ると、
 /// 消した後に古い中身が差し替わってしまう。終了時にも取り、書き込み中に落ちないようにする。
-/// 画面が持つ履歴の写しも、ファイルと一緒にこの排他で守る
-static HISTORY_FILE_LOCK: Mutex<history_store::ScreenCopy> =
-    Mutex::new(history_store::ScreenCopy::new());
+static HISTORY_FILE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 今の時刻。UNIX のミリ秒。履歴に付ける
 fn now_millis() -> u64 {
@@ -1532,50 +1550,54 @@ fn draft_history_size(app: &AppHandle) -> usize {
         .text_history_size as usize
 }
 
+/// 画面へ渡す履歴。本文（古い順）と、そのうちピン留めした本文
+#[derive(serde::Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+struct DraftHistoryView {
+    texts: Vec<String>,
+    pinned: Vec<String>,
+}
+
 #[tauri::command]
-fn load_draft_history(app: AppHandle) -> Result<Vec<String>, String> {
+fn load_draft_history(app: AppHandle) -> Result<DraftHistoryView, String> {
     let size = draft_history_size(&app);
     let path = app.state::<AppState>().history_path();
     if size == 0 {
         clear_draft_history_file(&app, false)?;
-        return Ok(Vec::new());
+        return Ok(DraftHistoryView::default());
     }
-    // 無い間に預かった消去が書けないうちは読まない。消す前の履歴を画面に戻すと、次の保存で今の時刻を付けて書き戻すため
+    // 無い間に預かった消去が書けないうちは読まない。消す前の履歴を画面に戻さないため
     if settings_dir_ready(&app) {
         retry_pending_history_clear(&app)?;
     }
-    let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
+    let _guard = HISTORY_FILE_LOCK.lock().unwrap();
     if !settings_dir_ready(&app) {
-        // 画面は空の一覧で始まる。置き場の履歴を読んだことにすると、現れたときの保存が、このデバイスの前の履歴を
-        // 空の一覧に合わせて落とすので、画面は空の履歴を持っているとして照らさせる
-        screen.replaced_by_other_devices(history_store::History::default());
-        return Ok(Vec::new());
+        return Ok(DraftHistoryView::default());
     }
     match history_store::load_merged(&path) {
         Ok(history) => {
-            screen.caught_up();
-            let entries = history.truncated(size).texts();
-            info!("loaded draft history: {} entries", entries.len());
-            Ok(entries)
+            let history = history.truncated(size);
+            let pinned = history.pinned_texts();
+            let texts = history.texts();
+            info!("loaded draft history: {} entries", texts.len());
+            Ok(DraftHistoryView { texts, pinned })
         }
         Err(error) => {
             warn!("couldn't read draft history: {error}");
-            // 読めなかっただけ・除けられなかっただけなら、画面はほかのデバイスの履歴をまだ持っていない。
-            // 持ったことにすると、次の保存が混ぜた履歴を画面の古い一覧で上書きする
             if let history_store::LoadError::Invalid(_) = error {
                 match history_store::set_aside(&path, SystemTime::now()) {
                     Ok(Some(backup)) => {
-                        screen.caught_up();
                         info!(
                             "set aside the unreadable draft history to {}",
                             backup.display()
                         );
                     }
-                    Ok(None) => screen.caught_up(),
+                    Ok(None) => (),
                     Err(error) => warn!("couldn't set aside the unreadable draft history: {error}"),
                 }
             }
-            Ok(Vec::new())
+            Ok(DraftHistoryView::default())
         }
     }
 }
@@ -1659,44 +1681,28 @@ fn restore_folder_access_and_save(device: &mut device::Device, path: &Path, log_
     }
 }
 
-/// 置き場のフォルダーが無い間に、画面から届いた履歴の消去と保存。現れたら、この順で書く（消去の後に届いた一覧を保存する）
+/// 置き場のフォルダーが無い間に、画面から届いた履歴の消去と保存。現れたら、消去の後に届いた操作を順に書く
 #[derive(Default)]
 struct PendingHistory {
     /// 消した時刻。現れたときの時刻で消すと、ほかのデバイスがその間に覚えた履歴まで見せなくなる
     cleared_at: Option<u64>,
-    texts: Option<Vec<String>>,
-    /// 1件ずつ消した本文と、消した時刻。現れたときの時刻で消すと、ほかのデバイスがその間に覚え直した同じ本文まで見せなくなる
-    deleted: Vec<(String, u64)>,
+    ops: Vec<(history_store::HistoryOp, u64)>,
 }
 
 static PENDING_HISTORY: Mutex<PendingHistory> = Mutex::new(PendingHistory {
     cleared_at: None,
-    texts: None,
-    deleted: Vec::new(),
+    ops: Vec::new(),
 });
 
 /// 置き場のフォルダーが現れたときに、無い間に届いた履歴の消去と保存を書く
 fn write_pending_history(app: &AppHandle) {
-    // 消去が書けなかったら、一覧も保留のまま残す。消去より前の一覧を先に書くと、消した履歴が戻るため
+    // 消去が書けなかったら、操作も保留のまま残す。消去より前の操作を先に書くと、消した履歴が戻るため
     if let Err(error) = retry_pending_history_clear(app) {
         warn!("couldn't clear draft history after the folder appeared: {error}");
         return;
     }
-    // 無い間に消した本文は、預けたまま save_history に取らせる。書けなかったときに預かり直すため
-    let texts = PENDING_HISTORY.lock().unwrap().texts.take();
-    if let Some(texts) = texts {
-        // 画面が持つのは、無くなる前にこのデバイスのファイルへ書いた履歴の続き。そう照らさないと、画面の一覧の全部に
-        // 今の時刻を付け、無い間にほかのデバイスで消した履歴まで、消した時刻より後のものとして戻す
-        let own = app.state::<AppState>().history_path();
-        if let Ok(before) = history_store::load(&own) {
-            HISTORY_FILE_LOCK
-                .lock()
-                .unwrap()
-                .replaced_by_other_devices(before);
-        }
-        if let Err(error) = save_history(app, texts, Vec::new()) {
-            warn!("couldn't save draft history after the folder appeared: {error}");
-        }
+    if let Err(error) = save_history(app, Vec::new()) {
+        warn!("couldn't save draft history after the folder appeared: {error}");
     }
 }
 
@@ -1716,62 +1722,36 @@ fn retry_pending_history_clear(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 画面が持つ履歴を保存する。`deleted` は、前に保存してから画面で1件ずつ消した本文（docs/config.md「履歴」）
+/// 前に保存してから画面で行った操作（覚えた・消した本文）を、受け取った時刻で保存する（docs/config.md「履歴」）
 #[tauri::command]
-fn save_draft_history(
-    app: AppHandle,
-    entries: Vec<String>,
-    deleted: Vec<String>,
-) -> Result<(), String> {
-    let now = now_millis();
-    save_history(
-        &app,
-        entries,
-        deleted.into_iter().map(|text| (text, now)).collect(),
-    )
+fn save_draft_history(app: AppHandle, ops: Vec<history_store::HistoryOp>) -> Result<(), String> {
+    let ops = ops.into_iter().map(|op| (op, now_millis())).collect();
+    save_history(&app, ops)
 }
 
-fn save_history(
-    app: &AppHandle,
-    entries: Vec<String>,
-    deleted: Vec<(String, u64)>,
-) -> Result<(), String> {
-    let app = app.clone();
-    if !settings_dir_ready(&app) {
-        // 画面の一覧はそのまま使え、現れたときに書く（write_pending_history）
-        let mut pending = PENDING_HISTORY.lock().unwrap();
-        pending.texts = Some(entries);
-        pending.deleted.extend(deleted);
+fn save_history(app: &AppHandle, ops: Vec<(history_store::HistoryOp, u64)>) -> Result<(), String> {
+    if !settings_dir_ready(app) {
+        PENDING_HISTORY.lock().unwrap().ops.extend(ops);
         return Ok(());
     }
-    retry_pending_history_clear(&app)?;
-    // 今届いた一覧のほうが新しいので、無い間に預かった一覧は要らない
-    // 無い間に消した本文は、今届いた一覧の前に消したもの。先に当てる
-    let earlier = {
-        let mut pending = PENDING_HISTORY.lock().unwrap();
-        pending.texts = None;
-        std::mem::take(&mut pending.deleted)
-    };
-    let all = earlier.iter().cloned().chain(deleted).collect();
-    write_history(&app, entries, all).inspect_err(|_| {
-        // 書けなければ、無い間に消した本文は預かり直す。画面は自分で渡した分だけを戻すので、ここで戻さないと消える
-        let mut pending = PENDING_HISTORY.lock().unwrap();
-        pending.deleted.splice(0..0, earlier);
+    retry_pending_history_clear(app)?;
+    // 無い間に預かった操作は、今届いた操作より前に行ったもの。先に当てる
+    let earlier = std::mem::take(&mut PENDING_HISTORY.lock().unwrap().ops);
+    let all = earlier.iter().cloned().chain(ops).collect();
+    write_history(app, all).inspect_err(|_| {
+        // 書けなければ、預かっていた操作は預かり直す。画面は自分で渡した分だけを戻すので、ここで戻さないと消える
+        PENDING_HISTORY.lock().unwrap().ops.splice(0..0, earlier);
     })
 }
 
-/// 画面の一覧を、`deleted` を消してから照らして、このデバイスのファイルに書く
-fn write_history(
-    app: &AppHandle,
-    entries: Vec<String>,
-    deleted: Vec<(String, u64)>,
-) -> Result<(), String> {
+/// 画面の操作を、ほかのデバイスの履歴と混ぜた今の履歴に順に当てて、このデバイスのファイルに書く。
+/// 画面の一覧そのものは送らないので、画面が読み直す前でも、混ぜた履歴を古い一覧で上書きしない
+fn write_history(app: &AppHandle, ops: Vec<(history_store::HistoryOp, u64)>) -> Result<(), String> {
     let path = app.state::<AppState>().history_path();
     // 件数の設定は、ロックを取ってから読む。読んだ後に件数 0 へ変えられて消されると、
     // 消した後に古い履歴を書き戻してしまう
-    let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
+    let _guard = HISTORY_FILE_LOCK.lock().unwrap();
     let size = draft_history_size(app);
-    let texts = history_store::truncate(entries, size);
     // 読めなかったファイルを空の履歴として扱って書くと、その履歴が届いた 1 件に置き換わる。
     // 壊れたファイルは写して退けてから書き、読めないだけ（一時的なエラー）なら書かない
     let merged = match history_store::load_merged(&path) {
@@ -1788,12 +1768,11 @@ fn write_history(
         }
     }
     .truncated(size);
-    // 消してから照らす。画面の一覧は、消した本文を除いた後のものなので
-    let file = deleted.iter().fold(merged.clone(), |history, (text, at)| {
-        history.without(text, *at)
-    });
-    let next = screen.saved(&file, texts, size, now_millis());
-    // 画面は、読み込んだ履歴をそのまま保存し直すことがある。変わっていなければ書かない。置き場を同期していると、
+    let next = ops
+        .iter()
+        .fold(merged.clone(), |history, (op, at)| history.apply(op, *at))
+        .truncated(size);
+    // 変わっていなければ書かない。置き場を同期していると、
     // 書くたびにほかのデバイスへ送られるため
     if next == merged {
         return Ok(());
@@ -1829,16 +1808,15 @@ fn clear_history_file_at(
 ) -> Result<(), String> {
     if !settings_dir_ready(app) {
         let mut pending = PENDING_HISTORY.lock().unwrap();
-        // 消した後に届く一覧は、消した後のもの。消す前に届いた一覧は書かない
-        pending.texts = None;
+        // 消す前に届いた操作は、消した履歴に当てるものなので書かない
+        pending.ops.clear();
         if always {
             pending.cleared_at = Some(now);
         }
         return Ok(());
     }
     let path = app.state::<AppState>().history_path();
-    let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
-    screen.caught_up();
+    let _guard = HISTORY_FILE_LOCK.lock().unwrap();
     let merged = if own_only {
         history_store::load(&path)
     } else {
@@ -1847,14 +1825,17 @@ fn clear_history_file_at(
     if !always && matches!(&merged, Ok(history) if history.entries.is_empty()) {
         return Ok(());
     }
-    let cleared = merged.unwrap_or_default().cleared(now);
+    let mut history = merged.unwrap_or_default();
+    if draft_history_size(app) == 0 {
+        history.pinned.clear();
+    }
+    let cleared = history.cleared(now);
     history_store::save(&path, &cleared).map_err(|error| error.to_string())?;
     info!("cleared draft history");
     Ok(())
 }
 
 /// ほかのデバイスの履歴のファイルが変わった。混ぜた履歴を自分のファイルにも入れ、テキストウィンドウに読み直させる。
-/// 自分のファイルに入れておくと、次に画面から保存するときに、混ぜた履歴と照らして時刻を付けられる
 fn merge_history_from_other_devices(app: &AppHandle) {
     if !settings_dir_ready(app) {
         return;
@@ -1864,7 +1845,7 @@ fn merge_history_from_other_devices(app: &AppHandle) {
         return;
     }
     let path = app.state::<AppState>().history_path();
-    let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
+    let _guard = HISTORY_FILE_LOCK.lock().unwrap();
     let size = draft_history_size(app);
     let (own, merged) = match (
         history_store::load(&path),
@@ -1887,7 +1868,6 @@ fn merge_history_from_other_devices(app: &AppHandle) {
         "merged draft history of the other devices: {} entries",
         merged.entries.len()
     );
-    screen.replaced_by_other_devices(own);
     let _ = app.emit(events::DRAFT_HISTORY_MERGED, ());
 }
 
@@ -2451,15 +2431,12 @@ fn set_settings_dir(
     let old_history = state.history_path();
     let next_history = history_store::path_in(&next_dir, &device.id);
     {
-        let mut screen = HISTORY_FILE_LOCK.lock().unwrap();
+        let _guard = HISTORY_FILE_LOCK.lock().unwrap();
         match (
             history_store::load_merged(&old_history),
             history_store::load(&next_history),
         ) {
             (Ok(old), Ok(there)) => {
-                // 画面が読み直すまでは、前の置き場の履歴を持っている。替えた先のファイルと照らすと、
-                // その間の保存が、替えた先にあった履歴を画面の一覧に合わせて落とす
-                screen.replaced_by_other_devices(old.clone());
                 // 替えた先の設定を使うなら、その「履歴の件数」で切る
                 let size = adopted
                     .as_ref()
@@ -3129,14 +3106,15 @@ fn read_autostart(app: &AppHandle) -> Result<bool, String> {
 /// OS のログイン項目を登録する・外す。登録済みかは呼ぶ側が読んでおく。できなければ、トレイの ⚠ と設定画面に出す理由を返す
 fn write_autostart(app: &AppHandle, enabled: bool) -> Option<autostart::SetError> {
     let error = autostart::set(app, enabled).err()?;
-    warn!("couldn't configure launch at login: {error:?}");
+    warn!("couldn't configure launch at login: {error}");
     Some(error)
 }
 
-/// ログイン項目を設定できなかった理由を、設定画面の「ログイン時に起動」の行に出す文にする
+/// ログイン項目を設定できなかった理由を、設定画面の「ログイン時に起動」の行に出す文にする。理由を判別できなければ空
 fn autostart_error_text(error: &autostart::SetError, lang: Lang) -> String {
     match error {
-        autostart::SetError::Os(error) => error.clone(),
+        // OS の文は画面に出さない。write_autostart・read_autostart がログに残している
+        autostart::SetError::Os(_) => String::new(),
         autostart::SetError::TurnedOffInWindowsSettings => lang.autostart_turned_off_in_windows(),
         autostart::SetError::SetByPolicy => lang.autostart_set_by_policy(),
     }
@@ -4066,6 +4044,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// OS が返したエラーの原文は画面に出さない（ログにだけ残す）
+    #[test]
+    fn autostart_error_text_hides_os_text() {
+        let error = autostart::SetError::Os("Access is denied. (os error 5)".into());
+        assert_eq!(autostart_error_text(&error, Lang::Ja), "");
+        assert_eq!(autostart_error_text(&error, Lang::En), "");
+    }
+
+    #[test]
+    fn history_size_allows_zero_and_rejects_less_than_pins() {
+        assert!(super::validate_history_size(0, 2).is_ok());
+        assert!(super::validate_history_size(2, 2).is_ok());
+        assert_eq!(
+            super::validate_history_size(1, 2),
+            Err(format!(
+                "{}2",
+                crate::error_codes::HISTORY_SIZE_BELOW_PINNED
+            ))
+        );
+    }
 
     /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
     #[cfg(unix)]

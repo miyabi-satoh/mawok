@@ -98,6 +98,7 @@ const DEFAULT_DRAFT_KEYS = {
 	historySearch: 'CommandOrControl+KeyR',
 	new: 'CommandOrControl+KeyN',
 	delete: '',
+	pin: '',
 	open: 'CommandOrControl+KeyO',
 	save: 'CommandOrControl+KeyS'
 };

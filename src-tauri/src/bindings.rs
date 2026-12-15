@@ -45,6 +45,7 @@ export const ERROR_CODES = {{\n\
 \tSETTINGS_FILE_UNREADABLE: {:?},\n\
 \tSETTINGS_FOLDER_UNAVAILABLE: {:?},\n\
 \tSETTINGS_ACCESS_DENIED: {:?},\n\
+\tHISTORY_SIZE_BELOW_PINNED: {:?},\n\
 \tKEYS_INVALID: {:?},\n\
 \tKEYS_EDITING: {:?},\n\
 \tKEYS_HOTKEY: {:?},\n\
@@ -73,6 +74,7 @@ export const ERROR_CODES = {{\n\
         error_codes::SETTINGS_FILE_UNREADABLE,
         error_codes::SETTINGS_FOLDER_UNAVAILABLE,
         error_codes::SETTINGS_ACCESS_DENIED,
+        error_codes::HISTORY_SIZE_BELOW_PINNED,
         error_codes::KEYS_INVALID,
         error_codes::KEYS_EDITING,
         error_codes::KEYS_HOTKEY,

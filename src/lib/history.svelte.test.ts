@@ -2,6 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { DraftHistory, historyDirection } from '#lib/history.svelte.ts';
 
 describe('DraftHistory', () => {
+	it('ピン留めを残して古い履歴から忘れ、削除は Delete だけを送る', () => {
+		const history = new DraftHistory(3);
+		history.load(['P', 'A', 'B']);
+		expect(history.togglePin()).toBe(false);
+		history.jump(0, '');
+		expect(history.togglePin()).toBe(true);
+		const pinOps = history.takeOps();
+		history.restoreOps(pinOps);
+		expect(history.takeOps()).toEqual([{ kind: 'pin', text: 'P' }]);
+		history.record('C');
+		expect(history.entries).toEqual(['P', 'B', 'C']);
+		history.takeOps();
+		history.jump(0, '');
+		history.delete();
+		const ops = history.takeOps();
+		expect(ops).toEqual([{ kind: 'delete', text: 'P' }]);
+		history.restoreOps(ops);
+		expect(history.takeOps()).toEqual(ops);
+	});
+
+	it('ピン留めが満杯なら未ピンの履歴はピン留めできない', () => {
+		const history = new DraftHistory(1);
+		history.load(['Q']);
+		history.jump(0, '');
+		history.beginReload();
+		history.finishReload(['P'], ['P']);
+		expect(history.canPin).toBe(false);
+		expect(history.togglePin()).toBe(false);
+	});
 	it('新しいものから古い方へたどり、最後まで戻ると打っていた内容を返す', () => {
 		const history = new DraftHistory();
 		history.record('git status');
@@ -184,8 +213,8 @@ describe('DraftHistory の1件の削除', () => {
 		expect(history.delete()).toBe('書きかけ');
 		expect(history.entries).toEqual(['git diff']);
 		expect(history.isBrowsing).toBe(false);
-		expect(history.takeDeleted()).toEqual(['git status']);
-		expect(history.takeDeleted()).toEqual([]);
+		expect(history.takeOps().at(-1)).toEqual({ kind: 'delete', text: 'git status' });
+		expect(history.takeOps()).toEqual([]);
 	});
 
 	it('たどっていなければ何も消さない', () => {
@@ -205,6 +234,34 @@ describe('DraftHistory の1件の削除', () => {
 		history.finishReload(['git status', 'git log']);
 
 		expect(history.entries).toEqual(['git log']);
+	});
+
+	it('まだ保存していないピン留めと削除は、読み直した履歴にも削除が勝つ', () => {
+		const history = new DraftHistory();
+		history.record('P');
+		history.takeOps();
+		history.older('');
+		history.togglePin();
+		history.delete();
+		history.beginReload();
+		history.finishReload(['P'], ['P']);
+
+		expect(history.entries).toEqual([]);
+		expect(history.isPinned('P')).toBe(false);
+	});
+
+	it('読み直す前に消して覚え直した、まだ保存していない本文は残す', () => {
+		const history = new DraftHistory();
+		history.record('git status');
+		history.record('git log');
+		history.older('');
+		history.older('');
+		history.delete();
+		history.record('git status');
+		history.beginReload();
+		history.finishReload(['git status', 'git log']);
+
+		expect(history.entries).toEqual(['git log', 'git status']);
 	});
 
 	it('消した後、読み直している間に覚え直した同じ本文は残す', () => {
@@ -284,9 +341,11 @@ describe('DraftHistory の移れるかどうか', () => {
 	});
 
 	describe('ほかのデバイスの履歴を混ぜて替わった履歴の読み直し', () => {
+		/** 覚えて、保存まで済んだ履歴（読み直すファイルにも入っている） */
 		function recorded(...texts: string[]): DraftHistory {
 			const history = new DraftHistory(5);
 			for (const text of texts) history.record(text);
+			history.takeOps();
 			return history;
 		}
 

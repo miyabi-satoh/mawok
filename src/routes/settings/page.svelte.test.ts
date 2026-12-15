@@ -332,19 +332,27 @@ describe('設定画面の置き換え辞書', () => {
 
 		await screen.getByRole('button', { name: m.settings_replacements_add() }).click();
 
-		await expect
-			.element(screen.getByText(m.settings_failed({ error: 'Error: disk full' })))
-			.toBeInTheDocument();
+		await expect.element(screen.getByText(m.settings_failed())).toBeInTheDocument();
 	});
 });
 
 describe('設定画面の下書きの履歴', () => {
-	it('「履歴を削除する」で履歴を消すコマンドを呼ぶ', async () => {
+	it('「履歴を削除...」で履歴を消すコマンドを呼ぶ', async () => {
 		const screen = await renderAt(m.settings_category_general);
 
 		await screen.getByRole('button', { name: m.settings_draft_history_clear() }).click();
 
+		await screen.getByRole('button', { name: m.settings_draft_history_clear_confirm() }).click();
 		expect(invoked).toHaveBeenCalledWith('clear_draft_history', undefined);
+	});
+
+	it('確認のダイアログで「キャンセル」を押すと、履歴を消さない', async () => {
+		const screen = await renderAt(m.settings_category_general);
+
+		await screen.getByRole('button', { name: m.settings_draft_history_clear() }).click();
+		await screen.getByRole('button', { name: m.common_cancel() }).click();
+
+		expect(invoked).not.toHaveBeenCalledWith('clear_draft_history', undefined);
 	});
 });
 
@@ -809,6 +817,22 @@ describe('設定画面の履歴の件数', () => {
 		await expect.element(input).toHaveValue(65535);
 	});
 
+	it('ピン留めの件数より小さければ欄に理由を表示して値を戻す', async () => {
+		invoked.mockImplementation((command) =>
+			command === 'set_draft_history_size'
+				? Promise.reject('history.size_below_pinned.2')
+				: Promise.resolve(undefined)
+		);
+		const screen = await render(Page);
+		const input = screen.getByLabelText(m.settings_draft_history_size());
+		await input.fill('1');
+		await userEvent.keyboard('{Tab}');
+		await expect
+			.element(screen.getByText(m.settings_history_size_pinned_error({ count: 2 })))
+			.toBeInTheDocument();
+		await expect.element(input).toHaveValue(10000);
+	});
+
 	it('保存に失敗したら、その旨を出し、欄を今の件数に戻す', async () => {
 		invoked.mockImplementation((command) =>
 			command === 'set_draft_history_size'
@@ -821,9 +845,7 @@ describe('設定画面の履歴の件数', () => {
 		await input.fill('10');
 		await userEvent.keyboard('{Tab}');
 
-		await expect
-			.element(screen.getByText(m.settings_failed({ error: 'Error: disk full' })))
-			.toBeInTheDocument();
+		await expect.element(screen.getByText(m.settings_failed())).toBeInTheDocument();
 		await expect.element(input).toHaveValue(10000);
 	});
 
@@ -1166,9 +1188,7 @@ describe('設定画面のこのアプリについて', () => {
 
 		await screen.getByRole('button', { name: m.settings_reveal_log_macos() }).click();
 
-		await expect
-			.element(screen.getByText(m.settings_failed({ error: 'Error: no such folder' })))
-			.toBeInTheDocument();
+		await expect.element(screen.getByText(m.settings_failed())).toBeInTheDocument();
 	});
 });
 
@@ -1335,8 +1355,13 @@ describe('設定画面のキー操作', () => {
 	it('操作ごとに今のキーを出し、割り当てのない操作は「なし」と出す', async () => {
 		settings.current = {
 			...view(),
-			// 既定で割り当てのない削除にもキーを割り当て、「なし」を定型文の行だけにする
-			textWindowKeys: { ...DEFAULT_DRAFT_KEYS, snippets: '', delete: 'CommandOrControl+KeyD' }
+			// 既定で割り当てのない削除とピン留めにもキーを割り当て、「なし」を定型文の行だけにする
+			textWindowKeys: {
+				...DEFAULT_DRAFT_KEYS,
+				snippets: '',
+				delete: 'CommandOrControl+KeyD',
+				pin: 'CommandOrControl+KeyP'
+			}
 		};
 		const screen = await renderAt(m.settings_category_keys);
 
@@ -1578,7 +1603,7 @@ describe('設定画面のログイン時に起動', () => {
 		await expect
 			.element(
 				screen.getByText(
-					m.settings_autostart_failed({ error: '組織のポリシーで決められています。' })
+					m.settings_autostart_failed_reason({ reason: '組織のポリシーで決められています。' })
 				)
 			)
 			.toBeVisible();

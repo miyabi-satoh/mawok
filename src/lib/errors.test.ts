@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { error as logError } from '@tauri-apps/plugin-log';
+
+vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined) }));
 import { ERROR_CODES } from '#lib/bindings/constants.ts';
 import { m } from '#lib/paraglide/messages.js';
 import {
 	describeError,
+	draftFileProblem,
 	errorCode,
 	settingsFailure,
 	settingsFolderProblem,
@@ -65,10 +69,9 @@ describe('settingsFailure', () => {
 		);
 	});
 
-	it('ほかの失敗は、受け取った文を添えて出す', () => {
-		expect(settingsFailure(new Error('disk full'))).toBe(
-			m.settings_failed({ error: 'Error: disk full' })
-		);
+	it('ほかの失敗は、事実だけを表示しログに記録する', () => {
+		expect(settingsFailure(new Error('disk full'))).toBe(m.settings_failed());
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('Error: disk full'));
 	});
 });
 
@@ -85,8 +88,9 @@ describe('settingsFolderProblem', () => {
 		);
 	});
 
-	it('ほかの失敗は、受け取った文を添えて出す', () => {
-		expect(settingsFolderProblem('disk full')).toBe(m.settings_failed({ error: 'disk full' }));
+	it('ほかの失敗は、事実だけを表示しログに記録する', () => {
+		expect(settingsFolderProblem('disk full')).toBe(m.settings_failed());
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('disk full'));
 	});
 });
 
@@ -115,5 +119,16 @@ describe('settingsProblemNotice', () => {
 		expect(settingsProblemNotice({ kind: 'accessNeeded', path: '/a/settings.toml' }, dir)).toBe(
 			m.settings_folder_access_needed({ path: '/a/settings.toml' })
 		);
+	});
+});
+
+describe('draftFileProblem', () => {
+	it('UTF-8 でないファイルは、その理由の文にする', () => {
+		expect(draftFileProblem(ERROR_CODES.FILE_NOT_UTF8)).toBe(m.draft_file_not_utf8());
+	});
+
+	it('ほかの失敗は、本文を出さずにログに記録する', () => {
+		expect(draftFileProblem(new Error('permission denied'))).toBe('');
+		expect(logError).toHaveBeenCalledWith(expect.stringContaining('permission denied'));
 	});
 });

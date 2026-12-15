@@ -37,7 +37,7 @@ pub enum BackupValue {
     TextColorDark(String),
     InputGuidance(Option<String>),
     Hotkey(String),
-    TextWindowKeys(DraftKeys),
+    TextWindowKeys(Box<DraftKeys>),
     TextFontFamily(String),
     Replacement(Replacement),
     Snippet(Snippet),
@@ -178,7 +178,7 @@ fn settings(config: &Config) -> Vec<(&'static str, BackupValue)> {
         (key::HOTKEY, V::Hotkey(config.hotkey.clone())),
         (
             key::TEXT_WINDOW_KEYS,
-            V::TextWindowKeys(config.text_window_keys.clone()),
+            V::TextWindowKeys(Box::new(config.text_window_keys.clone())),
         ),
         (
             key::TEXT_FONT_FAMILY,

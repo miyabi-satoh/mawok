@@ -5,6 +5,7 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+	import PinIcon from '@lucide/svelte/icons/pin';
 	import SaveIcon from '@lucide/svelte/icons/save';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -21,7 +22,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { DEFAULT_DRAFT_FONT_SIZE, draftFontFamily } from '#lib/font.ts';
 	import { viewGuidance } from '#lib/guidance.ts';
-	import { draftFileProblem, errorCode, settingsSaveProblem } from '#lib/errors.ts';
+	import { draftFileProblem, logFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import { insertAsTyped } from '#lib/insert-text.ts';
 	import {
 		DEFAULT_DRAFT_HISTORY_SIZE,
@@ -44,6 +45,7 @@
 	} from '#lib/keys.ts';
 	import { keepsDraftFocus } from '#lib/draft-focus.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { DraftHistoryView } from '#lib/bindings/DraftHistoryView.ts';
 	import { EVENTS } from '#lib/bindings/constants.ts';
 	import type { Shown } from '#lib/bindings/Shown.ts';
 	import {
@@ -185,8 +187,8 @@
 	// コピーした下書きの履歴。本文はディスクにも保存する
 	const draftHistory = new DraftHistory();
 	const historySync = new DraftHistorySync(draftHistory, {
-		load: () => invoke<string[] | undefined>('load_draft_history'),
-		save: (entries, deleted) => invoke('save_draft_history', { entries, deleted }),
+		load: () => invoke<DraftHistoryView | undefined>('load_draft_history'),
+		save: (ops) => invoke('save_draft_history', { ops }),
 		clear: () => invoke('clear_draft_history')
 	});
 
@@ -301,7 +303,7 @@
 			});
 			showNotice(added ? m.draft_snippet_registered() : m.draft_snippet_already_registered());
 		} catch (e) {
-			showError(m.draft_snippet_register_failed(), settingsSaveProblem(e) ?? errorCode(e));
+			showError(m.draft_snippet_register_failed(), settingsSaveProblem(e) ?? logFailure(e));
 		}
 	}
 
@@ -328,6 +330,7 @@
 		if (shownLocale !== undefined && shownLocale !== locale) {
 			clearNotice();
 			error = '';
+			errorTitle = '';
 		}
 		shownLocale = locale;
 	});
@@ -360,8 +363,9 @@
 			// コピーの完了を待つ間に再表示されていたら、そこで空にしてから打ち直した内容なので消さない
 			if (shownCount === shownAtCommit && text === committed) text = '';
 			error = '';
+			errorTitle = '';
 		} catch (e) {
-			showError(m.copy_failed(), errorCode(e));
+			showError(m.copy_failed(), logFailure(e));
 			// 隠れずに残るので、コピーのボタンで押したときも、そのまま書き続けてキーを使えるよう入力欄に戻す
 			textarea?.focus();
 		} finally {
@@ -487,6 +491,8 @@
 				return openHistorySearch();
 			case 'new':
 				return startNew();
+			case 'pin':
+				return toggleHistoryPin();
 			case 'delete':
 				return deleteHistoryEntry();
 			case 'open':
@@ -513,6 +519,7 @@
 			historySearchOpen = false;
 			clearNotice();
 			error = '';
+			errorTitle = '';
 			// 読んだ文の頭から読めるよう、先頭に置く。入力欄に中身が入ってから置く
 			await tick();
 			textarea?.setSelectionRange(0, 0);
@@ -541,11 +548,12 @@
 			const name = await invoke<string | null>('save_draft_file', { text: content });
 			if (name === null) return;
 			error = '';
+			errorTitle = '';
 			showNotice(m.draft_saved({ name }));
 		} catch (e) {
 			// 前の知らせ（保存しました など）を、失敗のエラーと並べて残さない
 			clearNotice();
-			showError(m.draft_save_failed(), errorCode(e));
+			showError(m.draft_save_failed(), logFailure(e));
 		} finally {
 			fileDialogOpen = false;
 			textarea?.focus();
@@ -561,6 +569,14 @@
 		snippetsOpen = false;
 		historySearchOpen = false;
 		clearNotice();
+		textarea?.focus();
+		return true;
+	}
+
+	/** 出している履歴のピン留めを切り替えて保存し、入力欄にフォーカスを戻す。切り替えられなければ false */
+	function toggleHistoryPin(): boolean {
+		if (!draftHistory.togglePin()) return false;
+		historySync.save();
 		textarea?.focus();
 		return true;
 	}
@@ -717,6 +733,20 @@
 				>
 					<Trash2Icon />
 				</Button>
+				<Button
+					tabindex={-1}
+					variant="ghost"
+					size="icon-sm"
+					disabled={!draftHistory.canPin}
+					aria-label={m.draft_pin()}
+					aria-pressed={draftHistory.currentPinned}
+					title={draftHistory.isBrowsing && !draftHistory.canPin
+						? m.draft_pins_full({ count: draftHistory.pinLimit })
+						: keyHint(m.draft_pin(), keys.pin, platform)}
+					onclick={toggleHistoryPin}
+				>
+					<PinIcon />
+				</Button>
 			{/if}
 			<div class="ml-auto flex items-center gap-1">
 				<Button
@@ -854,11 +884,13 @@
 			</Button>
 		</div>
 	{/if}
-	{#if error}
+	{#if errorTitle}
 		<Alert.Root variant="destructive">
 			<CircleAlertIcon />
 			<Alert.Title>{errorTitle}</Alert.Title>
-			<Alert.Description class="whitespace-pre-line">{error}</Alert.Description>
+			{#if error}
+				<Alert.Description class="whitespace-pre-line">{error}</Alert.Description>
+			{/if}
 		</Alert.Root>
 	{/if}
 	{#if snippetsOpen && settings.current}

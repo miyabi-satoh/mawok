@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined) }));
 import { m } from '#lib/paraglide/messages.js';
 import { DEFAULT_DRAFT_KEYS } from '#lib/test-support/settings-view.ts';
 import {
@@ -294,11 +296,11 @@ describe('keyRejectionMessage', () => {
 		);
 	});
 
-	it('符号でなければ、受け取ったものをそのまま出す', () => {
+	it('符号で判別できなければ、起きたことだけを出す', () => {
 		expect(keyRejectionMessage('keys.action.unknown', 'Alt+KeyV', 'macos')).toBe(
-			'keys.action.unknown'
+			m.settings_failed()
 		);
-		expect(keyRejectionMessage('saving failed', 'Alt+KeyV', 'macos')).toBe('saving failed');
+		expect(keyRejectionMessage('saving failed', 'Alt+KeyV', 'macos')).toBe(m.settings_failed());
 	});
 });
 

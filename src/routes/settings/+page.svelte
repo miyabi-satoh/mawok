@@ -12,8 +12,8 @@
 	import { commandCaller, okValue } from '#lib/call.ts';
 	import { committedInteger } from '#lib/clamp.ts';
 	import { DEFAULT_TEXT_COLORS, normalizeTextColor, type TextColorTheme } from '#lib/color.ts';
-	import { EVENTS } from '#lib/bindings/constants.ts';
-	import { settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
+	import { EVENTS, ERROR_CODES } from '#lib/bindings/constants.ts';
+	import { errorCode, logFailure, settingsFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import BackupDialog from '#lib/components/backup-dialog.svelte';
 	import SettingsSnippets from '#lib/components/settings-snippets.svelte';
 	import SettingsFolder from '#lib/components/settings-folder.svelte';
@@ -21,6 +21,7 @@
 	import SettingsRow from '#lib/components/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings-section.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -122,6 +123,7 @@
 
 	/** バックアップから戻す窓を出しているか */
 	let backupOpen = $state(false);
+	let clearHistoryOpen = $state(false);
 	/** 「今すぐバックアップ」の結果。設定が変わると今の設定のことでなくなるので消す */
 	let backupNotice = $state('');
 	$effect(() => {
@@ -213,14 +215,17 @@
 			// 成功しても失敗しても、止めていたホットキーは Rust 側で戻す
 			await invoke('set_hotkey', { accelerator });
 		} catch (e) {
-			// 下書きの操作と重なって断られたときは符号が返る。それ以外は OS に登録できなかった
-			hotkeyError =
-				isKeyRejection(e) || settingsSaveProblem(e)
-					? keyRejectionMessage(e, accelerator, view.platform)
-					: m.settings_hotkey_unavailable({
-							keys: formatKeys(accelerator, view.platform),
-							current: view.hotkey ? formatKeys(view.hotkey, view.platform) : m.settings_key_none()
-						});
+			// 下書きの操作と重なって断られたときは符号が返る
+			if (isKeyRejection(e) || settingsSaveProblem(e)) {
+				hotkeyError = keyRejectionMessage(e, accelerator, view.platform);
+				return;
+			}
+			// それ以外は OS に登録できなかった。OS の文は画面に出さずにログに残す
+			logFailure(e);
+			hotkeyError = m.settings_hotkey_unavailable({
+				keys: formatKeys(accelerator, view.platform),
+				current: view.hotkey ? formatKeys(view.hotkey, view.platform) : m.settings_key_none()
+			});
 		}
 	}
 
@@ -297,16 +302,26 @@
 	let historySizeInput = $state<number | null>(initialHistorySize);
 	/** 件数を保存しに行った回数。保存を待つ間に入れ直されたかを見分ける */
 	let historySizeChanges = 0;
+	let historySizeError = $state('');
 
 	const saveHistorySize = coalesced(async () => {
 		const change = historySizeChanges;
 		// 保存できなければ、画面の値を Rust 側に残っている今の件数に戻す。戻さないと、保存されていない値が欄に残る。
 		// 保存を待つ間に入れ直されていたら戻さない。その値は、この後の保存し直しで保存する。
 		// 値ではなく回数で見るのは、10 → 20 → 10 と入れ直して同じ値に戻ったときも、最後に入れた値を残すため
-		if (
-			!(await run('set_draft_history_size', { size: historySize })) &&
-			historySizeChanges === change
-		) {
+		let ok = false;
+		historySizeError = '';
+		try {
+			await invoke('set_draft_history_size', { size: historySize });
+			ok = true;
+		} catch (error) {
+			const code = errorCode(error);
+			if (code.startsWith(ERROR_CODES.HISTORY_SIZE_BELOW_PINNED)) {
+				const count = Number(code.slice(ERROR_CODES.HISTORY_SIZE_BELOW_PINNED.length));
+				historySizeError = m.settings_history_size_pinned_error({ count });
+			} else showError(settingsFailure(error));
+		}
+		if (!ok && historySizeChanges === change) {
 			historySize = settings.current?.textHistorySize ?? DEFAULT_DRAFT_HISTORY_SIZE;
 			historySizeInput = historySize;
 		}
@@ -709,9 +724,11 @@
 										}
 									/>
 								</Field.Field>
-								{#if view.autostartFailed}
+								{#if view.autostartFailed !== null}
 									{@render problemAlert(
-										m.settings_autostart_failed({ error: view.autostartFailed })
+										view.autostartFailed
+											? m.settings_autostart_failed_reason({ reason: view.autostartFailed })
+											: m.settings_autostart_failed()
 									)}
 								{/if}
 							</SettingsRow>
@@ -766,6 +783,7 @@
 									</div>
 									<Input
 										id="draft-history-size"
+										aria-invalid={historySizeError !== ''}
 										type="number"
 										class="w-20 text-sm"
 										min={0}
@@ -774,7 +792,13 @@
 										onchange={commitHistorySize}
 									/>
 								</Field.Field>
-								<Button variant="destructive" size="sm" class="mt-2 w-fit" onclick={clearHistory}>
+								{#if historySizeError}<Field.Error>{historySizeError}</Field.Error>{/if}
+								<Button
+									variant="destructive"
+									size="sm"
+									class="mt-2 w-fit"
+									onclick={() => (clearHistoryOpen = true)}
+								>
 									<TrashIcon data-icon="inline-start" />{m.settings_draft_history_clear()}
 								</Button>
 							</SettingsRow>
@@ -1274,6 +1298,23 @@
 	</main>
 	<BackupDialog bind:open={backupOpen} locale={view.locale} />
 {/if}
+
+<AlertDialog.Root bind:open={clearHistoryOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.settings_draft_history_clear_title()}</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.settings_draft_history_clear_description()}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" onclick={clearHistory}>
+				{m.settings_draft_history_clear_confirm()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
 
 <style>
 	:global(.settings-page) {

@@ -1,3 +1,4 @@
+import { error as logError } from '@tauri-apps/plugin-log';
 import { ERROR_CODES } from '#lib/bindings/constants.ts';
 import type { SettingsProblem } from '#lib/bindings/SettingsProblem.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -14,6 +15,11 @@ export function describeError(error: unknown): string {
 		return stack;
 	}
 	return stack ? `${head}\n${stack}` : head;
+}
+
+export function logFailure(error: unknown): string {
+	void logError(describeError(error)).catch(() => {});
+	return '';
 }
 
 /** Rust 側が返した失敗の符号。コマンドは失敗を文字列で返す（符号か、符号の無い失敗はその文） */
@@ -40,12 +46,15 @@ export function settingsSaveProblem(error: unknown): string | undefined {
 	}
 }
 
-/** 設定を保存できなかったときの文。置き場の都合なら理由の文、ほかは符号を添えた失敗の文にする */
+/** 設定を保存できなかったときの文。置き場の都合なら理由の文、ほかは失敗した事実の文にする */
 export function settingsFailure(error: unknown): string {
-	return settingsSaveProblem(error) ?? m.settings_failed({ error: errorCode(error) });
+	const reason = settingsSaveProblem(error);
+	if (reason) return reason;
+	logFailure(error);
+	return m.settings_failed();
 }
 
-/** 設定の保存先を替えられなかったときの文。置き場の都合でなければ、符号を添えた失敗の文にする */
+/** 設定の保存先を替えられなかったときの文。置き場の都合でなければ、失敗した事実の文にする */
 export function settingsFolderProblem(error: unknown): string {
 	const code = errorCode(error);
 	switch (code) {
@@ -56,7 +65,8 @@ export function settingsFolderProblem(error: unknown): string {
 		case ERROR_CODES.SETTINGS_ACCESS_DENIED:
 			return m.settings_folder_access_denied();
 		default:
-			return m.settings_failed({ error: code });
+			logFailure(error);
+			return m.settings_failed();
 	}
 }
 
@@ -77,8 +87,8 @@ export function settingsProblemNotice(problem: SettingsProblem, settingsDir: str
 	}
 }
 
-/** テキストウィンドウでファイルを開けなかったときの文。UTF-8 のテキストでなければその旨、ほかは符号のまま */
+/** テキストウィンドウでファイルを開けなかったときの文。UTF-8 のテキストでなければその旨、ほかはログに記録する */
 export function draftFileProblem(error: unknown): string {
 	const code = errorCode(error);
-	return code === ERROR_CODES.FILE_NOT_UTF8 ? m.draft_file_not_utf8() : code;
+	return code === ERROR_CODES.FILE_NOT_UTF8 ? m.draft_file_not_utf8() : logFailure(error);
 }

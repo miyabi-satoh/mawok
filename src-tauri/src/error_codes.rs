@@ -17,3 +17,6 @@ pub const KEYS_HOTKEY: &str = "keys.hotkey";
 pub const KEYS_ACTION_PREFIX: &str = "keys.action.";
 /// テキストウィンドウで開いたファイルが、UTF-8のテキストではない
 pub const FILE_NOT_UTF8: &str = "file.not_utf8";
+
+/// ピン留めの件数より小さい履歴の件数。末尾に必要な件数を付ける
+pub const HISTORY_SIZE_BELOW_PINNED: &str = "history.size_below_pinned.";
