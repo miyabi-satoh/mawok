@@ -199,26 +199,18 @@ export async function isMawokRunning() {
 }
 
 /**
- * 動いている mawok.exe を終了し、終了前の実行ファイルのパスを返す (終わってから `restartMawok` で戻す)。
+ * 動いている mawok.exe を終了する。終わっても起動し直さない (e2e/README.md「常用版が動いていても、頼まずに終了して回す」)。
  *
  * 常用版は E2E が回っている間は要らない (single-instance のため同時には動かせない) し、ユーザーは
  * テスト中に触らないので、手動で閉じてもらう形にはせず E2E 自身が終了する。書きかけの下書きは
  * 失われるが、承知のうえ (開発に使う機の常用版のデータは維持しない決め)。
  * `isMawokRunning()` 自体が失敗した場合 (powershell が見つからない等) は、それを
  * 「動いている」に読み替えず、元のエラーをそのまま投げる (原因が分からなくなるため)
- *
- * @returns {Promise<string[]>} 終了した mawok.exe の実行ファイルのパス (重複なし)
  */
 export async function stopRunningMawok() {
-	const stdout = await runPowerShell(
-		`$procs = @(Get-Process -Name mawok -ErrorAction SilentlyContinue)
-$procs | ForEach-Object { $_.Path } | Where-Object { $_ } | Select-Object -Unique
-$procs | Stop-Process -Force -ErrorAction SilentlyContinue`
+	await runPowerShell(
+		'Get-Process -Name mawok -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue'
 	);
-	const paths = stdout
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter(Boolean);
 	await waitFor(isMawokRunning, (running) => !running, {
 		timeout: 5000,
 		interval: 150,
@@ -226,30 +218,11 @@ $procs | Stop-Process -Force -ErrorAction SilentlyContinue`
 			throw new Error('mawok.exe を終了できませんでした。');
 		}
 	});
-	return paths;
-}
-
-/**
- * `stopRunningMawok` で終了したアプリを起動し直す。MSIX 版 (パスが WindowsApps の下) は
- * パッケージの AUMID で起動する。`skip` の実行ファイル (E2E がビルドしたもの) は戻さない
- *
- * @param {string[]} paths `stopRunningMawok` が返したパス
- * @param {string} skip 戻さない実行ファイルのパス
- */
-export async function restartMawok(paths, skip) {
-	const normalize = (value) => path.resolve(value).toLowerCase();
-	for (const exe of paths) {
-		if (normalize(exe) === normalize(skip)) continue;
-		const target = /\\WindowsApps\\/i.test(exe)
-			? 'shell:AppsFolder\\amiiby.Mawok_tv82n7df3ay6j!Mawok'
-			: exe;
-		await runPowerShell(`Start-Process -FilePath '${target.replace(/'/g, "''")}'`);
-	}
 }
 
 /**
  * mawok.exe が動いていないことを確認する。前のテストのアプリの終了が一瞬遅れることがあるので、
- * 少し待ってから、まだ動いていれば (常用版が起動し直された場合など) 終了する
+ * 少し待ってから、まだ動いていれば (利用者が常用版を起動した場合など) 終了する
  */
 export async function ensureMawokNotRunning() {
 	await waitFor(isMawokRunning, (running) => !running, {

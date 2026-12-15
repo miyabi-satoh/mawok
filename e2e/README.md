@@ -19,7 +19,7 @@ Windows では、`tauri-driver` + WebdriverIO で、実際にビルドしたリ�
   `msedgedriver-tool` は今いるフォルダーに書き出すので、元の clone の直下で流す。worktree では、その直下に無ければ元の clone のものを使うので、写さなくてよい。
   `just e2e` は始める前に、これがあることを確かめ、無ければ止まる。WebView2 とメジャーバージョンが違えば知らせる (違っても通ることがあるので止めない)。
 - 常用の Mawok が起動していると、グローバルホットキーと、`mawok.exe` を数える後始末の確認がかち合う。
-  `run.mjs` が始めに終了し、終わったら起動し直す (下の「常用版が動いていても、頼まずに終了して回す」)。
+  `run.mjs` が始めに終了し、終わっても起動し直さない (下の「常用版が動いていても、頼まずに終了して回す」)。
 
 ## 実行 (Windows)
 
@@ -63,7 +63,7 @@ just msix-check msix        # msix/msix.test.mjs だけ
 `e2e/msix/msix.test.mjs`。tauri-driver はパッケージの中の `mawok.exe` を動かせないので、MSIX 版だけの作りはここで別に見る。
 
 - **動かし方**: `just msix` で作り直した MSIX を入れ、`Invoke-CommandInDesktopPackage` でパッケージの中から、環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` で CDP の口 (9340) を開けて起動する。画面が呼ぶのと同じコマンドを CDP で `window.__TAURI_INTERNALS__.invoke` に送り、結果を OS の側で読む (`lib/msix.mjs`)。
-- **常用版との入れ替え**: 常用の MSIX 版と同じパッケージなので、動いている Mawok (MSIX 版でも EXE 版でも) を終了し、外してから入れる (同じ版番号のまま上から入れられないため)。元から MSIX 版が入っていれば、終わると**試した版が常用版として残る** (外した版の MSIX は手元に残らないため)。入っていなければ外す。ログイン時の起動 (StartupTask) の状態は元に戻し、動いていた Mawok (MSIX 版か EXE 版か) を起動し直す。パッケージの中から起動した Mawok はコンソールの外で動くので、Ctrl+C では、設定や履歴を戻す前に止める。
+- **常用版との入れ替え**: 常用の MSIX 版と同じパッケージなので、動いている Mawok (MSIX 版でも EXE 版でも) を終了し、外してから入れる (同じ版番号のまま上から入れられないため)。元から MSIX 版が入っていれば、終わると**試した版が常用版として残る** (外した版の MSIX は手元に残らないため)。入っていなければ外す。ログイン時の起動 (StartupTask) の状態は元に戻す。動いていた Mawok は起動し直さない (ほかの確認の途中で起動してフォーカスを奪わないため。要るときに自分で起動する)。パッケージの中から起動した Mawok はコンソールの外で動くので、Ctrl+C では、設定や履歴を戻す前に止める。
 - **スタートメニューからの起動と終了の知らせ**: スタートメニューと同じ `shell:AppsFolder` の AUMID で起動し、テキストウィンドウを出さずにトレイに常駐して、ホットキーで出ることを見る。この起動はエクスプローラーが始めるので、`MAWOK_PROFILE=e2e` は利用者の環境変数 (`HKCU\Environment`) に書いて `WM_SETTINGCHANGE` でエクスプローラーに読み直させ、起動したらすぐ消す (`lib/msix.mjs` の `launchFromStartMenu`)。書いている間は `e2e/.msix-profile-env.json` を残し、中断されても Ctrl+C ならその場で、強制終了なら次の実行が消す。サインアウト・シャットダウンで OS が送る終了の知らせ (`WM_QUERYENDSESSION`・`WM_ENDSESSION`) は Restart Manager (`RmShutdown`) で送り、終了の処理 (`RunEvent::Exit`) のログを通って終わることを見る。本物のサインアウト・シャットダウンはセッションごと切れるので流さない。
 - **元の版のデータ**: 外すとパッケージごとの場所 (`LocalCache`) が消える。EXE 版のファイルが無い環境の利用者は、設定・履歴・ログがそこにあるので、外す前に `e2e/.msix-localcache/` へ写し、入れ直した後に戻す。
 - **中断されたとき**: 試す前の状態 (入っていたか・StartupTask・動いていた Mawok) を `e2e/.msix-original.json` に控え、後始末が最後まで済んだら消す。Ctrl+C や強制終了で後始末が走らなかったときは、次の回がこの控えを元の状態として戻す (そのとき見える状態を元の状態と取り違えない)。後始末は1つが落ちても残りを試し、落ちたものをまとめて知らせる。
@@ -121,7 +121,7 @@ just msix-check msix        # msix/msix.test.mjs だけ
   この要求は、要求を出したまま標準入力が閉じるのを待つ PowerShell の子プロセスが持つ (`keepDisplayOn`)。
   テストが落ちても、Ctrl+C で中断しても、`run.mjs` が強制終了されてもパイプが閉じて子プロセスが終わるので、要求は取り消される。
   テストファイルを `node` で直接回すとこの仕組みを通らないので、画面が消えないよう自分で気をつける。
-- **常用版が動いていても、頼まずに終了して回す**: single-instance のためテストのアプリと同時には動かせないので、`run.mjs` が始めに動いている mawok.exe を終了し (`stopRunningMawok`)、終わったら起動し直す (`restartMawok`。MSIX 版はパッケージの AUMID で)。書きかけの下書きは失われる。テストを `node` で直接回したときも、テストの頭 (`ensureMawokNotRunning`) が終了するが、起動し直しはしない。
+- **常用版が動いていても、頼まずに終了して回す**: single-instance のためテストのアプリと同時には動かせないので、`run.mjs` が始めに動いている mawok.exe を終了する (`stopRunningMawok`)。書きかけの下書きは失われる。終わっても起動し直さない。ほかの確認の途中で起動すると、ウィンドウのフォーカスを奪うため。要るときに自分で起動する。テストを `node` で直接回したときも、テストの頭 (`ensureMawokNotRunning`) が終了する。
   画面が消えているだけなら、`ensureSessionReady` がマウスを1px 動かして起こす。ロックは外から解除できないので、ロック中だけは始めずに失敗する。
 - **トレイのテストは、アイコンがどこに出ていてもよい**: タスクバーに常設で出ていれば直接押し、「非表示のアイコン」の中にいれば、先に「非表示のアイコンを表示する」を押して開いてから押す (`lib/tray.mjs`)。
   常設にするかは実行ファイルごとの設定なので、E2E がビルドする `src-tauri/target/release/mawok.exe` は、常用版 (`%LOCALAPPDATA%\Mawok`) を常設にしていても別扱いで、既定では「非表示のアイコン」の中に入る。
@@ -190,7 +190,7 @@ just macos-check --no-build  # ビルドを飛ばす
 just macos-check --restore   # 中断して残った控えから戻すだけ
 ```
 
-- **今のビルドを `/Applications` に入れて回す**。`pnpm tauri build --bundles app` で今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えてから回す。常用の Mawok はこのビルドになる（動いていれば終了し、差し替えた後に起動し直す）。Dock とログイン項目からの起動は `/Applications` に入れた版を開くので、ほかの場所のビルドは指せない（環境変数 `MAWOK_APP`・`MAWOK_REGULAR_APP` が付いていると、始める前に止まる）。
+- **今のビルドを `/Applications` に入れて回す**。`pnpm tauri build --bundles app` で今のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えてから回す。常用の Mawok はこのビルドになる（動いていれば終了し、差し替えた後も起動し直さない。ほかの確認の途中で起動してフォーカスを奪わないため、要るときに自分で起動する）。Dock とログイン項目からの起動は `/Applications` に入れた版を開くので、ほかの場所のビルドは指せない（環境変数 `MAWOK_APP`・`MAWOK_REGULAR_APP` が付いていると、始める前に止まる）。
   - `--no-build` を付けると、ビルドだけを飛ばし、前に作ったビルドを（入っている版と違えば）入れる。そのビルドの後にアプリのソースが変わっていれば（`linux-check-vm` と同じ見方）、古い版で回さないよう止まる。
   - 入っている版が管理者の権限で入れたもの（App Store・TestFlight から入れた版）だと差し替えられずに止まるので、Finder でゴミ箱に入れて（管理者のパスワードを聞かれる）から回し直す。同じ識別子のアプリがほかにもある（TestFlight の「Mawok 2.app」など）ときも、Dock やログイン項目からそちらが開くことがあるので止まる。
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。プロファイルを見ない版が起動したら、そこで止まる。
@@ -213,7 +213,7 @@ just macos-check --restore   # 中断して残った控えから戻すだけ
 - **途中で出る確認のダイアログ**: キーボードを使う前に上記の許可を確かめ、足りなければ止まる。実行中は macOS の許可・同意の確認を出すプロセスのウィンドウを見張り、見つけたら表示と音で知らせ、`screenshots/macos-failures/system-dialogs.txt` に記録する。`caffeinate` でディスプレイのスリープを防ぐ。
 - **キーボードとフォーカスを使う**。回している間（全部で十数分）は、キーボードとマウスに触らない。貼り付け先に TextEdit を使うので、TextEdit が動いていると始めずに落ちる。ログイン時の起動の確認（`autostart`）はシステム設定のログイン項目の画面を開いて読み、読んだら終了するので、システム設定が開いていても始めずに落ちる。
 - **起動と終了の入口**: 起動は `open`（Finder・Launchpad・Spotlight と同じ LaunchServices）で行う。Dock・ログイン項目からの起動は、起動の Apple event に起動の理由（keyAEPropData）を載せて `NSWorkspace` で開き、Dock のアイコンとその「終了」は Dock をアクセシビリティで押す（`macos/entry.test.mjs`）。Mawok を終わらせるときは、Dock の「終了」やログアウトと同じ終了の要求（`NSRunningApplication` の `terminate`）を送り、終わらなければ `pkill` で止める。
-- **後始末**: 動いている Mawok を終了し、プロファイル `e2e` の設定・履歴（サンドボックスのコンテナの中の `~/Library/Containers/com.amiiby.mawok/Data/Library/Application Support/com.amiiby.mawok.e2e/` の設定のファイル・`device.json`・`history` フォルダー）、テキストウィンドウの位置の記録（NSUserDefaults の `NSWindow Frame main`。常用と共通）、クリップボードを `e2e/.macos-backup/` に控えてから始める。位置の記録は消してから回し、テキストウィンドウを画面の中央に出す（記録された位置が貼り付け先のクリックする点に重なると落ちるため）。終わったら Mawok を終了して戻し、動いていたなら起動し直す。
+- **後始末**: 動いている Mawok を終了し、プロファイル `e2e` の設定・履歴（サンドボックスのコンテナの中の `~/Library/Containers/com.amiiby.mawok/Data/Library/Application Support/com.amiiby.mawok.e2e/` の設定のファイル・`device.json`・`history` フォルダー）、テキストウィンドウの位置の記録（NSUserDefaults の `NSWindow Frame main`。常用と共通）、クリップボードを `e2e/.macos-backup/` に控えてから始める。位置の記録は消してから回し、テキストウィンドウを画面の中央に出す（記録された位置が貼り付け先のクリックする点に重なると落ちるため）。終わったら Mawok を終了して戻す。動いていても起動し直さない。
   - **ログイン時の起動**: macOS の既定はオフで、登録するのは設定でオンにしたときだけ。控えるときに、設定（`device.json`）でオンになっていれば、常用の Mawok として（プロファイルを付けず、利用者の設定のまま）一度起動し、ログイン時の起動が効いているかを読んでおく（登録の状態はほかのアプリから読めないので、ログイン項目が有効でない（システム設定で切った、登録が無い）ときに Mawok がログに書く一行で見分ける）。オンになっていなければ、起動せずに効いていないとみなす。戻すときは、オフの設定で一度起動して登録を外し、効いていたなら設定画面の「ログイン時に起動」を押して登録し直す（ログイン時の起動の確認は登録を書き換え、オンの設定で登録が無いまま起動すると、Mawok は設定をオフにそろえるため）。
   - **中断したとき**: Ctrl+C では後始末が走らず、控えが残る（Mawok はテストの設定のまま）。`just macos-check --restore` で、テストを回さずに戻す。戻さずに次に回したときも、先に戻してから始める。`/Applications/Mawok.app` の差し替えの途中で止まったときは、次の回が前の版を戻してから入れ直す。
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（主のディスプレイ）と、画面に出ている窓の一覧（手前から順に、アプリ・窓の名前・位置と大きさ、前面のアプリ）を `e2e/screenshots/macos-failures/` に置く（gitignore 済み。回すたびに消す）。ファイルの後始末（`test.after`）の前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/macos-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。
@@ -237,7 +237,7 @@ just linux-check --restore               # 中断して残った控えから戻�
   - `linux-check-vm` は、VM が止まっていれば画面なしで起動し、今のビルド（`src-tauri/target/release/mawok`）と `e2e/` を写して回し、落ちた時点の記録を `e2e/screenshots/linux-vm-failures/<VM>/` に持ち帰って止める（`--keep` で動かしたまま）。ビルドが無いときと、ビルドの後にアプリのソース（`e2e/`・`.github/`・`.claude/`・`justfile`・`lefthook.yml`・`*.test.ts`・`docs/manual/` 以外の Markdown と、Rust の側から書き出す `src/lib/bindings/` を除く。checkout や pull で入ったものも含む）が変わっているときは、古い版で通らないよう、VM を起動せずに止まるので、`pnpm tauri build --no-bundle` でビルドし直してから回す。画面つきで見るときは `vm.sh <名前> start`。
 - **ビルドしない**。`linux-check` は入れてある `/usr/bin/mawok` を動かす。起動の入口（アプリの一覧・`mawok --toggle`・ログイン時の起動）はどれも `/usr/bin/mawok` を起動するので、ほかの場所のビルドは指せない（環境変数 `MAWOK_APP` が付いていると、始める前に止まる）。変更を見るときは、ビルドを `/usr/bin/mawok` に入れてから回す。
 - **設定・履歴は常用のものと分ける**。プロファイル `e2e` で起動する（→ docs/platform.md「プロファイル」）。portal は名乗ったアプリ ID の .desktop が無いと登録を断るので、回している間だけ `~/.local/share/applications/com.amiiby.mawok.e2e.desktop` を置く。
-- **後始末**: 常用の Mawok を終了し、ログイン時の起動の .desktop（`~/.config/autostart/Mawok.desktop`。プロファイルでは分かれない）とクリップボードの文字、GNOME のカスタムショートカットの一覧を `e2e/.linux-backup/` に控えてから始める。終わったら戻し、Hyprland は設定を読み直して割り当てを戻し、動いていた Mawok を起動し直す。中断したときは `just linux-check --restore` で戻す。
+- **後始末**: 常用の Mawok を終了し、ログイン時の起動の .desktop（`~/.config/autostart/Mawok.desktop`。プロファイルでは分かれない）とクリップボードの文字、GNOME のカスタムショートカットの一覧を `e2e/.linux-backup/` に控えてから始める。終わったら戻し、Hyprland は設定を読み直して割り当てを戻す。動いていた Mawok は起動し直さない。中断したときは `just linux-check --restore` で戻す。
 - **ホットキーの道**: Hyprland の portal は登録を受けても自分ではキーを付けないので、確かめる間だけ Hyprland の割り当てを替える（portal の道は `global` で登録へ、`mawok --toggle` の道は `exec` で）。GNOME は portal が付けたキーをそのまま押し、`mawok --toggle` はカスタムショートカット（Ctrl+Alt+M）に割り当てる。
 - **ssh から回す**: Wayland・Hyprland・D-Bus・`DISPLAY` の環境変数は、ログインしたセッションのもの（`systemctl --user show-environment`）を足す。GNOME には外から使える Wayland のクリップボードの仕組み（data-control）が無く、Mawok（arboard）は X11（Xwayland）のクリップボードを使うので、`DISPLAY` が無いとコピーが失敗する。
 - **起動と終了の入口**（`linux/entry.test.mjs`）は、WebDriver を使わずに起動する。アプリの一覧からの起動は、Hyprland は Omarchy のアプリの一覧と同じ `uwsm-app -- gtk-launch`、GNOME は GNOME Shell と同じ名前の systemd の scope の中の `gtk-launch` で、回している間に置く .desktop（パッケージの .desktop の写し）から起動する。ログアウトは、GNOME も uwsm もアプリの scope を止めて SIGTERM を送るので、その scope を `systemctl --user stop` で止める（本物のログアウトはセッションごと切れて続きを回せないため）。入力欄にフォーカスがあることは、打った文字がコピーされることで見る。

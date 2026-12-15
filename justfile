@@ -79,6 +79,7 @@ tauri-versions-check:
 # (e2e/run.mjs が、画面を点けたままビルドとテストを続けて行う)。
 # --no-build を付けるとビルドだけを飛ばし、前に作った実行ファイルで回す (例: just e2e --no-build tray)。
 # 引数でテストファイルを選べる (例: just e2e draft-clipboard)。省略すると全部回す。
+# 動いている常用の Mawok は始めに終了し、終わっても起動し直さない (要るときに自分で起動する)。
 # tauri-driver と msedgedriver が要るため just ci には含めない。機能がまとまったときに手動で回す運用。
 # 詳細は e2e/README.md を参照
 [doc('Windows の E2E を流す (引数でテストファイルを選べる)')]
@@ -89,6 +90,7 @@ e2e *tests:
 
 # ログイン時の起動・タスクバーのアイコン・データの置き場所を見る。
 # just msix で作り直した MSIX を常用版と入れ替え、パッケージの中から起動して見る (e2e/msix-run.mjs)。元から MSIX 版が入っていれば、試した版が常用版として残る。
+# 動いていた常用の Mawok は、終わっても起動し直さない (要るときに自分で起動する)。
 # --no-build を付けると作り直さない。引数でテストファイルを選べる (例: just msix-check msix)。詳細は e2e/README.md の「MSIX 版の確認」を参照
 [doc('MSIX 版だけの作りを確かめる (常用版と入れ替わる)')]
 [group('実機の確認')]
@@ -97,6 +99,7 @@ msix-check *args:
     cd e2e && node msix-run.mjs {{ args }}
 
 # 今のツリーをビルドして /Applications/Mawok.app と入れ替え (常用版がこのビルドになる)、アクセシビリティで動かす。Terminal.app から回す。
+# 動いている常用の Mawok は終了し、終わっても起動し直さない (要るときに自分で起動する)。
 # --no-build を付けると作り直さない (ビルドの後にソースが変わっていれば止まる)。依存は e2e/macos-run.mjs が入れる。
 # 引数でテストファイルを選べる (例: just macos-check draft)。キーボードとフォーカスを使い、
 # 設定・履歴・クリップボードは控えて戻す。詳細は e2e/README.md の「macOS の確認」を参照
@@ -106,8 +109,8 @@ msix-check *args:
 macos-check *tests:
     cd e2e && node macos-run.mjs {{ tests }}
 
-# 引数でテストファイルを選べる (例: just linux-check tray)。キーボードとフォーカスを使い、常用の Mawok・
-# ログイン時の起動・クリップボード・ホットキーの割り当てを控えて戻す。詳細は e2e/README.md の「Linux の確認」を参照
+# 引数でテストファイルを選べる (例: just linux-check tray)。キーボードとフォーカスを使い、ログイン時の起動・
+# クリップボード・ホットキーの割り当てを控えて戻す。常用の Mawok は始めに終了し、終わっても起動し直さない。詳細は e2e/README.md の「Linux の確認」を参照
 [doc('Linux の自動の確認を手元のデスクトップ (Hyprland か GNOME) で流す (入れてある /usr/bin/mawok を動かす)')]
 [group('実機の確認')]
 [linux]

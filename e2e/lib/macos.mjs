@@ -991,7 +991,7 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
 
 /**
  * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
- * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (控えたときに動いていたものを起動し直すとき)。
+ * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (ログイン時の起動が効いているかを読むとき)。
  * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す
  */
 export async function launchMawok({ regular = false, reason, activate } = {}) {
@@ -1373,14 +1373,11 @@ async function writeDraftFrame(frame) {
  * 前に中断されて控えが残っていれば、先にそれを戻す
  */
 export async function holdUserState() {
-	const recoveredRunning = (await fileExists(BACKUP_DIR))
-		? (console.warn('前に中断された控えが残っていたので、先に戻します'),
-			(await restoreUserState({ relaunch: false })) === true)
-		: false;
-	const wasRunning = recoveredRunning || (await isMawokRunning());
+	if (await fileExists(BACKUP_DIR)) {
+		console.warn('前に中断された控えが残っていたので、先に戻します');
+		await restoreUserState();
+	}
 	await fs.mkdir(path.join(BACKUP_DIR, 'clipboard'), { recursive: true });
-	// 控えを取り終える前に止まっても、動いていた Mawok を起動し直せるよう、先に書いておく
-	await writeJsonAtomic(path.join(BACKUP_DIR, 'running.json'), { wasRunning });
 	await quitMawok();
 	await fs.mkdir(DATA_DIR, { recursive: true });
 	await writeJsonAtomic(path.join(BACKUP_DIR, 'files.json'), await snapshotConfigDir(DATA_DIR));
@@ -1389,7 +1386,6 @@ export async function holdUserState() {
 	const draftFrame = await readDraftFrame();
 	// 記録は最後に書く。これがあることを、控えが揃った印にする
 	await writeJsonAtomic(path.join(BACKUP_DIR, 'state.json'), {
-		wasRunning,
 		clipboard,
 		autostartOn,
 		draftFrame
@@ -1399,21 +1395,17 @@ export async function holdUserState() {
 }
 
 /**
- * 控えた状態に戻す。Mawok を終了してからファイルを戻し、動いていたなら起動し直す。
- * 控えたときに Mawok が動いていたかを返す (控えが無ければ null)
+ * 控えた状態に戻す。Mawok を終了してからファイルを戻す。控えたときに動いていても、常用の Mawok は起動し直さない
+ * (ほかの確かめが動いている間に起動すると、ウィンドウのフォーカスを奪うため。利用者が要るときに起動する)。
+ * 控えがあれば true、無ければ false を返す
  */
-export async function restoreUserState({ relaunch = true } = {}) {
-	if (!(await fileExists(BACKUP_DIR))) return null;
+export async function restoreUserState() {
+	if (!(await fileExists(BACKUP_DIR))) return false;
 	const stateFile = path.join(BACKUP_DIR, 'state.json');
 	if (!(await fileExists(stateFile))) {
 		// 控えを取り終える前に止まった。ファイルはまだ書き換えていない
-		const running = await fs
-			.readFile(path.join(BACKUP_DIR, 'running.json'), 'utf8')
-			.then(JSON.parse, () => ({ wasRunning: false }));
-		if (relaunch && running.wasRunning && !(await isMawokRunning()))
-			await launchMawok({ regular: true });
 		await fs.rm(BACKUP_DIR, { recursive: true, force: true });
-		return running.wasRunning;
+		return true;
 	}
 	const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
 	await quitMawok();
@@ -1436,16 +1428,8 @@ export async function restoreUserState({ relaunch = true } = {}) {
 	// 位置を控える前の版の控えには、この項目が無い
 	if (state.draftFrame !== undefined) await writeDraftFrame(state.draftFrame);
 	await writePasteboard(state.clipboard);
-	// 戻し終えたら、控えを「起動し直すだけ」に縮めてから起動する。起動の途中で止まっても、次の回は起動し直すだけで、
-	// その間に利用者が変えた設定や履歴を古い控えで上書きしないように
-	await writeJsonAtomic(path.join(BACKUP_DIR, 'running.json'), { wasRunning: state.wasRunning });
-	await fs.rm(stateFile, { force: true });
-	await fs.rm(path.join(BACKUP_DIR, 'files.json'), { force: true });
-	await fs.rm(path.join(BACKUP_DIR, 'files'), { recursive: true, force: true });
-	await fs.rm(path.join(BACKUP_DIR, 'clipboard'), { recursive: true, force: true });
-	if (relaunch && state.wasRunning) await launchMawok({ regular: true });
 	await fs.rm(BACKUP_DIR, { recursive: true, force: true });
-	return state.wasRunning;
+	return true;
 }
 
 /** 設定画面の「ログイン時に起動」をオンにして、ログイン項目に登録させる。表示言語は日本語で起動しておく */

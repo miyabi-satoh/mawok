@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { ensureSessionReady, keepDisplayOn } from './lib/power.mjs';
 import {
 	AUTOSTART_HELD_ENV,
-	restartMawok,
 	stopRunningMawok,
 	clearAutostartEntry,
 	clearFailures,
@@ -121,9 +120,11 @@ try {
 waitForChildOnInterrupt();
 
 await ensureSessionReady();
-// 常用版が動いていると single-instance でテストのアプリを起動できないので、頼まずに終了し、終わったら戻す。
-// 書きかけの下書きは失われるが、開発に使う機の常用版のデータは維持しない決め
-const stoppedMawok = await stopRunningMawok();
+// 常用版が動いていると single-instance でテストのアプリを起動できないので、頼まずに終了する。
+// 書きかけの下書きは失われるが、開発に使う機の常用版のデータは維持しない決め。
+// ADR: 終わっても常用版は起動し直さない。ほかの確かめが動いている間に起動すると、ウィンドウのフォーカスを奪うため。
+// 利用者が要るときに起動する
+await stopRunningMawok();
 // テストは別のプロセスで回るので、ここで立ち上げた PowerShell はビルドとテストのあいだ使わない
 let display;
 try {
@@ -163,15 +164,10 @@ try {
 	}
 	process.exitCode = code;
 } finally {
-	// 片方が投げても、もう片方は行う。起動し直しの失敗は、テストの結果を隠さないようログだけにする
+	// 取り消しの失敗は、テストの結果を隠さないようログだけにする
 	try {
 		await display?.release();
 	} catch (error) {
 		console.warn(`[e2e] 画面を点けておく要求を取り消せませんでした: ${error.message}`);
-	}
-	try {
-		await restartMawok(stoppedMawok, APP_PATH);
-	} catch (error) {
-		console.warn(`[e2e] 終了した mawok.exe を起動し直せませんでした: ${error.message}`);
 	}
 }

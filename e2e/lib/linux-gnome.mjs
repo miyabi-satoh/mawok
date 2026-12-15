@@ -140,10 +140,6 @@ export async function restore(held) {
 	}
 }
 
-export function launchRegular(appPath) {
-	spawn('setsid', ['-f', appPath], { stdio: 'ignore', detached: true }).unref();
-}
-
 let launches = 0;
 
 /**
