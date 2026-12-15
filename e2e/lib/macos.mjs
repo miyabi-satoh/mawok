@@ -745,6 +745,17 @@ export function click({ x, y }) {
 	);
 }
 
+/** 本物のマウスを、画面の座標 `point` へ動かす (CGEvent)。押さないので、動かしたことだけが窓に届く */
+export function moveMouse({ x, y }) {
+	return jxa(
+		`
+	const event = $.CGEventCreateMouseEvent($(), $.kCGEventMouseMoved, $.CGPointMake(args.x, args.y), $.kCGMouseButtonLeft);
+	$.CGEventPost($.kCGHIDEventTap, event);
+`,
+		{ x, y }
+	);
+}
+
 /**
  * 画面の座標 `from` から `to` へ、本物のマウスでドラッグする (CGEvent)。押したまま少しずつ動かす。
  * 一気に動かすと、ドラッグの部品 (svelte-dnd-action) が動きを拾う前に離したことになる
