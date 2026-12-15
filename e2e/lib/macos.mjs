@@ -1428,6 +1428,8 @@ export async function restoreUserState() {
 	// 位置を控える前の版の控えには、この項目が無い
 	if (state.draftFrame !== undefined) await writeDraftFrame(state.draftFrame);
 	await writePasteboard(state.clipboard);
+	// 戻し終えた印を先に消す。この後で止まっても、次の回は控えを捨てるだけで、その間に利用者が変えた設定や履歴を古い控えで上書きしない
+	await fs.rm(stateFile, { force: true });
 	await fs.rm(BACKUP_DIR, { recursive: true, force: true });
 	return true;
 }
