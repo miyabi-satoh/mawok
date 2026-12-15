@@ -1403,7 +1403,7 @@ export async function restoreUserState() {
 	if (!(await fileExists(BACKUP_DIR))) return false;
 	const stateFile = path.join(BACKUP_DIR, 'state.json');
 	if (!(await fileExists(stateFile))) {
-		// 控えを取り終える前に止まった。ファイルはまだ書き換えていない
+		// 控えを取り終える前か、戻し終えた後に止まった。どちらも戻すものはないので、控えを捨てる
 		await fs.rm(BACKUP_DIR, { recursive: true, force: true });
 		return true;
 	}
