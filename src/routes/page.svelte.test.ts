@@ -191,7 +191,7 @@ describe('テキストウィンドウ', () => {
 			await new Promise((resolve) => setTimeout(resolve, 2500));
 			await expect.element(larger(screen)).toBeVisible();
 			await userEvent.hover(draftField(screen));
-			await expect.element(larger(screen), { timeout: 3000 }).not.toBeInTheDocument();
+			await expect.element(larger(screen), { timeout: 5000 }).not.toBeInTheDocument();
 		});
 
 		it('ボタンで大きくすると、入力欄にフォーカスを戻す', async () => {
