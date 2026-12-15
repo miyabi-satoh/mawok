@@ -32,7 +32,7 @@ const SHOTS = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-font
 
 /** 設定のファイルの文字の大きさ。既定のままなら書かないので 16 */
 async function savedSize() {
-	return (await readConfig())?.text_font_size ?? 16;
+	return (await readConfig())?.textFontSize ?? 16;
 }
 
 function waitSavedSize(expected) {
