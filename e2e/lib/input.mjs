@@ -261,7 +261,12 @@ export const VK = Object.freeze({
 	X: 0x58,
 	Z: 0x5a,
 	F5: 0x74,
-	COMMA: 0xbc
+	DIGIT0: 0x30,
+	/** US 配列の「=」（Shift で「+」）。JIS 配列では「;」（Shift で「+」）のキー */
+	OEM_PLUS: 0xbb,
+	COMMA: 0xbc,
+	/** US 配列・JIS 配列とも「-」のキー */
+	OEM_MINUS: 0xbd
 });
 
 /**
