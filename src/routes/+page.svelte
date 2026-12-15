@@ -85,6 +85,8 @@
 		try {
 			await invoke('set_draft_font_size', { size: fontSize });
 		} catch (e) {
+			// 保存できなかった大きさは画面にも残さず、保存してある大きさに戻す。残すと、ほかで変えた大きさが届いても出なくなる
+			fontSizeOverride = null;
 			logFailure(e);
 		}
 	});

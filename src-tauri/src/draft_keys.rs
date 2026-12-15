@@ -440,23 +440,27 @@ fn is_editing_key(key: &str, platform: Platform) -> bool {
 }
 
 /// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0。画面側の src/lib/keys.ts の fontSizeKeyFor）に当たるキー。
-/// 画面側は打った文字で見るので、その文字を出しうる位置を Shift の有無とも断る（JIS の「+」は Shift+Semicolon）。
-/// 割り当てても、文字の大きさのキーが先に受けて効かないため
+/// 画面側は打った文字で見るので、JIS 配列と US 配列でその文字を出す位置と Shift の組み合わせを断る
+/// （US: - は Minus、= は Equal、+ は Shift+Equal。JIS: - は Minus、= は Shift+Minus、+ は Shift+Semicolon。0 は Digit0）。
+/// 割り当てても、文字の大きさのキーが先に受けて効かないため。ほかの配列（ドイツ語の + など）は、編集キーと同じく手当てしない
 fn is_font_size_key(key: &str) -> bool {
-    let Some(rest) = key.strip_prefix("CommandOrControl+") else {
-        return false;
-    };
-    let code = rest.strip_prefix("Shift+").unwrap_or(rest);
-    [
+    const KEYS: [&str; 12] = [
         "Minus",
+        "Shift+Minus",
         "Equal",
-        "Semicolon",
+        "Shift+Equal",
+        "Shift+Semicolon",
         "Digit0",
+        // テンキーは Shift を押しても同じ文字が来ることがある（NumLock の扱いは OS で違う）
         "NumpadAdd",
+        "Shift+NumpadAdd",
         "NumpadSubtract",
+        "Shift+NumpadSubtract",
         "Numpad0",
-    ]
-    .contains(&code)
+        "Shift+Numpad0",
+    ];
+    key.strip_prefix("CommandOrControl+")
+        .is_some_and(|rest| KEYS.contains(&rest))
 }
 
 /// 操作にキーを割り当てられるか。空文字（割り当てを外す）はいつでもよい。
@@ -682,36 +686,42 @@ mod tests {
     fn rejects_font_size_keys_for_actions_and_hotkey() {
         let keys = DraftKeys::default();
         for platform in [MAC, WIN, Platform::Linux] {
-            for code in [
+            for rest in [
                 "Minus",
+                "Shift+Minus",
                 "Equal",
-                "Semicolon",
+                "Shift+Equal",
+                "Shift+Semicolon",
                 "Digit0",
                 "NumpadAdd",
+                "Shift+NumpadAdd",
                 "NumpadSubtract",
                 "Numpad0",
             ] {
-                for modifier in ["CommandOrControl+", "CommandOrControl+Shift+"] {
-                    let key = format!("{modifier}{code}");
-                    assert_eq!(
-                        check(&keys, "", DraftAction::Copy, &key, platform),
-                        Err(Rejection::FontSizeKey)
-                    );
-                    assert_eq!(
-                        check_hotkey(&keys, &key, platform),
-                        Err(Rejection::FontSizeKey)
-                    );
-                }
+                let key = format!("CommandOrControl+{rest}");
+                assert_eq!(
+                    check(&keys, "", DraftAction::Copy, &key, platform),
+                    Err(Rejection::FontSizeKey),
+                    "{key}"
+                );
+                assert_eq!(
+                    check_hotkey(&keys, &key, platform),
+                    Err(Rejection::FontSizeKey),
+                    "{key}"
+                );
             }
-            assert!(check(
-                &keys,
-                "",
-                DraftAction::Copy,
+            // 文字の大きさの文字を出さない組み合わせは割り当てられる（US の Ctrl+; は「;」、Ctrl+Shift+0 は「)」）
+            for key in [
                 "CommandOrControl+Alt+Minus",
-                platform
-            )
-            .is_ok());
-            assert!(check_hotkey(&keys, "CommandOrControl+Alt+Minus", platform).is_ok());
+                "CommandOrControl+Semicolon",
+                "CommandOrControl+Shift+Digit0",
+            ] {
+                assert!(
+                    check(&keys, "", DraftAction::Copy, key, platform).is_ok(),
+                    "{key}"
+                );
+                assert!(check_hotkey(&keys, key, platform).is_ok(), "{key}");
+            }
         }
     }
 

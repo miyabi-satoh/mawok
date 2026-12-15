@@ -35,7 +35,11 @@
 	let hovered = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	function show() {
+	let group = $state<HTMLElement>();
+
+	function show(event?: PointerEvent) {
+		// キーで消した後に出し直したときは pointerenter が来ないので、マウスがボタンの上にあるかを動いた先で見直す
+		if (event) hovered = event.target instanceof Node && !!group?.contains(event.target);
 		visible = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
@@ -84,6 +88,7 @@
 
 {#if visible}
 	<div
+		bind:this={group}
 		role="group"
 		data-font-size-buttons
 		class="absolute top-2 right-2 z-20 flex rounded-md border bg-background/90 shadow-sm"

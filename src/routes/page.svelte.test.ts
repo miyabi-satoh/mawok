@@ -151,6 +151,18 @@ describe('テキストウィンドウ', () => {
 			expect(commandsCalled()).not.toContain('set_draft_font_size');
 		});
 
+		it('保存できなかったら、保存してある大きさに戻す', async () => {
+			invoked.mockImplementation((command) =>
+				command === 'set_draft_font_size'
+					? Promise.reject(new Error('read-only'))
+					: Promise.resolve(undefined)
+			);
+			const screen = await render(Page);
+			press(draftField(screen).element(), { key: '+', metaKey: true });
+			await vi.waitFor(() => expect(draftStyle(screen)).toContain('font-size: 16px'));
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 17 });
+		});
+
 		it('入力欄の外にフォーカスがあっても効く', async () => {
 			const screen = await render(Page);
 			press(document.body, { key: '+', metaKey: true });
