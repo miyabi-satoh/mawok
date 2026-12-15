@@ -112,10 +112,10 @@ async function inspect(
 	assert.deepEqual(found, [], `描かれ方の崩れ:\n${found.join('\n')}`);
 }
 
-/** 下書きの画面のまま、状態を作って調べる */
 /** 文字の大きさのボタン。マウスを動かしたときだけ入力欄の右上に重ねて出る (ツールチップを出すときなどにも出る) */
 const FONT_SIZE_BUTTONS = '[data-font-size-buttons]';
 
+/** 下書きの画面のまま、状態を作って調べる */
 async function inspectDraft(client, name, options = {}) {
 	await inspect(client, `draft-${name}`, {
 		hwnd: await getDraftWindowHandle(),
