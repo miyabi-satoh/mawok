@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DRAFT_FONT_FALLBACK, draftFontFamily } from '#lib/font.ts';
+import { DRAFT_FONT_FALLBACK, draftFontFamily, nextFontSize } from '#lib/font.ts';
+
+it('文字の大きさを範囲に収めて変更する', () => {
+	expect(nextFontSize(10, 'smaller')).toBe(10);
+	expect(nextFontSize(32, 'larger')).toBe(32);
+	expect(nextFontSize(16, 'larger')).toBe(17);
+	expect(nextFontSize(20, 'reset')).toBe(16);
+});
 
 /** 指定の後ろには必ず受け皿が付く */
 function withFallback(...names: string[]) {

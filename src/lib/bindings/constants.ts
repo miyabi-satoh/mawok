@@ -31,6 +31,7 @@ export const ERROR_CODES = {
 	HISTORY_SIZE_BELOW_PINNED: "history.size_below_pinned.",
 	KEYS_INVALID: "keys.invalid",
 	KEYS_EDITING: "keys.editing",
+	KEYS_FONT_SIZE: "keys.font_size",
 	KEYS_HOTKEY: "keys.hotkey",
 	KEYS_ACTION_PREFIX: "keys.action.",
 	FILE_NOT_UTF8: "file.not_utf8"

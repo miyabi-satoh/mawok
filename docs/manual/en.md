@@ -47,6 +47,7 @@ On other desktops, also assign a key to `mawok --toggle` in the keyboard setting
 - Press {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} or click “Copy” to copy the text and return to the app you came from.
 - Pressing the hotkey while the text window is in front also copies and returns.
 - To return without copying, press `Esc`. Your unfinished text is still there the next time you bring up the text window.
+- To change the text size, press {macos:`Cmd++` or `Cmd+-`}{windows:`Ctrl++` or `Ctrl+-`}{linux:`Ctrl++` or `Ctrl+-`}, or use the buttons that appear at the top right of the text box when you move the mouse.
 - Choose a time for “Clear text box after hiding” under “General” in Settings to start with an empty text box once that time has passed since the window was hidden. Your unfinished text goes to history, so press `↑` to get it back.
 - To start over, press {macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} or the “New” button at the bottom left. Your unfinished text goes to history.
 - Press {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} or the “Open...” button next to “New” to replace the text with the contents of a file you choose. Your unfinished text goes to history. Only UTF-8 text files can be opened.
@@ -96,6 +97,9 @@ If two devices change the same file at the same time, the one saved last is kept
 | Bring up the text window (copy and close if it is in front) | {macos:`Shift+Cmd+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} |
 | Copy and close | {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} |
 | Close without copying | `Esc` |
+| Larger text | {macos:`Cmd++`}{windows:`Ctrl++`}{linux:`Ctrl++`} |
+| Smaller text | {macos:`Cmd+-`}{windows:`Ctrl+-`}{linux:`Ctrl+-`} |
+| Reset text size | {macos:`Cmd+0`}{windows:`Ctrl+0`}{linux:`Ctrl+0`} |
 | Go back / forward in history (at the start / end of the text box) | `↑` / `↓` |
 | Go back / forward in history (wherever the cursor is) | {macos:`Option+Cmd+↑` / `Option+Cmd+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
 | Search history | {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} |
@@ -105,7 +109,7 @@ If two devices change the same file at the same time, the one saved last is kept
 | Open the snippet list | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | Open Settings | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-You can change the keys under “Keyboard shortcuts” in Settings.
+You can change the keys under “Keyboard shortcuts” in Settings, except `Esc` and the text size keys.
 
 ## Settings
 

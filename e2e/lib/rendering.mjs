@@ -26,6 +26,8 @@ const SCREENSHOT_DIR = path.resolve(__dirname, '..', 'screenshots');
  * - `narrow-wrap`: 文字が細い幅に押し込まれて縦に折れている (幅が 4 文字未満で 3 行以上)
  * - `overlay-hole`: `overlay` に渡した部品 (一覧・知らせなど上に出すもの) の範囲の点で、ほかの要素が手前に描かれている
  * - `overlay-offscreen`: `overlay` の部品がウィンドウからはみ出している
+ *   `floats` に渡した部品 (出ているときだけ、入力欄などの上に重ねて出すボタン) も、出ていれば同じく見る。
+ *   `overlays`・`floats` の部品と、その下の部品の重なりは、上に重ねて出すものなので `overlap` にしない
  * - `offscreen`: `inViewport` に渡した部品 (押せないツールチップなど) がウィンドウからはみ出している
  *
  * スクロールして見えていない部品と、隠れている分類 (hidden) の部品は見ない。
@@ -33,12 +35,16 @@ const SCREENSHOT_DIR = path.resolve(__dirname, '..', 'screenshots');
  * 入力欄の中身 (利用者が書いた文字) のはみ出しは見ない
  *
  * @param {WebdriverIO.Browser} client
- * @param {{ overlays?: string[], inViewport?: string[] }} options
- *   `overlays` は上に出す部品、`inViewport` はウィンドウに収まるべき押せない部品の CSS セレクター
+ * @param {{ overlays?: string[], floats?: string[], inViewport?: string[] }} options
+ *   `overlays` は上に出す部品、`floats` は出ているときだけ上に重ねて出す部品 (出ていなくてもよい)、
+ *   `inViewport` はウィンドウに収まるべき押せない部品の CSS セレクター
  */
-export async function findRenderingProblems(client, { overlays = [], inViewport = [] } = {}) {
+export async function findRenderingProblems(
+	client,
+	{ overlays = [], floats = [], inViewport = [] } = {}
+) {
 	return client.execute(
-		(overlaySelectors, inViewportSelectors) => {
+		(overlaySelectors, floatSelectors, inViewportSelectors) => {
 			const problems = [];
 			const TOLERANCE = 1;
 			const describe = (element) => {
@@ -241,10 +247,16 @@ export async function findRenderingProblems(client, { overlays = [], inViewport 
 					problems.push(`covered: ${describe(element)} の上に ${describe(hit)}`);
 				}
 			}
+			const floatingParts = [...overlaySelectors, ...floatSelectors].flatMap((selector) => [
+				...document.querySelectorAll(selector)
+			]);
+			const inFloatingPart = (element) => floatingParts.some((part) => part.contains(element));
 			for (let i = 0; i < shown.length; i++) {
 				for (let j = i + 1; j < shown.length; j++) {
 					const [a, b] = [shown[i], shown[j]];
 					if (a.contains(b) || b.contains(a)) continue;
+					// 上に重ねて出す部品と、その下の部品は重なるのが正しい (上に描かれているかは下の overlay-hole で見る)
+					if (inFloatingPart(a) !== inFloatingPart(b)) continue;
 					const ra = a.getBoundingClientRect();
 					const rb = b.getBoundingClientRect();
 					const width = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
@@ -270,11 +282,16 @@ export async function findRenderingProblems(client, { overlays = [], inViewport 
 				}
 			}
 
-			for (const overlay of overlaySelectors.flatMap((selector) => {
-				const found = [...document.querySelectorAll(selector)];
-				if (found.length === 0) problems.push(`overlay-missing: ${selector}`);
-				return found;
-			})) {
+			for (const overlay of [
+				...overlaySelectors.flatMap((selector) => {
+					const found = [...document.querySelectorAll(selector)];
+					if (found.length === 0) problems.push(`overlay-missing: ${selector}`);
+					return found;
+				}),
+				...floatSelectors.flatMap((selector) =>
+					[...document.querySelectorAll(selector)].filter(isRendered)
+				)
+			]) {
 				const rect = overlay.getBoundingClientRect();
 				if (outside(rect)) problems.push(`overlay-offscreen: ${describe(overlay)} ${box(rect)}`);
 				const holes = [];
@@ -298,6 +315,7 @@ export async function findRenderingProblems(client, { overlays = [], inViewport 
 			return problems;
 		},
 		overlays,
+		floats,
 		inViewport
 	);
 }

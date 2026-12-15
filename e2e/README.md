@@ -50,7 +50,7 @@ tauri-driver は各テストファイルの `before` フックが自分で起動
 
 - 撮った画面は人かエージェントが目で見る。気づいたものは直すか、直さない理由を残す。
 - 直す前の崩れがあるテストは `todo` にしてある（落ちても全体は通り、`todo` の数に出る）。直したら外す。
-- 状態を足すときは、`inspect` に状態の名前と、上に出す部品（`overlays`）・窓に収まるべき押せない部品（`inViewport`）を渡す。3 秒で消える知らせのように撮るたびに作り直す状態は `prepare` で作る。
+- 状態を足すときは、`inspect` に状態の名前と、上に出す部品（`overlays`）・出ているときだけ上に重ねて出す部品（`floats`。テキストウィンドウでは文字の大きさのボタンを、`inspectDraft` が渡している）・窓に収まるべき押せない部品（`inViewport`）を渡す。3 秒で消える知らせのように撮るたびに作り直す状態は `prepare` で作る。
 
 ## MSIX 版の確認
 
@@ -73,6 +73,7 @@ just msix-check msix        # msix/msix.test.mjs だけ
 
 ## 注意点
 
+- **文字の大きさの見た目**: `macos/font-size.test.mjs` は、テキストウィンドウの文字の大きさ（10・16・32 px）をライトとダークで、マウスを動かして出した文字の大きさのボタンと一緒に `e2e/screenshots/macos-font-size/` に撮る（gitignore 済み）。見た目はユーザーに見てもらう。
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（すべてのモニター）と、表示中のトップレベルウィンドウの一覧（手前から順に、プロセス・タイトル・クラス・位置と大きさ（物理ピクセル）・最前面か・隠れている (cloaked) か、前面のウィンドウ）を `e2e/screenshots/windows-failures/` に置く（gitignore 済み。`just e2e`・`just msix-check` を回すたびに消す。描かれ方のテストが撮った画面を消すときも、これは残す）。テストファイルの `afterEach` がアプリを閉じる（`lib/setup.mjs` の `closeClient`）前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める（全体の `afterEach` はファイルの `afterEach` より後に回るので、閉じる所でも残す）。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/windows-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。記録に失敗しても、ログに出すだけでテストの結果は変えない。
 - **設定の置き場の名前の書き方**: 設定は置き場の TOML のファイル（`settings.toml`・`snippets.toml`・`replacements.toml`。docs/config.md）に、ログイン時の起動はアプリ設定フォルダーの `device.json` にあり、項目名は snake_case、既定と違う値だけが書かれる。ホットキーとキー操作は OS の名前（`macos`・`windows`・`linux`）の表に分かれる。テストは画面とのやり取りと同じ camelCase の名前（`textWindowKeys`・`hideTextWindowOnBlur` など）で読み書きし、`lib/settings-files.mjs` が名前を付け替える。Windows の `lib/config.mjs` は、書いていない項目を既定値で埋める（既定値は `src-tauri/src/config.rs`・`draft_keys.rs` の写しなので、既定値を変えたら揃える）。TOML の読み書きは `smol-toml` で行う。テストは置き場を選ばずに回す（書き換えるときに `device.json` の置き場を既定に戻す）。
 - **設定・履歴は常用のものと分ける**: テストが起動するアプリは、プロファイル `e2e` で動く (`tauri-driver` を起動するときに環境変数 `MAWOK_PROFILE=e2e` を渡す。→ docs/platform.md「プロファイル」)。設定と履歴は `%APPDATA%\com.amiiby.mawok.e2e`、ログは `%LOCALAPPDATA%\com.amiiby.mawok.e2e` に置かれる。プロファイルを見ない前の版を起動したら、プロファイルのログが書かれないので、起動したところで止まる (`lib/setup.mjs`)。

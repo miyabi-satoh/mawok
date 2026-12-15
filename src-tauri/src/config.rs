@@ -181,6 +181,11 @@ pub const DEFAULT_DRAFT_FONT_SIZE: u16 = 16;
 pub const MIN_DRAFT_FONT_SIZE: u16 = 10;
 pub const MAX_DRAFT_FONT_SIZE: u16 = 32;
 
+/// 文字の大きさを範囲に収める
+pub fn clamp_draft_font_size(size: u16) -> u16 {
+    size.clamp(MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE)
+}
+
 /// 下書きの履歴の件数の既定値と上限。既定は、何日も前のテキストをたどれるよう、コピーの多い使い方でも
 /// 数か月分が残る件数にする。上限は型の幅で、この件数でも保存・ほかのデバイスの履歴との混ぜ合わせ・読み込みは
 /// 合わせて 0.1 秒に満たない（2026-11 に Mac で測った）ので、それより絞らない
@@ -666,6 +671,13 @@ mod tests {
 
     fn round_trip(config: &Config) -> Config {
         from_entries(&stored_entries(config)).config
+    }
+
+    #[test]
+    fn clamps_draft_font_size_to_range() {
+        assert_eq!(clamp_draft_font_size(9), MIN_DRAFT_FONT_SIZE);
+        assert_eq!(clamp_draft_font_size(33), MAX_DRAFT_FONT_SIZE);
+        assert_eq!(clamp_draft_font_size(17), 17);
     }
 
     #[test]

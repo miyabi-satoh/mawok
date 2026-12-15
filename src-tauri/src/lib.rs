@@ -1897,16 +1897,20 @@ fn set_char_widths(app: AppHandle, widths: CharWidths) -> Result<(), String> {
     update_config(&app, |config| config.char_widths = widths)
 }
 
-/// 下書きの入力欄のフォント。family は CSS の font-family の並びをそのまま受け取り、
-/// 妥当かどうかは画面側（ブラウザーの CSS の解釈）に任せる。読めない大きさにならないよう、size だけ範囲に収める
+/// 下書きの入力欄のフォント。CSS の font-family の並びをそのまま受け取り、妥当かどうかは画面側（ブラウザーの CSS の解釈）に任せる。
+/// 大きさとは別の命令にする。一緒に書くと、テキストウィンドウで変えた大きさを、設定画面に写した古い大きさで書き戻すため
 #[tauri::command]
-fn set_draft_font(app: AppHandle, family: String, size: u16) -> Result<(), String> {
-    let size = size.clamp(config::MIN_DRAFT_FONT_SIZE, config::MAX_DRAFT_FONT_SIZE);
-    info!("set draft font: {family:?} {size}px");
-    update_config(&app, |config| {
-        config.text_font_family = family;
-        config.text_font_size = size;
-    })
+fn set_draft_font_family(app: AppHandle, family: String) -> Result<(), String> {
+    info!("set draft font family: {family:?}");
+    update_config(&app, |config| config.text_font_family = family)
+}
+
+/// 下書きの入力欄の文字の大きさ。設定画面と、テキストウィンドウの文字の大きさのキー・ボタンから呼ぶ。読めない大きさにならないよう範囲に収める
+#[tauri::command]
+fn set_draft_font_size(app: AppHandle, size: u16) -> Result<(), String> {
+    let size = config::clamp_draft_font_size(size);
+    info!("set draft font size: {size}px");
+    update_config(&app, |config| config.text_font_size = size)
 }
 
 /// 下書きの入力欄の文字色。ライトとダークを一緒に受け取り、小文字の #rrggbb に揃えて保存する（空は標準の色）。
@@ -3750,7 +3754,8 @@ pub fn run() {
             set_exclude_from_clipboard_history,
             set_punctuation_style,
             set_char_widths,
-            set_draft_font,
+            set_draft_font_family,
+            set_draft_font_size,
             set_draft_guidance,
             set_draft_text_color,
             set_replacements,

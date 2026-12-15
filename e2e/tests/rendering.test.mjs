@@ -82,7 +82,7 @@ const DRAFT_TEXT = 'お手数ですが、確認してください。\ne.g. git s
 async function inspect(
 	client,
 	name,
-	{ hwnd, minSize, overlays = [], inViewport = [], prepare, check }
+	{ hwnd, minSize, overlays = [], floats = [], inViewport = [], prepare, check }
 ) {
 	const found = [];
 	const original = (await readWindow(hwnd)).client;
@@ -99,7 +99,7 @@ async function inspect(
 			await prepare?.();
 			const label = `${name}-${look.language}-${look.theme}${suffix}`;
 			const problems = [
-				...(await findRenderingProblems(client, { overlays, inViewport })),
+				...(await findRenderingProblems(client, { overlays, floats, inViewport })),
 				...((await check?.()) ?? [])
 			];
 			for (const problem of problems) found.push(`${label}: ${problem}`);
@@ -112,13 +112,45 @@ async function inspect(
 	assert.deepEqual(found, [], `描かれ方の崩れ:\n${found.join('\n')}`);
 }
 
+/** 文字の大きさのボタン。マウスを動かしたときだけ入力欄の右上に重ねて出る (ツールチップを出すときなどにも出る) */
+const FONT_SIZE_BUTTONS = '[data-font-size-buttons]';
+
 /** 下書きの画面のまま、状態を作って調べる */
 async function inspectDraft(client, name, options = {}) {
 	await inspect(client, `draft-${name}`, {
 		hwnd: await getDraftWindowHandle(),
 		minSize: DRAFT_MIN_SIZE,
+		floats: [FONT_SIZE_BUTTONS],
 		...options
 	});
+}
+
+/** マウスを動かして文字の大きさのボタンを出し、消えないようボタンの上に置く */
+async function showFontSizeButtons(client) {
+	// マウスが同じ位置のままだと mousemove が起きないので、いったん端に置いてから動かす
+	await client
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ x: 1, y: 1 })
+		.move({ x: 100, y: 100 })
+		.perform();
+	const { x, y } = await waitFor(
+		() =>
+			client.execute((selector) => {
+				const rect = document.querySelector(`${selector} button`)?.getBoundingClientRect();
+				return (
+					rect && {
+						x: Math.round(rect.left + rect.width / 2),
+						y: Math.round(rect.top + rect.height / 2)
+					}
+				);
+			}, FONT_SIZE_BUTTONS),
+		(point) => point != null,
+		{ label: '文字の大きさのボタンが出る' }
+	);
+	await client
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ x, y })
+		.perform();
 }
 
 async function readPaletteOpen(client) {
@@ -223,6 +255,16 @@ test.describe('描かれ方', () => {
 			}
 		}
 		assert.deepEqual(found, [], found.join('\n\n'));
+	});
+
+	test('下書き: 文字の大きさのボタン', async () => {
+		await typeIntoDraft(client, DRAFT_TEXT);
+		await inspectDraft(client, 'font-size-buttons', {
+			// 出ていることも見るので、floats でなく overlays で渡す (両方に渡すと、同じ崩れを2回数える)
+			overlays: [FONT_SIZE_BUTTONS],
+			floats: [],
+			prepare: () => showFontSizeButtons(client)
+		});
 	});
 
 	test('下書き: 縦にスクロールするほど長いときのハイライト', async () => {
