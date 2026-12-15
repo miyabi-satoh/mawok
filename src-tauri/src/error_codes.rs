@@ -12,6 +12,7 @@ pub const SETTINGS_ACCESS_DENIED: &str = "settings.access_denied";
 /// キーを割り当てられない理由（`draft_keys::Rejection::code`）
 pub const KEYS_INVALID: &str = "keys.invalid";
 pub const KEYS_EDITING: &str = "keys.editing";
+pub const KEYS_FONT_SIZE: &str = "keys.font_size";
 pub const KEYS_HOTKEY: &str = "keys.hotkey";
 /// ほかのアクションで使っているキー。後ろにそのアクションの画面での名前が付く
 pub const KEYS_ACTION_PREFIX: &str = "keys.action.";

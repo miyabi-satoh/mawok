@@ -12,6 +12,16 @@ export const DEFAULT_DRAFT_FONT_SIZE: number = CONSTANTS.DEFAULT_DRAFT_FONT_SIZE
 export const MIN_DRAFT_FONT_SIZE: number = CONSTANTS.MIN_DRAFT_FONT_SIZE;
 export const MAX_DRAFT_FONT_SIZE: number = CONSTANTS.MAX_DRAFT_FONT_SIZE;
 
+/** テキストウィンドウで文字の大きさを変える操作（文字の大きさのキーとボタン） */
+export type FontSizeChange = 'larger' | 'smaller' | 'reset';
+
+/** 文字の大きさを 1 px ずつ変えた後の大きさ。範囲の端では今の大きさのまま */
+export function nextFontSize(current: number, change: FontSizeChange): number {
+	const value =
+		change === 'reset' ? DEFAULT_DRAFT_FONT_SIZE : current + (change === 'larger' ? 1 : -1);
+	return Math.max(MIN_DRAFT_FONT_SIZE, Math.min(MAX_DRAFT_FONT_SIZE, value));
+}
+
 /** CSS が用意している総称ファミリー。これらは引用符で囲むと、ただの名前として扱われてしまう */
 const GENERIC_FAMILIES = new Set([
 	'serif',

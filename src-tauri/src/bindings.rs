@@ -48,6 +48,7 @@ export const ERROR_CODES = {{\n\
 \tHISTORY_SIZE_BELOW_PINNED: {:?},\n\
 \tKEYS_INVALID: {:?},\n\
 \tKEYS_EDITING: {:?},\n\
+\tKEYS_FONT_SIZE: {:?},\n\
 \tKEYS_HOTKEY: {:?},\n\
 \tKEYS_ACTION_PREFIX: {:?},\n\
 \tFILE_NOT_UTF8: {:?}\n\
@@ -77,6 +78,7 @@ export const ERROR_CODES = {{\n\
         error_codes::HISTORY_SIZE_BELOW_PINNED,
         error_codes::KEYS_INVALID,
         error_codes::KEYS_EDITING,
+        error_codes::KEYS_FONT_SIZE,
         error_codes::KEYS_HOTKEY,
         error_codes::KEYS_ACTION_PREFIX,
         error_codes::FILE_NOT_UTF8,

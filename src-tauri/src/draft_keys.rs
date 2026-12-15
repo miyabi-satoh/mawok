@@ -194,6 +194,8 @@ pub enum Rejection {
     Invalid,
     /// 入力欄の標準の編集キー（コピー・貼り付け・カーソルの移動など）
     EditingKey,
+    /// テキストウィンドウの文字の大きさのキー（変えられないキー）
+    FontSizeKey,
     /// ホットキーと同じ
     Hotkey,
     /// ほかの操作に割り当て済み
@@ -205,6 +207,7 @@ impl Rejection {
         match self {
             Rejection::Invalid => error_codes::KEYS_INVALID.to_string(),
             Rejection::EditingKey => error_codes::KEYS_EDITING.to_string(),
+            Rejection::FontSizeKey => error_codes::KEYS_FONT_SIZE.to_string(),
             Rejection::Hotkey => error_codes::KEYS_HOTKEY.to_string(),
             // 画面とのやり取りでの名前（camelCase）。置き場の項目名（`DraftAction::name`）とは書き方が違う
             Rejection::Action(action) => format!(
@@ -436,6 +439,26 @@ fn is_editing_key(key: &str, platform: Platform) -> bool {
     keys.iter().any(|editing| editing == key)
 }
 
+/// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0。画面側の src/lib/keys.ts の fontSizeKeyFor）に当たるキー。
+/// 画面側は打った文字で見るので、その文字を出しうる位置を Shift の有無とも断る（JIS の「+」は Shift+Semicolon）。
+/// 割り当てても、文字の大きさのキーが先に受けて効かないため
+fn is_font_size_key(key: &str) -> bool {
+    let Some(rest) = key.strip_prefix("CommandOrControl+") else {
+        return false;
+    };
+    let code = rest.strip_prefix("Shift+").unwrap_or(rest);
+    [
+        "Minus",
+        "Equal",
+        "Semicolon",
+        "Digit0",
+        "NumpadAdd",
+        "NumpadSubtract",
+        "Numpad0",
+    ]
+    .contains(&code)
+}
+
 /// 操作にキーを割り当てられるか。空文字（割り当てを外す）はいつでもよい。
 /// 同じ操作に今のキーを割り当て直すのは重なりとしない
 pub fn check(
@@ -451,6 +474,9 @@ pub fn check(
     }
     if is_editing_key(&key, platform) {
         return Err(Rejection::EditingKey);
+    }
+    if is_font_size_key(&key) {
+        return Err(Rejection::FontSizeKey);
     }
     if key == normalized_hotkey(hotkey, platform) {
         return Err(Rejection::Hotkey);
@@ -517,6 +543,9 @@ pub fn check_hotkey(keys: &DraftKeys, hotkey: &str, platform: Platform) -> Resul
     // どのアプリでもそのキーを奪い、下書きの中でも貼り付けなどができなくなる。下書きのキーと同じく断る
     if is_editing_key(&hotkey, platform) {
         return Err(Rejection::EditingKey);
+    }
+    if is_font_size_key(&hotkey) {
+        return Err(Rejection::FontSizeKey);
     }
     match keys.action_for(&hotkey) {
         Some(action) => Err(Rejection::Action(action)),
@@ -605,7 +634,11 @@ pub fn resolve_conflicts(
             if key.is_empty() {
                 continue;
             }
-            if is_editing_key(key, platform) || *key == hotkey || used.contains(key) {
+            if is_editing_key(key, platform)
+                || is_font_size_key(key)
+                || *key == hotkey
+                || used.contains(key)
+            {
                 key.clear();
                 if is_written {
                     resolved
@@ -644,6 +677,43 @@ mod tests {
 
     const MAC: Platform = Platform::MacOs;
     const WIN: Platform = Platform::Windows;
+
+    #[test]
+    fn rejects_font_size_keys_for_actions_and_hotkey() {
+        let keys = DraftKeys::default();
+        for platform in [MAC, WIN, Platform::Linux] {
+            for code in [
+                "Minus",
+                "Equal",
+                "Semicolon",
+                "Digit0",
+                "NumpadAdd",
+                "NumpadSubtract",
+                "Numpad0",
+            ] {
+                for modifier in ["CommandOrControl+", "CommandOrControl+Shift+"] {
+                    let key = format!("{modifier}{code}");
+                    assert_eq!(
+                        check(&keys, "", DraftAction::Copy, &key, platform),
+                        Err(Rejection::FontSizeKey)
+                    );
+                    assert_eq!(
+                        check_hotkey(&keys, &key, platform),
+                        Err(Rejection::FontSizeKey)
+                    );
+                }
+            }
+            assert!(check(
+                &keys,
+                "",
+                DraftAction::Copy,
+                "CommandOrControl+Alt+Minus",
+                platform
+            )
+            .is_ok());
+            assert!(check_hotkey(&keys, "CommandOrControl+Alt+Minus", platform).is_ok());
+        }
+    }
 
     #[test]
     fn default_keys_do_not_conflict() {

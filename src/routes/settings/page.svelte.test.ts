@@ -661,17 +661,24 @@ describe('設定画面の下書きのフォント', () => {
 		await expect.element(screen.getByLabelText(m.settings_draft_font_size())).toHaveValue(22);
 	});
 
-	it('フォント名を打つと、大きさと一緒に保存する', async () => {
+	it('フォント名だけを保存する', async () => {
 		const screen = await renderAt(m.settings_category_draft);
 
 		await screen.getByLabelText(m.settings_draft_font()).fill('Menlo');
 
 		await vi.waitFor(() =>
-			expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'Menlo', size: 16 })
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_family', { family: 'Menlo' })
 		);
+		expect(invoked).not.toHaveBeenCalledWith('set_draft_font_size', expect.anything());
 	});
 
-	it('大きさを変えると、フォント名と一緒に保存する', async () => {
+	it('ほかのウィンドウから届いた文字の大きさを表示する', async () => {
+		const screen = await renderAt(m.settings_category_draft);
+		settings.current = view([], 'keep', { size: 24 });
+		await expect.element(screen.getByLabelText(m.settings_draft_font_size())).toHaveValue(24);
+	});
+
+	it('大きさだけを保存する', async () => {
 		settings.current = view([], 'keep', { family: 'Menlo', size: 16 });
 		const screen = await renderAt(m.settings_category_draft);
 
@@ -679,7 +686,7 @@ describe('設定画面の下書きのフォント', () => {
 		await userEvent.keyboard('{Tab}');
 
 		await vi.waitFor(() =>
-			expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'Menlo', size: 22 })
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 22 })
 		);
 	});
 
@@ -692,11 +699,11 @@ describe('設定画面の下書きのフォント', () => {
 		await userEvent.tripleClick(input);
 		await userEvent.keyboard('20');
 		await expect.element(input).toHaveValue(20);
-		expect(invoked).not.toHaveBeenCalledWith('set_draft_font', expect.anything());
+		expect(invoked).not.toHaveBeenCalledWith('set_draft_font_size', expect.anything());
 		await userEvent.keyboard('{Tab}');
 
 		await vi.waitFor(() =>
-			expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'Menlo', size: 20 })
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 20 })
 		);
 	});
 
@@ -709,7 +716,7 @@ describe('設定画面の下書きのフォント', () => {
 		await userEvent.keyboard('{Tab}');
 
 		await vi.waitFor(() =>
-			expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'Menlo', size: 10 })
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 10 })
 		);
 		await expect.element(input).toHaveValue(10);
 	});
@@ -721,7 +728,7 @@ describe('設定画面の下書きのフォント', () => {
 		await screen.getByLabelText(m.settings_draft_font_size()).fill('22');
 		await closeRequested();
 
-		expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'Menlo', size: 22 });
+		expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 22 });
 	});
 
 	it('設定のファイルがほかで変わって届いたフォント名を、その後の大きさの保存に使う', async () => {
@@ -734,7 +741,7 @@ describe('設定画面の下書きのフォント', () => {
 		await userEvent.keyboard('{Tab}');
 
 		await vi.waitFor(() =>
-			expect(invoked).toHaveBeenCalledWith('set_draft_font', { family: 'HackGen', size: 22 })
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 22 })
 		);
 	});
 
@@ -747,7 +754,7 @@ describe('設定画面の下書きのフォント', () => {
 		await input.fill('');
 		await userEvent.keyboard('{Tab}');
 
-		expect(invoked).not.toHaveBeenCalledWith('set_draft_font', expect.anything());
+		expect(invoked).not.toHaveBeenCalledWith('set_draft_font_size', expect.anything());
 		await expect.element(input).toHaveValue(16);
 	});
 });
@@ -790,7 +797,7 @@ describe('設定画面の履歴の件数', () => {
 		await closeRequested();
 
 		expect(invoked).not.toHaveBeenCalledWith('set_draft_history_size', expect.anything());
-		expect(invoked).not.toHaveBeenCalledWith('set_draft_font', expect.anything());
+		expect(invoked).not.toHaveBeenCalledWith('set_draft_font_size', expect.anything());
 	});
 
 	it('0 は履歴を使わない値として保存する', async () => {

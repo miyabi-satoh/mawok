@@ -14,13 +14,20 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { invoke } from '@tauri-apps/api/core';
 	import { listen } from '@tauri-apps/api/event';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import FontSizeButtons from '#lib/components/font-size-buttons.svelte';
+	import { coalesced } from '#lib/coalesce.ts';
 	import KeyCaps from '#lib/components/key-caps.svelte';
 	import TextPalette, { type PaletteAction } from '#lib/components/text-palette.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
-	import { DEFAULT_DRAFT_FONT_SIZE, draftFontFamily } from '#lib/font.ts';
+	import {
+		DEFAULT_DRAFT_FONT_SIZE,
+		draftFontFamily,
+		nextFontSize,
+		type FontSizeChange
+	} from '#lib/font.ts';
 	import { viewGuidance } from '#lib/guidance.ts';
 	import { draftFileProblem, logFailure, settingsSaveProblem } from '#lib/errors.ts';
 	import { insertAsTyped } from '#lib/insert-text.ts';
@@ -36,6 +43,7 @@
 	import { tooltipPosition } from '#lib/tooltip-position.ts';
 	import {
 		draftActionFor,
+		fontSizeKeyFor,
 		formatKeys,
 		isBrowserKey,
 		isDismissKey,
@@ -58,7 +66,42 @@
 
 	// 設定は画面が出る前に読み終わっている（src/hooks.client.ts）が、届く前に描かれても既定で表示できるようにする
 	const fontFamily = $derived(draftFontFamily(settings.current?.textFontFamily ?? ''));
-	const fontSize = $derived(settings.current?.textFontSize ?? DEFAULT_DRAFT_FONT_SIZE);
+	/**
+	 * 文字の大きさのキーとボタンで変えた大きさ。保存して settings-changed で届くまでの間も、押したらすぐ変わって見えるよう、
+	 * 画面側で先に持つ。届いた大きさが同じになったら手放し、以後は設定のとおりに出す
+	 */
+	let fontSizeOverride = $state<number | null>(null);
+	const fontSize = $derived(
+		fontSizeOverride ?? settings.current?.textFontSize ?? DEFAULT_DRAFT_FONT_SIZE
+	);
+	$effect(() => {
+		const saved = settings.current?.textFontSize;
+		untrack(() => {
+			if (saved === fontSizeOverride) fontSizeOverride = null;
+		});
+	});
+	// 押し続けても、書くのは走っている分の後に最新の大きさで1回だけにする
+	const saveFontSize = coalesced(async () => {
+		try {
+			await invoke('set_draft_font_size', { size: fontSize });
+		} catch (e) {
+			logFailure(e);
+		}
+	});
+	function changeFontSize(change: FontSizeChange) {
+		const next = nextFontSize(fontSize, change);
+		if (next === fontSize) return;
+		fontSizeOverride = next;
+		void saveFontSize();
+	}
+	/** 文字の大きさのキーなら、大きさを変えて true。端で変わらなくても、キーの既定の動作は止める */
+	function handleFontSizeKey(event: KeyboardEvent): boolean {
+		const change = platform && fontSizeKeyFor(event, platform);
+		if (!change) return false;
+		event.preventDefault();
+		changeFontSize(change);
+		return true;
+	}
 	// 入力欄の案内。プレースホルダーは原則使わないが、使い方を伝える場所がほかにないので、ここだけ意図して置く
 	const guidance = $derived(
 		settings.current ? viewGuidance(settings.current.inputGuidance, settings.current) : ''
@@ -412,6 +455,8 @@
 	}
 
 	function onKeydown(event: KeyboardEvent) {
+		// 文字の大きさのキーは変えられないキーなので、割り当てた操作より先に受ける
+		if (handleFontSizeKey(event)) return;
 		const view = settings.current;
 		const action = view ? draftActionFor(event, view.textWindowKeys, view.platform) : null;
 		if (isDismissKey(event)) {
@@ -436,8 +481,18 @@
 		if (direction && textarea) recallHistory(event, direction, textarea);
 	}
 
-	// 打っている最中に余白などを押しても、入力欄からフォーカスを外さない（draft-focus.ts）
+	// 打っている最中に余白などを押しても、入力欄からフォーカスを外さない（draft-focus.ts）。
+	// 文字の大きさのボタンも外さない。大きさを変えるだけで、変換中の文字を確定させる操作ではないため
 	function onWindowMousedown(event: MouseEvent) {
+		if (
+			event.button === 0 &&
+			document.activeElement === textarea &&
+			event.target instanceof Element &&
+			event.target.closest('[data-font-size-buttons]')
+		) {
+			event.preventDefault();
+			return;
+		}
 		if (
 			event.button === 0 &&
 			document.activeElement === textarea &&
@@ -455,6 +510,8 @@
 	 */
 	function onWindowKeydown(event: KeyboardEvent) {
 		const handled = event.defaultPrevented;
+		// 一覧やボタンにフォーカスがあっても、文字の大きさのキーは効かせる
+		if (!handled && handleFontSizeKey(event)) return;
 		// WebView2 のブラウザーとしてのキー（F5 で読み込み直す・Ctrl+P で印刷する など）は、どこにフォーカスがあっても既定の動作を止める。
 		// 操作に割り当てたキーなら、止めたうえで下で操作を呼ぶ
 		if (isBrowserKey(event, settings.current?.platform)) event.preventDefault();
@@ -778,6 +835,16 @@
 	-->
 	<!-- isolate で下の z-0・z-10 をこの中だけに閉じ込める。外に漏れると、後から出す一覧より入力欄が手前に描かれる -->
 	<div class="relative isolate min-h-0 flex-1">
+		{#if showButtons && platform && !snippetsOpen && !historySearchOpen}
+			<FontSizeButtons
+				size={fontSize}
+				{platform}
+				change={(change) => {
+					changeFontSize(change);
+					void focusDraft();
+				}}
+			/>
+		{/if}
 		<!--
 			コピー時に置き換え辞書で書き換わる範囲を、裏に重ねた透明な div でハイライトする。
 			文字色を透明にし、一致箇所だけ背景色を付ける。padding・border・フォント・折り返しを textarea と揃え、

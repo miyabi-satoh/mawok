@@ -7,6 +7,8 @@ import {
 	DRAFT_ACTIONS,
 	DRAFT_ACTIONS_IN_SETTINGS,
 	draftActionFor,
+	fontSizeKeyFor,
+	fontSizeKeyLabel,
 	isBrowserKey,
 	isCloseWindowKey,
 	isDismissKey,
@@ -19,6 +21,63 @@ import {
 	platformFromUrl,
 	toAccelerator
 } from '#lib/keys.ts';
+
+describe('fontSizeKeyFor', () => {
+	const mac = {
+		key: '+',
+		metaKey: true,
+		ctrlKey: false,
+		altKey: false,
+		isComposing: false,
+		keyCode: 0
+	};
+	const win = { ...mac, metaKey: false, ctrlKey: true };
+
+	it('打った文字で、大きく・小さく・戻すを決める（テンキーも同じ文字で届く）', () => {
+		for (const [key, change] of [
+			['+', 'larger'],
+			['=', 'larger'],
+			['-', 'smaller'],
+			['0', 'reset']
+		] as const) {
+			expect(fontSizeKeyFor({ ...mac, key }, 'macos')).toBe(change);
+			expect(fontSizeKeyFor({ ...win, key }, 'windows')).toBe(change);
+			expect(fontSizeKeyFor({ ...win, key }, 'linux')).toBe(change);
+		}
+	});
+
+	it('Shift の有無を問わない（US の Shift+= と JIS の Shift+; は「+」、JIS の Shift+- は「=」で届く）', () => {
+		// shiftKey は見ないので、event.key だけで決まる
+		expect(fontSizeKeyFor({ ...mac, key: '+' }, 'macos')).toBe('larger');
+		expect(fontSizeKeyFor({ ...win, key: '=' }, 'windows')).toBe('larger');
+	});
+
+	it('その OS の Cmd・Ctrl でなければ受けない', () => {
+		expect(fontSizeKeyFor(mac, 'windows')).toBeNull();
+		expect(fontSizeKeyFor(win, 'macos')).toBeNull();
+		expect(fontSizeKeyFor({ ...mac, ctrlKey: true }, 'macos')).toBeNull();
+		expect(fontSizeKeyFor({ ...win, metaKey: true }, 'linux')).toBeNull();
+		expect(fontSizeKeyFor({ ...mac, metaKey: false }, 'macos')).toBeNull();
+	});
+
+	it('Alt つきと IME の変換中は受けない', () => {
+		expect(fontSizeKeyFor({ ...mac, altKey: true }, 'macos')).toBeNull();
+		expect(fontSizeKeyFor({ ...mac, isComposing: true }, 'macos')).toBeNull();
+		expect(fontSizeKeyFor({ ...win, keyCode: 229 }, 'windows')).toBeNull();
+	});
+
+	it('ほかの文字は受けない', () => {
+		expect(fontSizeKeyFor({ ...mac, key: 'k' }, 'macos')).toBeNull();
+		expect(fontSizeKeyFor({ ...mac, key: ';' }, 'macos')).toBeNull();
+	});
+});
+
+it('文字の大きさのキーを、OS の書き方で表す', () => {
+	expect(fontSizeKeyLabel('larger', 'macos')).toBe('⌘+');
+	expect(fontSizeKeyLabel('smaller', 'macos')).toBe('⌘-');
+	expect(fontSizeKeyLabel('reset', 'windows')).toBe('Ctrl+0');
+	expect(fontSizeKeyLabel('larger', 'linux')).toBe('Ctrl++');
+});
 
 describe('DRAFT_ACTIONS_IN_SETTINGS', () => {
 	it('設定画面に、どの操作も1回ずつ並ぶ', () => {
