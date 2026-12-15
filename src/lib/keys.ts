@@ -3,6 +3,7 @@ import { CONSTANTS, ERROR_CODES } from '#lib/bindings/constants.ts';
 import type { DraftAction as GeneratedDraftAction } from '#lib/bindings/DraftAction.ts';
 import type { DraftKeys as GeneratedDraftKeys } from '#lib/bindings/DraftKeys.ts';
 import type { Platform as GeneratedPlatform } from '#lib/bindings/Platform.ts';
+import type { FontSizeChange } from '#lib/font.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** IME が処理したキーか（変換中の Enter や Esc など）。変換の操作なので、アプリのキーとしては扱わない */
@@ -42,6 +43,32 @@ export function isTabKey(
 }
 
 export type Platform = GeneratedPlatform;
+
+/**
+ * 文字の大きさのキー（Cmd（Windows・Linux は Ctrl）と +・=・-・0）か。変えられないキーで、設定の「キー操作」には出さない。
+ * ADR: キーの位置（code）でなく打った文字（key）で見る。JIS 配列の「+」は Shift+; で、位置で見ると刻印どおりに効かないため。
+ * Shift の有無は問わない（「+」は US では Shift+=）。Alt つきと IME の変換中は受けない
+ */
+export function fontSizeKeyFor(
+	event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'isComposing' | 'keyCode'>,
+	platform: Platform
+): FontSizeChange | null {
+	if (isImeKey(event) || event.altKey) return null;
+	const command = platform === 'macos' ? event.metaKey : event.ctrlKey;
+	const other = platform === 'macos' ? event.ctrlKey : event.metaKey;
+	if (!command || other) return null;
+	if (event.key === '+' || event.key === '=') return 'larger';
+	if (event.key === '-') return 'smaller';
+	if (event.key === '0') return 'reset';
+	return null;
+}
+
+/** 文字の大きさのキーの表示（⌘+・Ctrl++ など）。「+」のキーは無いので、修飾キーの表示に打つ文字を足す */
+export function fontSizeKeyLabel(change: FontSizeChange, platform: Platform): string {
+	const [command] = keyLabels('CommandOrControl', platform);
+	const key = { larger: '+', smaller: '-', reset: '0' }[change];
+	return [command, key].join(platform === 'macos' ? '' : '+');
+}
 
 /** テキストウィンドウでキーで呼べる操作（Rust 側の draft_keys::DraftAction）。並びは、キーが重なったときに先の操作にキーを残す順 */
 export const DRAFT_ACTIONS = CONSTANTS.DRAFT_ACTIONS satisfies readonly GeneratedDraftAction[];
@@ -123,6 +150,7 @@ export function isKeyRejection(error: unknown): boolean {
 	return (
 		code === ERROR_CODES.KEYS_INVALID ||
 		code === ERROR_CODES.KEYS_EDITING ||
+		code === ERROR_CODES.KEYS_FONT_SIZE ||
 		code === ERROR_CODES.KEYS_HOTKEY ||
 		code.startsWith(ERROR_CODES.KEYS_ACTION_PREFIX)
 	);
@@ -136,6 +164,7 @@ export function keyRejectionMessage(error: unknown, key: string, platform: Platf
 	const code = errorCode(error);
 	const keys = formatKeys(key, platform);
 	if (code === ERROR_CODES.KEYS_EDITING) return m.settings_key_editing({ keys });
+	if (code === ERROR_CODES.KEYS_FONT_SIZE) return m.settings_key_font_size({ keys });
 	if (code === ERROR_CODES.KEYS_HOTKEY) return m.settings_key_used_by_hotkey({ keys });
 	if (code === ERROR_CODES.KEYS_INVALID) return m.settings_key_invalid({ keys });
 	const action = code.startsWith(ERROR_CODES.KEYS_ACTION_PREFIX)

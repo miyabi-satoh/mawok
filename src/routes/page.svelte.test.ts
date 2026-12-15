@@ -107,6 +107,112 @@ describe('テキストウィンドウ', () => {
 		return draftField(screen).element().getAttribute('style') ?? '';
 	}
 
+	describe('文字の大きさ', () => {
+		function press(element: Element, init: KeyboardEventInit) {
+			const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+			element.dispatchEvent(event);
+			return event;
+		}
+
+		it('Cmd と + で 1 px 大きくして保存し、既定の動作を止める', async () => {
+			const screen = await render(Page);
+			const event = press(draftField(screen).element(), {
+				key: '+',
+				metaKey: true,
+				shiftKey: true
+			});
+			await tick();
+			expect(event.defaultPrevented).toBe(true);
+			expect(draftStyle(screen)).toContain('font-size: 17px');
+			await vi.waitFor(() =>
+				expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 17 })
+			);
+		});
+
+		it('Windows は Ctrl と - で小さくし、0 で既定に戻す', async () => {
+			settings.current = view('windows', { size: 20 });
+			const screen = await render(Page);
+			const field = draftField(screen).element();
+			press(field, { key: '-', ctrlKey: true });
+			await tick();
+			expect(draftStyle(screen)).toContain('font-size: 19px');
+			press(field, { key: '0', ctrlKey: true });
+			await tick();
+			expect(draftStyle(screen)).toContain('font-size: 16px');
+		});
+
+		it('端では大きさを変えずに保存もしないが、既定の動作は止める', async () => {
+			settings.current = view('macos', { size: 32 });
+			const screen = await render(Page);
+			const event = press(draftField(screen).element(), { key: '=', metaKey: true });
+			await tick();
+			expect(event.defaultPrevented).toBe(true);
+			expect(draftStyle(screen)).toContain('font-size: 32px');
+			expect(commandsCalled()).not.toContain('set_draft_font_size');
+		});
+
+		it('保存できなかったら、保存してある大きさに戻す', async () => {
+			invoked.mockImplementation((command) =>
+				command === 'set_draft_font_size'
+					? Promise.reject(new Error('read-only'))
+					: Promise.resolve(undefined)
+			);
+			const screen = await render(Page);
+			press(draftField(screen).element(), { key: '+', metaKey: true });
+			await vi.waitFor(() => expect(draftStyle(screen)).toContain('font-size: 16px'));
+			expect(invoked).toHaveBeenCalledWith('set_draft_font_size', { size: 17 });
+		});
+
+		it('入力欄の外にフォーカスがあっても効く', async () => {
+			const screen = await render(Page);
+			press(document.body, { key: '+', metaKey: true });
+			await tick();
+			expect(draftStyle(screen)).toContain('font-size: 17px');
+		});
+
+		const larger = (screen: Screen) => screen.getByRole('button', { name: m.draft_font_larger() });
+
+		it('マウスを動かすとボタンが出て、キーを打つと消える', async () => {
+			const screen = await render(Page);
+			await expect.element(larger(screen)).not.toBeInTheDocument();
+			window.dispatchEvent(new PointerEvent('pointermove'));
+			await expect.element(larger(screen)).toBeVisible();
+			await expect
+				.element(screen.getByRole('button', { name: m.draft_font_reset() }))
+				.toBeDisabled();
+			press(draftField(screen).element(), { key: 'a' });
+			await expect.element(larger(screen)).not.toBeInTheDocument();
+		});
+
+		it('マウスを止めて2秒たつと消えるが、ボタンの上にある間は消えない', async () => {
+			const screen = await render(Page);
+			window.dispatchEvent(new PointerEvent('pointermove'));
+			await userEvent.hover(larger(screen));
+			await new Promise((resolve) => setTimeout(resolve, 2500));
+			await expect.element(larger(screen)).toBeVisible();
+			await userEvent.hover(draftField(screen));
+			await expect.element(larger(screen), { timeout: 5000 }).not.toBeInTheDocument();
+		});
+
+		it('ボタンで大きくすると、入力欄にフォーカスを戻す', async () => {
+			const screen = await render(Page);
+			const textarea = draftField(screen);
+			await textarea.click();
+			window.dispatchEvent(new PointerEvent('pointermove'));
+			await larger(screen).click();
+			expect(draftStyle(screen)).toContain('font-size: 17px');
+			await expect.element(textarea).toHaveFocus();
+		});
+
+		it('「ボタンを表示」がオフなら出さない', async () => {
+			settings.current = settingsView({ showTextWindowButtons: false });
+			const screen = await render(Page);
+			window.dispatchEvent(new PointerEvent('pointermove'));
+			await tick();
+			expect(larger(screen).query()).toBeNull();
+		});
+	});
+
 	it('履歴が空なら検索キーで一覧を開かない', async () => {
 		const screen = await render(Page);
 		const textarea = draftField(screen);

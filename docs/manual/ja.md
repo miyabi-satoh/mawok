@@ -47,6 +47,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 - {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} を押すか「コピー」ボタンを押すと、コピーして元のアプリに戻ります。
 - テキストウィンドウが前面にあるときにホットキーを押しても、コピーして戻ります。
 - コピーせずに戻るときは `Esc` を押します。書きかけは、次にテキストウィンドウを出したときもそのまま残っています。
+- 文字の大きさは、{macos:`Cmd++`・`Cmd+-`}{windows:`Ctrl++`・`Ctrl+-`}{linux:`Ctrl++`・`Ctrl+-`} か、マウスを動かすと入力欄の右上に出るボタンで変えられます。
 - 設定の「一般」の「非表示後に入力をクリア」で時間を選ぶと、非表示にしてからその時間がたった後は、空の入力欄から始まります。書きかけは履歴に残るので、`↑` で戻せます。
 - 新しく書き始めるときは、{macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} か左下の「新規」ボタンを押します。書きかけは履歴に残ります。
 - {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} か「新規」の隣の「開く...」ボタンで選んだファイルの中身を、テキストにします。書きかけは履歴に残ります。開けるのは UTF-8 のテキストファイルです。
@@ -96,6 +97,9 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | テキストウィンドウを出す (前面にあればコピーして閉じる) | {macos:`Shift+Cmd+Space`}{windows:`Ctrl+Shift+Space`}{linux:`Ctrl+Shift+Space`} |
 | コピーして閉じる | {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} |
 | コピーせずに閉じる | `Esc` |
+| 文字を大きく | {macos:`Cmd++`}{windows:`Ctrl++`}{linux:`Ctrl++`} |
+| 文字を小さく | {macos:`Cmd+-`}{windows:`Ctrl+-`}{linux:`Ctrl+-`} |
+| 標準の大きさに戻す | {macos:`Cmd+0`}{windows:`Ctrl+0`}{linux:`Ctrl+0`} |
 | 履歴をさかのぼる (入力欄の先頭で)・新しい方へ戻る (入力欄の末尾で) | `↑` / `↓` |
 | 履歴をさかのぼる・新しい方へ戻る (カーソルの位置にかかわらず) | {macos:`Option+Cmd+↑` / `Option+Cmd+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
 | 履歴を検索 | {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} |
@@ -105,7 +109,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | 定型文の一覧を開く | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | 設定を開く | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-キーは設定の「キー操作」で変えられます。
+`Esc` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。
 
 ## 設定
 

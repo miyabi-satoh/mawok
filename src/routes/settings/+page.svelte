@@ -7,7 +7,7 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import { invoke } from '@tauri-apps/api/core';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { SettingsCategory } from '#lib/bindings/SettingsCategory.ts';
 	import { commandCaller, okValue } from '#lib/call.ts';
 	import { committedInteger } from '#lib/clamp.ts';
@@ -293,7 +293,15 @@
 	 */
 	let fontSizeInput = $state<number | null>(initialFontSize);
 
-	const saveFont = coalesced(() => run('set_draft_font', { family: fontFamily, size: fontSize }));
+	const saveFontFamily = coalesced(() => run('set_draft_font_family', { family: fontFamily }));
+	const saveFontSize = coalesced(() => run('set_draft_font_size', { size: fontSize }));
+	$effect(() => {
+		const size = settings.current?.textFontSize;
+		if (size !== undefined)
+			untrack(() => {
+				if (fontSizeInput === fontSize) fontSizeInput = fontSize = size;
+			});
+	});
 
 	/** 履歴の件数。打っている途中に Rust 側からの反映で打ち消されないよう、フォントと同じく画面側で持つ */
 	const initialHistorySize = settings.current?.textHistorySize ?? DEFAULT_DRAFT_HISTORY_SIZE;
@@ -354,7 +362,7 @@
 		}
 		fontSize = size;
 		fontSizeInput = fontSize;
-		return saveFont();
+		return saveFontSize();
 	}
 
 	// 欄から離れる前に窓を閉じると、確定の change が来ないまま打った値が落ちるので、閉じる前に確定して保存し終えるのを待つ。
@@ -976,7 +984,7 @@
 										() => fontFamily,
 										(value) => {
 											fontFamily = value;
-											saveFont();
+											saveFontFamily();
 										}
 									}
 								/>
