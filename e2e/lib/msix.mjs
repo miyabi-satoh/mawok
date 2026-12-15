@@ -102,19 +102,6 @@ export function stopMawokSync() {
 	}
 }
 
-/** 動いている mawok.exe の実行ファイルのパスの一覧 (パッケージの版か EXE 版かを見分けるのに使う) */
-export async function listRunningMawokPaths() {
-	const stdout = await runPowerShell(
-		'ConvertTo-Json -Compress -InputObject @(@(Get-Process -Name mawok -ErrorAction SilentlyContinue).Path)'
-	);
-	return JSON.parse(stdout.trim() || '[]');
-}
-
-/** EXE 版を、実行ファイルのパスから起動する */
-export async function launchExecutable(exePath) {
-	await runPowerShell('Start-Process -FilePath $args[0]', [exePath]);
-}
-
 /**
  * パッケージの中から、CDP を `port` で開けて mawok.exe を起動し、下書きの画面が読み込まれるまで待つ。
  * WebView2 は環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` を読むので、それを付けた cmd を

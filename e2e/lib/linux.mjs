@@ -404,12 +404,6 @@ export async function quitMawok() {
 	await waitFor(isMawokRunning, (running) => !running, { timeout: 10_000, label: 'Mawok の終了' });
 }
 
-/** 常用の Mawok を、ログインしたときと同じように起動する */
-async function launchRegularMawok() {
-	desktop.launchRegular(APP_PATH);
-	await waitFor(isMawokRunning, Boolean, { timeout: 10_000, label: '常用の Mawok の起動' });
-}
-
 // ── 利用者の状態の控え ──
 
 /**
@@ -423,16 +417,12 @@ export async function holdUserState() {
 		await restoreUserState();
 	}
 	await fs.mkdir(BACKUP_DIR, { recursive: true });
-	const wasRunning = await isMawokRunning();
 	// Linux ではコピーしたアプリがクリップボードの中身を配るので、常用の Mawok でコピーしたものは、止める前に取る
 	const clipboard = await holdClipboard();
-	// 控えを取り終える前に止まっても、動いていた Mawok を起動し直せるよう、先に書いておく
-	await writeJsonAtomic(path.join(BACKUP_DIR, 'running.json'), { wasRunning });
 	await quitMawok();
 	const autostart = await fs.readFile(AUTOSTART_FILE, 'utf8').catch(() => null);
 	const held = await desktop.hold();
 	await writeJsonAtomic(path.join(BACKUP_DIR, 'state.json'), {
-		wasRunning,
 		autostart,
 		clipboard,
 		desktop: held
@@ -455,9 +445,13 @@ async function testDesktopEntry() {
 		.trimEnd()}\nNoDisplay=true\n`;
 }
 
-/** 控えた状態に戻す。控えたときに Mawok が動いていたかを返す (控えが無ければ null) */
+/**
+ * 控えた状態に戻す。控えたときに動いていても、常用の Mawok は起動し直さない
+ * (ほかの確かめが動いている間に起動すると、ウィンドウのフォーカスを奪うため。利用者が要るときに起動する)。
+ * 控えがあれば true、無ければ false を返す
+ */
 export async function restoreUserState() {
-	if (!(await fileExists(BACKUP_DIR))) return null;
+	if (!(await fileExists(BACKUP_DIR))) return false;
 	await quitMawok();
 	await fs.rm(DESKTOP_FILE, { force: true });
 	const stateFile = path.join(BACKUP_DIR, 'state.json');
@@ -467,11 +461,6 @@ export async function restoreUserState() {
 		.catch((error) =>
 			console.warn(`[linux-check] ホットキーの割り当てを戻せませんでした: ${error.message}`)
 		);
-	const running =
-		state ??
-		(await fs.readFile(path.join(BACKUP_DIR, 'running.json'), 'utf8').then(JSON.parse, () => ({
-			wasRunning: false
-		})));
 	if (state) {
 		if (state.autostart === null) await fs.rm(AUTOSTART_FILE, { force: true });
 		else {
@@ -483,8 +472,7 @@ export async function restoreUserState() {
 		);
 	}
 	await fs.rm(BACKUP_DIR, { recursive: true, force: true });
-	if (running.wasRunning) await launchRegularMawok();
-	return running.wasRunning;
+	return true;
 }
 
 // ── WebDriver ──

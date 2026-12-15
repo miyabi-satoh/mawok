@@ -104,10 +104,11 @@ async function recoverInterruptedInstall() {
 }
 
 /**
- * 手元のビルドを /Applications/Mawok.app に入れる (同じなら何もしない)。動いている Mawok は止め、入れた後に起動し直す。
+ * 手元のビルドを /Applications/Mawok.app に入れる (同じなら何もしない)。動いている Mawok は止め、入れた後も起動し直さない
+ * (ほかの確かめが動いている間に起動すると、ウィンドウのフォーカスを奪うため。利用者が要るときに起動する)。
  * 差し替えられないとき (管理者の権限で入れた版) は、前の版のまま止まる
  */
-export async function installBuild({ quitMawok, isMawokRunning, launchRegular }) {
+export async function installBuild({ quitMawok }) {
 	await recoverInterruptedInstall();
 	const others = await findOtherCopies();
 	if (others.length) {
@@ -122,14 +123,12 @@ export async function installBuild({ quitMawok, isMawokRunning, launchRegular })
 	}
 	await fs.mkdir(path.dirname(STAGED_APP), { recursive: true });
 	await execFileAsync('ditto', [BUILT_APP, STAGED_APP]);
-	const wasRunning = await isMawokRunning();
 	await quitMawok();
 	if (installed) {
 		await fs.mkdir(path.dirname(OLD_APP), { recursive: true });
 		try {
 			await fs.rename(INSTALLED_APP, OLD_APP);
 		} catch (error) {
-			if (wasRunning) await launchRegular().catch(() => {});
 			await fs.rm(WORK_DIR, { recursive: true, force: true });
 			if (error.code === 'EACCES' || error.code === 'EPERM') {
 				throw new Error(
@@ -146,7 +145,6 @@ export async function installBuild({ quitMawok, isMawokRunning, launchRegular })
 		.catch((error) =>
 			console.warn(`[macos-check] 前の版を消せませんでした: ${OLD_APP} (${error.message})`)
 		);
-	if (wasRunning) await launchRegular();
 	console.log(`[macos-check] 今のビルドを ${INSTALLED_APP} に入れました`);
 }
 

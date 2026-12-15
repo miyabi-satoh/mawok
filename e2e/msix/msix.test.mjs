@@ -48,11 +48,8 @@ import {
 	evaluate,
 	holdAppData,
 	invokeOrThrow,
-	launchExecutable,
 	launchFromStartMenu,
 	launchInPackage,
-	launchNormally,
-	listRunningMawokPaths,
 	measureTaskbarIconPlate,
 	packageDataDir,
 	readOriginalRecord,
@@ -78,8 +75,8 @@ const CDP_PORT = 9340;
 const TURNED_OFF_IN_WINDOWS =
 	'Windows の設定の「スタートアップ アプリ」でオフになっています。そこでオンにしてください。';
 /**
- * 試す前の状態。後で戻す。`installed` は MSIX 版が入っていたか、`startupTask` はその StartupTask の状態、
- * `running` は動いていた Mawok (`'package'` は MSIX 版、文字列のパスは EXE 版、null は動いていなかった)。
+ * 試す前の状態。後で戻す。`installed` は MSIX 版が入っていたか、`startupTask` はその StartupTask の状態。
+ * 動いていた Mawok は止め、終わっても起動し直さない (e2e/README.md「MSIX 版の確認」)。
  * 後始末が最後まで済むまでファイルにも控え、中断された次の回はそれを使う (lib/msix.mjs の readOriginalRecord)
  */
 let original;
@@ -124,14 +121,9 @@ before(async () => {
 		);
 		original = recorded;
 	} else {
-		const runningPaths = await listRunningMawokPaths();
-		const packaged = runningPaths.find(
-			(exe) => installed && exe?.startsWith(installed.installLocation)
-		);
 		original = {
 			installed: installed !== null,
-			startupTask: installed ? await readStartupTaskState(installed) : null,
-			running: packaged ? 'package' : (runningPaths.find(Boolean) ?? null)
+			startupTask: installed ? await readStartupTaskState(installed) : null
 		};
 	}
 	touched = true;
@@ -215,14 +207,10 @@ after(async () => {
 				await restoreStartupTask();
 			});
 		}
-		// 起動し直す常用の Mawok がテスト用の置き場で動かないよう、先に消す (launchFromStartMenu が消し損ねたとき)
+		// 利用者が後で起動する常用の Mawok がテスト用の置き場で動かないよう、消す (launchFromStartMenu が消し損ねたとき)
 		await attempt('利用者の環境変数に書いたプロファイルを消す', async () =>
 			recoverProfileEnvIfAny()
 		);
-		await attempt('Mawok を起動し直す', async () => {
-			if (original.running === 'package' && original.installed) await launchNormally(pkg);
-			else if (original.running) await launchExecutable(original.running);
-		});
 		if (errors.length > 0) {
 			throw new AggregateError(
 				errors,

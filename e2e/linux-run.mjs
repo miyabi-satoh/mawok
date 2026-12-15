@@ -4,7 +4,7 @@
 // ビルドはしない。e2e/ の依存を入れ、入れてある /usr/bin/mawok で回す。CI では回さない
 // (runner に Wayland のデスクトップと portal が無いため)。
 // 引数でテストファイルを選べる。`tray` のように名前だけなら `linux/<名前>.test.mjs`。
-// `--restore` は、中断して残った控えから、常用の Mawok・ログイン時の起動・クリップボード・ホットキーの割り当てを戻すだけ
+// `--restore` は、中断して残った控えから、ログイン時の起動・クリップボード・ホットキーの割り当てを戻すだけ (常用の Mawok は起動し直さない)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,9 +51,7 @@ const {
 if (options.flags.has('--restore')) {
 	await ensureSessionEnv();
 	const restored = await restoreUserState();
-	console.log(
-		restored === null ? '[linux-check] 戻す控えはありません' : '[linux-check] 控えから戻しました'
-	);
+	console.log(restored ? '[linux-check] 控えから戻しました' : '[linux-check] 戻す控えはありません');
 	process.exit(0);
 }
 
@@ -68,7 +66,7 @@ try {
 waitForChildOnInterrupt();
 // 前の実行で落ちた時点の記録と混ざらないよう、回す前に空にする
 await fs.rm(FAILURE_DIR, { recursive: true, force: true });
-// 常用の Mawok と同時には動かせない (単一起動とホットキーが OS の上で1つ) ので、全体の前後で1度だけ止めて戻す
+// 常用の Mawok と同時には動かせない (単一起動とホットキーが OS の上で1つ) ので、始めに止める。終わっても起動し直さない
 try {
 	// 控えの途中で落ちても、取れた分は finally で戻す
 	await holdUserState();

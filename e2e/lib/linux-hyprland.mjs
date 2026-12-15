@@ -154,11 +154,6 @@ export async function restore() {
 	await hyprctl(['reload']);
 }
 
-/** 常用の Mawok を、ログインしたときと同じく uwsm の下で起動する */
-export function launchRegular(appPath) {
-	spawn('setsid', ['-f', 'uwsm-app', '--', appPath], { stdio: 'ignore', detached: true }).unref();
-}
-
 /**
  * アプリの一覧で選んだときと同じく、.desktop から起動する。Omarchy のアプリの一覧 (Omarchy の shell の AppLibrary.qml) と同じく、
  * uwsm の scope (app-graphical.slice) の中で gtk-launch を動かす。ログアウト (`uwsm stop`) は、この scope を止める

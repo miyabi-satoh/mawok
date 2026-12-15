@@ -1,7 +1,7 @@
 // `just macos-check` の入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
 //
 // Terminal.app から回す。e2e/ とリポジトリ直下の依存を入れ、今のツリーをビルドして /Applications/Mawok.app を差し替えてから回す
-// (常用の Mawok がこのビルドになる)。差し替えと新しさの確かめは lib/macos-install.mjs。
+// (常用の Mawok がこのビルドになる。動いていれば終了し、終わっても起動し直さない)。差し替えと新しさの確かめは lib/macos-install.mjs。
 // ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
 // 利用者がたどる道を確かめられないため。
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
@@ -48,8 +48,6 @@ const {
 	assertGuiSession,
 	assertPermissions,
 	assertScreenUnlocked,
-	isMawokRunning,
-	launchMawok,
 	quitMawok,
 	restoreUserState,
 	watchSystemDialogs
@@ -57,7 +55,7 @@ const {
 try {
 	await assertGuiSession();
 	await assertScreenUnlocked();
-	// 戻すときも、利用者の状態に合わせて Mawok を起動し直し、メニューバーのアイコンをアクセシビリティで待つ
+	// 戻すときも、ログイン項目を戻すために Mawok を一度起動し、メニューバーのアイコンをアクセシビリティで待つ
 	await assertPermissions({ screenCapture: !options.flags.has('--restore') });
 } catch (error) {
 	console.error(`[macos-check] ${error.message}`);
@@ -67,9 +65,7 @@ try {
 // 中断して控えが残ったときに、テストを回さずに戻す (Ctrl+C では後始末が走らない)
 if (options.flags.has('--restore')) {
 	const restored = await restoreUserState();
-	console.log(
-		restored === null ? '[macos-check] 戻す控えはありません' : '[macos-check] 控えから戻しました'
-	);
+	console.log(restored ? '[macos-check] 控えから戻しました' : '[macos-check] 戻す控えはありません');
 	process.exit(0);
 }
 
@@ -87,14 +83,9 @@ try {
 		}
 	}
 	await assertBuildIsCurrent();
-	// 前の回が中断して控えが残っていれば、差し替えで常用版を起動し直す前に戻す。テストの設定のまま常用版を起動すると、
-	// 外れたログイン項目に合わせて、利用者の「ログイン時に起動」がオフにそろってしまう
-	if ((await restoreUserState()) !== null) console.log('[macos-check] 前の回の控えから戻しました');
-	await installBuild({
-		quitMawok,
-		isMawokRunning,
-		launchRegular: () => launchMawok({ regular: true })
-	});
+	// 前の回が中断して控えが残っていれば、差し替える前に戻す
+	if (await restoreUserState()) console.log('[macos-check] 前の回の控えから戻しました');
+	await installBuild({ quitMawok });
 	await assertInstalledIsBuild();
 } catch (error) {
 	console.error(`[macos-check] ${error.message}`);
