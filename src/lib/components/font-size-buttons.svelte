@@ -39,7 +39,8 @@
 
 	function show(event?: PointerEvent) {
 		// キーで消した後に出し直したときは pointerenter が来ないので、マウスがボタンの上にあるかを動いた先で見直す
-		if (event) hovered = event.target instanceof Node && !!group?.contains(event.target);
+		// 押せないボタンの上では、イベントの target がボタンにならないことがあるので、:hover で見る
+		if (event) hovered = group?.matches(':hover') ?? false;
 		visible = true;
 		clearTimeout(timer);
 		timer = setTimeout(() => {

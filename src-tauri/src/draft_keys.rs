@@ -442,6 +442,7 @@ fn is_editing_key(key: &str, platform: Platform) -> bool {
 /// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0。画面側の src/lib/keys.ts の fontSizeKeyFor）に当たるキー。
 /// 画面側は打った文字で見るので、JIS 配列と US 配列でその文字を出す位置と Shift の組み合わせを断る
 /// （US: - は Minus、= は Equal、+ は Shift+Equal。JIS: - は Minus、= は Shift+Minus、+ は Shift+Semicolon。0 は Digit0）。
+/// 配列はアプリから分からないので、2つの配列の分を合わせて断る（JIS の Ctrl+Equal（^）や US の Ctrl+Shift+Minus（_）も断ることになる）。
 /// 割り当てても、文字の大きさのキーが先に受けて効かないため。ほかの配列（ドイツ語の + など）は、編集キーと同じく手当てしない
 fn is_font_size_key(key: &str) -> bool {
     const KEYS: [&str; 12] = [

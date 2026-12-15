@@ -82,11 +82,13 @@
 	});
 	// 押し続けても、書くのは走っている分の後に最新の大きさで1回だけにする
 	const saveFontSize = coalesced(async () => {
+		const size = fontSize;
 		try {
-			await invoke('set_draft_font_size', { size: fontSize });
+			await invoke('set_draft_font_size', { size });
 		} catch (e) {
-			// 保存できなかった大きさは画面にも残さず、保存してある大きさに戻す。残すと、ほかで変えた大きさが届いても出なくなる
-			fontSizeOverride = null;
+			// 保存できなかった大きさは画面にも残さず、保存してある大きさに戻す。残すと、ほかで変えた大きさが届いても出なくなる。
+			// 保存している間にまた変えていたら、その大きさは次の保存に任せる
+			if (fontSizeOverride === size) fontSizeOverride = null;
 			logFailure(e);
 		}
 	});
