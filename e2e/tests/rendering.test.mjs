@@ -260,7 +260,9 @@ test.describe('描かれ方', () => {
 	test('下書き: 文字の大きさのボタン', async () => {
 		await typeIntoDraft(client, DRAFT_TEXT);
 		await inspectDraft(client, 'font-size-buttons', {
+			// 出ていることも見るので、floats でなく overlays で渡す (両方に渡すと、同じ崩れを2回数える)
 			overlays: [FONT_SIZE_BUTTONS],
+			floats: [],
 			prepare: () => showFontSizeButtons(client)
 		});
 	});
