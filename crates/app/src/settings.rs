@@ -286,12 +286,19 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     }
     // デバイスの設定（ログイン時の起動）は、保存先への書き込みが通ってから書く。先に書くと、保存先に書けなかったときに
     // デバイスのファイルだけが新しい値になり、設定と食い違う
+    // デバイスに書けなかったら、ログイン時の起動だけを元の値に戻し、保存先に書けたほかの設定は反映してから失敗を返す
     let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
+    let mut saved = Ok(());
     if state.device.autostart != autostart {
         let mut device = state.device.clone();
         device.autostart = autostart;
-        device::save(&state.device_path, &device).map_err(|error| error.to_string())?;
-        state.device = device;
+        match device::save(&state.device_path, &device) {
+            Ok(()) => state.device = device,
+            Err(error) => {
+                next.autostart = state.config.autostart;
+                saved = Err(error.to_string());
+            }
+        }
     }
     state.config = next;
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
@@ -306,5 +313,5 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
         });
     }
     crate::tray::refresh(cx);
-    Ok(())
+    saved
 }

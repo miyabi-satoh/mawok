@@ -55,6 +55,8 @@ impl Draft {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         cx.global_mut::<DraftState>().input = Some(input.clone());
+        // 窓の通知は、開く処理から戻る前にも届く。通知の受け口が今の窓かを見分けられるよう、ここで覚える
+        cx.global_mut::<DraftState>().window = Some(window.window_handle());
         window.focus(&input.read(cx).focus_handle(cx), cx);
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             // 閉じている途中の前の窓の通知で、作成し直した窓の状態を変えない（隠すと、窓を閉じるより先に状態から外す）
@@ -345,6 +347,9 @@ pub fn toggle(cx: &mut App) {
             #[cfg(not(target_os = "macos"))]
             cx.activate(true);
         }
-        Err(error) => log::error!("couldn't open the text window: {error:#}"),
+        Err(error) => {
+            cx.global_mut::<DraftState>().window = None;
+            log::error!("couldn't open the text window: {error:#}");
+        }
     }
 }

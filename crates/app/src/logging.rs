@@ -63,7 +63,7 @@ impl RotatingFile {
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        // 古い記録の削除と名前の変更に失敗しても、記録は止めない。失敗したら今のファイルに書き続け、次の行でまた試す
+        // 古い記録の削除と名前の変更に失敗しても、記録は止めない
         if let Err(error) = self.prune(2) {
             eprintln!("couldn't prune old logs: {error}");
         }
@@ -97,7 +97,12 @@ impl RotatingFile {
             .create(true)
             .append(true)
             .open(self.dir.join("Mawok.log"))?;
-        self.size = file.metadata()?.len();
+        // 名前を変えられなかったら今のファイルに書き続け、上限の分だけ書いてからまた試す（1行ごとに試さない）
+        self.size = if renamed.is_ok() {
+            file.metadata()?.len()
+        } else {
+            0
+        };
         self.file = Some(file);
         renamed
     }
