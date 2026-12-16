@@ -31,6 +31,13 @@ pub fn claim(identifier: &str) -> Result<Claim, String> {
             } else {
                 &b"show\n"[..]
             };
+            // FIX: 前面を替える許しは、起動した側（エクスプローラーなどから起動された2つ目）にしか無い。
+            // 先のプロセスが既にある窓を前に出せるよう、知らせる前に許しを渡す
+            let _ = unsafe {
+                ::windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+                    ::windows::Win32::UI::WindowsAndMessaging::ASFW_ANY,
+                )
+            };
             stream.write_all(command).map_err(|e| e.to_string())?;
             return Ok(Claim::Second);
         }
