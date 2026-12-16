@@ -1,0 +1,12 @@
+[[snippets]]
+body = """
+--
+よろしくお願いします
+"""
+enabled = true
+name = "署名"
+
+[[snippets]]
+body = "git status"
+enabled = false
+name = ""

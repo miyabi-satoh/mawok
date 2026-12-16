@@ -20,6 +20,7 @@ use mawok_core::{
     error_codes, folder_access, history_store, hotkey, i18n,
     launch::{autostart_at_launch, is_first_launch, AutostartAtLaunch},
     placement, profile, settings_files, settings_watch, text,
+    ui::errors::SettingsProblem,
 };
 #[cfg(target_os = "linux")]
 use mawok_core::{portal_hotkey, toggle};
@@ -220,34 +221,18 @@ impl ConfigProblem {
     }
 }
 
-/// 設定画面の「設定の保存先」に出す、設定の保存先の問題（ConfigProblem）
-#[derive(Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum SettingsProblem {
-    /// 読めなかった設定のファイルの名前
-    Unreadable { files: Vec<String> },
-    /// 見つからない、選んだ置き場のフォルダーか symlink の先。置き場そのものなら、画面は settings_dir と同じ書き方で
-    /// 受け取り、パスを繰り返さずに出す
-    FolderMissing { path: String },
-    /// 読む許可が要る、設定のファイルの symlink の先（macOS のサンドボックス）。画面は許可を求めるボタンを出す
-    AccessNeeded { path: String },
-}
-
-impl SettingsProblem {
-    fn new(problem: &ConfigProblem, state: &AppState) -> Self {
-        match problem {
-            ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable {
-                files: files.clone(),
-            },
-            ConfigProblem::FolderMissing(path) => SettingsProblem::FolderMissing {
-                path: shown_path(state, PathBuf::from(path)).display().to_string(),
-            },
-            ConfigProblem::AccessDenied(target) => SettingsProblem::AccessNeeded {
-                path: target.display().to_string(),
-            },
-        }
+/// 設定画面の「設定の保存先」に出す形（SettingsProblem）にする。MSIX 版では、見つからないパスを回された先で出す（shown_path）
+fn settings_problem(problem: &ConfigProblem, state: &AppState) -> SettingsProblem {
+    match problem {
+        ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable {
+            files: files.clone(),
+        },
+        ConfigProblem::FolderMissing(path) => SettingsProblem::FolderMissing {
+            path: shown_path(state, PathBuf::from(path)).display().to_string(),
+        },
+        ConfigProblem::AccessDenied(target) => SettingsProblem::AccessNeeded {
+            path: target.display().to_string(),
+        },
     }
 }
 
@@ -365,7 +350,7 @@ fn settings_view(state: &AppState) -> SettingsView {
             problems
                 .config
                 .as_ref()
-                .map(|problem| SettingsProblem::new(problem, state)),
+                .map(|problem| settings_problem(problem, state)),
             problems.hotkey_unavailable,
             problems
                 .autostart_failed

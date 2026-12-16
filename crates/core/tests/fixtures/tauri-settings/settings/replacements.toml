@@ -1,0 +1,9 @@
+[[replacements]]
+enabled = true
+from = "よろしく"
+to = "よろしくお願いします"
+
+[[replacements]]
+enabled = false
+from = "teh"
+to = "the"

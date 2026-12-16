@@ -31,3 +31,4 @@ pub mod test_support;
 pub mod text;
 #[cfg(target_os = "linux")]
 pub mod toggle;
+pub mod ui;

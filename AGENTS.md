@@ -13,6 +13,7 @@
 
 - 画面との境目の型・定数・イベント名は Rust 側が持ち、`cargo test`（`just test`）が `src/lib/bindings/` に書き出す（型は ts-rs、定数は `src-tauri/src/bindings.rs`）。`src/lib/bindings/` は手で直さない。境目の型や定数を変えたら、書き出し直した結果もコミットする（`just bindings-check` が見る）。
 - 既定のキー・既定のアクションのように両側で必要な値は、Rust 側に置いて画面へ渡す。
+- GPUI への移行の間、`crates/core/src/ui/` は `src/lib/` の画面のルールを Rust に写したもの（各ファイルの先頭に対応するファイルを書いている）。片方を直したら、同じ変更でもう片方も直す。どの検査も食い違いを見ないため。
 
 ### OS で分けるコード
 
@@ -75,6 +76,7 @@
 
 - `src/lib/components/ui/` は shadcn-svelte の registry から取得したもので、整形と lint の対象から外している。shadcn-svelte の部品（`src/lib/components/ui/`）を直すときは、取得し直し（`shadcn-svelte add`）で上書きされて消えることを考えに入れ、直した所に理由をコメントで残す。
 - `src-tauri/icons/` は `just icons` が `src-tauri/assets/` の SVG から作成する。
+- `crates/core/tests/fixtures/tauri-settings/` は、Tauri 版が書く形の設定の保存先の見本で、整形の対象から外している。手で直さない（作り方と、ファイルの形を変えるときの扱いは `crates/core/tests/tauri_settings_fixture.rs` の先頭）。
 - 依存のライセンス表示は、どちらもビルドのたびに作成し、リポジトリには入れない。Rust の分（`static/third-party-licenses/rust.json`）は画面のビルド（`pnpm build`）の始めに `scripts/generate-rust-licenses.mjs`（手で実行するときは `just licenses`）が、npm の分はビルドの中で `scripts/third-party-licenses.ts` が作成する（→ docs/third-party-licenses.md）。
 
 ## レビューの観点
