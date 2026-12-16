@@ -1,4 +1,5 @@
-//! GPUI 版のアプリで使う OS に依らない部品。
+//! GPUI 版の Mawok。常駐してトレイとホットキーを持ち、テキストウィンドウを出し入れする（knowledge の gpui-migration.md）。
+//! 窓に触れないロジックは crates/core にある。
 
 pub mod autostart;
 pub mod backup;
@@ -248,23 +249,14 @@ fn initialize_with_channel(
         }
     })
     .detach();
-    if !matches!(
+    if matches!(
         cx.global::<settings::Settings>().problems.config,
         Some(settings::ConfigProblem::Unavailable(_))
     ) {
+        settings::wait(cx);
+    } else {
         settings::watch(cx);
     }
-    cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(5))
-                .await;
-            cx.update(|cx| {
-                settings::check_folder(cx);
-            });
-        }
-    })
-    .detach();
     backup::start(cx);
     #[cfg(target_os = "linux")]
     if cx.global::<hooks::Hooks>().0.use_native_window() {

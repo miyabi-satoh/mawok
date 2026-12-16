@@ -33,6 +33,8 @@ pub struct Settings {
     pub device_path: PathBuf,
     pub directory: PathBuf,
     watch: Option<mawok_core::settings_watch::Watch>,
+    /// 見失った保存先を見回っている間。見回りを重ねて始めない
+    waiting: bool,
 }
 
 impl Global for Settings {}
@@ -94,6 +96,7 @@ impl Settings {
             device_path,
             directory,
             watch: None,
+            waiting: false,
         }
     }
 }
@@ -176,7 +179,27 @@ pub fn reload(cx: &mut App) {
     }
 }
 
-/// 見失った置き場を定期的に調べ、戻ったら読み直す。
+/// 見失った保存先が戻るまで、5 秒ごとに見回る。クラウドストレージのドライブは、ログインの後しばらくしてつながるため。
+/// 見回るのは見失っている間だけにし、何もしていない間にアプリを起こさない
+pub fn wait(cx: &mut App) {
+    if std::mem::replace(&mut cx.global_mut::<Settings>().waiting, true) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(5))
+                .await;
+            if cx.update(check_folder) {
+                cx.update(|cx| cx.global_mut::<Settings>().waiting = false);
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// 保存先が使えるかを調べる。見失ったら問題として出して見回りを始め、戻ったら読み直す。
 pub fn check_folder(cx: &mut App) -> bool {
     if matches!(
         cx.global::<Settings>().problems.config,
@@ -219,6 +242,7 @@ pub fn check_folder(cx: &mut App) -> bool {
             state.problems.config = problem;
             crate::tray::refresh(cx);
         }
+        wait(cx);
         return false;
     }
     if was_unavailable {
@@ -249,9 +273,14 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     }
     let before = config::file_entries(&state.config);
     let after = config::file_entries(&next);
-    if matches!(state.problems.config, Some(ConfigProblem::Unavailable(_))) {
+    if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
+        // 保存先が戻るまで書かない。デバイスの設定（ログイン時の起動）だけを変えたときは、保存先の設定は同じなので通す
         if before != after {
-            return Err(mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE.into());
+            let code = match place {
+                Unreachable::Denied(_) => mawok_core::error_codes::SETTINGS_ACCESS_DENIED,
+                Unreachable::Missing(_) => mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE,
+            };
+            return Err(code.into());
         }
     } else {
         settings_files::write(

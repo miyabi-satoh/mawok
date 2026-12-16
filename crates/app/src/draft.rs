@@ -244,8 +244,11 @@ pub fn tray_toggle(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if let Some(input) = cx.global::<DraftState>().input.clone() {
-                log::info!("dismiss");
-                hide(false, true, input, window, cx);
+                log::info!("dismiss (tray)");
+                // フォーカスがなければ隠すだけにする。利用者はすでにほかのアプリを使っていて、戻すとそこから前面を奪うため
+                // （docs/platform.md「常駐」のトレイの項）
+                let return_focus = window.is_window_active();
+                hide(false, return_focus, input, window, cx);
             }
         });
     } else {

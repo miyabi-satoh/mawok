@@ -99,8 +99,13 @@ impl RotatingFile {
 }
 
 impl Write for RotatingFile {
+    /// 1行を書き終えたら、すぐファイルへ書き出す。simplelog の WriteLogger は行ごとに flush を呼ばないので、
+    /// 溜めたままだと落ちたときや強制終了で直前の記録が残らない。1行ずつ書くのは、行の途中でファイルを替えないため
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.buffer.extend_from_slice(buf);
+        if buf.ends_with(b"\n") {
+            self.flush()?;
+        }
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -130,6 +135,16 @@ pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 行を書き終えたらflushを待たずにファイルへ残す() {
+        let dir = mawok_core::test_support::TempDir::new("log-line");
+        let mut file = RotatingFile::open(dir.path()).unwrap();
+        write!(file, "started").unwrap();
+        writeln!(file).unwrap();
+        let written = fs::read_to_string(dir.path().join("Mawok.log")).unwrap();
+        assert_eq!(written, "started\n");
+    }
+
     #[test]
     fn 上限を超えたログは日付を付けて三件まで残す() {
         let dir = mawok_core::test_support::TempDir::new("rotating-log");
