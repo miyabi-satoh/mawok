@@ -6,10 +6,10 @@ use serde_json::Value;
 
 use crate::{config, error_codes};
 
-/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは画面側の src/lib/keys.ts が持つ）
+/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは画面側の src/lib/keys.ts と、それを写した crates/core/src/ui/keys.rs が持つ）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum DraftAction {
     Copy,
@@ -86,8 +86,8 @@ impl DraftAction {
 
 /// 操作ごとのキー。ホットキーと同じ書き方（`CommandOrControl+Enter`）で、空文字は割り当てなし
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DraftKeys {
     pub copy: String,
@@ -166,8 +166,8 @@ impl DraftKeys {
 /// 画面が OS ごとにキーの表記や閉じるキーを変えるときも、この名前（`macos`・`windows`・`linux`）で渡す。
 /// Linux のキーの扱いは Windows と同じ（Ctrl を軸にし、Super はデスクトップが使う）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     MacOs,
@@ -504,7 +504,7 @@ fn normalized_hotkey(hotkey: &str, platform: Platform) -> String {
 /// ホットキーの別名（`Cmd+Shift+Enter`・`Ctrl+Shift+K`・小文字など）を、下書きのキーの書き方に揃える。
 /// ホットキーを登録する global-hotkey はこうした別名も受け付けるので、揃えないと下書きのキーとの重なりを見落とす
 fn hotkey_alias(hotkey: &str, platform: Platform) -> Option<String> {
-    use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
+    use global_hotkey::hotkey::{HotKey as Shortcut, Modifiers};
     let (command, other) = match platform {
         Platform::MacOs => (Modifiers::SUPER, (Modifiers::CONTROL, "Control")),
         Platform::Windows | Platform::Linux => (Modifiers::CONTROL, (Modifiers::SUPER, "Super")),

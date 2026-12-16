@@ -1,0 +1,42 @@
+language = "ja"
+theme = "dark"
+text_window_always_on_top = false
+hide_text_window_on_blur = false
+show_text_window_buttons = false
+text_window_display = "pointer"
+clear_text_after = "5m"
+text_history_size = 500
+trim_trailing_whitespace = false
+punctuation_style = "kutouten"
+alphabet_width = "half"
+digit_width = "half"
+space_width = "full"
+symbol_width = "half"
+katakana_width = "full"
+exclude_from_clipboard_history = false
+text_font_family = '"JetBrains Mono", monospace'
+text_font_size = 18
+text_color_light = "#112233"
+text_color_dark = "#ddeeff"
+input_guidance = "ここに書く"
+
+[hotkey]
+macos = "Alt+Space"
+windows = "CommandOrControl+Alt+KeyM"
+linux = "Super+KeyM"
+
+[text_window_keys]
+
+[text_window_keys.macos]
+copy = "CommandOrControl+Shift+Enter"
+snippets = ""
+
+[text_window_keys.windows]
+copy = "CommandOrControl+Alt+Enter"
+pin = "CommandOrControl+KeyP"
+settings = ""
+
+[text_window_keys.linux]
+copy = "CommandOrControl+Alt+Enter"
+pin = "CommandOrControl+KeyP"
+settings = ""

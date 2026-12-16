@@ -261,7 +261,7 @@ public class E2EWin32 {
  * mawok.exe が持つトップレベルウィンドウそれぞれの { hwnd, title, visible, isForeground } を返す
  * (hwnd は 10 進の文字列)。
  * 下書きウィンドウは常に title === DRAFT_TITLE (tauri.conf.json の既定) で、設定ウィンドウは
- * 表示言語に応じた文言 ("設定" / "Settings") になる (src-tauri/src/i18n.rs の settings_title)
+ * 表示言語に応じた文言 ("設定" / "Settings") になる (crates/core/src/i18n.rs の settings_title)
  */
 async function getMawokWindowStates() {
 	const script = `${WIN32_HELPER_TYPE}

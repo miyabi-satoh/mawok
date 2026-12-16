@@ -12,7 +12,8 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use crate::{
     atomic_file,
-    config::key,
+    config::{self, key, Config},
+    device::Device,
     folder_access::{self, Reach},
 };
 
@@ -617,6 +618,66 @@ fn to_value(value: &Value) -> Option<toml_edit::Value> {
     })
 }
 
+/// 置き場のうち読めないもの（docs/config.md「保存先」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
+/// サンドボックスが読ませない。既定の置き場は、無ければ作ってよい
+pub fn unavailable_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
+    // 既定の置き場が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
+    if chosen || dir.is_symlink() {
+        let target = || folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
+        match folder_access::dir_reach(dir) {
+            Reach::Readable => {}
+            Reach::Missing => return Some(Unreachable::Missing(target())),
+            Reach::Denied => return Some(Unreachable::Denied(target())),
+        }
+    }
+    unreachable_link(dir)
+}
+
+/// 置き場のファイルから読んだ設定（`load_config`）
+pub struct LoadedConfig {
+    pub config: Config,
+    /// 読めなかった設定のファイルの名前。その項目は `fallback` のまま
+    pub unreadable: Vec<String>,
+}
+
+/// 置き場のファイルから設定を読む（docs/config.md「読むとき」）。読めない項目は既定のままにしてログにだけ出す。
+/// 読めないファイルの項目は `fallback`（起動のときは既定、ほかで変わったときは今の設定）のままにして、そのファイルの名前を返す。
+/// ログイン時の起動は、デバイスの設定から読む。`os` は今の OS の名前（`config::choice_name(&Platform::current())`）
+pub fn load_config(dir: &Path, os: &str, device: &Device, fallback: &Config) -> LoadedConfig {
+    let read = read(dir, os);
+    let mut entries = read.entries;
+    let unreadable: Vec<String> = read
+        .unreadable
+        .iter()
+        .map(|(name, error)| {
+            log::warn!("couldn't read the settings file {name}: {error}");
+            name.to_string()
+        })
+        .collect();
+    if !unreadable.is_empty() {
+        for (name, value) in config::stored_entries(fallback) {
+            if unreadable.iter().any(|file| file == file_of(&name)) {
+                entries.insert(name, value);
+            }
+        }
+    }
+    entries.remove(key::AUTOSTART);
+    if let Some(autostart) = device.autostart {
+        entries.insert(key::AUTOSTART.to_string(), Value::Bool(autostart));
+    }
+    let loaded = config::from_entries(&entries);
+    if !loaded.skipped.is_empty() {
+        log::warn!(
+            "reset unreadable settings to defaults: {}",
+            loaded.skipped.join(", ")
+        );
+    }
+    LoadedConfig {
+        config: loaded.config,
+        unreadable,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1085,5 +1146,47 @@ mod tests {
         let settings = fs::read_to_string(dir.join(SETTINGS)).unwrap();
         assert!(!settings.contains("copy"), "{settings}");
         assert!(settings.contains("new_action = \"Mod+KeyN\""), "{settings}");
+    }
+
+    /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
+    #[cfg(unix)]
+    #[test]
+    fn names_the_normalized_target_of_a_missing_settings_folder_link() {
+        let dir = TempDir::new("settings-files-missing-folder-link");
+        let config = dir.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let settings_dir = config.join("mawok");
+        std::os::unix::fs::symlink("../dotfiles/mawok", &settings_dir).unwrap();
+        assert_eq!(
+            unavailable_place(&settings_dir, false),
+            Some(Unreachable::Missing(dir.join("dotfiles/mawok")))
+        );
+    }
+
+    #[test]
+    fn reads_the_settings_files_and_keeps_the_fallback_for_an_unreadable_file() {
+        use crate::config::{Snippet, Theme};
+        use crate::draft_keys::Platform;
+
+        let dir = TempDir::new("settings-files-load");
+        fs::write(dir.join(SETTINGS), "theme = \"dark\"\n").unwrap();
+        fs::write(dir.join(SNIPPETS), "snippets = [\n").unwrap();
+        let fallback = Config {
+            snippets: vec![Snippet {
+                name: "a".to_string(),
+                ..Snippet::default()
+            }],
+            ..Config::default()
+        };
+        let device = Device {
+            autostart: Some(false),
+            ..Device::default()
+        };
+        let os = config::choice_name(&Platform::current());
+        let loaded = load_config(dir.path(), &os, &device, &fallback);
+        assert_eq!(loaded.config.theme, Theme::Dark);
+        assert!(!loaded.config.autostart);
+        assert_eq!(loaded.config.snippets, fallback.snippets);
+        assert_eq!(loaded.unreadable, [SNIPPETS]);
     }
 }

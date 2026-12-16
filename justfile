@@ -1,7 +1,5 @@
 set windows-shell := ["cmd.exe", "/c"]
 
-cargo_manifest := "src-tauri/Cargo.toml"
-
 [private]
 default:
     @just --list --unsorted
@@ -21,7 +19,7 @@ dev:
 [doc('コードを整形する (cargo fmt・prettier)')]
 [group('開発')]
 fmt:
-    cargo fmt --manifest-path {{ cargo_manifest }}
+    cargo fmt --all
     pnpm run format
 
 # CI (.github/workflows/ci.yml) が PR ごとに macOS・Windows・Linux で流す
@@ -32,12 +30,12 @@ ci: fmt-check lint check pinned-deps-check tauri-versions-check test bindings-ch
 [doc('Rust の整形の崩れを見る (書き換えない)')]
 [group('検査')]
 fmt-check:
-    cargo fmt --manifest-path {{ cargo_manifest }} --check
+    cargo fmt --all --check
 
 [doc('lint を流す (clippy・prettier・eslint・文言の括弧と長音・画面の説明文・Tailwind の任意値)')]
 [group('検査')]
 lint:
-    cargo clippy --manifest-path {{ cargo_manifest }} --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
     pnpm run lint
     node scripts/check-parentheses.mjs
     node scripts/check-long-vowel.mjs
@@ -57,7 +55,7 @@ check:
 [group('検査')]
 test:
     node -e "require('fs').rmSync('src/lib/bindings', { recursive: true, force: true })"
-    cargo test --manifest-path {{ cargo_manifest }}
+    cargo test --workspace
     pnpm run test
 
 [doc('cargo test が書き出す、画面との境目の型と定数 (src/lib/bindings) が最新か見る')]

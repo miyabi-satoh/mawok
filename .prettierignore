@@ -11,6 +11,9 @@ bun.lockb
 # shadcn-svelte が生成するコンポーネント (registry からの取得物なので対象外)
 /src/lib/components/ui/
 
+# Tauri 版が書く形のまま残す、設定の保存先の見本
+/crates/core/tests/fixtures/
+
 # Rust 側の ts-rs と bindings.rs が生成する型・定数
 /src/lib/bindings/
 

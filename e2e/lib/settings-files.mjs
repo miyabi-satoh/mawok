@@ -15,7 +15,7 @@ export const DEVICE_FILE = 'device.json';
 /** 置き場の中の、デバイスごとの履歴 (`<デバイスの見分け>.json`) のフォルダー */
 export const HISTORY_DIR = 'history';
 
-/** 行の並びを1つのファイルに置く項目と、そのファイル (src-tauri/src/settings_files.rs の ROW_FILES) */
+/** 行の並びを1つのファイルに置く項目と、そのファイル (crates/core/src/settings_files.rs の ROW_FILES) */
 const ROW_FILES = { snippets: SNIPPETS_FILE, replacements: REPLACEMENTS_FILE };
 /** OS ごとに欄を分ける項目 (settings_files.rs の PER_OS) */
 const PER_OS = ['hotkey', 'text_window_keys'];

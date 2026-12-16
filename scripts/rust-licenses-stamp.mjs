@@ -15,8 +15,10 @@ export const TEXTS_DIR = 'src-tauri/license-texts';
 
 /** 結果を左右するファイル。依存とその版、数え方と差し替えの設定、整える手順 */
 const INPUTS = [
+	'Cargo.toml',
+	'Cargo.lock',
 	'src-tauri/Cargo.toml',
-	'src-tauri/Cargo.lock',
+	'crates/core/Cargo.toml',
 	'src-tauri/about.toml',
 	'scripts/generate-rust-licenses.mjs',
 	'scripts/license-display.mjs',

@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "settings": {
+    "alphabet_width": "half",
+    "autostart": false,
+    "clear_text_after": "5m",
+    "digit_width": "half",
+    "exclude_from_clipboard_history": false,
+    "hide_text_window_on_blur": false,
+    "hotkey": "Super+KeyM",
+    "input_guidance": "ここに書く",
+    "katakana_width": "full",
+    "language": "ja",
+    "punctuation_style": "kutouten",
+    "replacements": [
+      {
+        "enabled": true,
+        "from": "よろしく",
+        "to": "よろしくお願いします"
+      },
+      {
+        "enabled": false,
+        "from": "teh",
+        "to": "the"
+      }
+    ],
+    "show_text_window_buttons": false,
+    "snippets": [
+      {
+        "body": "--\nよろしくお願いします\n",
+        "enabled": true,
+        "name": "署名"
+      },
+      {
+        "body": "git status",
+        "enabled": false,
+        "name": ""
+      }
+    ],
+    "space_width": "full",
+    "symbol_width": "half",
+    "text_color_dark": "#ddeeff",
+    "text_color_light": "#112233",
+    "text_font_family": "\"JetBrains Mono\", monospace",
+    "text_font_size": 18,
+    "text_history_size": 500,
+    "text_window_always_on_top": false,
+    "text_window_display": "pointer",
+    "text_window_keys": {
+      "copy": "CommandOrControl+Alt+Enter",
+      "pin": "CommandOrControl+KeyP",
+      "settings": ""
+    },
+    "theme": "dark",
+    "trim_trailing_whitespace": false
+  }
+}

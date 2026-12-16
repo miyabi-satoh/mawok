@@ -93,7 +93,7 @@ export const DRAFT_ACTIONS_IN_SETTINGS = [
 
 export type DraftAction = GeneratedDraftAction;
 
-/** 操作ごとのキー。ホットキーと同じ書き方で、空文字は割り当てなし。既定と重なりの決まりは Rust 側（src-tauri/src/draft_keys.rs）が持つ */
+/** 操作ごとのキー。ホットキーと同じ書き方で、空文字は割り当てなし。既定と重なりの決まりは Rust 側（crates/core/src/draft_keys.rs）が持つ */
 export type DraftKeys = GeneratedDraftKeys;
 
 /**

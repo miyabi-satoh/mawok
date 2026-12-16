@@ -14,8 +14,8 @@ pub const DEFAULT_HOTKEY: &str = "CommandOrControl+Shift+Space";
 
 /// 表示言語。System は OS の言語に従う
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
     #[default]
@@ -26,8 +26,8 @@ pub enum Language {
 
 /// テーマ。System は OS の設定に従う
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
@@ -38,8 +38,8 @@ pub enum Theme {
 
 /// テキストウィンドウを出すディスプレイ。Last は前回の位置のまま、Pointer はマウスポインターのあるディスプレイ
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum TextWindowDisplay {
     #[default]
@@ -50,8 +50,8 @@ pub enum TextWindowDisplay {
 /// 隠してからどれだけたったら、次に出すときに入力欄を空から始めるか。Never なら空にしない。
 /// 選べる長さは、ホットキーで出すメモのアプリ（Drafts の New Draft After）と同じ幅にする
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 pub enum ClearTextAfter {
     #[default]
     #[serde(rename = "never")]
@@ -84,8 +84,8 @@ impl ClearTextAfter {
 
 /// 定型文の1件。下書きで定型文のキーで出す一覧から選ぶと、本文を挿入する
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(default)]
 pub struct Snippet {
     /// 一覧で選ぶときの見出し。空なら、画面側で本文の最初の空でない行を代わりに出す
@@ -343,7 +343,8 @@ fn modified_setting_name(setting: ModifiedSetting) -> String {
 }
 
 /// 設定画面で既定から変えた印を付ける項目名の並び。画面側の印とテストで同じ名前を使う。
-#[cfg(test)]
+/// src-tauri のテスト（bindings.rs）が画面向けに書き出すので、ts の feature でも出す
+#[cfg(any(test, feature = "ts"))]
 pub fn modified_setting_names() -> Vec<String> {
     MODIFIED_SETTINGS
         .iter()

@@ -60,7 +60,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.run == 'true'
         with:
-          workspaces: src-tauri
+          # workspace は直下、ビルドの置き場は src-tauri/target（.cargo/config.toml）
+          workspaces: '. -> src-tauri/target'
 
       - uses: extractions/setup-just@v4
         if: steps.scope.outputs.run == 'true'

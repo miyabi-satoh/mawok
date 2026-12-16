@@ -1,42 +1,29 @@
-mod atomic_file;
 mod autostart;
-mod backup;
-mod backup_restore;
 #[cfg(test)]
 mod bindings;
-mod config;
-mod debounce;
-mod device;
 mod diagnostics;
-mod draft_file;
-mod draft_keys;
-mod error_codes;
 mod events;
 mod focus;
-mod folder_access;
-mod hex;
-mod history_store;
-mod hotkey;
-mod i18n;
 #[cfg(target_os = "macos")]
 mod menu_tracking;
-#[cfg(windows)]
-mod package;
-mod placement;
-#[cfg(target_os = "linux")]
-mod portal_hotkey;
-mod profile;
-mod settings_files;
-mod settings_watch;
-#[cfg(test)]
-mod test_support;
-mod text;
-#[cfg(target_os = "linux")]
-mod toggle;
 #[cfg(target_os = "macos")]
 mod tray_press;
 #[cfg(target_os = "macos")]
 mod window_frame;
+
+// Tauri の型に触れないロジックは crates/core にある。crate::config などのパスのまま使えるよう、ここで取り込む
+#[cfg(windows)]
+use mawok_core::package;
+use mawok_core::{
+    atomic_file, backup, backup_restore, config, debounce, device, draft_file, draft_keys,
+    draft_window::{kept_while_elsewhere, should_clear_on_show, should_hide_on_blur, BlurCheck},
+    error_codes, folder_access, history_store, hotkey, i18n,
+    launch::{autostart_at_launch, is_first_launch, AutostartAtLaunch},
+    placement, profile, settings_files, settings_watch, text,
+    ui::errors::SettingsProblem,
+};
+#[cfg(target_os = "linux")]
+use mawok_core::{portal_hotkey, toggle};
 
 use std::{
     collections::BTreeMap,
@@ -68,7 +55,6 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use crate::{
     config::{ClearTextAfter, Config, Language, Snippet, TextWindowDisplay, Theme},
     draft_keys::{DraftAction, DraftKeys, Platform},
-    folder_access::Reach,
     hotkey::Registrar as _,
     i18n::Lang,
     settings_files::Unreachable,
@@ -219,7 +205,7 @@ struct Problems {
 enum ConfigProblem {
     /// 読めなかった設定のファイルの名前。読めたファイルの設定と、読めないファイルは前に読めた設定（起動のときは既定）で動かす
     Unreadable(Vec<String>),
-    /// 選んだ置き場のフォルダーか、設定のファイルの symlink の先が無い（`unavailable_settings_place`）。現れるまで何も書かない
+    /// 選んだ置き場のフォルダーか、設定のファイルの symlink の先が無い（`settings_files::unavailable_place`）。現れるまで何も書かない
     FolderMissing(String),
     /// macOS のサンドボックスが、設定のファイルの symlink の先を読ませない。許可されるまで何も書かない
     /// （docs/config.md「macOS のサンドボックス」）。パスは許可が要る先
@@ -235,34 +221,18 @@ impl ConfigProblem {
     }
 }
 
-/// 設定画面の「設定の保存先」に出す、設定の保存先の問題（ConfigProblem）
-#[derive(Clone, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum SettingsProblem {
-    /// 読めなかった設定のファイルの名前
-    Unreadable { files: Vec<String> },
-    /// 見つからない、選んだ置き場のフォルダーか symlink の先。置き場そのものなら、画面は settings_dir と同じ書き方で
-    /// 受け取り、パスを繰り返さずに出す
-    FolderMissing { path: String },
-    /// 読む許可が要る、設定のファイルの symlink の先（macOS のサンドボックス）。画面は許可を求めるボタンを出す
-    AccessNeeded { path: String },
-}
-
-impl SettingsProblem {
-    fn new(problem: &ConfigProblem, state: &AppState) -> Self {
-        match problem {
-            ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable {
-                files: files.clone(),
-            },
-            ConfigProblem::FolderMissing(path) => SettingsProblem::FolderMissing {
-                path: shown_path(state, PathBuf::from(path)).display().to_string(),
-            },
-            ConfigProblem::AccessDenied(target) => SettingsProblem::AccessNeeded {
-                path: target.display().to_string(),
-            },
-        }
+/// 設定画面の「設定の保存先」に出す形（SettingsProblem）にする。MSIX 版では、見つからないパスを回された先で出す（shown_path）
+fn settings_problem(problem: &ConfigProblem, state: &AppState) -> SettingsProblem {
+    match problem {
+        ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable {
+            files: files.clone(),
+        },
+        ConfigProblem::FolderMissing(path) => SettingsProblem::FolderMissing {
+            path: shown_path(state, PathBuf::from(path)).display().to_string(),
+        },
+        ConfigProblem::AccessDenied(target) => SettingsProblem::AccessNeeded {
+            path: target.display().to_string(),
+        },
     }
 }
 
@@ -380,7 +350,7 @@ fn settings_view(state: &AppState) -> SettingsView {
             problems
                 .config
                 .as_ref()
-                .map(|problem| SettingsProblem::new(problem, state)),
+                .map(|problem| settings_problem(problem, state)),
             problems.hotkey_unavailable,
             problems
                 .autostart_failed
@@ -539,23 +509,6 @@ fn toggle_draft(app: &AppHandle) {
 #[must_use]
 fn show_again(app: &AppHandle) -> bool {
     show_draft(app, false)
-}
-
-/// 出すときに入力欄を空から始めるか。`hidden_at` は隠した時刻、`now` は今（どちらもミリ秒）。
-/// 設定のために隠したときは時刻を残さないので、設定を開いている間・閉じた後の出し直しでは空にしない。
-/// 設定を見ている間も、書きかけから離れたわけではないため。時計が戻っていれば、たっていないとみる
-fn should_clear_on_show(
-    capture_return_target: bool,
-    visible: bool,
-    hidden_at: Option<u64>,
-    clear_after: Option<Duration>,
-    now: u64,
-) -> bool {
-    capture_return_target
-        && !visible
-        && hidden_at
-            .zip(clear_after)
-            .is_some_and(|(at, after)| now.saturating_sub(at) >= after.as_millis() as u64)
 }
 
 /// 下書きウィンドウを出す。出せたかどうかを返す
@@ -977,51 +930,6 @@ fn dismiss(app: AppHandle, state: tauri::State<'_, DraftState>) -> Result<(), St
 /// フォーカスが外れた知らせから、隠すかを確かめるまで待つ時間。Windows の WebView2 はウィンドウの中のクリックでも
 /// 知らせが外れて戻ることがあり（tauri#10767）、隠す操作そのものも知らせを起こすため、すぐには決めない
 const HIDE_ON_BLUR_DELAY: Duration = Duration::from_millis(150);
-
-/// フォーカスが外れた後に、下書きを隠すかを決める材料
-#[derive(Debug, Clone, Copy)]
-struct BlurCheck {
-    /// 設定のテキストウィンドウの「ほかのアプリに移ったら非表示にする」
-    enabled: bool,
-    visible: bool,
-    /// 出してから一度でもフォーカスが入ったか。Windows で前面に出せなかったとき（前面の制限）など、
-    /// 一度も入っていないのに外れた知らせが届いても、ユーザーがほかへ移ったわけではない
-    focused_since_shown: bool,
-    /// 待つ間にフォーカスが戻っていないか
-    focused: bool,
-    /// 設定ウィンドウにフォーカスが移ったか
-    settings_focused: bool,
-    /// 設定ウィンドウを作っている最中か
-    settings_opening: bool,
-    /// 「開く」「保存」のファイルの窓を出しているか
-    file_dialog_open: bool,
-}
-
-/// 出ていて、フォーカスが外れたままで、それが設定ウィンドウやファイルの窓のためではない
-fn left_for_elsewhere(check: BlurCheck) -> bool {
-    check.visible
-        && !check.focused
-        && !check.settings_focused
-        && !check.settings_opening
-        && !check.file_dialog_open
-}
-
-/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓のためではないときだけ
-fn should_hide_on_blur(check: BlurCheck) -> bool {
-    check.enabled && check.focused_since_shown && left_for_elsewhere(check)
-}
-
-/// 隠さない設定で、ほかへ移ったか。自分のほかの窓へ移ったかどうかは見ない（呼ぶ側が確かめる）
-fn kept_while_elsewhere(check: BlurCheck) -> bool {
-    !check.enabled && left_for_elsewhere(check)
-}
-
-/// 初めての起動として下書きを出すか。このデバイスの設定のファイルがなかったうえで、作れたときだけ。
-/// 作れなかったら、次の起動でもファイルがなく、起動のたびに出てしまうため。設定の置き場は見ない。
-/// ほかのデバイスと同期した置き場を選んでいても、このデバイスで初めて起動したなら、使い方を伝えるため
-fn is_first_launch(device_missing: bool, device_saved: bool) -> bool {
-    device_missing && device_saved
-}
 
 /// 下書きウィンドウからフォーカスが外れたときに呼ぶ。知らせが落ち着いてから、まだ外れたままなら隠す
 fn schedule_hide_on_blur(app: &AppHandle) {
@@ -1511,24 +1419,15 @@ fn set_draft_history_size(app: AppHandle, size: u16) -> Result<(), String> {
         let path = app.state::<AppState>().history_path();
         // 読めなければ断らない。履歴が読めないことで、件数の設定まで変えられなくしないため
         match history_store::load_merged(&path) {
-            Ok(history) => validate_history_size(size, history.pinned_texts().len())?,
+            Ok(history) => {
+                history_store::validate_history_size(size, history.pinned_texts().len())?
+            }
             Err(error) => warn!("couldn't read draft history to count pins: {error}"),
         }
     }
     update_config(&app, |config| config.text_history_size = size)?;
     if size == 0 {
         clear_draft_history_file(&app, previous != 0)?;
-    }
-    Ok(())
-}
-
-/// ピン留めは件数の内側に数えるので、0 でない件数はピン留めの数より小さくできない（0 は履歴を覚えない設定で、ピン留めも消す）
-fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), String> {
-    if size != 0 && usize::from(size) < pinned_count {
-        return Err(format!(
-            "{}{pinned_count}",
-            error_codes::HISTORY_SIZE_BELOW_PINNED
-        ));
     }
     Ok(())
 }
@@ -1611,7 +1510,7 @@ fn settings_dir_ready(app: &AppHandle) -> bool {
         return false;
     }
     let chosen = state.device.lock().unwrap().settings_dir.is_some();
-    let Some(place) = unavailable_settings_place(&state.settings_dir(), chosen) else {
+    let Some(place) = settings_files::unavailable_place(&state.settings_dir(), chosen) else {
         return true;
     };
     warn!("{place:?} went away; waiting for it");
@@ -1621,21 +1520,6 @@ fn settings_dir_ready(app: &AppHandle) -> bool {
     apply_config(app);
     wait_for_settings_dir(app.clone());
     false
-}
-
-/// 置き場のうち読めないもの（docs/config.md「保存先」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
-/// サンドボックスが読ませない。既定の置き場は、無ければ作ってよい
-fn unavailable_settings_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
-    // 既定の置き場が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
-    if chosen || dir.is_symlink() {
-        let target = || folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
-        match folder_access::dir_reach(dir) {
-            Reach::Readable => {}
-            Reach::Missing => return Some(Unreachable::Missing(target())),
-            Reach::Denied => return Some(Unreachable::Denied(target())),
-        }
-    }
-    settings_files::unreachable_link(dir)
 }
 
 /// device.json のブックマークから、選んだ置き場と許可したフォルダーを読み書きする許可を戻す（folder_access.rs）。
@@ -2174,7 +2058,7 @@ fn wait_for_settings_dir(app: AppHandle) {
                 false,
             );
             let chosen = state.device.lock().unwrap().settings_dir.is_some();
-            if let Some(place) = unavailable_settings_place(&state.settings_dir(), chosen) {
+            if let Some(place) = settings_files::unavailable_place(&state.settings_dir(), chosen) {
                 // 無いものが変わった（先が現れたが許可が無い など）ら、トレイと画面の知らせを替える
                 let problem = ConfigProblem::unavailable(&place);
                 let changed = {
@@ -2284,7 +2168,7 @@ fn remember_granted_folder(app: &AppHandle, folder: PathBuf) {
 /// true。取り消されたら false
 async fn grant_access_in(app: &AppHandle, dir: &Path, chosen: bool) -> Result<bool, String> {
     let mut asked = Vec::new();
-    while let Some(Unreachable::Denied(target)) = unavailable_settings_place(dir, chosen) {
+    while let Some(Unreachable::Denied(target)) = settings_files::unavailable_place(dir, chosen) {
         // 許可しても読めない（ファイルの権限で断られている など）先に、窓を出し続けないため
         if asked.contains(&target) {
             warn!("still can't read {} after granting", target.display());
@@ -2310,7 +2194,7 @@ async fn grant_settings_access(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     // 許可した後に別の理由（ほかの先が無い など）で読めなければ、待つ間の見回りが知らせを替える
-    if unavailable_settings_place(&dir, chosen).is_none() {
+    if settings_files::unavailable_place(&dir, chosen).is_none() {
         resume_settings_dir(&app);
     }
     Ok(())
@@ -3124,79 +3008,15 @@ fn autostart_error_text(error: &autostart::SetError, lang: Lang) -> String {
     }
 }
 
-/// 起動したときに、ログイン項目をどうするか
-#[derive(Debug, PartialEq)]
-enum AutostartAtLaunch {
-    Register,
-    Unregister,
-    /// OS の側で切られていたので、設定もオフとして扱う
-    TurnOffSetting,
-    /// 登録が有効なまま残っている。登録先が今の実行ファイルでなければ登録し直す（`registration_is_current`）
-    Refresh,
-    Nothing,
-}
-
-/// 起動したときのログイン項目の扱いを、設定（configured）と OS の登録（registered）から決める。
-/// 初めての起動では設定のとおりに登録する。2回目からは、どちらかがオフならオフにそろえる。
-/// タスクマネージャーやシステム設定で切ったのを、起動のたびに有効へ戻さないため（利用者が OS で選んだ状態を尊重する）。
-/// 設定がオフで登録が残っていたら、OS の登録を外す。どちらもオンなら、登録先を今の実行ファイルにそろえる
-fn autostart_at_launch(
-    configured: bool,
-    registered: bool,
-    first_launch: bool,
-) -> AutostartAtLaunch {
-    match (configured, registered) {
-        (true, false) if first_launch => AutostartAtLaunch::Register,
-        (true, false) => AutostartAtLaunch::TurnOffSetting,
-        (false, true) => AutostartAtLaunch::Unregister,
-        (true, true) => AutostartAtLaunch::Refresh,
-        (false, false) => AutostartAtLaunch::Nothing,
-    }
-}
-
-/// 置き場のファイルから設定を読む（docs/config.md「読むとき」）。読めない項目は既定のままにしてログにだけ出す。
-/// 読めないファイルの項目は `fallback`（起動のときは既定、ほかで変わったときは今の設定）のままにして、そのファイルを問題として返す。
-/// ログイン時の起動は、デバイスの設定から読む
+/// 置き場のファイルから設定を読む（settings_files::load_config）。読めなかったファイルは、トレイと設定画面に出す問題にする
 fn load_config(
     dir: &std::path::Path,
     device: &device::Device,
     fallback: &Config,
 ) -> (Config, Option<ConfigProblem>) {
-    let read = settings_files::read(dir, &os_name());
-    let mut entries = read.entries;
-    let unreadable: Vec<String> = read
-        .unreadable
-        .iter()
-        .map(|(name, error)| {
-            warn!("couldn't read the settings file {name}: {error}");
-            name.to_string()
-        })
-        .collect();
-    if !unreadable.is_empty() {
-        for (name, value) in config::stored_entries(fallback) {
-            if unreadable
-                .iter()
-                .any(|file| file == settings_files::file_of(&name))
-            {
-                entries.insert(name, value);
-            }
-        }
-    }
-    entries.remove(config::key::AUTOSTART);
-    if let Some(autostart) = device.autostart {
-        entries.insert(
-            config::key::AUTOSTART.to_string(),
-            serde_json::Value::Bool(autostart),
-        );
-    }
-    let loaded = config::from_entries(&entries);
-    if !loaded.skipped.is_empty() {
-        warn!(
-            "reset unreadable settings to defaults: {}",
-            loaded.skipped.join(", ")
-        );
-    }
-    let problem = (!unreadable.is_empty()).then_some(ConfigProblem::Unreadable(unreadable));
+    let loaded = settings_files::load_config(dir, &os_name(), device, fallback);
+    let problem =
+        (!loaded.unreadable.is_empty()).then_some(ConfigProblem::Unreadable(loaded.unreadable));
     (loaded.config, problem)
 }
 
@@ -3904,7 +3724,7 @@ pub fn run() {
             // 既定の置き場は作ってよいが、選んだ置き場は作らない。つながっていないドライブの場所に作ると、
             // つながった後のフォルダーと別物になるため
             let unavailable =
-                unavailable_settings_place(&settings_dir, device.settings_dir.is_some());
+                settings_files::unavailable_place(&settings_dir, device.settings_dir.is_some());
             let settings_dir_available = unavailable.is_none();
             let (mut config, config_problem) = match unavailable {
                 None => load_config(&settings_dir, &device, &Config::default()),
@@ -4059,34 +3879,6 @@ mod tests {
     }
 
     #[test]
-    fn history_size_allows_zero_and_rejects_less_than_pins() {
-        assert!(super::validate_history_size(0, 2).is_ok());
-        assert!(super::validate_history_size(2, 2).is_ok());
-        assert_eq!(
-            super::validate_history_size(1, 2),
-            Err(format!(
-                "{}2",
-                crate::error_codes::HISTORY_SIZE_BELOW_PINNED
-            ))
-        );
-    }
-
-    /// stow がフォルダーごと張った既定の置き場の先が無ければ、`..` を畳んだ先を無いものとして返す
-    #[cfg(unix)]
-    #[test]
-    fn names_the_normalized_target_of_a_missing_settings_folder_link() {
-        let dir = test_support::TempDir::new("lib-missing-folder-link");
-        let config = dir.join("config");
-        std::fs::create_dir_all(&config).unwrap();
-        let settings_dir = config.join("mawok");
-        std::os::unix::fs::symlink("../dotfiles/mawok", &settings_dir).unwrap();
-        assert_eq!(
-            unavailable_settings_place(&settings_dir, false),
-            Some(Unreachable::Missing(dir.join("dotfiles/mawok")))
-        );
-    }
-
-    #[test]
     fn tray_problem_items_open_settings_where_their_row_is() {
         for problem in TrayProblem::ALL {
             assert_eq!(TrayProblem::from_id(problem.id()), Some(problem));
@@ -4105,30 +3897,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_launch_at_login_off_when_either_side_turned_it_off() {
-        use AutostartAtLaunch::*;
-        for (configured, registered, first_launch, expected) in [
-            (true, false, true, Register),
-            (false, true, true, Unregister),
-            (true, true, true, Refresh),
-            // macOS の既定（オフ）で初めて起動した。利用者がオンにするまで登録しない
-            (false, false, true, Nothing),
-            // タスクマネージャーやシステム設定で切った
-            (true, false, false, TurnOffSetting),
-            // 設定はオフなのに登録が残っていた
-            (false, true, false, Unregister),
-            (true, true, false, Refresh),
-            (false, false, false, Nothing),
-        ] {
-            assert_eq!(
-                autostart_at_launch(configured, registered, first_launch),
-                expected,
-                "{configured} {registered} {first_launch}"
-            );
-        }
-    }
-
-    #[test]
     fn opens_only_https_urls_as_license_sources() {
         assert!(is_https_url("https://github.com/tauri-apps/tauri"));
         assert!(!is_https_url("http://github.com/tauri-apps/tauri"));
@@ -4137,205 +3905,5 @@ mod tests {
         assert!(!is_https_url("file:///etc/passwd"));
         assert!(!is_https_url("javascript:alert(1)"));
         assert!(!is_https_url("github.com/tauri-apps/tauri"));
-    }
-
-    /// 隠す条件がそろった状態。各テストで1つずつ崩す
-    fn blurred() -> BlurCheck {
-        BlurCheck {
-            enabled: true,
-            visible: true,
-            focused_since_shown: true,
-            focused: false,
-            settings_focused: false,
-            settings_opening: false,
-            file_dialog_open: false,
-        }
-    }
-
-    #[test]
-    fn reads_the_settings_files_and_keeps_the_fallback_for_an_unreadable_file() {
-        let dir = test_support::TempDir::new("lib-load-config");
-        std::fs::write(dir.join(settings_files::SETTINGS), "theme = \"dark\"\n").unwrap();
-        std::fs::write(dir.join(settings_files::SNIPPETS), "snippets = [\n").unwrap();
-        let fallback = Config {
-            snippets: vec![Snippet {
-                name: "a".to_string(),
-                ..Snippet::default()
-            }],
-            ..Config::default()
-        };
-        let device = device::Device {
-            autostart: Some(false),
-            ..device::Device::default()
-        };
-        let (config, problem) = load_config(dir.path(), &device, &fallback);
-        assert_eq!(config.theme, Theme::Dark);
-        assert!(!config.autostart);
-        assert_eq!(config.snippets, fallback.snippets);
-        let Some(ConfigProblem::Unreadable(files)) = problem else {
-            panic!("the snippets file is unreadable");
-        };
-        assert_eq!(files, [settings_files::SNIPPETS]);
-    }
-
-    #[test]
-    fn shows_draft_only_when_the_device_file_was_created() {
-        assert!(is_first_launch(true, true));
-        // 2回目以降の起動
-        assert!(!is_first_launch(false, true));
-        // 作れなかったら、次の起動でもファイルがないので出さない
-        assert!(!is_first_launch(true, false));
-    }
-
-    #[test]
-    fn hides_when_focus_moved_to_another_app() {
-        assert!(should_hide_on_blur(blurred()));
-    }
-
-    #[test]
-    fn keeps_draft_when_setting_is_off() {
-        assert!(!should_hide_on_blur(BlurCheck {
-            enabled: false,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn does_nothing_when_already_hidden() {
-        // 隠す操作そのものが、フォーカスが外れた知らせを起こす
-        assert!(!should_hide_on_blur(BlurCheck {
-            visible: false,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn keeps_draft_that_never_got_focus() {
-        // Windows で前面に出せなかったとき（初めての起動やホットキーで出した直後など）は、ユーザーがほかへ移ったわけではない
-        assert!(!should_hide_on_blur(BlurCheck {
-            focused_since_shown: false,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn keeps_draft_when_focus_came_back_while_waiting() {
-        // ウィンドウの中のクリックで、知らせが外れて戻ることがある
-        assert!(!should_hide_on_blur(BlurCheck {
-            focused: true,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn keeps_draft_for_settings_window() {
-        assert!(!should_hide_on_blur(BlurCheck {
-            settings_focused: true,
-            ..blurred()
-        }));
-        assert!(!should_hide_on_blur(BlurCheck {
-            settings_opening: true,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn keeps_draft_while_the_file_dialog_is_open() {
-        assert!(!should_hide_on_blur(BlurCheck {
-            file_dialog_open: true,
-            ..blurred()
-        }));
-    }
-
-    #[test]
-    fn counts_a_kept_draft_as_elsewhere_only_when_the_setting_is_off_and_focus_moved_away() {
-        let kept = BlurCheck {
-            enabled: false,
-            ..blurred()
-        };
-        assert!(kept_while_elsewhere(kept));
-        // 一度もフォーカスが入っていなくても、ほかへ移ったとみる
-        assert!(kept_while_elsewhere(BlurCheck {
-            focused_since_shown: false,
-            ..kept
-        }));
-        assert!(!kept_while_elsewhere(blurred()));
-        for check in [
-            BlurCheck {
-                visible: false,
-                ..kept
-            },
-            BlurCheck {
-                focused: true,
-                ..kept
-            },
-            BlurCheck {
-                settings_focused: true,
-                ..kept
-            },
-            BlurCheck {
-                settings_opening: true,
-                ..kept
-            },
-            BlurCheck {
-                file_dialog_open: true,
-                ..kept
-            },
-        ] {
-            assert!(!kept_while_elsewhere(check));
-        }
-    }
-
-    #[test]
-    fn clears_on_show_only_when_shown_by_the_user_after_the_set_time() {
-        let minute = Some(Duration::from_secs(60));
-        assert!(should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            minute,
-            60_999
-        ));
-        // 設定を閉じた後の出し直し
-        assert!(!should_clear_on_show(
-            false,
-            false,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        // 出ている
-        assert!(!should_clear_on_show(
-            true,
-            true,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        // 設定のために隠した（時刻を残さない）
-        assert!(!should_clear_on_show(true, false, None, minute, 61_000));
-        // 空にしない設定
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            None,
-            61_000
-        ));
-        // 時計が戻った
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(61_000),
-            minute,
-            1_000
-        ));
     }
 }

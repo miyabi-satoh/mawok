@@ -20,7 +20,7 @@ import { beginTestConfig, tryReadConfig } from '../lib/config.mjs';
 // ここで見ているのは両 OS に共通の振る舞い。キーの並べ方だけが OS ごとに変わる (Windows は Ctrl+…)。
 //
 // 設定の置き場の input_guidance は、書いていなければ既定の案内、空文字なら案内を出さない、
-// 文字列ならその文をそのまま出す (`src-tauri/src/config.rs`)。テストでは camelCase の inputGuidance で読み書きする (`lib/config.mjs`)
+// 文字列ならその文をそのまま出す (`crates/core/src/config.rs`)。テストでは camelCase の inputGuidance で読み書きする (`lib/config.mjs`)
 
 const suite = createSuite();
 
