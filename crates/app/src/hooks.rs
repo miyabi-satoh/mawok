@@ -14,11 +14,17 @@ pub trait OsHooks {
     fn unregister_hotkey(&mut self, _key: &str) -> Result<(), String> {
         Err("hotkey is not implemented".into())
     }
+    fn hotkey_registered(&self, _key: &str) -> bool {
+        false
+    }
     fn autostart(&mut self) -> Result<bool, String> {
         Err("autostart is not implemented".into())
     }
     fn set_autostart(&mut self, _enabled: bool) -> Result<(), String> {
         Err("autostart is not implemented".into())
+    }
+    fn autostart_is_current(&mut self) -> bool {
+        false
     }
     fn update_tray(&mut self) {}
     fn open_url(&mut self, _url: &str) -> Result<(), String> {
@@ -39,9 +45,193 @@ impl Global for Hooks {}
 pub struct RealOs {
     clipboard: Option<arboard::Clipboard>,
     return_target: isize,
+    hotkeys: std::rc::Rc<std::cell::RefCell<Hotkeys>>,
+}
+
+#[derive(Default)]
+struct Hotkeys {
+    manager: Option<global_hotkey::GlobalHotKeyManager>,
+    registered: std::collections::BTreeMap<String, global_hotkey::hotkey::HotKey>,
+    #[cfg(target_os = "macos")]
+    depth: usize,
+    #[cfg(target_os = "macos")]
+    paused: Option<(String, global_hotkey::hotkey::HotKey, u64)>,
+    #[cfg(target_os = "macos")]
+    generation: u64,
+}
+
+#[cfg(target_os = "macos")]
+impl Hotkeys {
+    fn pause_menu(&mut self) {
+        self.depth += 1;
+        if self.depth != 1 {
+            return;
+        }
+        let Some((key, value)) = self.registered.iter().next().map(|(k, v)| (k.clone(), *v)) else {
+            return;
+        };
+        if self
+            .manager
+            .as_ref()
+            .is_some_and(|manager| manager.unregister(value).is_ok())
+        {
+            self.registered.remove(&key);
+            self.paused = Some((key, value, self.generation));
+        }
+    }
+    fn resume_menu(&mut self) -> bool {
+        if self.depth == 0 {
+            return true;
+        }
+        self.depth -= 1;
+        if self.depth != 0 {
+            return true;
+        }
+        let Some((key, value, generation)) = self.paused.take() else {
+            return true;
+        };
+        if generation != self.generation {
+            return true;
+        }
+        if self
+            .manager
+            .as_ref()
+            .is_some_and(|manager| manager.register(value).is_ok())
+        {
+            self.registered.insert(key, value);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl RealOs {
+    pub fn new(commands: gpui_kit::base::async_util::Sender<crate::Command>) -> Self {
+        #[cfg(target_os = "linux")]
+        let use_desktop = crate::hotkey::uses_portal();
+        #[cfg(not(target_os = "linux"))]
+        let use_desktop = false;
+        let hotkeys = if use_desktop {
+            None
+        } else {
+            global_hotkey::GlobalHotKeyManager::new()
+                .map_err(|error| log::warn!("couldn't create hotkey manager: {error}"))
+                .ok()
+        };
+        #[cfg(target_os = "macos")]
+        let menu_commands = commands.clone();
+        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(
+            move |event: global_hotkey::GlobalHotKeyEvent| {
+                if event.state == global_hotkey::HotKeyState::Pressed {
+                    let _ = commands.send_blocking(crate::Command::Toggle);
+                }
+            },
+        ));
+        let hotkeys = std::rc::Rc::new(std::cell::RefCell::new(Hotkeys {
+            manager: hotkeys,
+            ..Default::default()
+        }));
+        #[cfg(target_os = "macos")]
+        {
+            let begin = hotkeys.clone();
+            let end = hotkeys.clone();
+            crate::menu_tracking::observe(
+                move || begin.borrow_mut().pause_menu(),
+                move || {
+                    if !end.borrow_mut().resume_menu() {
+                        let _ = menu_commands.send_blocking(crate::Command::HotkeyProblem);
+                    }
+                },
+            );
+        }
+        Self {
+            hotkeys,
+            ..Default::default()
+        }
+    }
 }
 
 impl OsHooks for RealOs {
+    fn autostart(&mut self) -> Result<bool, String> {
+        crate::autostart::enabled()
+    }
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), String> {
+        crate::autostart::set(enabled)
+    }
+    fn autostart_is_current(&mut self) -> bool {
+        crate::autostart::current()
+    }
+    fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        if crate::hotkey::uses_portal() {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        let key_for_layout = mawok_core::hotkey::for_current_layout(key)
+            .ok_or_else(|| "key is unavailable in the current layout".to_string())?;
+        #[cfg(not(windows))]
+        let key_for_layout = key.to_string();
+        let parsed = key_for_layout
+            .parse::<global_hotkey::hotkey::HotKey>()
+            .map_err(|error| error.to_string())?;
+        let mut state = self.hotkeys.borrow_mut();
+        if let Some(old) = state.registered.get(key).copied() {
+            state
+                .manager
+                .as_ref()
+                .ok_or_else(|| "hotkey manager is unavailable".to_string())?
+                .unregister(old)
+                .map_err(|error| error.to_string())?;
+            state.registered.remove(key);
+        }
+        let manager = state
+            .manager
+            .as_ref()
+            .ok_or_else(|| "hotkey manager is unavailable".to_string())?;
+        manager
+            .register(parsed)
+            .map_err(|error| error.to_string())?;
+        state.registered.insert(key.into(), parsed);
+        #[cfg(target_os = "macos")]
+        {
+            state.generation += 1;
+        }
+        Ok(())
+    }
+    fn unregister_hotkey(&mut self, key: &str) -> Result<(), String> {
+        let mut state = self.hotkeys.borrow_mut();
+        #[cfg(target_os = "macos")]
+        {
+            state.generation += 1;
+        }
+        if let Some(parsed) = state.registered.get(key).copied() {
+            state
+                .manager
+                .as_ref()
+                .ok_or_else(|| "hotkey manager is unavailable".to_string())?
+                .unregister(parsed)
+                .map_err(|error| error.to_string())?;
+            state.registered.remove(key);
+        }
+        Ok(())
+    }
+    fn hotkey_registered(&self, key: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        if crate::hotkey::uses_portal() {
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            let current = mawok_core::hotkey::for_current_layout(key)
+                .and_then(|value| value.parse::<global_hotkey::hotkey::HotKey>().ok());
+            self.hotkeys.borrow().registered.get(key).copied() == current && current.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            self.hotkeys.borrow().registered.contains_key(key)
+        }
+    }
     fn copy(&mut self, text: &str, conceal: bool) -> Result<(), String> {
         if self.clipboard.is_none() {
             self.clipboard = Some(arboard::Clipboard::new().map_err(|error| error.to_string())?);

@@ -21,6 +21,10 @@ struct Calls {
     returns: usize,
     now: u64,
     effects: Vec<String>,
+    registered: std::collections::BTreeSet<String>,
+    taken: std::collections::BTreeSet<String>,
+    autostart: bool,
+    autostart_current: bool,
 }
 struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
@@ -42,19 +46,26 @@ impl OsHooks for Fake {
         self.0.borrow().now
     }
     fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
-        self.0.borrow_mut().effects.push(format!("register:{key}"));
+        let mut calls = self.0.borrow_mut();
+        calls.effects.push(format!("register:{key}"));
+        if calls.taken.contains(key) {
+            return Err("taken".into());
+        }
+        calls.registered.insert(key.into());
         Ok(())
     }
     fn unregister_hotkey(&mut self, key: &str) -> Result<(), String> {
-        self.0
-            .borrow_mut()
-            .effects
-            .push(format!("unregister:{key}"));
+        let mut calls = self.0.borrow_mut();
+        calls.effects.push(format!("unregister:{key}"));
+        calls.registered.remove(key);
         Ok(())
+    }
+    fn hotkey_registered(&self, key: &str) -> bool {
+        self.0.borrow().registered.contains(key)
     }
     fn autostart(&mut self) -> Result<bool, String> {
         self.0.borrow_mut().effects.push("autostart".into());
-        Ok(false)
+        Ok(self.0.borrow().autostart)
     }
     fn set_autostart(&mut self, enabled: bool) -> Result<(), String> {
         self.0
@@ -63,6 +74,9 @@ impl OsHooks for Fake {
             .push(format!("autostart:{enabled}"));
         Ok(())
     }
+    fn autostart_is_current(&mut self) -> bool {
+        self.0.borrow().autostart_current
+    }
     fn update_tray(&mut self) {
         self.0.borrow_mut().effects.push("tray".into());
     }
@@ -70,6 +84,109 @@ impl OsHooks for Fake {
         self.0.borrow_mut().effects.push(format!("url:{url}"));
         Ok(())
     }
+}
+
+#[gpui_kit::test]
+fn ホットキーが登録できないとトレイに知らせ変更後に消える(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-hotkey-error");
+    let calls = setup(cx, &dir);
+    let original = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
+    {
+        let mut calls = calls.borrow_mut();
+        calls.registered.clear();
+        calls.taken.insert(original);
+    }
+    cx.update(crate::hotkey::initialize);
+    cx.update(|cx| {
+        let menu = crate::tray::model(cx);
+        assert!(menu.entries.iter().any(
+            |e| matches!(e, crate::tray_model::Entry::Item(item) if item.id == "problem-hotkey")
+        ));
+        assert!(menu.shortcut.is_none());
+        crate::hotkey::change(cx, "CommandOrControl+Alt+KeyK").unwrap();
+        let menu = crate::tray::model(cx);
+        assert!(!menu.entries.iter().any(
+            |e| matches!(e, crate::tray_model::Entry::Item(item) if item.id == "problem-hotkey")
+        ));
+        assert!(menu.shortcut.is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn ログイン時の起動は初回と以後でosの状態に合わせる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-autostart");
+    let calls = setup(cx, &dir);
+    for (configured, registered, first, expected_write, expected_setting) in [
+        (true, false, true, Some(true), true),
+        (true, false, false, None, false),
+        (false, true, false, Some(false), false),
+        (true, true, false, Some(true), true),
+    ] {
+        {
+            let mut calls = calls.borrow_mut();
+            calls.effects.clear();
+            calls.autostart = registered;
+            calls.autostart_current = false;
+        }
+        cx.update(|cx| {
+            cx.global_mut::<Settings>().config.autostart = configured;
+            crate::autostart::settle_with_hooks(cx, first);
+        });
+        let writes: Vec<_> = calls
+            .borrow()
+            .effects
+            .iter()
+            .filter(|s| s.starts_with("autostart:"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            writes,
+            expected_write
+                .map(|v| vec![format!("autostart:{v}")])
+                .unwrap_or_default()
+        );
+        assert_eq!(
+            cx.update(|cx| cx.global::<Settings>().config.autostart),
+            expected_setting
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn 別の起動からの要求は表示と切り替えを区別する(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-second-instance");
+    let calls = setup(cx, &dir);
+    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
+    sender.send_blocking(crate::Command::Show).unwrap();
+    cx.run_until_parked();
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        window.input("text", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    sender.send_blocking(crate::Command::Show).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(calls.borrow().copies.is_empty());
+    sender.send_blocking(crate::Command::Toggle).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert_eq!(calls.borrow().copies[0].0, "text");
+}
+
+#[gpui_kit::test]
+fn トレイの画像を読み込める(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-tray-icon");
+    setup(cx, &dir);
+    let (pixels, width, height) = cx.update(|cx| crate::tray::icon(cx).unwrap());
+    assert_eq!(pixels.len(), width as usize * height as usize * 4);
+    assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
 }
 
 #[test]

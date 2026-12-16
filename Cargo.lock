@@ -5316,6 +5316,7 @@ dependencies = [
  "tray-icon 0.28.0",
  "wayland-client",
  "windows 0.62.2",
+ "x11rb",
  "xkbcommon",
  "zbus 5.19.0",
 ]

@@ -1,4 +1,4 @@
-//! Wayland のキーマップから、GPUI のキーに対応する物理位置を引く。
+//! デスクトップのキーマップから、GPUI のキーに対応する物理位置を引く。
 use super::linux_codes::CODES;
 use gpui_kit::Keystroke;
 use std::{os::fd::OwnedFd, sync::Mutex};
@@ -39,9 +39,9 @@ pub fn physical_code(key: &Keystroke) -> Option<&'static str> {
 
 pub fn install_key_monitor() {
     if std::env::var_os("WAYLAND_DISPLAY").is_none()
-        || std::env::var("GDK_BACKEND").is_ok_and(|value| value == "x11")
+        || std::env::var("GDK_BACKEND").is_ok_and(|value| value.starts_with("x11"))
     {
-        log::warn!("X11 keymap lookup is unavailable; using the US key fallback");
+        std::thread::spawn(load_x11_keymap);
         return;
     }
     std::thread::spawn(|| {
@@ -120,9 +120,97 @@ fn load_keymap(fd: OwnedFd, size: usize) {
     }) else {
         return;
     };
+    set_keymap(&keymap, 0);
+}
+
+fn load_x11_keymap() {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::{
+            Event,
+            xkb::{self as x11kb, ConnectionExt as _},
+        },
+    };
+    let Ok((connection, _)) = x11rb::xcb_ffi::XCBConnection::connect(None) else {
+        log::warn!("couldn't connect to X11 for the keymap");
+        return;
+    };
+    let mut major = 0;
+    let mut minor = 0;
+    let mut event = 0;
+    let mut error = 0;
+    if !xkb::x11::setup_xkb_extension(
+        &connection,
+        xkb::x11::MIN_MAJOR_XKB_VERSION,
+        xkb::x11::MIN_MINOR_XKB_VERSION,
+        xkb::x11::SetupXkbExtensionFlags::NoFlags,
+        &mut major,
+        &mut minor,
+        &mut event,
+        &mut error,
+    ) {
+        log::warn!("couldn't initialize the X11 keyboard extension");
+        return;
+    }
+    let id = xkb::x11::get_core_keyboard_device_id(&connection);
+    if id < 0 {
+        log::warn!("couldn't find the X11 keyboard");
+        return;
+    }
+    let events = x11kb::EventType::STATE_NOTIFY
+        | x11kb::EventType::MAP_NOTIFY
+        | x11kb::EventType::NEW_KEYBOARD_NOTIFY;
+    let parts = x11kb::MapPart::KEY_TYPES
+        | x11kb::MapPart::KEY_SYMS
+        | x11kb::MapPart::MODIFIER_MAP
+        | x11kb::MapPart::EXPLICIT_COMPONENTS
+        | x11kb::MapPart::KEY_ACTIONS
+        | x11kb::MapPart::KEY_BEHAVIORS
+        | x11kb::MapPart::VIRTUAL_MODS
+        | x11kb::MapPart::VIRTUAL_MOD_MAP;
+    let watched = connection
+        .xkb_select_events(
+            x11kb::ID::USE_CORE_KBD.into(),
+            0u8.into(),
+            events,
+            parts,
+            parts,
+            &x11kb::SelectEventsAux::new(),
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|cookie| cookie.check().map_err(|e| e.to_string()));
+    if let Err(error) = watched {
+        log::warn!("couldn't watch X11 keymap changes: {error}");
+    }
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let update = || {
+        let keymap = xkb::x11::keymap_new_from_device(
+            &context,
+            &connection,
+            id,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        );
+        let state = xkb::x11::state_new_from_device(&keymap, &connection, id);
+        set_keymap(&keymap, state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE));
+    };
+    update();
+    while let Ok(event) = connection.wait_for_event() {
+        match event {
+            Event::XkbMapNotify(_) | Event::XkbNewKeyboardNotify(_) => update(),
+            Event::XkbStateNotify(state)
+                if u16::from(state.changed) & u16::from(x11kb::StatePart::GROUP_STATE) != 0 =>
+            {
+                update()
+            }
+            _ => {}
+        }
+    }
+}
+
+fn set_keymap(keymap: &xkb::Keymap, layout: u32) {
     let char_at = |code: u32, level: u32| {
         keymap
-            .key_get_syms_by_level((code + 8).into(), 0, level)
+            .key_get_syms_by_level((code + 8).into(), layout, level)
             .first()
             .map(|sym| xkb::keysym_to_utf8(*sym).trim_end_matches('\0').to_owned())
             .unwrap_or_default()

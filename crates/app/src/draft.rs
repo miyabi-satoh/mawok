@@ -224,6 +224,35 @@ fn hide(
     .detach();
 }
 
+pub fn show(cx: &mut App) {
+    if let Some(handle) = cx.global::<DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            if !window.is_window_active() {
+                cx.global_mut::<Hooks>().0.capture_return_target();
+                if cx.global::<Hooks>().0.use_native_window() {
+                    crate::platform::bring_to_front(window, cx);
+                } else {
+                    window.activate_window();
+                }
+            }
+        });
+        return;
+    }
+    toggle(cx);
+}
+
+pub fn tray_toggle(cx: &mut App) {
+    if let Some(handle) = cx.global::<DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            if let Some(input) = cx.global::<DraftState>().input.clone() {
+                hide(false, true, input, window, cx);
+            }
+        });
+    } else {
+        show(cx);
+    }
+}
+
 pub fn toggle(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {

@@ -21,6 +21,8 @@ pub enum ConfigProblem {
 #[derive(Default)]
 pub struct Problems {
     pub config: Option<ConfigProblem>,
+    pub hotkey: bool,
+    pub autostart: bool,
 }
 
 pub struct Settings {
@@ -82,7 +84,10 @@ impl Settings {
         });
         Self {
             config: loaded.config,
-            problems: Problems { config: problem },
+            problems: Problems {
+                config: problem,
+                ..Default::default()
+            },
             first_launch: launch::is_first_launch(missing, saved),
             device,
             device_path,
@@ -125,5 +130,6 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
         let _ = window.update(cx, |_, window, cx| crate::draft::apply_theme(window, cx));
     }
+    crate::tray::refresh(cx);
     Ok(())
 }

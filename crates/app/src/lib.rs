@@ -1,15 +1,35 @@
 //! GPUI 版のアプリで使う OS に依らない部品。
 
+pub mod autostart;
 pub mod draft;
 pub mod hooks;
+pub mod hotkey;
 pub mod keys;
 mod logging;
+#[cfg(target_os = "macos")]
+mod menu_tracking;
 pub mod paths;
 pub mod platform;
+#[cfg(target_os = "linux")]
+mod portal;
 pub mod settings;
+#[cfg(target_os = "linux")]
+mod single_linux;
+#[cfg(target_os = "macos")]
+mod single_macos;
+#[cfg(windows)]
+mod single_windows;
+pub mod tray;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 pub mod tray_model;
+#[cfg(any(target_os = "macos", windows))]
+mod tray_native;
+#[cfg(target_os = "macos")]
+mod tray_press;
 #[cfg(windows)]
 mod window_state;
+pub mod windows;
 
 #[cfg(test)]
 mod ui_tests;
@@ -17,15 +37,79 @@ mod ui_tests;
 use gpui_kit::*;
 
 /// OS から受けた表示の要求を GPUI のスレッドへ渡す。
-pub struct Commands(pub gpui_kit::base::async_util::Sender<()>);
+#[derive(Debug, Clone)]
+pub enum Command {
+    Show,
+    Toggle,
+    TrayToggle,
+    Tray(String),
+    HotkeyProblem,
+    Quit,
+}
+pub struct Commands(pub gpui_kit::base::async_util::Sender<Command>);
 impl Global for Commands {}
+#[cfg(target_os = "linux")]
+struct SingleInstance {
+    _connection: zbus::blocking::Connection,
+}
+#[cfg(target_os = "linux")]
+impl Global for SingleInstance {}
 
 pub fn run() {
     let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
+    #[cfg(target_os = "linux")]
+    if mawok_core::toggle::forward_to_running(&identifier) {
+        return;
+    }
+    let (commands, receiver) = gpui_kit::base::async_util::unbounded::<Command>();
+    #[cfg(target_os = "linux")]
+    let single = match single_linux::claim(&identifier, commands.clone()) {
+        Ok(single_linux::Claim::First(connection)) => Some(connection),
+        Ok(single_linux::Claim::Second) => return,
+        Err(error) => {
+            eprintln!("couldn't establish single instance: {error}");
+            None
+        }
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let send = commands.clone();
+        match signal_hook::iterator::Signals::new([
+            signal_hook::consts::SIGTERM,
+            signal_hook::consts::SIGINT,
+        ]) {
+            Ok(mut signals) => {
+                std::thread::spawn(move || {
+                    if let Some(signal) = signals.forever().next() {
+                        log::info!("received signal {signal}: exit");
+                        let _ = send.send_blocking(Command::Quit);
+                    }
+                });
+            }
+            Err(error) => eprintln!("couldn't install signal handler: {error}"),
+        }
+    }
     let Some(paths) = paths::Paths::resolve(&identifier) else {
         eprintln!("couldn't resolve application directories");
         return;
     };
+    #[cfg(target_os = "macos")]
+    let lock = match single_macos::claim(&paths.config) {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("couldn't check single instance: {error}");
+            None
+        }
+    };
+    #[cfg(windows)]
+    match single_windows::claim(&identifier) {
+        Ok(single_windows::Claim::First(listener)) => {
+            single_windows::listen(listener, commands.clone())
+        }
+        Ok(single_windows::Claim::Second) => return,
+        Err(error) => eprintln!("couldn't check single instance: {error}"),
+    }
     if let Err(error) = logging::init(&paths.logs) {
         eprintln!("couldn't initialize logging: {error}");
     }
@@ -43,6 +127,23 @@ pub fn run() {
     let settings = settings::Settings::load(&paths);
     let first_launch = settings.first_launch;
     let show = first_launch || std::env::args().any(|arg| arg == "--toggle");
+    #[cfg(target_os = "linux")]
+    let show = if hotkey::uses_portal() {
+        let lang = mawok_core::i18n::Lang::resolve(
+            settings.config.language,
+            mawok_core::i18n::Lang::system(),
+        );
+        portal::start(
+            identifier.clone(),
+            lang.toggle_draft().into(),
+            settings.config.hotkey.clone(),
+            first_launch,
+            commands.clone(),
+        );
+        show && !first_launch
+    } else {
+        show
+    };
     #[cfg(target_os = "macos")]
     {
         // FIX: gpui#134。パネルの IME のため GPUI のアプリを先に作る。
@@ -50,31 +151,97 @@ pub fn run() {
         let _: *mut objc2::runtime::AnyObject =
             unsafe { objc2::msg_send![class, sharedApplication] };
     }
-    gpui_kit::application().run(move |cx| {
+    let app = gpui_kit::application();
+    #[cfg(target_os = "macos")]
+    {
+        let reopen = commands.clone();
+        app.on_reopen(move |cx| {
+            if !cx.has_global::<draft::DraftState>() {
+                let _ = reopen.send_blocking(Command::Show);
+            } else if cx.global::<draft::DraftState>().window.is_none() {
+                draft::show(cx);
+            }
+        });
+    }
+    app.run(move |cx| {
         platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);
         #[cfg(target_os = "macos")]
         cx.set_activation_policy(ActivationPolicy::Accessory);
-        initialize(cx, settings, Box::new(hooks::RealOs::default()), show);
-        // TODO(step 2): 多重起動、トレイ、ホットキー、ログイン時の起動。
-        // TODO(step 3): 設定の監視、バックアップ、終了シグナル。
+        #[cfg(target_os = "linux")]
+        if let Some(connection) = single {
+            cx.set_global(SingleInstance {
+                _connection: connection,
+            });
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(lock) = lock {
+            cx.set_global(lock);
+        }
+        let os = hooks::RealOs::new(commands.clone());
+        initialize_with_channel(cx, settings, Box::new(os), show, commands, receiver);
+        // TODO(step 3): 設定の監視とバックアップ。
     });
 }
 
+#[cfg(test)]
 fn initialize(cx: &mut App, settings: settings::Settings, os: Box<dyn hooks::OsHooks>, show: bool) {
-    let (commands, receiver) = gpui_kit::base::async_util::unbounded::<()>();
+    let (commands, receiver) = gpui_kit::base::async_util::unbounded::<Command>();
+    initialize_with_channel(cx, settings, os, show, commands, receiver);
+}
+
+fn initialize_with_channel(
+    cx: &mut App,
+    settings: settings::Settings,
+    os: Box<dyn hooks::OsHooks>,
+    show: bool,
+    commands: gpui_kit::base::async_util::Sender<Command>,
+    receiver: gpui_kit::base::async_util::Receiver<Command>,
+) {
     gpui_kit::init(cx);
     cx.set_global(settings);
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
+    hotkey::initialize(cx);
+    let first_launch = cx.global::<settings::Settings>().first_launch;
+    autostart::settle(cx, first_launch);
     cx.set_global(Commands(commands.clone()));
+    #[cfg(target_os = "linux")]
+    if cx.global::<hooks::Hooks>().0.use_native_window() {
+        let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
+        match tray::icon(cx) {
+            Ok(icon) => {
+                let updates =
+                    tray_linux::start(identifier, tray::model(cx), commands.clone(), icon);
+                cx.set_global(tray::Tray(updates));
+            }
+            Err(error) => log::warn!("couldn't load tray icon: {error}"),
+        }
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    if cx.global::<hooks::Hooks>().0.use_native_window() {
+        let model = tray::model(cx);
+        if let Err(error) = tray_native::start(cx, &model, commands.clone()) {
+            log::warn!("couldn't create tray: {error}");
+        }
+    }
     cx.spawn(async move |cx| {
-        while receiver.recv().await.is_ok() {
-            cx.update(draft::toggle);
+        while let Ok(command) = receiver.recv().await {
+            cx.update(|cx| match command {
+                Command::Show => draft::show(cx),
+                Command::Toggle => draft::toggle(cx),
+                Command::TrayToggle => draft::tray_toggle(cx),
+                Command::Tray(id) => tray::dispatch(&id, cx),
+                Command::HotkeyProblem => {
+                    cx.global_mut::<settings::Settings>().problems.hotkey = true;
+                    tray::refresh(cx);
+                }
+                Command::Quit => cx.quit(),
+            });
         }
     })
     .detach();
     if show {
-        let _ = commands.send_blocking(());
+        let _ = commands.send_blocking(Command::Show);
     }
 }

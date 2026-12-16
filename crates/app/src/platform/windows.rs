@@ -1,8 +1,5 @@
 //! Windows のキーフックとウィンドウ操作。
-use gpui_kit::{App, Keystroke, Window};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::sync::atomic::{AtomicU32, Ordering};
-use windows::Win32::{
+use ::windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
@@ -17,6 +14,9 @@ use windows::Win32::{
         SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     },
 };
+use gpui_kit::{App, Keystroke, Window};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 static LAST_KEY: AtomicU32 = AtomicU32::new(u32::MAX);
 

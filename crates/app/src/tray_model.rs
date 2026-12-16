@@ -111,4 +111,36 @@ mod tests {
         assert_eq!(show.accelerator, None);
         assert_eq!(tooltip(&[Problem::Hotkey]), "Mawok ⚠");
     }
+
+    #[test]
+    fn 設定と自動起動の問題を両言語で知らせる() {
+        for (lang, settings, autostart) in [
+            (
+                Lang::Ja,
+                "⚠ 設定を保存できません",
+                "⚠ ログイン時の起動を設定できません",
+            ),
+            (
+                Lang::En,
+                "⚠ Settings Can't Be Saved",
+                "⚠ Couldn't Set Up Launch at Login",
+            ),
+        ] {
+            let entries = menu(
+                lang,
+                Platform::Linux,
+                "",
+                &[Problem::Settings, Problem::Autostart],
+            );
+            let Entry::Item(first) = &entries[0] else {
+                panic!()
+            };
+            let Entry::Item(second) = &entries[1] else {
+                panic!()
+            };
+            assert_eq!(first.label, settings);
+            assert_eq!(second.label, autostart);
+            assert_eq!(tooltip(&[Problem::Settings]), "Mawok ⚠");
+        }
+    }
 }
