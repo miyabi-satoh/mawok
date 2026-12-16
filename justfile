@@ -131,14 +131,14 @@ linux-check *tests:
 linux-check-vm vm *tests:
     cd e2e && node linux-vm-run.mjs {{ vm }} {{ tests }}
 
-# DMG を開いたときのアイコンの並びを整えるには AppleScript で Finder を操作し、
-# ターミナルに Finder のオートメーション許可が要る (ないと DMG の作成が失敗する)。Tauri は CI=true のときにこの操作を飛ばす。
 # 出力は src-tauri/target/release/mawok-gpui。配る形 (.app・MSIX・.deb) はまだ作らない
 [doc('GPUI 版をリリースの設定でビルドする')]
 [group('ビルド')]
 gpui-build:
     cargo build -p mawok-app --release
 
+# DMG を開いたときのアイコンの並びを整えるには AppleScript で Finder を操作し、
+# ターミナルに Finder のオートメーション許可が要る (ないと DMG の作成が失敗する)。Tauri は CI=true のときにこの操作を飛ばす。
 [doc('配布用にビルドする')]
 [group('ビルド')]
 [macos]

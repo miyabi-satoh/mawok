@@ -264,13 +264,6 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     change(&mut next);
     let top_changed = next.text_window_always_on_top != state.config.text_window_always_on_top;
     let theme_changed = next.theme != state.config.theme;
-    let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
-    if state.device.autostart != autostart {
-        let mut device = state.device.clone();
-        device.autostart = autostart;
-        device::save(&state.device_path, &device).map_err(|error| error.to_string())?;
-        state.device = device;
-    }
     let before = config::file_entries(&state.config);
     let after = config::file_entries(&next);
     if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
@@ -290,6 +283,15 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
             settings_files::Scope::Changed(&before),
             &after,
         )?;
+    }
+    // デバイスの設定（ログイン時の起動）は、保存先への書き込みが通ってから書く。先に書くと、保存先に書けなかったときに
+    // デバイスのファイルだけが新しい値になり、設定と食い違う
+    let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
+    if state.device.autostart != autostart {
+        let mut device = state.device.clone();
+        device.autostart = autostart;
+        device::save(&state.device_path, &device).map_err(|error| error.to_string())?;
+        state.device = device;
     }
     state.config = next;
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {

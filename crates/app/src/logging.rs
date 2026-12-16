@@ -31,10 +31,14 @@ impl RotatingFile {
             size,
             buffer: Vec::new(),
         };
-        if size >= LIMIT {
-            this.rotate()?;
+        if size >= LIMIT
+            && let Err(error) = this.rotate()
+        {
+            eprintln!("couldn't rotate the log: {error}");
         }
-        this.prune(3)?;
+        if let Err(error) = this.prune(3) {
+            eprintln!("couldn't prune old logs: {error}");
+        }
         Ok(this)
     }
 
@@ -59,10 +63,10 @@ impl RotatingFile {
     }
 
     fn rotate(&mut self) -> io::Result<()> {
-        if let Some(mut file) = self.file.take() {
-            file.flush()?;
+        // 古い記録の削除と名前の変更に失敗しても、記録は止めない。失敗したら今のファイルに書き続け、次の行でまた試す
+        if let Err(error) = self.prune(2) {
+            eprintln!("couldn't prune old logs: {error}");
         }
-        self.prune(2)?;
         let stamp = mawok_core::atomic_file::utc_stamp(SystemTime::now());
         let date = format!(
             "{}-{}-{}_{}-{}-{}",
@@ -86,15 +90,16 @@ impl RotatingFile {
             }
             suffix += 1;
         };
-        fs::rename(self.dir.join("Mawok.log"), target)?;
-        self.file = Some(
-            OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(self.dir.join("Mawok.log"))?,
-        );
-        self.size = 0;
-        Ok(())
+        // 開いたままでは名前を変えられない OS があるので、先に閉じる
+        self.file = None;
+        let renamed = fs::rename(self.dir.join("Mawok.log"), target);
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("Mawok.log"))?;
+        self.size = file.metadata()?.len();
+        self.file = Some(file);
+        renamed
     }
 }
 
@@ -112,16 +117,28 @@ impl Write for RotatingFile {
         if self.buffer.is_empty() {
             return Ok(());
         }
-        if self.size != 0 && self.size + self.buffer.len() as u64 > LIMIT {
-            self.rotate()?;
+        if self.size != 0
+            && self.size + self.buffer.len() as u64 > LIMIT
+            && let Err(error) = self.rotate()
+        {
+            eprintln!("couldn't rotate the log: {error}");
+        }
+        // 書けなかった行は捨てる。残すと、書けない間ずっと溜まり続ける
+        let buffer = std::mem::take(&mut self.buffer);
+        if self.file.is_none() {
+            self.file = Some(
+                OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(self.dir.join("Mawok.log"))?,
+            );
         }
         let file = self
             .file
             .as_mut()
             .ok_or_else(|| io::Error::other("log file is closed"))?;
-        file.write_all(&self.buffer)?;
-        self.size += self.buffer.len() as u64;
-        self.buffer.clear();
+        file.write_all(&buffer)?;
+        self.size += buffer.len() as u64;
         file.flush()
     }
 }

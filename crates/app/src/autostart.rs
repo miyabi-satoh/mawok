@@ -278,7 +278,8 @@ mod windows {
         }
         let status = if enabled {
             let path = std::env::current_exe().map_err(|e| e.to_string())?;
-            let text = format!("{} ", path.display());
+            // 空白を含む場所（利用者の名前など）でも1つのパスとして読まれるよう、引用符で囲む
+            let text = format!("\"{}\"", path.display());
             let utf16: Vec<u16> = text.encode_utf16().chain([0]).collect();
             let bytes: Vec<u8> = utf16.iter().flat_map(|c| c.to_le_bytes()).collect();
             unsafe { RegSetValueExW(key, NAME, None, REG_SZ, Some(&bytes)) }

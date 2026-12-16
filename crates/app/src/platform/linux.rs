@@ -20,7 +20,7 @@ pub fn return_focus(_: isize) {}
 
 static TABLE: Mutex<Vec<(&'static str, String, String)>> = Mutex::new(Vec::new());
 
-/// 同じ文字を出すキーが複数ある場合は位置を決めつけない。
+/// 同じ文字を出すキーが別の位置にもある場合は位置を決めつけない。
 pub fn physical_code(key: &Keystroke) -> Option<&'static str> {
     let table = TABLE.lock().ok()?;
     let mut matches = table
@@ -31,7 +31,7 @@ pub fn physical_code(key: &Keystroke) -> Option<&'static str> {
         })
         .map(|(code, _, _)| *code);
     let found = matches.next()?;
-    if matches.next().is_some() {
+    if matches.any(|code| code != found) {
         None
     } else {
         Some(found)
@@ -52,12 +52,15 @@ pub fn install_key_monitor() {
         let mut queue = connection.new_event_queue();
         let handle = queue.handle();
         connection.display().get_registry(&handle, ());
-        let mut state = KeymapState;
+        let mut state = KeymapState { keyboard: false };
         while queue.blocking_dispatch(&mut state).is_ok() {}
     });
 }
 
-struct KeymapState;
+struct KeymapState {
+    /// キーボードをもう受け取っているか。seat の知らせが重ねて来ても、二重に受け取らない
+    keyboard: bool,
+}
 impl Dispatch<wl_registry::WlRegistry, ()> for KeymapState {
     fn event(
         _: &mut Self,
@@ -74,21 +77,29 @@ impl Dispatch<wl_registry::WlRegistry, ()> for KeymapState {
         } = event
             && interface == "wl_seat"
         {
-            registry
-                .bind::<wl_seat::WlSeat, _, _>(name, version.min(5), handle, ())
-                .get_keyboard(handle, ());
+            registry.bind::<wl_seat::WlSeat, _, _>(name, version.min(5), handle, ());
         }
     }
 }
 impl Dispatch<wl_seat::WlSeat, ()> for KeymapState {
     fn event(
-        _: &mut Self,
-        _: &wl_seat::WlSeat,
-        _: wl_seat::Event,
+        state: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        handle: &QueueHandle<Self>,
     ) {
+        // キーボードのない seat にキーボードを求めるのはプロトコルの違反なので、あると知らされてから受け取る
+        if let wl_seat::Event::Capabilities {
+            capabilities: WEnum::Value(capabilities),
+        } = event
+            && capabilities.contains(wl_seat::Capability::Keyboard)
+            && !state.keyboard
+        {
+            state.keyboard = true;
+            seat.get_keyboard(handle, ());
+        }
     }
 }
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for KeymapState {
@@ -121,7 +132,9 @@ fn load_keymap(fd: OwnedFd, size: usize) {
     }) else {
         return;
     };
-    set_keymap(&keymap, 0);
+    // この接続は窓を持たず、今どの配列かの知らせ（wl_keyboard の modifiers）を受けない。すべての配列を表に入れ、
+    // 配列によって同じ文字が別の位置にあるときは、位置を決めつけない
+    set_keymap(&keymap, 0..keymap.num_layouts());
 }
 
 fn load_x11_keymap() {
@@ -192,7 +205,8 @@ fn load_x11_keymap() {
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         );
         let state = xkb::x11::state_new_from_device(&keymap, &connection, id);
-        set_keymap(&keymap, state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE));
+        let layout = state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
+        set_keymap(&keymap, layout..layout + 1);
     };
     update();
     while let Ok(event) = connection.wait_for_event() {
@@ -208,18 +222,22 @@ fn load_x11_keymap() {
     }
 }
 
-fn set_keymap(keymap: &xkb::Keymap, layout: u32) {
-    let char_at = |code: u32, level: u32| {
+fn set_keymap(keymap: &xkb::Keymap, layouts: std::ops::Range<u32>) {
+    let char_at = |code: u32, layout: u32, level: u32| {
         keymap
             .key_get_syms_by_level((code + 8).into(), layout, level)
             .first()
             .map(|sym| xkb::keysym_to_utf8(*sym).trim_end_matches('\0').to_owned())
             .unwrap_or_default()
     };
+    let char_at = &char_at;
     if let Ok(mut table) = TABLE.lock() {
-        *table = CODES
-            .iter()
-            .map(|(code, name)| (*name, char_at(*code, 0), char_at(*code, 1)))
+        *table = layouts
+            .flat_map(|layout| {
+                CODES.iter().map(move |(code, name)| {
+                    (*name, char_at(*code, layout, 0), char_at(*code, layout, 1))
+                })
+            })
             .collect();
     }
 }

@@ -57,6 +57,10 @@ impl Draft {
         cx.global_mut::<DraftState>().input = Some(input.clone());
         window.focus(&input.read(cx).focus_handle(cx), cx);
         let activation = cx.observe_window_activation(window, |_, window, cx| {
+            // 閉じている途中の前の窓の通知で、作成し直した窓の状態を変えない（隠すと、窓を閉じるより先に状態から外す）
+            if cx.global::<DraftState>().window != Some(window.window_handle()) {
+                return;
+            }
             if window.is_window_active() {
                 cx.global_mut::<DraftState>().focused_once = true;
             } else {
