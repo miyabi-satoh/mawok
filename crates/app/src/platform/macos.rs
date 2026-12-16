@@ -46,6 +46,20 @@ pub fn return_focus(_: isize) {
     }
 }
 
+pub fn set_topmost(window: &Window, enabled: bool, _: &mut App) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI の NSView は窓の生存中に読み取る。
+    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+    if let Some(window) = view.window() {
+        window.setLevel(if enabled { 3 } else { 0 });
+    }
+}
+
 pub fn bring_to_front(window: &mut Window, cx: &mut App) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;

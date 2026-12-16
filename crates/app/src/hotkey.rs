@@ -30,7 +30,24 @@ pub fn initialize(cx: &mut App) {
     let registered =
         hotkey::ensure_registered(&mut Adapter(&mut *cx.global_mut::<Hooks>().0), &key);
     cx.global_mut::<Settings>().problems.hotkey = !registered;
+    if registered {
+        log::info!("hotkey registered: {key}");
+    } else {
+        log::warn!("couldn't register the hotkey: {key}");
+    }
     crate::tray::refresh(cx);
+}
+
+/// 外部ファイルで変わったキーを、ファイルを書き直さずに差し替える。
+pub fn replace_external(cx: &mut App, current: &str, next: &str) -> Result<(), String> {
+    hotkey::replace(
+        &mut Adapter(&mut *cx.global_mut::<Hooks>().0),
+        current,
+        next,
+    )?;
+    cx.global_mut::<Settings>().problems.hotkey = false;
+    log::info!("hotkey registered: {next}");
+    Ok(())
 }
 
 pub fn change(cx: &mut App, new: &str) -> Result<(), String> {
@@ -41,6 +58,7 @@ pub fn change(cx: &mut App, new: &str) -> Result<(), String> {
         new,
     );
     if let Err(error) = result {
+        log::warn!("couldn't change the hotkey to {new}: {error}");
         initialize(cx);
         return Err(error);
     }

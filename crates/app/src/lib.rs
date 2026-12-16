@@ -1,6 +1,7 @@
 //! GPUI 版のアプリで使う OS に依らない部品。
 
 pub mod autostart;
+pub mod backup;
 pub mod draft;
 pub mod hooks;
 pub mod hotkey;
@@ -19,6 +20,7 @@ mod single_linux;
 mod single_macos;
 #[cfg(windows)]
 mod single_windows;
+pub mod theme;
 pub mod tray;
 #[cfg(target_os = "linux")]
 mod tray_linux;
@@ -44,6 +46,7 @@ pub enum Command {
     TrayToggle,
     Tray(String),
     HotkeyProblem,
+    SettingsChanged,
     Quit,
 }
 pub struct Commands(pub gpui_kit::base::async_util::Sender<Command>);
@@ -180,7 +183,6 @@ pub fn run() {
         }
         let os = hooks::RealOs::new(commands.clone());
         initialize_with_channel(cx, settings, Box::new(os), show, commands, receiver);
-        // TODO(step 3): 設定の監視とバックアップ。
     });
 }
 
@@ -202,6 +204,7 @@ fn initialize_with_channel(
     cx.set_global(settings);
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
+    cx.set_global(theme::SystemAppearance::default());
     hotkey::initialize(cx);
     let first_launch = cx.global::<settings::Settings>().first_launch;
     autostart::settle(cx, first_launch);
@@ -236,11 +239,37 @@ fn initialize_with_channel(
                     cx.global_mut::<settings::Settings>().problems.hotkey = true;
                     tray::refresh(cx);
                 }
-                Command::Quit => cx.quit(),
+                Command::SettingsChanged => settings::reload(cx),
+                Command::Quit => {
+                    log::info!("exit");
+                    cx.quit();
+                }
             });
         }
     })
     .detach();
+    if !matches!(
+        cx.global::<settings::Settings>().problems.config,
+        Some(settings::ConfigProblem::Unavailable(_))
+    ) {
+        settings::watch(cx);
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(5))
+                .await;
+            cx.update(|cx| {
+                settings::check_folder(cx);
+            });
+        }
+    })
+    .detach();
+    backup::start(cx);
+    #[cfg(target_os = "linux")]
+    if cx.global::<hooks::Hooks>().0.use_native_window() {
+        theme::watch_system(cx);
+    }
     if show {
         let _ = commands.send_blocking(Command::Show);
     }

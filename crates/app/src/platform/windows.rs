@@ -95,6 +95,43 @@ pub fn return_focus(target: isize) {
     }
 }
 
+pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let raw = handle.hwnd.get();
+    cx.spawn(async move |cx| {
+        let hwnd = HWND(raw as *mut _);
+        if let Err(error) = unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(if enabled {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                }),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        } {
+            log::warn!("couldn't change window level: {error}");
+            cx.update(|cx| {
+                let config = &mut cx.global_mut::<crate::settings::Settings>().config;
+                if config.text_window_always_on_top == enabled {
+                    config.text_window_always_on_top = !enabled;
+                }
+            });
+        }
+    })
+    .detach();
+}
+
 pub fn bring_to_front(window: &mut Window, cx: &mut App) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;

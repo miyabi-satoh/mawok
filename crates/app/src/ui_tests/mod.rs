@@ -189,6 +189,145 @@ fn トレイの画像を読み込める(cx: &mut TestAppContext) {
     assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
 }
 
+#[gpui_kit::test]
+fn ファイルで別のキーに変えると登録失敗の知らせが消える(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-reload-hotkey-error");
+    let calls = setup(cx, &dir);
+    let old = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
+    {
+        let mut calls = calls.borrow_mut();
+        calls.registered.clear();
+        calls.taken.insert(old);
+    }
+    cx.update(crate::hotkey::initialize);
+    assert!(cx.update(|cx| cx.global::<Settings>().problems.hotkey));
+    let path = dir.join("config/settings.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "[hotkey]\nlinux = \"CommandOrControl+Alt+KeyK\"\nmacos = \"CommandOrControl+Alt+KeyK\"\nwindows = \"CommandOrControl+Alt+KeyK\"\n").unwrap();
+    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
+    sender
+        .send_blocking(crate::Command::SettingsChanged)
+        .unwrap();
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| cx.global::<Settings>().problems.hotkey));
+    assert!(
+        calls
+            .borrow()
+            .registered
+            .contains("CommandOrControl+Alt+KeyK")
+    );
+}
+
+#[gpui_kit::test]
+fn 外部の設定変更を画面とトレイとホットキーへ反映する(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-reload");
+    let calls = setup(cx, &dir);
+    cx.update(crate::draft::toggle);
+    let settings_file = dir.join("config/settings.toml");
+    std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
+    std::fs::write(&settings_file, "language = \"ja\"\ntheme = \"dark\"\n[hotkey]\nlinux = \"CommandOrControl+Alt+KeyK\"\nmacos = \"CommandOrControl+Alt+KeyK\"\nwindows = \"CommandOrControl+Alt+KeyK\"\n").unwrap();
+    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
+    sender
+        .send_blocking(crate::Command::SettingsChanged)
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(cx.global::<Settings>().config.language, mawok_core::config::Language::Ja);
+        assert_eq!(gpui_kit::component::Theme::global(cx).mode, gpui_kit::component::ThemeMode::Dark);
+        assert!(crate::tray::model(cx).entries.iter().any(|entry| matches!(entry, crate::tray_model::Entry::Item(item) if item.id == "settings" && item.label == "設定…")));
+        assert_eq!(cx.global::<Settings>().config.hotkey, "CommandOrControl+Alt+KeyK");
+    });
+    assert!(
+        calls
+            .borrow()
+            .registered
+            .contains("CommandOrControl+Alt+KeyK")
+    );
+}
+
+#[gpui_kit::test]
+fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-resume");
+    setup(cx, &dir);
+    let chosen = dir.join("missing");
+    cx.update(|cx| {
+        let state = cx.global_mut::<Settings>();
+        state.directory = chosen.clone();
+        state.device.settings_dir = Some(chosen.clone());
+        assert!(!crate::settings::check_folder(cx));
+        assert!(crate::tray::model(cx).entries.iter().any(|entry| matches!(entry, crate::tray_model::Entry::Item(item) if item.id == "problem-settings")));
+    });
+    std::fs::create_dir_all(&chosen).unwrap();
+    std::fs::write(chosen.join("settings.toml"), "language = \"ja\"\n").unwrap();
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(5));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(
+            cx.global::<Settings>().config.language,
+            mawok_core::config::Language::Ja
+        );
+        assert!(cx.global::<Settings>().problems.config.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn バックアップは一日経ってから変更を残す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-daily-backup");
+    let calls = setup(cx, &dir);
+    calls.borrow_mut().now = 1_700_000_000_000;
+    cx.run_until_parked();
+    let path = dir.join("local/backups");
+    assert_eq!(mawok_core::backup::names(&path).unwrap().len(), 1);
+    cx.update(|cx| cx.global_mut::<Settings>().config.language = mawok_core::config::Language::Ja);
+    calls.borrow_mut().now += 3_600_000;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(60 * 60));
+    cx.run_until_parked();
+    assert_eq!(mawok_core::backup::names(&path).unwrap().len(), 1);
+    calls.borrow_mut().now += 23 * 3_600_000;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(60 * 60));
+    cx.run_until_parked();
+    cx.update(crate::backup::run_if_due);
+    let names = mawok_core::backup::names(&path).unwrap();
+    assert_eq!(names.len(), 2);
+    assert_eq!(
+        mawok_core::backup::read(&path, &names[0]).unwrap(),
+        mawok_core::config::stored_entries(&cx.update(|cx| cx.global::<Settings>().config.clone()))
+    );
+}
+
+#[gpui_kit::test]
+fn システムの明暗が変わると窓の配色も変わる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-system-theme");
+    setup(cx, &dir);
+    cx.update(crate::draft::toggle);
+    cx.update(|cx| crate::theme::system_changed(Some(true), cx));
+    assert_eq!(
+        cx.update(|cx| gpui_kit::component::Theme::global(cx).mode),
+        gpui_kit::component::ThemeMode::Dark
+    );
+    assert_eq!(
+        cx.update(|cx| gpui_kit::component::Theme::global(cx).colors.background),
+        gpui_kit::rgb(0x0a0a0a).into()
+    );
+    cx.update(|cx| crate::theme::system_changed(Some(false), cx));
+    assert_eq!(
+        cx.update(|cx| gpui_kit::component::Theme::global(cx).mode),
+        gpui_kit::component::ThemeMode::Light
+    );
+    assert_eq!(
+        cx.update(|cx| gpui_kit::component::Theme::global(cx).colors.background),
+        gpui_kit::rgb(0xffffff).into()
+    );
+}
+
 #[test]
 fn 初回起動と次の起動をデバイス設定で見分ける() {
     let dir = TempDir::new("gpui-first-launch");

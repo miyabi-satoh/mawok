@@ -32,6 +32,7 @@ pub struct Settings {
     pub device: Device,
     pub device_path: PathBuf,
     pub directory: PathBuf,
+    watch: Option<mawok_core::settings_watch::Watch>,
 }
 
 impl Global for Settings {}
@@ -92,8 +93,141 @@ impl Settings {
             device,
             device_path,
             directory,
+            watch: None,
         }
     }
+}
+
+/// 置き場が使える間は設定ファイルを監視し、通知は GPUI のスレッドへ送る。
+pub fn watch(cx: &mut App) {
+    if !cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+        return;
+    }
+    let directory = cx.global::<Settings>().directory.clone();
+    let sender = cx.global::<crate::Commands>().0.clone();
+    let result = mawok_core::settings_watch::start(
+        &directory,
+        &directory.join(mawok_core::history_store::DIR_NAME),
+        move |changed| {
+            if changed.settings {
+                let _ = sender.send_blocking(crate::Command::SettingsChanged);
+            }
+        },
+    );
+    match result {
+        Ok(watch) => cx.global_mut::<Settings>().watch = Some(watch),
+        Err(error) => log::warn!("couldn't watch the settings folder: {error}"),
+    }
+}
+
+/// 外部の変更を読み、ホットキーと窓に適用できた項目を採用する。
+pub fn reload(cx: &mut App) {
+    if !check_folder(cx) {
+        return;
+    }
+    let state = cx.global::<Settings>();
+    let current = state.config.clone();
+    let loaded = settings_files::load_config(&state.directory, &os_name(), &state.device, &current);
+    let mut next = loaded.config;
+    next.autostart = current.autostart;
+    cx.global_mut::<Settings>().problems.config =
+        (!loaded.unreadable.is_empty()).then_some(ConfigProblem::Unreadable(loaded.unreadable));
+    if next.hotkey != current.hotkey
+        && let Err(error) = crate::hotkey::replace_external(cx, &current.hotkey, &next.hotkey)
+    {
+        log::warn!("couldn't register the hotkey from the settings file: {error}");
+        next.hotkey.clone_from(&current.hotkey);
+        if mawok_core::draft_keys::check_hotkey(
+            &next.text_window_keys,
+            &next.hotkey,
+            Platform::current(),
+        )
+        .is_err()
+        {
+            next.text_window_keys = current.text_window_keys.clone();
+            next.yielded_draft_keys = current.yielded_draft_keys.clone();
+        }
+    }
+    if next != current {
+        log::info!("reloaded the settings changed outside the app");
+    }
+    let theme_changed = next.theme != current.theme;
+    let top_changed = next.text_window_always_on_top != current.text_window_always_on_top;
+    cx.global_mut::<Settings>().config = next;
+    if let Some(handle) = cx.global::<crate::draft::DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            if theme_changed {
+                crate::draft::apply_theme(window, cx);
+            }
+            if top_changed && cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+                let top = cx.global::<Settings>().config.text_window_always_on_top;
+                crate::platform::set_topmost(window, top, cx);
+            }
+        });
+    }
+    crate::tray::refresh(cx);
+    let state = cx.global::<Settings>();
+    if state
+        .watch
+        .as_ref()
+        .is_some_and(|watch| watch.targets_changed(&state.directory))
+    {
+        watch(cx);
+    }
+}
+
+/// 見失った置き場を定期的に調べ、戻ったら読み直す。
+pub fn check_folder(cx: &mut App) -> bool {
+    if matches!(
+        cx.global::<Settings>().problems.config,
+        Some(ConfigProblem::Unavailable(_))
+    ) {
+        let state = cx.global_mut::<Settings>();
+        let bookmarks = state
+            .device
+            .settings_dir
+            .clone()
+            .zip(state.device.settings_dir_bookmark.as_mut())
+            .into_iter()
+            .chain(
+                state
+                    .device
+                    .granted_folders
+                    .iter_mut()
+                    .map(|folder| (folder.path.clone(), &mut folder.bookmark)),
+            );
+        let mut renewed = false;
+        for (_, bookmark) in bookmarks {
+            if let Ok(Some(next)) = mawok_core::folder_access::restore(bookmark) {
+                *bookmark = next;
+                renewed = true;
+            }
+        }
+        if renewed && let Err(error) = device::save(&state.device_path, &state.device) {
+            log::warn!("couldn't save the renewed bookmarks: {error}");
+        }
+    }
+    let state = cx.global::<Settings>();
+    let chosen = state.device.settings_dir.is_some();
+    let was_unavailable = matches!(state.problems.config, Some(ConfigProblem::Unavailable(_)));
+    let unavailable = settings_files::unavailable_place(&state.directory, chosen);
+    if let Some(place) = unavailable {
+        let problem = Some(ConfigProblem::Unavailable(place));
+        if cx.global::<Settings>().problems.config != problem {
+            let state = cx.global_mut::<Settings>();
+            state.watch = None;
+            state.problems.config = problem;
+            crate::tray::refresh(cx);
+        }
+        return false;
+    }
+    if was_unavailable {
+        log::info!("the settings folder is available again");
+        cx.global_mut::<Settings>().problems.config = None;
+        reload(cx);
+        watch(cx);
+    }
+    true
 }
 
 fn os_name() -> String {
@@ -104,6 +238,8 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     let state = cx.global_mut::<Settings>();
     let mut next = state.config.clone();
     change(&mut next);
+    let top_changed = next.text_window_always_on_top != state.config.text_window_always_on_top;
+    let theme_changed = next.theme != state.config.theme;
     let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
     if state.device.autostart != autostart {
         let mut device = state.device.clone();
@@ -128,7 +264,15 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     }
     state.config = next;
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
-        let _ = window.update(cx, |_, window, cx| crate::draft::apply_theme(window, cx));
+        let _ = window.update(cx, |_, window, cx| {
+            if theme_changed {
+                crate::draft::apply_theme(window, cx);
+            }
+            if top_changed && cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+                let top = cx.global::<Settings>().config.text_window_always_on_top;
+                crate::platform::set_topmost(window, top, cx);
+            }
+        });
     }
     crate::tray::refresh(cx);
     Ok(())

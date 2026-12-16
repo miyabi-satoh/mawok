@@ -9,6 +9,7 @@ use wayland_client::{
 use xkbcommon::xkb;
 
 pub fn after_open(_: &gpui_kit::Window, _: bool, _: bool, _: &mut gpui_kit::App) {}
+pub fn set_topmost(_: &gpui_kit::Window, _: bool, _: &mut gpui_kit::App) {}
 pub fn bring_to_front(window: &mut gpui_kit::Window, _: &mut gpui_kit::App) {
     window.activate_window();
 }

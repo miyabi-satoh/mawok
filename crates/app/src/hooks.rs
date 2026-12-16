@@ -124,6 +124,7 @@ impl RealOs {
         global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(
             move |event: global_hotkey::GlobalHotKeyEvent| {
                 if event.state == global_hotkey::HotKeyState::Pressed {
+                    log::info!("hotkey pressed");
                     let _ = commands.send_blocking(crate::Command::Toggle);
                 }
             },
@@ -153,6 +154,52 @@ impl RealOs {
 }
 
 impl OsHooks for RealOs {
+    fn open_url(&mut self, url: &str) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        let result = std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map(|mut child| {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            })
+            .map_err(|error| error.to_string());
+        #[cfg(target_os = "macos")]
+        let result = std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map(|mut child| {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            })
+            .map_err(|error| error.to_string());
+        #[cfg(windows)]
+        let result = {
+            use ::windows::{
+                Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+                core::{PCWSTR, w},
+            };
+            let text: Vec<u16> = url.encode_utf16().chain([0]).collect();
+            let value = unsafe {
+                ShellExecuteW(
+                    None,
+                    w!("open"),
+                    PCWSTR(text.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if value.0 as isize <= 32 {
+                Err("couldn't open URL".into())
+            } else {
+                Ok(())
+            }
+        };
+        result
+    }
     fn autostart(&mut self) -> Result<bool, String> {
         crate::autostart::enabled()
     }

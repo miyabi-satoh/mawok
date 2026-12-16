@@ -83,6 +83,7 @@ impl Draft {
         );
         if keys::is_dismiss_key(&event) {
             cx.stop_propagation();
+            log::info!("dismiss");
             hide(false, true, self.input.clone(), window, cx);
         } else if keys::draft_action_for(
             &event,
@@ -97,12 +98,7 @@ impl Draft {
 }
 
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
-    let mode = match cx.global::<Settings>().config.theme {
-        mawok_core::config::Theme::Light => gpui_kit::component::ThemeMode::Light,
-        mawok_core::config::Theme::Dark => gpui_kit::component::ThemeMode::Dark,
-        mawok_core::config::Theme::System => window.appearance().into(),
-    };
-    gpui_kit::component::Theme::change(mode, Some(window), cx);
+    crate::theme::apply(window, cx);
 }
 
 impl Render for Draft {
@@ -148,6 +144,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                 if draft_window::should_hide_on_blur(check)
                     && let Some(input) = cx.global::<DraftState>().input.clone()
                 {
+                    log::info!("hide on blur");
                     hide(false, false, input, window, cx);
                 }
             });
@@ -185,6 +182,7 @@ fn hide(
             return;
         }
         input.update(cx, |input, cx| input.set_value("", window, cx));
+        log::info!("commit");
     }
     let at = now(cx);
     #[cfg(windows)]
@@ -228,6 +226,7 @@ pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if !window.is_window_active() {
+                log::info!("show text window");
                 cx.global_mut::<Hooks>().0.capture_return_target();
                 if cx.global::<Hooks>().0.use_native_window() {
                     crate::platform::bring_to_front(window, cx);
@@ -245,6 +244,7 @@ pub fn tray_toggle(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if let Some(input) = cx.global::<DraftState>().input.clone() {
+                log::info!("dismiss");
                 hide(false, true, input, window, cx);
             }
         });
@@ -261,6 +261,7 @@ pub fn toggle(cx: &mut App) {
                     hide(true, true, input, window, cx);
                 }
             } else {
+                log::info!("show text window");
                 cx.global_mut::<Hooks>().0.capture_return_target();
                 if cx.global::<Hooks>().0.use_native_window() {
                     crate::platform::bring_to_front(window, cx);
@@ -306,6 +307,7 @@ pub fn toggle(cx: &mut App) {
     match gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             if let Some(input) = cx.global::<DraftState>().input.clone() {
+                log::info!("dismiss");
                 hide(false, true, input, window, cx);
             }
             false
@@ -313,6 +315,7 @@ pub fn toggle(cx: &mut App) {
         cx.new(|cx| Draft::new(window, cx))
     }) {
         Ok((handle, _)) => {
+            log::info!("show text window");
             cx.global_mut::<DraftState>().window = Some(handle);
             let topmost = cx.global::<Settings>().config.text_window_always_on_top;
             let pointer_display = cx.global::<Settings>().config.text_window_display

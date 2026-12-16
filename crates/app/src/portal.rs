@@ -41,7 +41,8 @@ pub fn start(
                     show_once(&shown, &commands);
                 });
             }
-            let portal = mawok_core::portal_hotkey::PortalHotkey::default();
+            let portal = Arc::new(mawok_core::portal_hotkey::PortalHotkey::default());
+            let changed_portal = portal.clone();
             let sender = commands.clone();
             let result = mawok_core::portal_hotkey::start(
                 &portal,
@@ -52,9 +53,17 @@ pub fn start(
                     if token.is_some() {
                         log::info!("received an activation token");
                     }
+                    log::info!("hotkey pressed");
                     let _ = sender.send_blocking(Command::Toggle);
                 },
-                || {},
+                move || {
+                    let portal = changed_portal.clone();
+                    tokio::spawn(async move {
+                        if let Err(error) = mawok_core::portal_hotkey::refresh(&portal).await {
+                            log::warn!("couldn't read the desktop hotkey: {error}");
+                        }
+                    });
+                },
             )
             .await;
             match result {

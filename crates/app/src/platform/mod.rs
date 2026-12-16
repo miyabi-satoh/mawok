@@ -6,7 +6,7 @@ mod linux_codes;
 #[cfg(target_os = "linux")]
 pub use linux::{
     after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    return_focus,
+    return_focus, set_topmost,
 };
 
 #[cfg(target_os = "macos")]
@@ -14,7 +14,7 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
     after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    return_focus,
+    return_focus, set_topmost,
 };
 
 #[cfg(windows)]
@@ -22,5 +22,5 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    return_focus,
+    return_focus, set_topmost,
 };
