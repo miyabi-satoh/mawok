@@ -362,7 +362,7 @@ pub struct InfoView {
     focus: FocusHandle,
     scroll: ScrollHandle,
     toc_scroll: ScrollHandle,
-    manual: Option<Manual>,
+    manual: Option<std::rc::Rc<Manual>>,
     /// 目次で塗る、読んでいる節
     current: usize,
     /// 目次から節へ移った後のスクロールの位置。最後の方の短い節は見出しが上端まで来ないので、
@@ -414,7 +414,8 @@ impl InfoView {
             focus,
             scroll: ScrollHandle::new(),
             toc_scroll: ScrollHandle::new(),
-            manual: (kind == InfoKind::Manual).then(|| manual(lang, Platform::current())),
+            manual: (kind == InfoKind::Manual)
+                .then(|| std::rc::Rc::new(manual(lang, Platform::current()))),
             current: 0,
             jumped: None,
             licenses,
@@ -511,7 +512,7 @@ impl InfoView {
         if self.lang != lang {
             // 開いたまま設定で言語を変えたときも追う
             self.lang = lang;
-            self.manual = Some(manual(lang, Platform::current()));
+            self.manual = Some(std::rc::Rc::new(manual(lang, Platform::current())));
         }
         let reading = self.reading();
         let Some(manual) = self.manual.clone() else {

@@ -200,7 +200,13 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
 /// テキストウィンドウの設定のキー。開いていれば閉じ、無ければ開く。作っている間に押しても閉じない
 pub fn toggle_settings(cx: &mut App) {
     ensure_global(cx);
-    if cx.global::<Windows>().settings.is_some() {
+    let open = cx
+        .global::<Windows>()
+        .settings
+        .as_ref()
+        .map(|(handle, _)| *handle);
+    // 閉じる後始末を通らずに無くなった窓を、開いているものとして数えない
+    if open.is_some_and(|handle| alive(handle, cx)) {
         close_settings(cx);
     } else {
         open_settings(cx, None);

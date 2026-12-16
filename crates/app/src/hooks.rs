@@ -382,27 +382,36 @@ fn reveal(path: &std::path::Path) -> Result<(), String> {
             })
             .collect::<String>()
     );
-    let shown = zbus::blocking::Connection::session().and_then(|connection| {
-        connection
-            .call_method(
-                Some("org.freedesktop.FileManager1"),
-                "/org/freedesktop/FileManager1",
-                Some("org.freedesktop.FileManager1"),
-                "ShowItems",
-                &(vec![uri.as_str()], ""),
-            )
-            .map(|_| ())
-    });
-    match shown {
-        Ok(()) => Ok(()),
-        Err(error) => {
+    let path = path.to_path_buf();
+    // ADR: D-Bus の呼び出しは、ファイルマネージャーの起動を待つ間ブロックする。画面を止めないよう別のスレッドで呼ぶ。
+    // そのため、ここでの失敗は画面に出さずログに残す
+    std::thread::Builder::new()
+        .name("reveal".into())
+        .spawn(move || {
+            let shown = zbus::blocking::Connection::session().and_then(|connection| {
+                connection
+                    .call_method(
+                        Some("org.freedesktop.FileManager1"),
+                        "/org/freedesktop/FileManager1",
+                        Some("org.freedesktop.FileManager1"),
+                        "ShowItems",
+                        &(vec![uri.as_str()], ""),
+                    )
+                    .map(|_| ())
+            });
+            let Err(error) = shown else {
+                return;
+            };
             log::info!("FileManager1 is unavailable ({error}); opening the folder");
             let folder = if path.is_dir() {
-                path
+                path.as_path()
             } else {
-                path.parent().unwrap_or(path)
+                path.parent().unwrap_or(&path)
             };
-            spawn_detached(std::process::Command::new("xdg-open").arg(folder))
-        }
-    }
+            if let Err(error) = spawn_detached(std::process::Command::new("xdg-open").arg(folder)) {
+                log::warn!("couldn't open {}: {error}", folder.display());
+            }
+        })
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }

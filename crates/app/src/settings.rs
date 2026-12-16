@@ -340,8 +340,7 @@ fn applied(cx: &mut App, previous: &Config) {
     }
     if theme_changed || language_changed {
         crate::windows::refresh(cx);
-    } else {
-        crate::windows::notify_settings(cx);
     }
+    crate::windows::notify_settings(cx);
     crate::tray::refresh(cx);
 }

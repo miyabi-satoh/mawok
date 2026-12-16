@@ -1106,6 +1106,50 @@ fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定
 }
 
 #[gpui_kit::test]
+fn 消去までの時間のメニューの中の_esc_はメニューだけを閉じる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-settings-clear-after-menu-escape");
+    setup(cx, &dir);
+    let handle = open(cx);
+    category(cx, handle, "general");
+    click(cx, handle, "clear-text-after-select");
+    assert!(exists(cx, handle, "popup-menu"));
+    press(cx, handle, "escape");
+    assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+    assert!(!exists(cx, handle, "popup-menu"));
+    press(cx, handle, "escape");
+    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+}
+
+#[gpui_kit::test]
+fn 既定の入力欄の案内は_開いたままホットキーや表示言語を変えると作り直し_書き換えた案内は変えない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-settings-guidance-follow");
+    setup(cx, &dir);
+    configure(cx, |c| c.language = mawok_core::config::Language::Ja);
+    let handle = open(cx);
+    category(cx, handle, "draft");
+    let shown =
+        |cx: &mut TestAppContext| value(cx, |v, cx| v.guidance.read(cx).value().to_string());
+    let japanese = shown(cx);
+    configure(cx, |c| c.language = mawok_core::config::Language::En);
+    let english = shown(cx);
+    assert_ne!(english, japanese);
+    configure(cx, |c| c.hotkey = "Ctrl+Alt+KeyK".into());
+    assert_ne!(shown(cx), english);
+    // 作り直しを、利用者の書き換えとして保存しない
+    assert_eq!(saved(&dir).input_guidance, None);
+    configure(cx, |c| c.input_guidance = Some("メモ".into()));
+    cx.update(windows::config_replaced);
+    cx.run_until_parked();
+    assert_eq!(shown(cx), "メモ");
+    configure(cx, |c| c.language = mawok_core::config::Language::Ja);
+    assert_eq!(shown(cx), "メモ");
+}
+
+#[gpui_kit::test]
 fn テキストウィンドウから足した定型文とファイルの変更を_開いている並びに出し_その後の保存に含める(
     cx: &mut TestAppContext,
 ) {
@@ -1233,10 +1277,10 @@ fn ホットキーを登録できなければ_押したキーと今のホット�
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
-    calls
-        .borrow_mut()
-        .taken
-        .insert("CommandOrControl+Alt+KeyJ".into());
+    // Ctrl は、macOS では Control、ほかでは CommandOrControl と書く
+    for taken in ["CommandOrControl+Alt+KeyJ", "Control+Alt+KeyJ"] {
+        calls.borrow_mut().taken.insert(taken.into());
+    }
     let old = config(cx, |c| c.hotkey.clone());
     click(cx, handle, "hotkey-button");
     press(cx, handle, "ctrl-alt-j");

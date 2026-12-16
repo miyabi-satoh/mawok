@@ -210,6 +210,7 @@ impl SettingsView {
             );
         }
         let view = weak.clone();
+        let opened = weak.clone();
         let current_after = config.clear_text_after;
         window_rows.push(
             row(
@@ -241,6 +242,11 @@ impl SettingsView {
                             );
                         }
                         menu
+                    })
+                    // メニューを出している間の Esc は、メニューを閉じるのに使う（設定画面は閉じない）
+                    .on_open_change(move |open, _, cx| {
+                        let open = *open;
+                        let _ = opened.update(cx, |this, _| this.menu_open = open);
                     }),
             ))
             .into_any_element(),

@@ -558,6 +558,11 @@ impl SettingsView {
                 self.set_input(&input, value, window, cx);
             }
         }
+        // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
+        if self.guidance_value.is_none() {
+            let text = guidance_text(None, cx);
+            self.set_textarea(&self.guidance.clone(), text, window, cx);
+        }
         cx.notify();
     }
 
@@ -577,6 +582,10 @@ impl SettingsView {
     fn commit_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = cx.global::<Settings>().config.text_history_size;
         let typed = self.history_size.read(cx).value().to_string();
+        // 前に出した「ピン留めより少なくできない」は、打ち直して離れたら消す
+        if self.history_size_error.take().is_some() {
+            cx.notify();
+        }
         // 空のまま離れたら、保存せずに今の件数へ戻す。0 は履歴を使わない値なので保存する
         let Some(size) = committed_integer(&typed, 0, config::MAX_DRAFT_HISTORY_SIZE) else {
             self.set_input(&self.history_size.clone(), current.to_string(), window, cx);
@@ -848,9 +857,13 @@ impl SettingsView {
             self.record_key(target, &key, platform, cx);
             return;
         }
-        // 確かめのダイアログ（保存先を替えるときの確かめ・バックアップから戻す・履歴の削除）や、行の「…」メニューを
-        // 出している間は、Esc で設定画面を閉じない。ダイアログ・メニューが Esc を受け持つ
-        if window.has_active_dialog(cx) || self.menu_open {
+        // 確かめのダイアログ（保存先を替えるときの確かめ・バックアップから戻す・履歴の削除）や、メニュー（行の「…」・
+        // 消去までの時間）・色見本を出している間は、Esc で設定画面を閉じない。ダイアログ・メニュー・色見本が Esc を受け持つ
+        let picking = self
+            .colors
+            .iter()
+            .any(|color| color.picker.read(cx).is_open());
+        if window.has_active_dialog(cx) || self.menu_open || picking {
             return;
         }
         if is_close_window_key(&key, platform) && !composing {
