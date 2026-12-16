@@ -1106,7 +1106,7 @@ fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定
 }
 
 #[gpui_kit::test]
-fn 消去までの時間のメニューの中の_esc_はメニューだけを閉じる(
+fn 消去までの時間のメニューの中の_esc_はメニューだけを閉じ_項目を選んだ後の_esc_は設定の窓を閉じる(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("gpui-settings-clear-after-menu-escape");
@@ -1118,6 +1118,17 @@ fn 消去までの時間のメニューの中の_esc_はメニューだけを閉
     press(cx, handle, "escape");
     assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
     assert!(!exists(cx, handle, "popup-menu"));
+    // 項目を選んで閉じた後も、Esc は設定の窓に効く
+    click(cx, handle, "clear-text-after-select");
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.within("popup-menu").click(1usize, cx);
+    });
+    assert!(!exists(cx, handle, "popup-menu"));
+    assert_eq!(
+        saved(&dir).clear_text_after,
+        mawok_core::config::ClearTextAfter::Seconds30
+    );
     press(cx, handle, "escape");
     assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
 }
