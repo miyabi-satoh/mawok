@@ -146,9 +146,18 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
         );
     }
     let last = manual.sections.len() - 1;
+    let top = |cx: &mut TestAppContext| {
+        on(cx, handle, |window, cx| {
+            window.render_frame(cx);
+            window.find(("manual-section", last)).bounds().origin.y
+        })
+    };
+    let before = top(cx);
     on(cx, handle, |window, cx| {
         window.click(("manual-toc-item", last), cx)
     });
+    // 本文も、押した節まで動く
+    assert!(top(cx) < before);
     let selected = on(cx, handle, |window, cx| {
         window.render_frame(cx);
         window.find(("manual-toc-item", last)).selected()

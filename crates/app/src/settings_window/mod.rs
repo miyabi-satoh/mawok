@@ -35,6 +35,7 @@ use mawok_core::{
     ui::{
         color::{DEFAULT_TEXT_COLOR_DARK, DEFAULT_TEXT_COLOR_LIGHT},
         keys::{is_close_window_key, is_ime_key},
+        list_filter::matched_keys,
         row_list::{RowKey, RowList},
     },
 };
@@ -184,9 +185,15 @@ pub struct SettingsView {
     pub(crate) replacements: RowList<Replacement>,
     pub(crate) replacement_inputs: HashMap<RowKey, ReplacementInputs>,
     pub(crate) replacement_filter: Entity<InputState>,
+    /// 絞り込みに当たった行。None なら絞り込んでいない。
+    /// ADR: 語を変えたときにだけ求め直す。行を書き換えるたびに求め直すと、当たらなくなった行が打っている途中で消える
+    /// （src/lib/list-filter.ts の matchedKeys）
+    pub(crate) replacement_matched: Option<HashSet<RowKey>>,
     pub(crate) snippets: RowList<Snippet>,
     pub(crate) snippet_inputs: HashMap<RowKey, SnippetInputs>,
     pub(crate) snippet_filter: Entity<InputState>,
+    /// 絞り込みに当たった定型文（`replacement_matched` と同じ）
+    pub(crate) snippet_matched: Option<HashSet<RowKey>>,
     pub(crate) expanded: HashSet<RowKey>,
     /// 保存先を選ぶ窓・許可を求める窓を出している間。重ねて出さない
     pub(crate) folder_busy: bool,
@@ -346,13 +353,28 @@ impl SettingsView {
                 this.save(cx, move |config| config.input_guidance = Some(value));
             }
         }));
-        for filter in [&replacement_filter, &snippet_filter] {
-            subscriptions.push(cx.subscribe(filter, |_, _, event, cx| {
+        subscriptions.push(
+            cx.subscribe(&replacement_filter, |this, filter, event, cx| {
                 if matches!(event, InputEvent::Change) {
+                    let query = filter.read(cx).value().to_string();
+                    this.replacement_matched =
+                        matched_keys(&this.replacements.rows, &query, |row: &Replacement| {
+                            vec![row.from.clone(), row.to.clone()]
+                        });
                     cx.notify();
                 }
-            }));
-        }
+            }),
+        );
+        subscriptions.push(cx.subscribe(&snippet_filter, |this, filter, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = filter.read(cx).value().to_string();
+                this.snippet_matched =
+                    matched_keys(&this.snippets.rows, &query, |snippet: &Snippet| {
+                        vec![snippet.name.clone(), snippet.body.clone()]
+                    });
+                cx.notify();
+            }
+        }));
         // キーの記録と、Esc・Cmd+W で閉じるキーは、入力欄より先に受ける
         let handle = window.window_handle();
         let view = cx.entity().downgrade();
@@ -399,9 +421,11 @@ impl SettingsView {
             replacements,
             replacement_inputs: HashMap::new(),
             replacement_filter,
+            replacement_matched: None,
             snippets,
             snippet_inputs: HashMap::new(),
             snippet_filter,
+            snippet_matched: None,
             expanded: HashSet::new(),
             folder_busy: false,
             folder_error: None,
@@ -715,8 +739,9 @@ impl SettingsView {
 
     /// 入力欄の案内を既定に戻す
     pub(crate) fn reset_guidance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.guidance_value = None;
+        // 保存できなかったら、書き換えた案内のままにする（既定に戻すをもう一度押せる）
         if self.save(cx, |config| config.input_guidance = None) {
+            self.guidance_value = None;
             let text = guidance_text(None, cx);
             self.set_textarea(&self.guidance.clone(), text, window, cx);
         }

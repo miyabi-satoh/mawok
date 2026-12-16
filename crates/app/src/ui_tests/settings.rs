@@ -826,6 +826,7 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
                 .unwrap()
         })
         .collect();
+    let shown_id = keys[3];
     for (index, key) in keys.into_iter().enumerate() {
         assert_eq!(
             exists(cx, handle, ("replacement", key)),
@@ -834,6 +835,19 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
         );
     }
     // 絞り込んだ行を書き換えて当たらなくなっても、語を変えるまで出したままにする
+    let shown = view(cx);
+    let shown = cx.update(|cx| shown.read(cx).replacements.rows[3].key);
+    clear(cx, handle, move |v| {
+        Field::Line(v.replacement_inputs[&shown].from.clone())
+    });
+    type_into(
+        cx,
+        handle,
+        move |v, cx| v.replacement_inputs[&shown].from.read(cx).focus_handle(cx),
+        "qq",
+    );
+    assert_eq!(saved(&dir).replacements[3].from, "qq");
+    assert!(exists(cx, handle, ("replacement", shown_id)));
     type_into(cx, handle, filter, "zz");
     let lang = lang(cx);
     assert!(shows(cx, handle, Msg::SettingsFilterNoMatch.text(lang)));
@@ -1355,6 +1369,14 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
         copy_key.as_str()
     );
     assert!(exists(cx, handle, "key-error-new"));
+    let copy = mawok_core::ui::keys::draft_action_label(DraftAction::Copy, lang(cx));
+    let message = value(cx, |v, _| {
+        v.key_error
+            .as_ref()
+            .map(|(_, message)| message.clone())
+            .unwrap_or_default()
+    });
+    assert!(message.contains(copy), "{message}");
     // 外すと「なし」にする
     click(cx, handle, "key-new");
     click(cx, handle, "action-new-clear");

@@ -15,10 +15,9 @@ use gpui_kit::{
     *,
 };
 use mawok_core::{
-    config::Snippet,
     messages::Msg,
     ui::{
-        list_filter::{matched_keys, shown_rows, shows_filter},
+        list_filter::{shown_rows, shows_filter},
         row_list::RowKey,
         snippets::{first_line, new_snippet, snippet_label},
     },
@@ -57,9 +56,7 @@ impl SettingsView {
         let lang = lang(cx);
         let theme = cx.theme().clone();
         let query = self.snippet_filter.read(cx).value().to_string();
-        let matched = matched_keys(&self.snippets.rows, &query, |snippet: &Snippet| {
-            vec![snippet.name.clone(), snippet.body.clone()]
-        });
+        let matched = self.snippet_matched.clone();
         let reorderable = matched.is_none();
         let shown: Vec<_> = shown_rows(&self.snippets.rows, matched.as_ref())
             .into_iter()
@@ -407,10 +404,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let query = self.snippet_filter.read(cx).value().to_string();
-        let matched = matched_keys(&self.snippets.rows, &query, |snippet: &Snippet| {
-            vec![snippet.name.clone(), snippet.body.clone()]
-        });
+        let matched = self.snippet_matched.clone();
         let shown: Vec<RowKey> = shown_rows(&self.snippets.rows, matched.as_ref())
             .into_iter()
             .map(|row| row.key)
@@ -448,6 +442,7 @@ impl SettingsView {
     pub(crate) fn add_snippet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filter = self.snippet_filter.clone();
         self.set_input(&filter, String::new(), window, cx);
+        self.snippet_matched = None;
         let (row, saved) = self.snippets.add_blank(new_snippet("", ""));
         // 名前も本文も空の1件は一覧に出ないだけなので、書きかけのまま保存してよい
         if saved {

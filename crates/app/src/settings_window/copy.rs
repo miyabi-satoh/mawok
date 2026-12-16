@@ -15,7 +15,7 @@ use mawok_core::{
     i18n::Lang,
     messages::Msg,
     text::{CharWidths, KatakanaWidth, PunctuationStyle, Replacement, WidthStyle},
-    ui::list_filter::{matched_keys, shown_rows, shows_filter},
+    ui::list_filter::{shown_rows, shows_filter},
 };
 
 use super::{
@@ -221,9 +221,7 @@ impl SettingsView {
     fn render_replacements(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let lang = lang(cx);
         let query = self.replacement_filter.read(cx).value().to_string();
-        let matched = matched_keys(&self.replacements.rows, &query, |row: &Replacement| {
-            vec![row.from.clone(), row.to.clone()]
-        });
+        let matched = self.replacement_matched.clone();
         let shown: Vec<_> = shown_rows(&self.replacements.rows, matched.as_ref())
             .into_iter()
             .cloned()
@@ -359,6 +357,7 @@ impl SettingsView {
     fn add_replacement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let filter = self.replacement_filter.clone();
         self.set_input(&filter, String::new(), window, cx);
+        self.replacement_matched = None;
         let (row, saved) = self.replacements.add_blank(Replacement {
             from: String::new(),
             to: String::new(),
