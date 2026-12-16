@@ -1,1 +1,3 @@
-fn main() {}
+fn main() {
+    mawok_app::run();
+}
