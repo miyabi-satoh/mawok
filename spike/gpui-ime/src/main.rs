@@ -479,9 +479,14 @@ fn main() {
     log!("start: {opts:?} pid={}", std::process::id());
     #[cfg(target_os = "macos")]
     if opts.early_nsapp {
-        let mtm = objc2::MainThreadMarker::new().expect("main thread");
-        let _ = objc2_app_kit::NSApplication::sharedApplication(mtm);
-        log!("NSApplication created before GPUI (gpui#134 workaround)");
+        // FIX: 素の NSApplication で作ると共有のアプリがそのクラスになり、gpui-fast が持たせる変数（platform）が
+        // 無くて落ちる。gpui-fast が main の前（ctor）に登録する下位クラス GPUIApplication で作る
+        // （gpui#134 の再現のリポジトリ ahonn/gpui-nonactivating-ime-repro と同じ形）
+        let class = objc2::runtime::AnyClass::get(c"GPUIApplication")
+            .expect("gpui-fast registers GPUIApplication before main");
+        let _app: *mut objc2::runtime::AnyObject =
+            unsafe { objc2::msg_send![class, sharedApplication] };
+        log!("GPUIApplication created before GPUI's platform (gpui#134 workaround)");
     }
     let (tx, rx) = async_util::unbounded::<Msg>();
     plat::listen_commands(tx.clone());
