@@ -8,6 +8,8 @@ use wayland_client::{
 };
 use xkbcommon::xkb;
 
+// FIX: Linux では「常に最前面に表示」を反映しない。Wayland には窓を最前面に保つ口がなく（Tauri 版でも効かない）、
+// GPUI は X11 の窓の最前面の指定（_NET_WM_STATE_ABOVE）を出していない
 pub fn after_open(_: &gpui_kit::Window, _: bool, _: bool, _: &mut gpui_kit::App) {}
 pub fn set_topmost(_: &gpui_kit::Window, _: bool, _: &mut gpui_kit::App) {}
 pub fn bring_to_front(window: &mut gpui_kit::Window, _: &mut gpui_kit::App) {
