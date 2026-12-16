@@ -1,23 +1,36 @@
-//! テキストウィンドウの表示・非表示と入力欄の操作。
+//! テキストウィンドウの表示・非表示と、窓より長く生きる状態（入力欄・履歴・知らせ）。画面は draft_view.rs。
 use std::time::Duration;
 
-use gpui_kit::{
-    component::input::{Textarea, TextareaState},
-    *,
-};
+use gpui_kit::{component::input::TextareaState, *};
 use mawok_core::{
-    draft_keys::{DraftAction, Platform},
     draft_window::{self, BlurCheck},
+    i18n::Lang,
+    messages::Msg,
     text,
-    ui::keys,
+    ui::history::DraftHistory,
 };
 
-use crate::{hooks::Hooks, settings::Settings};
+use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
 
+/// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
+/// （knowledge の gpui-migration.md「試作で決まった作り」）
 #[derive(Default)]
 pub struct DraftState {
     pub window: Option<AnyWindowHandle>,
     pub input: Option<Entity<TextareaState>>,
+    /// 表示中の窓の画面。窓を閉じたら消える
+    pub(crate) view: Option<WeakEntity<DraftView>>,
+    /// コピーした下書きの履歴。ディスクとの読み書きは history_file.rs
+    pub history: DraftHistory,
+    /// 入力欄の下に少しの間だけ出す知らせ（定型文に登録した、保存した など）
+    pub notice: Option<String>,
+    notice_generation: u64,
+    /// エラーの帯の見出しと説明。何に失敗したかで見出しを分ける
+    pub error: Option<(String, String)>,
+    /// ファイルの窓を出している間。重ねて開かず、ほかのアプリに移ったとして隠さない
+    pub file_dialog_open: bool,
+    /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
+    shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
     focused_once: bool,
     #[cfg(target_os = "linux")]
@@ -25,103 +38,66 @@ pub struct DraftState {
 }
 impl Global for DraftState {}
 
+/// 知らせを出しておく時間
+const NOTICE_MS: u64 = 3000;
+
 fn now(cx: &App) -> u64 {
     cx.global::<Hooks>().0.now_ms()
-}
-
-struct Draft {
-    input: Entity<TextareaState>,
-    _activation: Subscription,
-    _appearance: Subscription,
-    escape_composing: bool,
-}
-
-impl Draft {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        apply_theme(window, cx);
-        let input = cx
-            .global::<DraftState>()
-            .input
-            .clone()
-            .unwrap_or_else(|| cx.new(|cx| TextareaState::new(window, cx)));
-        let clear = draft_window::should_clear_on_show(
-            true,
-            false,
-            cx.global::<DraftState>().hidden_at,
-            cx.global::<Settings>().config.clear_text_after.duration(),
-            now(cx),
-        );
-        if clear {
-            input.update(cx, |input, cx| input.set_value("", window, cx));
-        }
-        cx.global_mut::<DraftState>().input = Some(input.clone());
-        // 窓の通知は、開く処理から戻る前にも届く。通知の受け口が今の窓かを見分けられるよう、ここで覚える
-        cx.global_mut::<DraftState>().window = Some(window.window_handle());
-        window.focus(&input.read(cx).focus_handle(cx), cx);
-        let activation = cx.observe_window_activation(window, |_, window, cx| {
-            // 閉じている途中の前の窓の通知で、作成し直した窓の状態を変えない（隠すと、窓を閉じるより先に状態から外す）
-            if cx.global::<DraftState>().window != Some(window.window_handle()) {
-                return;
-            }
-            if window.is_window_active() {
-                cx.global_mut::<DraftState>().focused_once = true;
-            } else {
-                schedule_blur(cx);
-            }
-        });
-        let appearance =
-            cx.observe_window_appearance(window, |_, window, cx| apply_theme(window, cx));
-        Self {
-            input,
-            _activation: activation,
-            _appearance: appearance,
-            escape_composing: false,
-        }
-    }
-
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let code = crate::platform::physical_code(&event.keystroke);
-        let was_composing = std::mem::take(&mut self.escape_composing);
-        let event = crate::keys::from_gpui(
-            event,
-            code,
-            was_composing || self.input.read(cx).is_composing(),
-        );
-        if keys::is_dismiss_key(&event) {
-            cx.stop_propagation();
-            log::info!("dismiss");
-            hide(false, true, self.input.clone(), window, cx);
-        } else if keys::draft_action_for(
-            &event,
-            &cx.global::<Settings>().config.text_window_keys,
-            Platform::current(),
-        ) == Some(DraftAction::Copy)
-        {
-            cx.stop_propagation();
-            hide(true, true, self.input.clone(), window, cx);
-        }
-    }
 }
 
 pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     crate::theme::apply(window, cx);
 }
 
-impl Render for Draft {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .capture_action(
-                cx.listener(|this, _: &gpui_kit::base::input::Escape, _, cx| {
-                    // FIX: gpui-base は Escape の action で変換を解除してからキーを伝える。
-                    this.escape_composing = this.input.read(cx).is_composing();
-                    cx.propagate();
-                }),
-            )
-            .capture_key_down(cx.listener(Self::key_down))
-            .child(Textarea::new(&self.input).flex_1())
+/// 表示中のテキストウィンドウを描き直す。設定や履歴が窓の外で変わったときに呼ぶ
+pub fn refresh(cx: &mut App) {
+    let lang = crate::settings::lang(cx);
+    let state = cx.global_mut::<DraftState>();
+    if state.shown_lang.is_some_and(|shown| shown != lang) {
+        state.notice = None;
+        state.error = None;
     }
+    state.shown_lang = Some(lang);
+    if let Some(handle) = state.window {
+        let _ = handle.update(cx, |_, window, _| window.refresh());
+    }
+}
+
+/// 知らせを出し、少したったら消す
+pub fn show_notice(message: String, cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    state.notice = Some(message);
+    state.notice_generation += 1;
+    let generation = state.notice_generation;
+    refresh(cx);
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(NOTICE_MS))
+            .await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<DraftState>();
+            if state.notice_generation == generation {
+                state.notice = None;
+                refresh(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+pub fn clear_notice(cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    state.notice = None;
+    state.notice_generation += 1;
+}
+
+/// エラーの帯を出す。説明が空なら見出しだけ
+pub fn show_error(title: Msg, description: String, cx: &mut App) {
+    let lang = crate::settings::lang(cx);
+    let state = cx.global_mut::<DraftState>();
+    state.error = Some((title.text(lang).into(), description));
+    state.shown_lang = Some(lang);
+    refresh(cx);
 }
 
 pub(crate) fn schedule_blur(cx: &mut App) {
@@ -145,7 +121,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     focused: window.is_window_active(),
                     settings_focused: false,
                     settings_opening: false,
-                    file_dialog_open: false,
+                    file_dialog_open: state.file_dialog_open,
                 };
                 if draft_window::should_hide_on_blur(check)
                     && let Some(input) = cx.global::<DraftState>().input.clone()
@@ -159,7 +135,9 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     .detach();
 }
 
-fn hide(
+/// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて入力欄を空にする。
+/// クリップボードへ渡せなかったら、隠さずにエラーを出し、入力欄へフォーカスを戻す
+pub(crate) fn hide(
     copy: bool,
     return_focus: bool,
     input: Entity<TextareaState>,
@@ -180,17 +158,25 @@ fn hide(
         let replaced = text::apply_replacements(&value, &config.replacements);
         let widened = text::convert_widths(&replaced, &config.char_widths);
         let unified = text::unify_punctuation(&widened, config.punctuation_style);
-        let value = if config.trim_trailing_whitespace {
+        let formatted = if config.trim_trailing_whitespace {
             text::trim_trailing_whitespace(&unified)
         } else {
             unified.as_ref()
         };
         let conceal = config.exclude_from_clipboard_history;
-        if !value.is_empty()
-            && let Err(error) = cx.global_mut::<Hooks>().0.copy(value, conceal)
-        {
+        let copied = !formatted.is_empty();
+        if copied && let Err(error) = cx.global_mut::<Hooks>().0.copy(formatted, conceal) {
             log::error!("couldn't write to clipboard: {error}");
+            show_error(Msg::CopyFailed, String::new(), cx);
+            window.focus(&input.read(cx).focus_handle(cx), cx);
             return;
+        }
+        // クリップボードを変えたかどうかに関わらず、隠すので履歴をたどっていた状態は終える。覚えるのは整える前の中身
+        let state = cx.global_mut::<DraftState>();
+        state.history.stop_browsing();
+        state.error = None;
+        if copied && state.history.record(&value) {
+            crate::history_file::save(cx);
         }
         input.update(cx, |input, cx| input.set_value("", window, cx));
         log::info!("commit");
@@ -235,6 +221,48 @@ fn hide(
         }
     })
     .detach();
+}
+
+/// 窓を作るときに、窓より長く生きる入力欄を渡す。隠してから設定の時間がたっていれば、書きかけを履歴に入れて空から始める
+pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
+    let input = cx
+        .global::<DraftState>()
+        .input
+        .clone()
+        .unwrap_or_else(|| cx.new(|cx| TextareaState::new(window, cx)));
+    let clear = draft_window::should_clear_on_show(
+        true,
+        false,
+        cx.global::<DraftState>().hidden_at,
+        cx.global::<Settings>().config.clear_text_after.duration(),
+        now(cx),
+    );
+    if clear {
+        let current = input.read(cx).value().to_string();
+        if cx.global_mut::<DraftState>().history.set_aside(&current) {
+            crate::history_file::save(cx);
+        }
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+    // 前に出していたときの知らせは、出し直したら要らない
+    clear_notice(cx);
+    let state = cx.global_mut::<DraftState>();
+    state.input = Some(input.clone());
+    // 窓の通知は、開く処理から戻る前にも届く。通知の受け口が今の窓かを見分けられるよう、ここで覚える
+    state.window = Some(window.window_handle());
+    input
+}
+
+/// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
+pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
+    if cx.global::<DraftState>().window != Some(window.window_handle()) {
+        return;
+    }
+    if window.is_window_active() {
+        cx.global_mut::<DraftState>().focused_once = true;
+    } else {
+        schedule_blur(cx);
+    }
 }
 
 pub fn show(cx: &mut App) {
@@ -331,11 +359,13 @@ pub fn toggle(cx: &mut App) {
             }
             false
         });
-        cx.new(|cx| Draft::new(window, cx))
+        cx.new(|cx| DraftView::new(window, cx))
     }) {
-        Ok((handle, _)) => {
+        Ok((handle, view)) => {
             log::info!("show text window");
-            cx.global_mut::<DraftState>().window = Some(handle);
+            let state = cx.global_mut::<DraftState>();
+            state.window = Some(handle);
+            state.view = Some(view.downgrade());
             let topmost = cx.global::<Settings>().config.text_window_always_on_top;
             let pointer_display = cx.global::<Settings>().config.text_window_display
                 == mawok_core::config::TextWindowDisplay::Pointer;
