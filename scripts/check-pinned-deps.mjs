@@ -64,7 +64,20 @@ const metadata = JSON.parse(
 );
 const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
 const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
-const members = new Set(metadata.workspace_members);
+// 見るのは Tauri 版 (src-tauri) と、それが使う crates/core の側だけ。GPUI 版 (crates/app) は、
+// 同じ名前の古い系列 (gpui が引く objc2-foundation 0.2 など) も間接に引き、Tauri と型をやり取りしないため
+const GPUI_APP = 'mawok-app';
+const members = new Set(
+	metadata.workspace_members.filter((id) => packages.get(id).name !== GPUI_APP)
+);
+const tauriSide = new Set();
+const stack = [...members];
+while (stack.length > 0) {
+	const id = stack.pop();
+	if (tauriSide.has(id)) continue;
+	tauriSide.add(id);
+	for (const dep of nodes.get(id)?.deps ?? []) stack.push(dep.pkg);
+}
 
 /** `uses(node)` に当たる crate が依存する `name` の版 (ほかの OS 向けの依存も含む)。 */
 function versionsUsedBy(uses, name) {
@@ -82,7 +95,10 @@ function versionsUsedBy(uses, name) {
 const errors = [];
 for (const { name, partner } of PINNED) {
 	const ours = versionsUsedBy((node) => members.has(node.id), name);
-	const theirs = versionsUsedBy((node) => packages.get(node.id).name === partner, name);
+	const theirs = versionsUsedBy(
+		(node) => tauriSide.has(node.id) && packages.get(node.id).name === partner,
+		name
+	);
 	if (ours.length !== 1 || theirs.length !== 1 || ours[0] !== theirs[0]) {
 		errors.push(
 			`${name}: 手元は ${ours.join(', ') || '無し'}、${partner} は ${theirs.join(', ') || '無し'}`

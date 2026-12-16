@@ -1,0 +1,334 @@
+//! ログイン時の起動と、起動時に OS の状態へ設定を合わせる判断。
+use crate::{hooks::Hooks, settings::Settings};
+use gpui_kit::App;
+use mawok_core::launch::{AutostartAtLaunch, autostart_at_launch};
+
+pub fn settle(cx: &mut App, first_launch: bool) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    settle_with_hooks(cx, first_launch);
+}
+
+pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
+    let configured = cx.global::<Settings>().config.autostart;
+    let registered = match cx.global_mut::<Hooks>().0.autostart() {
+        Ok(value) => value,
+        Err(error) => {
+            log::warn!("couldn't read autostart: {error}");
+            cx.global_mut::<Settings>().problems.autostart = true;
+            return;
+        }
+    };
+    let result = match autostart_at_launch(configured, registered, first_launch) {
+        AutostartAtLaunch::Register => cx.global_mut::<Hooks>().0.set_autostart(true),
+        AutostartAtLaunch::Unregister => cx.global_mut::<Hooks>().0.set_autostart(false),
+        AutostartAtLaunch::Refresh if !cx.global_mut::<Hooks>().0.autostart_is_current() => {
+            cx.global_mut::<Hooks>().0.set_autostart(true)
+        }
+        AutostartAtLaunch::TurnOffSetting => {
+            cx.global_mut::<Settings>().config.autostart = false;
+            Ok(())
+        }
+        _ => Ok(()),
+    };
+    if let Err(error) = &result {
+        log::warn!("couldn't change autostart: {error}");
+    }
+    cx.global_mut::<Settings>().problems.autostart = result.is_err();
+    crate::tray::refresh(cx);
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::{io, path::PathBuf};
+    fn file() -> Result<PathBuf, String> {
+        Ok(dirs::config_dir()
+            .ok_or("no config directory")?
+            .join("autostart/Mawok.desktop"))
+    }
+    fn value<'a>(content: &'a str, key: &str) -> Option<&'a str> {
+        let mut in_entry = false;
+        for line in content.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                in_entry = line == "[Desktop Entry]";
+                continue;
+            }
+            if in_entry
+                && let Some((name, value)) = line.split_once('=')
+                && name.trim_end() == key
+            {
+                return Some(value.trim_start());
+            }
+        }
+        None
+    }
+    fn exec() -> Result<String, String> {
+        let path = std::env::current_exe().map_err(|e| e.to_string())?;
+        let path = path.to_str().ok_or("the executable path is not UTF-8")?;
+        let path = path
+            .strip_suffix(" (deleted)")
+            .unwrap_or(path)
+            .replace('%', "%%");
+        if path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+%".contains(c))
+        {
+            return Ok(path);
+        }
+        let mut out = String::from("\"");
+        for ch in path.chars() {
+            match ch {
+                '"' | '`' | '$' => {
+                    out.push_str("\\\\");
+                    out.push(ch);
+                }
+                '\\' => out.push_str("\\\\\\\\"),
+                _ => out.push(ch),
+            }
+        }
+        out.push('"');
+        Ok(out)
+    }
+    fn read() -> Result<Option<String>, String> {
+        match std::fs::read_to_string(file()?) {
+            Ok(s) => Ok(Some(s)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    pub fn enabled() -> Result<bool, String> {
+        Ok(read()?.is_some_and(|s| {
+            value(&s, "Hidden") != Some("true")
+                && value(&s, "X-GNOME-Autostart-enabled") != Some("false")
+        }))
+    }
+    pub fn current() -> bool {
+        matches!((read(), exec()), (Ok(Some(content)), Ok(exec)) if value(&content, "Exec") == Some(exec.as_str()))
+    }
+    pub fn set(enabled: bool) -> Result<(), String> {
+        let path = file()?;
+        if enabled {
+            std::fs::create_dir_all(path.parent().ok_or("no autostart directory")?)
+                .map_err(|e| e.to_string())?;
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=Mawok\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+                exec()?
+            );
+            std::fs::write(path, text).map_err(|e| e.to_string())
+        } else {
+            mawok_core::atomic_file::remove(&path).map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use objc2_service_management::{SMAppService, SMAppServiceStatus};
+    pub fn enabled() -> Result<bool, String> {
+        Ok(unsafe { SMAppService::mainAppService().status() } == SMAppServiceStatus::Enabled)
+    }
+    pub fn current() -> bool {
+        true
+    }
+    pub fn set(enabled: bool) -> Result<(), String> {
+        let service = unsafe { SMAppService::mainAppService() };
+        let status = unsafe { service.status() };
+        if enabled {
+            if status == SMAppServiceStatus::Enabled {
+                return Ok(());
+            }
+            if status == SMAppServiceStatus::RequiresApproval {
+                unsafe { SMAppService::openSystemSettingsLoginItems() };
+            }
+            unsafe { service.registerAndReturnError() }.map_err(|e| e.to_string())
+        } else {
+            if status == SMAppServiceStatus::NotRegistered || status == SMAppServiceStatus::NotFound
+            {
+                return Ok(());
+            }
+            unsafe { service.unregisterAndReturnError() }.map_err(|e| e.to_string())
+        }
+    }
+}
+#[cfg(windows)]
+mod windows {
+    use ::windows::{
+        ApplicationModel::{StartupTask, StartupTaskState},
+        Win32::{
+            Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
+            System::Registry::{
+                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_BINARY, REG_SZ,
+                RRF_RT_ANY, RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegGetValueW,
+                RegOpenKeyExW, RegSetValueExW,
+            },
+        },
+        core::{PCWSTR, h, w},
+    };
+    const RUN: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run");
+    const APPROVED: PCWSTR =
+        w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+    const NAME: PCWSTR = w!("Mawok");
+    fn task() -> Result<StartupTask, String> {
+        StartupTask::GetAsync(h!("Mawok"))
+            .and_then(|v| v.join())
+            .map_err(|e| e.to_string())
+    }
+    fn task_enabled(state: StartupTaskState) -> bool {
+        state == StartupTaskState::Enabled || state == StartupTaskState::EnabledByPolicy
+    }
+    fn read(root: HKEY, path: PCWSTR) -> Result<Option<Vec<u8>>, String> {
+        let mut size = 0u32;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                path,
+                NAME,
+                RRF_RT_ANY,
+                None,
+                None,
+                Some(&raw mut size),
+            )
+        };
+        if status == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        if status != ERROR_SUCCESS {
+            return Err(format!("registry read failed: {status:?}"));
+        }
+        let mut bytes = vec![0u8; size as usize];
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                path,
+                NAME,
+                RRF_RT_ANY,
+                None,
+                Some(bytes.as_mut_ptr().cast()),
+                Some(&raw mut size),
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return Err(format!("registry read failed: {status:?}"));
+        }
+        bytes.truncate(size as usize);
+        Ok(Some(bytes))
+    }
+    pub fn enabled() -> Result<bool, String> {
+        if mawok_core::package::packaged() {
+            return task()?.State().map(task_enabled).map_err(|e| e.to_string());
+        }
+        let registered =
+            read(HKEY_LOCAL_MACHINE, RUN)?.is_some() || read(HKEY_CURRENT_USER, RUN)?.is_some();
+        if !registered {
+            return Ok(false);
+        }
+        for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+            if let Some(bytes) = read(root, APPROVED)?
+                && bytes.len() >= 8
+                && bytes[bytes.len() - 8..].iter().any(|b| *b != 0)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    pub fn current() -> bool {
+        mawok_core::package::packaged()
+    }
+    pub fn set(enabled: bool) -> Result<(), String> {
+        if mawok_core::package::packaged() {
+            let task = task()?;
+            if enabled {
+                let state = task
+                    .RequestEnableAsync()
+                    .and_then(|v| v.join())
+                    .map_err(|e| e.to_string())?;
+                return if task_enabled(state) {
+                    Ok(())
+                } else if state == StartupTaskState::DisabledByUser {
+                    unsafe {
+                        let _ = ::windows::Win32::UI::Shell::ShellExecuteW(
+                            None,
+                            w!("open"),
+                            w!("ms-settings:startupapps"),
+                            PCWSTR::null(),
+                            PCWSTR::null(),
+                            ::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                        );
+                    }
+                    Err("startup task was disabled by the user".into())
+                } else {
+                    Err("startup task is controlled by policy".into())
+                };
+            }
+            task.Disable().map_err(|e| e.to_string())?;
+            return if task.State().map_err(|e| e.to_string())? == StartupTaskState::EnabledByPolicy
+            {
+                Err("startup task is enabled by policy".into())
+            } else {
+                Ok(())
+            };
+        }
+        let mut key = HKEY::default();
+        let status = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, RUN, &raw mut key) };
+        if status != ERROR_SUCCESS {
+            return Err(format!("registry open failed: {status:?}"));
+        }
+        let status = if enabled {
+            let path = std::env::current_exe().map_err(|e| e.to_string())?;
+            // 空白を含む場所（利用者の名前など）でも1つのパスとして読まれるよう、引用符で囲む
+            let text = format!("\"{}\"", path.display());
+            let utf16: Vec<u16> = text.encode_utf16().chain([0]).collect();
+            let bytes: Vec<u8> = utf16.iter().flat_map(|c| c.to_le_bytes()).collect();
+            unsafe { RegSetValueExW(key, NAME, None, REG_SZ, Some(&bytes)) }
+        } else {
+            unsafe { RegDeleteValueW(key, NAME) }
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        if status != ERROR_SUCCESS && !(status == ERROR_FILE_NOT_FOUND && !enabled) {
+            return Err(format!("registry write failed: {status:?}"));
+        }
+        if enabled {
+            let mut approved = HKEY::default();
+            let status = unsafe {
+                RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    APPROVED,
+                    None,
+                    KEY_SET_VALUE,
+                    &raw mut approved,
+                )
+            };
+            if status == ERROR_SUCCESS {
+                let status = unsafe {
+                    RegSetValueExW(
+                        approved,
+                        NAME,
+                        None,
+                        REG_BINARY,
+                        Some(&[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+                    )
+                };
+                unsafe {
+                    let _ = RegCloseKey(approved);
+                }
+                if status != ERROR_SUCCESS {
+                    return Err(format!("startup approval write failed: {status:?}"));
+                }
+            } else if status != ERROR_FILE_NOT_FOUND {
+                return Err(format!("startup approval open failed: {status:?}"));
+            }
+        }
+        Ok(())
+    }
+}
+#[cfg(target_os = "linux")]
+pub use linux::{current, enabled, set};
+#[cfg(target_os = "macos")]
+pub use macos::{current, enabled, set};
+#[cfg(windows)]
+pub use windows::{current, enabled, set};
