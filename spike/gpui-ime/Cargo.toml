@@ -1,0 +1,37 @@
+# フェーズ 0 の試作（knowledge の todo 202612161341）。main には入れない。
+# mawok の workspace の外に置く独立したクレート。版は haruka・rencon と同じに固定する（Cargo.lock は haruka のものから始めた）
+[package]
+name = "mawok-gpui-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# FIX: 既定の feature（gpui-pre）は外さない。Windows の実行ファイルのマニフェストを gpui-pre が埋め込む（haruka の crates/app/Cargo.toml）
+gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }
+global-hotkey = "0.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSResponder", "NSEvent", "NSWindow", "NSRunningApplication", "NSWorkspace", "NSView", "block2"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+block2 = "0.6.2"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_Graphics_Dwm", "Win32_System_ProcessStatus"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# 実行中に受けた xdg-activation のトークンを窓に渡すため、手を入れた写しを使う（vendor/gpui-fast-linux の "mawok spike patch"）
+gpui-fast-linux = "=0.1.20"
+wayland-client = "0.31"
+xkbcommon = { version = "0.8", features = ["wayland"] }
+
+[patch.crates-io]
+gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
+
+[profile.release]
+debug = "line-tables-only"
