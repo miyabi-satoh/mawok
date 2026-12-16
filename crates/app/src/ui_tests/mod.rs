@@ -7,6 +7,8 @@ use gpui_kit::{
 };
 use mawok_core::test_support::TempDir;
 
+mod text_window;
+
 use crate::{
     draft::{self, DraftState},
     hooks::OsHooks,
@@ -17,6 +19,8 @@ use crate::{
 #[derive(Default)]
 struct Calls {
     copies: Vec<(String, bool)>,
+    /// 入っていれば、コピーをこのエラーで失敗させる
+    copy_error: Option<String>,
     captures: usize,
     returns: usize,
     now: u64,
@@ -32,6 +36,9 @@ impl OsHooks for Fake {
         false
     }
     fn copy(&mut self, text: &str, conceal: bool) -> Result<(), String> {
+        if let Some(error) = self.0.borrow().copy_error.clone() {
+            return Err(error);
+        }
         self.0.borrow_mut().copies.push((text.into(), conceal));
         Ok(())
     }

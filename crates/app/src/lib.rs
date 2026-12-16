@@ -1,15 +1,19 @@
 //! GPUI 版の Mawok。常駐してトレイとホットキーを持ち、テキストウィンドウを出し入れする（knowledge の gpui-migration.md）。
 //! 窓に触れないロジックは crates/core にある。
 
+mod assets;
 pub mod autostart;
 pub mod backup;
 pub mod draft;
+mod draft_view;
+pub mod history_file;
 pub mod hooks;
 pub mod hotkey;
 pub mod keys;
 mod logging;
 #[cfg(target_os = "macos")]
 mod menu_tracking;
+mod palette;
 pub mod paths;
 pub mod platform;
 #[cfg(target_os = "linux")]
@@ -48,6 +52,7 @@ pub enum Command {
     Tray(String),
     HotkeyProblem,
     SettingsChanged,
+    HistoryChanged,
     Quit,
 }
 pub struct Commands(pub gpui_kit::base::async_util::Sender<Command>);
@@ -155,7 +160,7 @@ pub fn run() {
         let _: *mut objc2::runtime::AnyObject =
             unsafe { objc2::msg_send![class, sharedApplication] };
     }
-    let app = gpui_kit::application();
+    let app = gpui_kit::application().with_assets(assets::AppAssets);
     #[cfg(target_os = "macos")]
     {
         let reopen = commands.clone();
@@ -207,6 +212,7 @@ fn initialize_with_channel(
     cx.set_global(hooks::Hooks(os));
     cx.set_global(theme::SystemAppearance::default());
     hotkey::initialize(cx);
+    history_file::start(cx);
     let first_launch = cx.global::<settings::Settings>().first_launch;
     autostart::settle(cx, first_launch);
     cx.set_global(Commands(commands.clone()));
@@ -241,6 +247,7 @@ fn initialize_with_channel(
                     tray::refresh(cx);
                 }
                 Command::SettingsChanged => settings::reload(cx),
+                Command::HistoryChanged => history_file::merge_from_other_devices(cx),
                 Command::Quit => {
                     log::info!("exit");
                     cx.quit();

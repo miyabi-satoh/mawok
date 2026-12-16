@@ -115,6 +115,9 @@ pub fn watch(cx: &mut App) {
             if changed.settings {
                 let _ = sender.send_blocking(crate::Command::SettingsChanged);
             }
+            if changed.history {
+                let _ = sender.send_blocking(crate::Command::HistoryChanged);
+            }
         },
     );
     match result {
@@ -156,7 +159,12 @@ pub fn reload(cx: &mut App) {
     }
     let theme_changed = next.theme != current.theme;
     let top_changed = next.text_window_always_on_top != current.text_window_always_on_top;
+    let size_changed = next.text_history_size != current.text_history_size;
     cx.global_mut::<Settings>().config = next;
+    if size_changed {
+        crate::history_file::resize(cx);
+    }
+    crate::draft::refresh(cx);
     if let Some(handle) = cx.global::<crate::draft::DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if theme_changed {
@@ -250,8 +258,18 @@ pub fn check_folder(cx: &mut App) -> bool {
         cx.global_mut::<Settings>().problems.config = None;
         reload(cx);
         watch(cx);
+        // 見失っている間に預かった履歴の操作を書く
+        crate::history_file::flush(cx);
     }
     true
+}
+
+/// 画面の表示言語。設定で固定していなければ OS の言語に従う
+pub fn lang(cx: &App) -> mawok_core::i18n::Lang {
+    mawok_core::i18n::Lang::resolve(
+        cx.global::<Settings>().config.language,
+        mawok_core::i18n::Lang::system(),
+    )
 }
 
 fn os_name() -> String {
@@ -266,6 +284,7 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     change(&mut next);
     let top_changed = next.text_window_always_on_top != state.config.text_window_always_on_top;
     let theme_changed = next.theme != state.config.theme;
+    let size_changed = next.text_history_size != state.config.text_history_size;
     let before = config::file_entries(&state.config);
     let after = config::file_entries(&next);
     if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
@@ -303,6 +322,10 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
         }
     }
     state.config = next;
+    if size_changed {
+        crate::history_file::resize(cx);
+    }
+    crate::draft::refresh(cx);
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
         let _ = window.update(cx, |_, window, cx| {
             if theme_changed {

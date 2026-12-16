@@ -65,15 +65,33 @@ pub fn fallback_code(key: &str) -> Option<String> {
     Some(code.into())
 }
 
+/// GPUI のキーの名前を、画面のルール（crates/core/src/ui/keys.rs）が見る `KeyboardEvent.key` の名前にする
+fn dom_key(key: &str) -> String {
+    let name = match key.to_ascii_lowercase().as_str() {
+        "escape" => "Escape",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "enter" => "Enter",
+        "tab" => "Tab",
+        "backspace" => "Backspace",
+        "delete" => "Delete",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        "space" => " ",
+        _ => return key.to_string(),
+    };
+    name.into()
+}
+
 pub fn from_gpui(event: &KeyDownEvent, physical_code: Option<&str>, composing: bool) -> KeyEvent {
     let key = &event.keystroke.key;
     let modifiers = event.keystroke.modifiers;
     KeyEvent {
-        key: if key.eq_ignore_ascii_case("escape") {
-            "Escape".into()
-        } else {
-            key.clone()
-        },
+        key: dom_key(key),
         code: physical_code
             .map(str::to_owned)
             .or_else(|| fallback_code(key))
