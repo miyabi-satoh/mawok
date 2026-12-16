@@ -1,15 +1,15 @@
 //! テキストウィンドウの上に浮かべて出す、名前と本文の組を選ぶ一覧（定型文の一覧と履歴の検索）。
 //! src/lib/components/text-palette.svelte・palette-frame.svelte と同じ動きにする（仕様の「定型文」の「一覧の出し方」）。
+use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
+    base::TestSupportExt as _,
     component::{
         ActiveTheme as _, Icon, IconName,
         input::{Input, InputEvent, InputState},
     },
-    base::TestSupportExt as _,
     prelude::FluentBuilder as _,
     *,
 };
-use gpui_kit::assets::IconName as Lucide;
 use mawok_core::{
     config::Snippet,
     draft_keys::Platform,
@@ -37,7 +37,9 @@ pub enum Picked {
     Snippet(String),
     History(usize),
     /// 末尾の「テキストを定型文に登録」。名前は絞り込みの欄に打った文字
-    Register { name: String },
+    Register {
+        name: String,
+    },
 }
 
 pub enum PaletteEvent {
@@ -239,7 +241,12 @@ impl Palette {
 
     /// 一覧の中のキー。テキストウィンドウ（draft_view.rs）が、絞り込みの欄に割り当てた操作より先に受けて渡す。
     /// 開くキーで閉じるのはテキストウィンドウの側
-    pub(crate) fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let composing = self.filter.read(cx).is_composing();
         let event = crate::keys::from_gpui(event, None, composing);
         // IME が処理したキーは、変換の操作なので横取りしない
@@ -405,7 +412,8 @@ impl Render for Palette {
                                         .px_2()
                                         .py_1p5()
                                         .when(active, |this| {
-                                            this.bg(theme.accent).text_color(theme.accent_foreground)
+                                            this.bg(theme.accent)
+                                                .text_color(theme.accent_foreground)
                                         })
                                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                                             if this.active != index {
@@ -413,9 +421,9 @@ impl Render for Palette {
                                                 cx.notify();
                                             }
                                         }))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.pick(index, cx)
-                                        }))
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| this.pick(index, cx)),
+                                        )
                                         .map(|this| {
                                             let icon_color = theme.muted_foreground;
                                             if row.pinned {
@@ -471,11 +479,7 @@ impl Render for Palette {
 /// 一覧の名前・絞り込みの欄の名前・当たる項目がないときの案内
 fn labels(kind: PaletteKind) -> (Msg, Msg, Msg) {
     match kind {
-        PaletteKind::Snippets => (
-            Msg::SnippetsList,
-            Msg::SnippetsSearch,
-            Msg::SnippetsNoMatch,
-        ),
+        PaletteKind::Snippets => (Msg::SnippetsList, Msg::SnippetsSearch, Msg::SnippetsNoMatch),
         PaletteKind::History => (Msg::HistoryList, Msg::HistorySearch, Msg::HistoryNoMatch),
     }
 }

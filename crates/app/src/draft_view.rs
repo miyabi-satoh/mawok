@@ -2,7 +2,9 @@
 //! 窓は隠すたびに作り直すので、窓より長く生きる状態は draft.rs の DraftState に持つ。
 use std::{ops::Range, time::Duration};
 
+use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
+    base::TestSupportExt as _,
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
         alert::Alert,
@@ -10,11 +12,9 @@ use gpui_kit::{
         input::{InputEvent, Textarea, TextareaState},
         kbd::Kbd,
     },
-    base::TestSupportExt as _,
     prelude::FluentBuilder as _,
     *,
 };
-use gpui_kit::assets::IconName as Lucide;
 use mawok_core::{
     config::{DEFAULT_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE},
     draft_file,
@@ -28,8 +28,8 @@ use mawok_core::{
         guidance::view_guidance,
         history::{HistoryDirection, history_direction},
         keys::{
-            draft_action_for, font_size_key_for, font_size_key_label, format_keys,
-            is_dismiss_key, is_tab_key, key_hint, key_labels,
+            draft_action_for, font_size_key_for, font_size_key_label, format_keys, is_dismiss_key,
+            is_tab_key, key_hint, key_labels,
         },
         snippets::new_snippet,
     },
@@ -93,9 +93,8 @@ impl DraftView {
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             draft::activation_changed(window, cx)
         });
-        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            draft::apply_theme(window, cx)
-        });
+        let appearance =
+            cx.observe_window_appearance(window, |_, window, cx| draft::apply_theme(window, cx));
         // 出した履歴を書き換えたら、そこで履歴をたどるのをやめる。入力欄の中身をこちらで替える set_value は知らせを出さない
         // ADR: キーは、入力欄や一覧の欄に割り当てた操作（上下キーでの移動・Tab・Enter・Esc など）より先に受ける。
         // GPUI は割り当てた操作を key_down の受け口より先に呼び、そこで止まるため
@@ -238,9 +237,10 @@ impl DraftView {
         if action != DraftAction::Copy && self.input.read(cx).is_composing() {
             self.input
                 .update(cx, |input, cx| input.unmark_text(window, cx));
+            // IME の側の変換も、確定せずに取り消す。残すと IME が残りを確定して、入力欄へ書き足すため。受け口から戻った後に呼ぶ
             #[cfg(windows)]
             if let Some(cancel) = crate::platform::composition_canceller(window) {
-                cancel();
+                cx.defer(move |_| cancel());
             }
         }
         self.run_action(action, window, cx);
@@ -438,12 +438,11 @@ impl DraftView {
                 cx,
             )
         });
-        let subscription = cx.subscribe_in(&palette, window, |this, _, event, window, cx| {
-            match event {
+        let subscription =
+            cx.subscribe_in(&palette, window, |this, _, event, window, cx| match event {
                 PaletteEvent::Close => this.close_palette(window, cx),
                 PaletteEvent::Pick(picked) => this.pick(picked.clone(), window, cx),
-            }
-        });
+            });
         self._subscriptions.push(subscription);
         self.palette = Some(palette);
         self.hovered = None;
@@ -1069,9 +1068,9 @@ impl Render for DraftView {
                                 Msg::DraftSettings.text(lang),
                                 hint(Msg::DraftSettingsHint, &keys.settings),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.press(DraftAction::Settings, window, cx)
-                            })),
+                            .on_click(cx.listener(
+                                |this, _, window, cx| this.press(DraftAction::Settings, window, cx),
+                            )),
                         ),
                 )
         });
@@ -1114,21 +1113,25 @@ impl Render for DraftView {
                 .on_hover(cx.listener(|this, hovered: &bool, _, _| {
                     this.font_buttons_hovered = *hovered;
                 }))
-                .children(buttons.into_iter().map(|(id, icon, label, change, disabled)| {
-                    let tooltip = Msg::KeyHint.fmt(
-                        lang,
-                        &[
-                            ("label", &label.text(lang)),
-                            ("keys", &font_size_key_label(change, platform)),
-                        ],
-                    );
-                    icon_button(id, extra_icon(icon), label.text(lang), tooltip)
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.change_font_size(change, cx);
-                            this.focus_input(window, cx);
-                        }))
-                }))
+                .children(
+                    buttons
+                        .into_iter()
+                        .map(|(id, icon, label, change, disabled)| {
+                            let tooltip = Msg::KeyHint.fmt(
+                                lang,
+                                &[
+                                    ("label", &label.text(lang)),
+                                    ("keys", &font_size_key_label(change, platform)),
+                                ],
+                            );
+                            icon_button(id, extra_icon(icon), label.text(lang), tooltip)
+                                .disabled(disabled)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.change_font_size(change, cx);
+                                    this.focus_input(window, cx);
+                                }))
+                        }),
+                )
         });
 
         let editor = div()
@@ -1203,68 +1206,69 @@ impl Render for DraftView {
             )
         });
 
-        let bottom = show_buttons.then(|| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                // 新規は、メモアプリと同じく左端に置き、決定の操作（コピー）と離す
-                .child(
-                    icon_button(
-                        "draft-new",
-                        extra_icon(Lucide::SquarePen),
-                        Msg::DraftNew.text(lang),
-                        hint(Msg::DraftNew, &keys.new),
-                    )
-                    .disabled(empty && !browsing)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.press(DraftAction::New, window, cx)
-                    })),
-                )
-                // 開く・保存は、エディターのツールバーと同じく新規の隣に並べる
-                .child(
-                    icon_button(
-                        "draft-open",
-                        IconName::FolderOpen,
-                        Msg::DraftOpen.text(lang),
-                        hint(Msg::DraftOpen, &keys.open),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.press(DraftAction::Open, window, cx)
-                    })),
-                )
-                .child(
-                    icon_button(
-                        "draft-save",
-                        extra_icon(Lucide::Save),
-                        Msg::DraftSave.text(lang),
-                        hint(Msg::DraftSave, &keys.save),
-                    )
-                    .disabled(empty)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.press(DraftAction::Save, window, cx)
-                    })),
-                )
-                // 決定の操作を右に置く。キーを添えるのはこのボタンだけ
-                .child(
-                    Button::new("draft-copy")
-                        .primary()
-                        .small()
-                        .tab_stop(false)
-                        .ml_auto()
-                        .label(Msg::DraftCopy.text(lang))
-                        .when(!keys.copy.is_empty(), |this| {
-                            this.children(
-                                key_labels(&keys.copy, platform)
-                                    .into_iter()
-                                    .map(|label| Kbd::label(label).appearance(false)),
-                            )
-                        })
+        let bottom =
+            show_buttons.then(|| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    // 新規は、メモアプリと同じく左端に置き、決定の操作（コピー）と離す
+                    .child(
+                        icon_button(
+                            "draft-new",
+                            extra_icon(Lucide::SquarePen),
+                            Msg::DraftNew.text(lang),
+                            hint(Msg::DraftNew, &keys.new),
+                        )
+                        .disabled(empty && !browsing)
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.press(DraftAction::Copy, window, cx)
+                            this.press(DraftAction::New, window, cx)
                         })),
-                )
-        });
+                    )
+                    // 開く・保存は、エディターのツールバーと同じく新規の隣に並べる
+                    .child(
+                        icon_button(
+                            "draft-open",
+                            IconName::FolderOpen,
+                            Msg::DraftOpen.text(lang),
+                            hint(Msg::DraftOpen, &keys.open),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.press(DraftAction::Open, window, cx)
+                        })),
+                    )
+                    .child(
+                        icon_button(
+                            "draft-save",
+                            extra_icon(Lucide::Save),
+                            Msg::DraftSave.text(lang),
+                            hint(Msg::DraftSave, &keys.save),
+                        )
+                        .disabled(empty)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.press(DraftAction::Save, window, cx)
+                        })),
+                    )
+                    // 決定の操作を右に置く。キーを添えるのはこのボタンだけ
+                    .child(
+                        Button::new("draft-copy")
+                            .primary()
+                            .small()
+                            .tab_stop(false)
+                            .ml_auto()
+                            .label(Msg::DraftCopy.text(lang))
+                            .when(!keys.copy.is_empty(), |this| {
+                                this.children(
+                                    key_labels(&keys.copy, platform)
+                                        .into_iter()
+                                        .map(|label| Kbd::label(label).appearance(false)),
+                                )
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.press(DraftAction::Copy, window, cx)
+                            })),
+                    )
+            });
 
         div()
             .id("draft-root")
@@ -1276,9 +1280,9 @@ impl Render for DraftView {
             .p_2()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
-                this.show_font_buttons(cx)
-            }))
+            .on_mouse_move(
+                cx.listener(|this, _: &MouseMoveEvent, _, cx| this.show_font_buttons(cx)),
+            )
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.hide_font_buttons(cx);

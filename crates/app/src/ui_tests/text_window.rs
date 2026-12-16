@@ -169,7 +169,9 @@ fn exists(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) ->
 }
 
 fn disabled(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) -> bool {
-    on(cx, handle, |window, _| window.find(id).disabled() == Some(true))
+    on(cx, handle, |window, _| {
+        window.find(id).disabled() == Some(true)
+    })
 }
 
 fn snippet(name: &str, body: &str) -> Snippet {
@@ -251,7 +253,9 @@ fn マウスを動かすと文字の大きさのボタンが出て_キーや2秒
 // --- 案内・ボタン ---
 
 #[gpui_kit::test]
-fn 空の入力欄に案内を出し_打つと消え_空にすると戻る(cx: &mut TestAppContext) {
+fn 空の入力欄に案内を出し_打つと消え_空にすると戻る(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-guidance");
     setup(cx, &dir);
     let handle = open(cx);
@@ -270,7 +274,12 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
     let dir = TempDir::new("gpui-buttons");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    for id in ["draft-snippets", "draft-settings", "draft-copy", "draft-new"] {
+    for id in [
+        "draft-snippets",
+        "draft-settings",
+        "draft-copy",
+        "draft-new",
+    ] {
         assert!(exists(cx, handle, id), "{id}");
     }
     assert!(!exists(cx, handle, "draft-older"));
@@ -331,7 +340,9 @@ fn tab_はタブ文字を入れ_フォーカスを入力欄に残す(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn 設定で変えたキーでコピーし_元のキーではコピーしない(cx: &mut TestAppContext) {
+fn 設定で変えたキーでコピーし_元のキーではコピーしない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-custom-copy-key");
     let calls = setup(cx, &dir);
     configure(cx, |c| c.text_window_keys.copy = "Alt+KeyC".into());
@@ -597,7 +608,9 @@ fn 多い履歴は少しずつ描き_下キーで端まで行くと続きを描�
 }
 
 #[gpui_kit::test]
-fn 件数を0にすると_コピーしても覚えず_ファイルも消す(cx: &mut TestAppContext) {
+fn 件数を0にすると_コピーしても覚えず_ファイルも消す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-history-zero");
     setup(cx, &dir);
     let handle = copy(cx, "old");
@@ -610,7 +623,9 @@ fn 件数を0にすると_コピーしても覚えず_ファイルも消す(cx: 
 }
 
 #[gpui_kit::test]
-fn 実行中に件数を減らすと_その場で古いものから忘れる(cx: &mut TestAppContext) {
+fn 実行中に件数を減らすと_その場で古いものから忘れる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-history-shrink");
     setup(cx, &dir);
     copy(cx, "one");
@@ -661,7 +676,9 @@ fn 定型文の一覧を出し_絞り込んでカーソルの位置に差し込�
 fn 範囲を選んでいたら置き換え_下キーで次を選ぶ(cx: &mut TestAppContext) {
     let dir = TempDir::new("gpui-snippets-replace");
     setup(cx, &dir);
-    configure(cx, |c| c.snippets = vec![snippet("a", "AAA"), snippet("b", "BBB")]);
+    configure(cx, |c| {
+        c.snippets = vec![snippet("a", "AAA"), snippet("b", "BBB")]
+    });
     let handle = open(cx);
     type_in(cx, handle, "xyz");
     set_selection(cx, 1..2);
@@ -803,7 +820,10 @@ fn 末尾の項目で下書きを登録して知らせ_同じ本文ならそう�
         config(cx, |c| c.snippets.clone()),
         vec![snippet("", "my text")]
     );
-    assert_eq!(notice(cx), Some(Msg::DraftSnippetRegistered.text(lang).into()));
+    assert_eq!(
+        notice(cx),
+        Some(Msg::DraftSnippetRegistered.text(lang).into())
+    );
     // 下書きとカーソルはそのまま
     assert_eq!(value(cx), "my text");
     assert_eq!(selection(cx), 6..6);
@@ -907,7 +927,9 @@ fn 登録できなければエラーの帯で知らせる(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn 表示言語が変わったら_前の言語の知らせとエラーを消す(cx: &mut TestAppContext) {
+fn 表示言語が変わったら_前の言語の知らせとエラーを消す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-lang-change");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -1024,4 +1046,32 @@ fn 置き換え辞書で書き換わる範囲をハイライトする(cx: &mut T
     compose(cx, handle, "か");
     let ranges = cx.update(|cx| view.read(cx).highlight_ranges());
     assert!(ranges.is_empty());
+}
+
+#[gpui_kit::test]
+fn ほかのデバイスの履歴が替わった知らせで読み直す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-history-merge");
+    setup(cx, &dir);
+    copy(cx, "mine");
+    let folder = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    std::fs::write(
+        mawok_core::history_store::path_in(&folder, "fedcba9876543210"),
+        r#"{"version":1,"entries":[{"text":"other","at":1}],"cleared_at":0}"#,
+    )
+    .unwrap();
+    cx.update(crate::history_file::merge_from_other_devices);
+    cx.run_until_parked();
+    let entries = history(cx);
+    assert!(entries.contains(&"other".to_string()), "{entries:?}");
+    assert!(entries.contains(&"mine".to_string()), "{entries:?}");
+}
+
+#[gpui_kit::test]
+fn 整えると空になるコピーは覚えない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-history-empty-copy");
+    let calls = setup(cx, &dir);
+    configure(cx, |c| c.trim_trailing_whitespace = true);
+    copy(cx, "   ");
+    assert!(calls.borrow().copies.is_empty());
+    assert!(history(cx).is_empty());
 }
