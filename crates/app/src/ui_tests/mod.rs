@@ -7,6 +7,8 @@ use gpui_kit::{
 };
 use mawok_core::test_support::TempDir;
 
+mod info;
+mod settings;
 mod text_window;
 
 use crate::{
@@ -89,6 +91,13 @@ impl OsHooks for Fake {
     }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         self.0.borrow_mut().effects.push(format!("url:{url}"));
+        Ok(())
+    }
+    fn reveal(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .effects
+            .push(format!("reveal:{}", path.display()));
         Ok(())
     }
 }

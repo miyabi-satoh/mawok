@@ -9,6 +9,7 @@ mod draft_view;
 pub mod history_file;
 pub mod hooks;
 pub mod hotkey;
+mod info_window;
 pub mod keys;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -19,6 +20,7 @@ pub mod platform;
 #[cfg(target_os = "linux")]
 mod portal;
 pub mod settings;
+pub mod settings_window;
 #[cfg(target_os = "linux")]
 mod single_linux;
 #[cfg(target_os = "macos")]

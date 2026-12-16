@@ -29,6 +29,10 @@ dirs = "6.0.0"
 tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # 履歴に残さない印を付けてクリップボードに書く（docs/platform.md「クリップボードの履歴に残さない」）。文字列しか書かない
 arboard = { version = "3.6.1", default-features = false }
+# バックアップの日時を、手元の時刻で出す（設定の「バックアップから戻す」）。ロックファイルにある版と同じ
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+# 使い方の窓で、同梱のマニュアル（docs/manual）を読む。gpui-kit が使うのと同じ版
+markdown = "1.0.0"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast", "test-support"] }

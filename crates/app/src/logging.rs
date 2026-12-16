@@ -9,6 +9,8 @@ use std::{
 
 const LIMIT: u64 = 1_000_000;
 const NAME: &str = "Mawok";
+/// 今書いているログのファイル。設定画面の「ログ」から開く
+pub const FILE_NAME: &str = "Mawok.log";
 
 struct RotatingFile {
     dir: PathBuf,
@@ -23,7 +25,7 @@ impl RotatingFile {
         let file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("Mawok.log"))?;
+            .open(dir.join(FILE_NAME))?;
         let size = file.metadata()?.len();
         let mut this = Self {
             dir: dir.into(),
@@ -96,7 +98,7 @@ impl RotatingFile {
         let file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(self.dir.join("Mawok.log"))?;
+            .open(self.dir.join(FILE_NAME))?;
         // 名前を変えられなかったら今のファイルに書き続け、上限の分だけ書いてからまた試す（1行ごとに試さない）
         self.size = if renamed.is_ok() {
             file.metadata()?.len()
@@ -135,7 +137,7 @@ impl Write for RotatingFile {
                 OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open(self.dir.join("Mawok.log"))?,
+                    .open(self.dir.join(FILE_NAME))?,
             );
         }
         let file = self

@@ -26,9 +26,17 @@ pub trait OsHooks {
     fn autostart_is_current(&mut self) -> bool {
         false
     }
+    /// ホットキーをデスクトップ（XDG の portal）が付けるか。そのときは Mawok からホットキーを変えられない
+    fn hotkey_by_desktop(&self) -> bool {
+        false
+    }
     fn update_tray(&mut self) {}
     fn open_url(&mut self, _url: &str) -> Result<(), String> {
         Err("opening URLs is not implemented".into())
+    }
+    /// Finder・エクスプローラー・ファイルマネージャーで、パスを選んだ状態にする
+    fn reveal(&mut self, _path: &std::path::Path) -> Result<(), String> {
+        Err("revealing files is not implemented".into())
     }
     fn now_ms(&self) -> u64 {
         std::time::SystemTime::now()
@@ -154,6 +162,12 @@ impl RealOs {
 }
 
 impl OsHooks for RealOs {
+    fn hotkey_by_desktop(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return crate::hotkey::uses_portal();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         let result = std::process::Command::new("xdg-open")
@@ -199,6 +213,9 @@ impl OsHooks for RealOs {
             }
         };
         result
+    }
+    fn reveal(&mut self, path: &std::path::Path) -> Result<(), String> {
+        reveal(path)
     }
     fn autostart(&mut self) -> Result<bool, String> {
         crate::autostart::enabled()
@@ -314,5 +331,78 @@ impl OsHooks for RealOs {
     fn return_focus(&mut self) -> Box<dyn FnOnce()> {
         let target = self.return_target;
         Box::new(move || crate::platform::return_focus(target))
+    }
+}
+
+fn spawn_detached(command: &mut std::process::Command) -> Result<(), String> {
+    command
+        .spawn()
+        .map(|mut child| {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn reveal(path: &std::path::Path) -> Result<(), String> {
+    spawn_detached(std::process::Command::new("open").arg("-R").arg(path))
+}
+
+/// MSIX 版では、AppData の下に作ったファイルがパッケージごとの場所に回されるので、エクスプローラーには回された先を渡す
+#[cfg(windows)]
+fn reveal(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt as _;
+    let path = match (dirs::config_dir(), dirs::data_local_dir()) {
+        (Some(roaming), Some(local)) => {
+            mawok_core::package::path_for_explorer(path.to_path_buf(), &roaming, &local)
+        }
+        _ => path.to_path_buf(),
+    };
+    // FIX: explorer は /select, の後ろを引数の引用の決まりで読まないので、パスをそのまま続けて渡す
+    let mut argument = std::ffi::OsString::from("/select,\"");
+    argument.push(path.as_os_str());
+    argument.push("\"");
+    spawn_detached(std::process::Command::new("explorer.exe").raw_arg(argument))
+}
+
+/// freedesktop の FileManager1 で選んだ状態にする。対応するファイルマネージャーが無ければ、入っているフォルダーを開く
+#[cfg(target_os = "linux")]
+fn reveal(path: &std::path::Path) -> Result<(), String> {
+    let uri = format!(
+        "file://{}",
+        path.to_string_lossy()
+            .bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                    (byte as char).to_string()
+                }
+                other => format!("%{other:02X}"),
+            })
+            .collect::<String>()
+    );
+    let shown = zbus::blocking::Connection::session().and_then(|connection| {
+        connection
+            .call_method(
+                Some("org.freedesktop.FileManager1"),
+                "/org/freedesktop/FileManager1",
+                Some("org.freedesktop.FileManager1"),
+                "ShowItems",
+                &(vec![uri.as_str()], ""),
+            )
+            .map(|_| ())
+    });
+    match shown {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            log::info!("FileManager1 is unavailable ({error}); opening the folder");
+            let folder = if path.is_dir() {
+                path
+            } else {
+                path.parent().unwrap_or(path)
+            };
+            spawn_detached(std::process::Command::new("xdg-open").arg(folder))
+        }
     }
 }

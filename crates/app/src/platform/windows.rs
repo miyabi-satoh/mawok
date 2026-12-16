@@ -10,12 +10,12 @@ use ::windows::Win32::{
         CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
     },
     UI::WindowsAndMessaging::{
-        CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
+        CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
         GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
         IsIconic, IsWindowVisible, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
         SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongW, SetWindowPos,
         SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
     },
 };
 use gpui_kit::{App, Keystroke, Window};
@@ -312,4 +312,34 @@ pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static>
             let _ = ImmReleaseContext(hwnd, context);
         }
     })
+}
+
+/// 設定・使い方・第三者のソフトウェアの窓。最大化のボタンを外す（spec/07-settings.md「設定画面」）。
+/// 位置と大きさは windows.rs が記録から戻す
+pub fn prepare_window(window: &Window, _: &str, cx: &mut App) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let raw = handle.hwnd.get();
+    // FIX: SetWindowPos は窓の手続きを同期で呼び、GPUI へ再入する。受け口から戻ってから呼ぶ
+    cx.spawn(async move |_| {
+        let hwnd = HWND(raw as *mut _);
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE);
+            SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    })
+    .detach();
 }

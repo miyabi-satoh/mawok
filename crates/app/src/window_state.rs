@@ -1,4 +1,4 @@
-//! Windows のテキストウィンドウの位置と大きさを、デバイスの手元に保存する。
+//! Windows のウィンドウ（テキスト・設定・使い方・第三者のソフトウェア）の位置と大きさを、デバイスの手元に保存する。
 use gpui_kit::{App, Bounds, Pixels, point, px, size};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -28,13 +28,14 @@ pub fn save(path: &Path, bounds: Bounds<Pixels>) {
     }
 }
 
-pub fn load(path: &Path) -> Option<Bounds<Pixels>> {
+/// 読めない・最小より小さい記録は使わない
+pub fn load(path: &Path, min: gpui_kit::Size<Pixels>) -> Option<Bounds<Pixels>> {
     let record: Record = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     if ![record.x, record.y, record.width, record.height]
         .iter()
         .all(|v| v.is_finite())
-        || record.width < 480.
-        || record.height < 300.
+        || record.width < f32::from(min.width)
+        || record.height < f32::from(min.height)
     {
         return None;
     }

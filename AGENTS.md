@@ -31,11 +31,11 @@
 - トレイのメニューは OS のメニューなので、項目の末尾は「...」でなく OS の書き方の「…」（U+2026。「設定…」）にする。
 - OS やライブラリのエラーの原文は、画面に出さずにログに残す。画面の文言は、Rust が返した符号（`crates/core/src/error_codes.rs`）で原因を判別できたものだけ原因を書き、ほかは起きたことだけにする。
 - `ui-preferences` の合格条件の検査は、次のとおり置く。
-  - 書き直すと戻りやすい表記は、検査が見る。数字（数が入るプレースホルダーを含む）の後に日本語か単位が続く所のノーブレークスペース（U+00A0）は `src/lib/messages.test.ts`（画面の文言とマニュアル。マニュアルの `docs/manual/ja.md` も含む）と `crates/core/src/i18n.rs` のテスト（トレイとエラーの文言）、取り違えやすい長音は `just lint`（`scripts/check-long-vowel.mjs`）、全角の括弧と和文に直に接した括弧は `just lint`（`scripts/check-parentheses.mjs`）。
+  - 書き直すと戻りやすい表記は、検査が見る。数字（数が入るプレースホルダーを含む）の後に日本語か単位が続く所のノーブレークスペース（U+00A0）は `src/lib/messages.test.ts`（画面の文言とマニュアル。マニュアルの `docs/manual/ja.md` も含む）と `crates/core/src/i18n.rs` のテスト（トレイとエラーの文言）と `crates/core/src/messages.rs` のテスト（GPUI 版の画面の文言）、取り違えやすい長音は `just lint`（`scripts/check-long-vowel.mjs`）、全角の括弧と和文に直に接した括弧は `just lint`（`scripts/check-parentheses.mjs`）。
   - 日本語の折り返し（`text-balance`・`text-pretty`・`text-wrap` と `auto-phrase`）は `just lint`（`scripts/check-text-wrap.mjs`）。部品が付ける `text-balance`・`text-pretty` が `layout.css` で外れているかも見る。
   - 避ける言い方は、`.ja-lint.json` の対象（画面の文言とマニュアル）を、ファイルを書いたときに hook が `ja-lint.mjs` で見る。`ja-lint.mjs` は `ui-preferences` skill にあり、CI には無いので `just lint` には入れない。
   - 入力欄の `placeholder` は、「画面」の例外の欄だけにあることを人が見る。部品の中の1か所だけで、検査を置くほどの量がないため。
-- 画面の説明文は、`just lint`（`scripts/check-screen-descriptions.mjs`）が、`ui-preferences` skill の4つのどれに当たるかを一覧に書いていない説明文を止める。
+- 画面の説明文は、`just lint`（`scripts/check-screen-descriptions.mjs`。Svelte の画面と GPUI 版の `crates/app`）が、`ui-preferences` skill の4つのどれに当たるかを一覧に書いていない説明文を止める。
 - 次の用語は言い換えない。画面とマニュアルで同じものを別の語で呼ばず、文の中でボタンや項目を引くときは、そのラベルと同じ語にする。
 
   | 指すもの | 日本語 | 英語 |

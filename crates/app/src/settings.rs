@@ -32,6 +32,8 @@ pub struct Settings {
     pub device: Device,
     pub device_path: PathBuf,
     pub directory: PathBuf,
+    /// 既定の保存先とログの置き場
+    pub paths: Paths,
     watch: Option<mawok_core::settings_watch::Watch>,
     /// 見失った保存先を見回っている間。見回りを重ねて始めない
     waiting: bool,
@@ -95,6 +97,7 @@ impl Settings {
             device,
             device_path,
             directory,
+            paths: paths.clone(),
             watch: None,
             waiting: false,
         }
@@ -154,29 +157,14 @@ pub fn reload(cx: &mut App) {
             next.yielded_draft_keys = current.yielded_draft_keys.clone();
         }
     }
-    if next != current {
+    let changed = next != current;
+    if changed {
         log::info!("reloaded the settings changed outside the app");
     }
-    let theme_changed = next.theme != current.theme;
-    let top_changed = next.text_window_always_on_top != current.text_window_always_on_top;
-    let size_changed = next.text_history_size != current.text_history_size;
-    cx.global_mut::<Settings>().config = next;
-    if size_changed {
-        crate::history_file::resize(cx);
+    apply(cx, next);
+    if changed {
+        crate::windows::config_replaced(cx);
     }
-    crate::draft::refresh(cx);
-    if let Some(handle) = cx.global::<crate::draft::DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            if theme_changed {
-                crate::draft::apply_theme(window, cx);
-            }
-            if top_changed && cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                let top = cx.global::<Settings>().config.text_window_always_on_top;
-                crate::platform::set_topmost(window, top, cx);
-            }
-        });
-    }
-    crate::tray::refresh(cx);
     let state = cx.global::<Settings>();
     if state
         .watch
@@ -282,9 +270,6 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     let state = cx.global_mut::<Settings>();
     let mut next = state.config.clone();
     change(&mut next);
-    let top_changed = next.text_window_always_on_top != state.config.text_window_always_on_top;
-    let theme_changed = next.theme != state.config.theme;
-    let size_changed = next.text_history_size != state.config.text_history_size;
     let before = config::file_entries(&state.config);
     let after = config::file_entries(&next);
     if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
@@ -321,7 +306,23 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
             }
         }
     }
-    state.config = next;
+    let previous = std::mem::replace(&mut state.config, next);
+    applied(cx, &previous);
+    saved
+}
+
+/// 書き終えた設定（またはファイルから読んだ設定）を入れ、テキストウィンドウ・ほかの窓・トレイに反映する
+pub fn apply(cx: &mut App, next: Config) {
+    let previous = std::mem::replace(&mut cx.global_mut::<Settings>().config, next);
+    applied(cx, &previous);
+}
+
+fn applied(cx: &mut App, previous: &Config) {
+    let config = &cx.global::<Settings>().config;
+    let top_changed = config.text_window_always_on_top != previous.text_window_always_on_top;
+    let theme_changed = config.theme != previous.theme;
+    let size_changed = config.text_history_size != previous.text_history_size;
+    let language_changed = config.language != previous.language;
     if size_changed {
         crate::history_file::resize(cx);
     }
@@ -337,6 +338,10 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
             }
         });
     }
+    if theme_changed || language_changed {
+        crate::windows::refresh(cx);
+    } else {
+        crate::windows::notify_settings(cx);
+    }
     crate::tray::refresh(cx);
-    saved
 }

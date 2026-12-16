@@ -1,7 +1,8 @@
 //! AppKit の入力イベントとパネルの操作。
 use gpui_kit::{App, Keystroke, Window};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSScreen, NSView, NSWindowCollectionBehavior,
+    NSApplication, NSEvent, NSEventMask, NSScreen, NSView, NSWindow, NSWindowButton,
+    NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -144,4 +145,57 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
         let (x, y) = mawok_core::placement::fit(frame, &areas);
         window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
     }
+}
+
+/// 設定・使い方・第三者のソフトウェアの窓。前回の位置と大きさを AppKit の記録（Tauri 版と同じ名前）で戻して追い、
+/// 画面の外なら画面の中へ寄せる。拡大のボタンは押せなくする（spec/07-settings.md「設定画面」）
+pub fn prepare_window(window: &Window, name: &str, _: &mut App) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI の NSView は窓が生きている間有効。
+    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+    let Some(window) = view.window() else {
+        return;
+    };
+    if let Some(zoom) = window.standardWindowButton(NSWindowButton::ZoomButton) {
+        zoom.setEnabled(false);
+    }
+    let name = NSString::from_str(name);
+    if !window.setFrameUsingName(&name) {
+        window.center();
+    }
+    if let Some(main) = objc2::MainThreadMarker::new() {
+        // 閉じた前の窓が同じ名前を持ったままだと、新しい窓に名前を付けられない
+        for other in NSApplication::sharedApplication(main).windows() {
+            if *other != *window && !other.isVisible() && *other.frameAutosaveName() == *name {
+                other.setFrameAutosaveName(&NSString::from_str(""));
+            }
+        }
+    }
+    if !window.setFrameAutosaveName(&name) {
+        log::warn!("couldn't track the window frame");
+    }
+    fit_on_screen(&window);
+}
+
+fn fit_on_screen(window: &NSWindow) {
+    let Some(main) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let rect = |frame: NSRect| mawok_core::placement::Rect {
+        x: frame.origin.x.round() as i32,
+        y: frame.origin.y.round() as i32,
+        width: frame.size.width.round() as i32,
+        height: frame.size.height.round() as i32,
+    };
+    let areas: Vec<_> = NSScreen::screens(main)
+        .iter()
+        .map(|screen| rect(screen.visibleFrame()))
+        .collect();
+    let (x, y) = mawok_core::placement::fit(rect(window.frame()), &areas);
+    window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
 }
