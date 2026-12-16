@@ -5,8 +5,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// 置き換え辞書の1件。音声入力のよくある誤変換を直す（例: 「濃度」→「Node.js」）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(default)]
 pub struct Replacement {
     /// 置き換える前の文字列
@@ -129,8 +129,8 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> String {
 /// JS 側で `String.prototype.at` 相当の文字単位インデックスとして使う想定（サロゲートペアが絡む文字は対象外）。
 /// `to` は置き換えた後の文字列（ホバーでの案内表示用）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ReplacementMatch {
     pub start: usize,
@@ -163,8 +163,8 @@ pub fn find_replacement_matches(text: &str, replacements: &[Replacement]) -> Vec
 /// 句読点をどちらに揃えるか。
 /// 半角の `,` `.` は数や小数点、コードに出るので対象にしない。全角どうしの行き来だけを扱う
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum PunctuationStyle {
     /// 揃えない（既定）
@@ -216,8 +216,8 @@ pub fn unify_punctuation(text: &str, style: PunctuationStyle) -> std::borrow::Co
 
 /// 英字・数字・空白・記号を、全角と半角のどちらに揃えるか
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum WidthStyle {
     /// 揃えない（既定）
@@ -229,8 +229,8 @@ pub enum WidthStyle {
 
 /// カタカナは全角に揃えるだけにする。半角カナは文字化けしやすく、揃えたい場面が考えにくいため
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum KatakanaWidth {
     /// 揃えない（既定）
@@ -241,8 +241,8 @@ pub enum KatakanaWidth {
 
 /// 文字の種類ごとの、全角と半角の揃え方
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct CharWidths {
     pub alphabet: WidthStyle,

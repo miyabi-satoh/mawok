@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 
 /** Cargo.lock の [[package]] ごとの名前・版・依存。 */
-const packages = readFileSync('src-tauri/Cargo.lock', 'utf8')
+const packages = readFileSync('Cargo.lock', 'utf8')
 	.split('[[package]]')
 	.map((block) => ({
 		name: block.match(/^name = "([^"]+)"/m)?.[1],
@@ -21,7 +21,7 @@ const packages = readFileSync('src-tauri/Cargo.lock', 'utf8')
 /** mawok が直接使う crate の版。同じ名前が2版あると、依存の欄に「名前 版」の形で書かれる。 */
 const root = packages.find((pkg) => pkg.name === 'mawok');
 if (!root) {
-	console.error('src-tauri/Cargo.lock に mawok が見つからない (読み方を見直す)');
+	console.error('Cargo.lock に mawok が見つからない (読み方を見直す)');
 	process.exit(1);
 }
 const crates = new Map(

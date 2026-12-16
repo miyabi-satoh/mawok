@@ -23,7 +23,7 @@ import {
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 // 「開く」「保存」のファイルの窓 (GTK のファイル選択) は、テキストウィンドウに結び付けて出し、出ている間はフォーカスが
-// 外れてもテキストウィンドウを隠さない (lib.rs の draft_file_dialog と BlurCheck.file_dialog_open)。
+// 外れてもテキストウィンドウを隠さない (src-tauri/src/lib.rs の draft_file_dialog と crates/core/src/draft_window.rs の BlurCheck.file_dialog_open)。
 // 手前に出るか・隠れないか・閉じた後に入力欄へフォーカスが戻るかは、デスクトップの窓の扱いで決まるので Linux で見る。
 // ファイルの窓が出ている間は、WebDriver で画面を読まない (窓を閉じるまで応えないことがある)
 

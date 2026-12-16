@@ -1,11 +1,11 @@
 // Tauri の側と型をやり取りするため、同じ版に揃えている依存が、揃っているかを見る (`just ci` から呼ぶ)。
 // 版がずれても cfg(windows)・cfg(target_os = "linux") のコードはほかの OS でコンパイルされないので、1つの OS の検査だけでは気づけない。
-// 揃え方は src-tauri/Cargo.toml のコメント、Dependabot が個別に上げないことは .github/dependabot.yml。
+// 揃え方は src-tauri/Cargo.toml・crates/core/Cargo.toml のコメント、Dependabot が個別に上げないことは .github/dependabot.yml。
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-// 手元が直接使う crate と、同じ版を使っているはずの相手。
+// workspace のクレート (src-tauri・crates/core) が直接使う crate と、同じ版を使っているはずの相手。
 const PINNED = [
 	{ name: 'webview2-com', partner: 'wry' },
 	{ name: 'windows', partner: 'wry' },
@@ -13,6 +13,8 @@ const PINNED = [
 	{ name: 'webkit2gtk', partner: 'wry' },
 	{ name: 'gtk', partner: 'tao' },
 	{ name: 'zbus', partner: 'tauri-plugin-single-instance' },
+	// ホットキーの別名を、Tauri 版が登録するのと同じ読み方で揃える (crates/core/src/draft_keys.rs の hotkey_alias)
+	{ name: 'global-hotkey', partner: 'tauri-plugin-global-shortcut' },
 	{ name: 'block2', partner: 'objc2-foundation' },
 	{ name: 'objc2', partner: 'tray-icon' },
 	{ name: 'objc2-foundation', partner: 'tray-icon' },
@@ -62,13 +64,13 @@ const metadata = JSON.parse(
 );
 const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
 const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
-const rootId = metadata.resolve.root;
+const members = new Set(metadata.workspace_members);
 
-/** `from` の名前の crate が依存する `name` の版 (ほかの OS 向けの依存も含む)。 */
-function versionsUsedBy(from, name) {
+/** `uses(node)` に当たる crate が依存する `name` の版 (ほかの OS 向けの依存も含む)。 */
+function versionsUsedBy(uses, name) {
 	const versions = new Set();
 	for (const node of nodes.values()) {
-		if (packages.get(node.id).name !== from) continue;
+		if (!uses(node)) continue;
 		for (const dep of node.deps) {
 			const pkg = packages.get(dep.pkg);
 			if (pkg.name === name) versions.add(pkg.version);
@@ -77,11 +79,10 @@ function versionsUsedBy(from, name) {
 	return [...versions];
 }
 
-const rootName = packages.get(rootId).name;
 const errors = [];
 for (const { name, partner } of PINNED) {
-	const ours = versionsUsedBy(rootName, name);
-	const theirs = versionsUsedBy(partner, name);
+	const ours = versionsUsedBy((node) => members.has(node.id), name);
+	const theirs = versionsUsedBy((node) => packages.get(node.id).name === partner, name);
 	if (ours.length !== 1 || theirs.length !== 1 || ours[0] !== theirs[0]) {
 		errors.push(
 			`${name}: 手元は ${ours.join(', ') || '無し'}、${partner} は ${theirs.join(', ') || '無し'}`
@@ -91,7 +92,7 @@ for (const { name, partner } of PINNED) {
 
 if (errors.length > 0) {
 	console.error(
-		'Tauri の側と揃えている依存の版がずれている (src-tauri/Cargo.toml の版を相手に合わせる):'
+		'Tauri の側と揃えている依存の版がずれている (src-tauri/Cargo.toml・crates/core/Cargo.toml の版を相手に合わせる):'
 	);
 	for (const error of errors) console.error(`  ${error}`);
 }

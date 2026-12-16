@@ -2,7 +2,7 @@ import { CONSTANTS } from '#lib/bindings/constants.ts';
 import type { DraftKeys } from '#lib/keys.ts';
 import type { SettingsView } from '#lib/settings.svelte.ts';
 
-/** Rust 側の既定のキー（src-tauri/src/draft_keys.rs） */
+/** Rust 側の既定のキー（crates/core/src/draft_keys.rs） */
 export const DEFAULT_DRAFT_KEYS: DraftKeys = CONSTANTS.DEFAULT_DRAFT_KEYS;
 
 /** テストで Rust 側から届く設定。既定の値に overrides を重ねる */

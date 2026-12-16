@@ -2069,22 +2069,18 @@ name = "mawok"
 version = "1.0.2"
 dependencies = [
  "arboard",
- "ashpd",
  "block2",
- "futures-util",
- "getrandom 0.4.4",
  "glib-unix",
  "gtk",
  "libc",
  "log",
- "notify",
+ "mawok-core",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-service-management",
  "serde",
  "serde_json",
- "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-nspanel",
@@ -2096,13 +2092,33 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tokio",
- "toml_edit",
  "ts-rs",
- "unicode-segmentation",
  "webkit2gtk",
  "webview2-com",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "mawok-core"
+version = "1.0.2"
+dependencies = [
+ "ashpd",
+ "futures-util",
+ "getrandom 0.4.4",
+ "global-hotkey",
+ "log",
+ "notify",
+ "objc2",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tokio",
+ "toml_edit",
+ "ts-rs",
+ "unicode-segmentation",
+ "windows",
  "zbus 5.19.0",
 ]
 

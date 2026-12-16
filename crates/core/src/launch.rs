@@ -1,0 +1,76 @@
+//! 起動したときの判断。初めての起動として出すかと、ログイン項目の扱い
+
+/// 初めての起動として下書きを出すか。このデバイスの設定のファイルがなかったうえで、作れたときだけ。
+/// 作れなかったら、次の起動でもファイルがなく、起動のたびに出てしまうため。設定の置き場は見ない。
+/// ほかのデバイスと同期した置き場を選んでいても、このデバイスで初めて起動したなら、使い方を伝えるため
+pub fn is_first_launch(device_missing: bool, device_saved: bool) -> bool {
+    device_missing && device_saved
+}
+
+/// 起動したときに、ログイン項目をどうするか
+#[derive(Debug, PartialEq)]
+pub enum AutostartAtLaunch {
+    Register,
+    Unregister,
+    /// OS の側で切られていたので、設定もオフとして扱う
+    TurnOffSetting,
+    /// 登録が有効なまま残っている。登録先が今の実行ファイルでなければ登録し直す（`registration_is_current`）
+    Refresh,
+    Nothing,
+}
+
+/// 起動したときのログイン項目の扱いを、設定（configured）と OS の登録（registered）から決める。
+/// 初めての起動では設定のとおりに登録する。2回目からは、どちらかがオフならオフにそろえる。
+/// タスクマネージャーやシステム設定で切ったのを、起動のたびに有効へ戻さないため（利用者が OS で選んだ状態を尊重する）。
+/// 設定がオフで登録が残っていたら、OS の登録を外す。どちらもオンなら、登録先を今の実行ファイルにそろえる
+pub fn autostart_at_launch(
+    configured: bool,
+    registered: bool,
+    first_launch: bool,
+) -> AutostartAtLaunch {
+    match (configured, registered) {
+        (true, false) if first_launch => AutostartAtLaunch::Register,
+        (true, false) => AutostartAtLaunch::TurnOffSetting,
+        (false, true) => AutostartAtLaunch::Unregister,
+        (true, true) => AutostartAtLaunch::Refresh,
+        (false, false) => AutostartAtLaunch::Nothing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_draft_only_when_the_device_file_was_created() {
+        assert!(is_first_launch(true, true));
+        // 2回目以降の起動
+        assert!(!is_first_launch(false, true));
+        // 作れなかったら、次の起動でもファイルがないので出さない
+        assert!(!is_first_launch(true, false));
+    }
+
+    #[test]
+    fn keeps_launch_at_login_off_when_either_side_turned_it_off() {
+        use AutostartAtLaunch::*;
+        for (configured, registered, first_launch, expected) in [
+            (true, false, true, Register),
+            (false, true, true, Unregister),
+            (true, true, true, Refresh),
+            // macOS の既定（オフ）で初めて起動した。利用者がオンにするまで登録しない
+            (false, false, true, Nothing),
+            // タスクマネージャーやシステム設定で切った
+            (true, false, false, TurnOffSetting),
+            // 設定はオフなのに登録が残っていた
+            (false, true, false, Unregister),
+            (true, true, false, Refresh),
+            (false, false, false, Nothing),
+        ] {
+            assert_eq!(
+                autostart_at_launch(configured, registered, first_launch),
+                expected,
+                "{configured} {registered} {first_launch}"
+            );
+        }
+    }
+}

@@ -23,7 +23,7 @@ import {
 } from './settings-files.mjs';
 import { sleep } from './wait.mjs';
 
-// 自動の確認は、プロファイル `e2e` で起動する (tauri-driver.mjs の startTauriDriver が MAWOK_PROFILE を渡す。src-tauri/src/profile.rs)。
+// 自動の確認は、プロファイル `e2e` で起動する (tauri-driver.mjs の startTauriDriver が MAWOK_PROFILE を渡す。crates/core/src/profile.rs)。
 // 設定・履歴・ログのフォルダーは識別子の後ろに `.e2e` が付き、常用の Mawok のものとは別になる。
 // src-tauri/src/lib.rs の app_config_dir() は Tauri (dirs crate 経由の SHGetKnownFolderPath) が
 // 決める場所で、環境変数とは厳密には別経路。ただし通常 %APPDATA% とほぼ一致するので、
@@ -59,10 +59,10 @@ const BACKUP_PATH = recordPath('.config-backup.json');
 // で原子的に取り合う専用のロックファイルを別に置く
 const LOCK_PATH = recordPath('.e2e.lock');
 
-// 設定のファイル (src-tauri/src/config.rs) は、既定と違う値だけを持つ。
+// 設定のファイル (crates/core/src/config.rs) は、既定と違う値だけを持つ。
 // テストは画面とのやり取りと同じ camelCase の名前で読み書きし (settings-files.mjs)、書いていない項目は既定値で埋める
 
-// src-tauri/src/config.rs の DEFAULT_HOTKEY と同じ値
+// crates/core/src/config.rs の DEFAULT_HOTKEY と同じ値
 export const DEFAULT_HOTKEY = 'CommandOrControl+Shift+Space';
 
 // config.rs の既定値の写し。置き場に書いていない項目は、アプリがこの値で動く。

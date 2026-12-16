@@ -4,3 +4,8 @@
 TS_RS_EXPORT_DIR = { value = "src/lib/bindings", relative = true }
 # u64 などを bigint でなく number にする (画面に渡す値は number に収まる)
 TS_RS_LARGE_INT = "number"
+
+# workspace にしても、ビルドの置き場は src-tauri/target のままにする。Tauri の CLI・配布と確認のスクリプト・CI が
+# この場所を前提にしているため。GPUI 版へ切り替えるときに見直す
+[build]
+target-dir = "src-tauri/target"

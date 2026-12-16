@@ -23,7 +23,7 @@ import {
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 // 「開く」「保存」のファイルの窓は、テキストウィンドウに結び付けて (macOS ではシートで) 出し、出ている間はフォーカスが
-// 外れてもテキストウィンドウを隠さない (lib.rs の draft_file_dialog と BlurCheck.file_dialog_open)。
+// 外れてもテキストウィンドウを隠さない (src-tauri/src/lib.rs の draft_file_dialog と crates/core/src/draft_window.rs の BlurCheck.file_dialog_open)。
 // 隠れないか・閉じた後に入力欄へフォーカスが戻るかは、OS の窓の扱いで決まるので macOS で見る。
 // 場所は「フォルダーへ移動」(Shift+Cmd+G) にパスを打って選ぶ。打つ文字は ASCII にする (System Events の keystroke のため)
 

@@ -12,8 +12,8 @@ use crate::{
 
 /// 戻すと変わる1項目の値。種類は設定の項目名と、行の種類。戻す画面が、設定の画面と同じ言い方で出す
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum BackupValue {
     Language(Language),
@@ -49,8 +49,8 @@ pub enum BackupValue {
 
 /// 戻すと変わる1項目
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDifference {
     /// 項目を見分ける名前。設定は項目名、行は種類と行の名前
@@ -61,13 +61,13 @@ pub struct BackupDifference {
 
 /// 戻す画面に並べるバックアップ。名前は UTC の作成日時で、画面は今との違いを選ぶ手がかりとして出す
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Backup {
     pub name: String,
     /// 作った時刻（UNIX 時刻のミリ秒）。名前から読めなければ null
-    #[cfg_attr(test, ts(type = "number | null"))]
+    #[cfg_attr(any(test, feature = "ts"), ts(type = "number | null"))]
     pub created_at: Option<u64>,
     pub changes: Vec<BackupDifference>,
 }

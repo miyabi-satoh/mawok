@@ -28,8 +28,8 @@ pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as u
 
 /// 前に保存してから画面で行った履歴の操作。画面は一覧でなく操作を送り、Rust 側が今の履歴に順に当てる
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HistoryOp {
     Record {
@@ -523,6 +523,17 @@ pub fn set_aside(path: &Path, now: SystemTime) -> io::Result<Option<PathBuf>> {
     Ok(Some(backup))
 }
 
+/// ピン留めは件数の内側に数えるので、0 でない件数はピン留めの数より小さくできない（0 は履歴を覚えない設定で、ピン留めも消す）
+pub fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), String> {
+    if size != 0 && usize::from(size) < pinned_count {
+        return Err(format!(
+            "{}{pinned_count}",
+            crate::error_codes::HISTORY_SIZE_BELOW_PINNED
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,5 +967,18 @@ mod tests {
             0o600
         );
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn history_size_allows_zero_and_rejects_less_than_pins() {
+        assert!(validate_history_size(0, 2).is_ok());
+        assert!(validate_history_size(2, 2).is_ok());
+        assert_eq!(
+            validate_history_size(1, 2),
+            Err(format!(
+                "{}2",
+                crate::error_codes::HISTORY_SIZE_BELOW_PINNED
+            ))
+        );
     }
 }

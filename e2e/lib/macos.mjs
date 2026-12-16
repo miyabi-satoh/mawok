@@ -1200,7 +1200,7 @@ export function draftWindowLayer() {
 async function readAutostartOn() {
 	// ログイン項目は OS の上で1つで、プロファイルでは分かれない。利用者の状態は、常用の設定と常用の起動で読む
 	const config = await readSettings(REGULAR_DATA_DIR);
-	// macOS の既定はオフ (src-tauri/src/config.rs の DEFAULT_AUTOSTART) なので、オンにしていなければ効いていない
+	// macOS の既定はオフ (crates/core/src/config.rs の DEFAULT_AUTOSTART) なので、オンにしていなければ効いていない
 	if (config?.autostart !== true) return false;
 	const mark = markLog(REGULAR_LOG_PATH);
 	await launchMawok({ regular: true });
@@ -1422,7 +1422,7 @@ export async function restoreUserState() {
 	await quitMawok();
 	// ログイン項目の登録を、利用者の状態に戻す。ログイン時の起動の確認は登録を書き換えるので、オフの設定で一度起動して外し、
 	// オンなら設定画面のスイッチで登録し直す。登録するのは、利用者がスイッチをオンにしたときだけのため
-	// (設定がオンで登録が無いと、起動しても登録せず、設定をオフにそろえる。src-tauri/src/lib.rs の autostart_at_launch)
+	// (設定がオンで登録が無いと、起動しても登録せず、設定をオフにそろえる。crates/core/src/launch.rs の autostart_at_launch)
 	await fs.mkdir(DATA_DIR, { recursive: true });
 	await writeSettings(DATA_DIR, { language: 'ja', autostart: false });
 	// 起動できなくても (プロファイルを見ない版を指していたなど)、控えたファイルとクリップボードは戻す

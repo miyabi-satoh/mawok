@@ -18,6 +18,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Tauri の型に触れないロジック。GPUI 版と共有する
+mawok-core = { path = "../crates/core" }
 tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -25,38 +27,17 @@ tauri-plugin-global-shortcut = "2.4.1"
 # 文字列しか書かないので、画像を扱う既定の feature は要らない
 arboard = { version = "3.6.1", default-features = false }
 tauri-plugin-window-state = "2.5.0"
-sys-locale = "0.3.2"
 log = "0.4.34"
 tauri-plugin-log = "2.10.2"
-getrandom = "0.4.3"
-# 設定のバックアップ・履歴・デバイスの設定の JSON
+# 画面に返す値と、ログに出す設定の JSON
 serde_json = "1.0.151"
-# 置き換え辞書を、1つに見える文字（書記素）の途中で当てないため（text.rs）。Tauri の依存でもともと入っている
-unicode-segmentation = "1.13.3"
 # 定期の処理（毎日のバックアップ）と、ファイルの変化を落ち着かせてから読み直すのに使う。Tauri の依存でもともと入っている
 tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
-# 設定のファイルを、手で書いたコメントと並びを残して書き換える（settings_files.rs）
-toml_edit = "0.25.15"
-# 設定の置き場のファイルが、ほかのデバイスやエディターで変わったのを知る（settings_watch.rs）
-notify = "9.0.0"
 # 設定の置き場を選ぶ・symlink の先を読む許可を求めるフォルダーの窓と、テキストウィンドウのファイルを開く・保存の窓（lib.rs の pick_settings_dir・ask_access・open_draft_file・save_draft_file）
 tauri-plugin-dialog = "2.8.4"
 
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
-# デバッグ情報を行番号だけにして、target の肥大を抑える。
-# バックトレースのファイル名と行番号は残るので、ログから追う分には困らない
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
-
-# トレイのメニューを開いている間を知るため（menu_tracking.rs）と、テキストウィンドウの見た目と Space の扱いを読み書きするため（focus.rs）、サンドボックスでフォルダーを読む許可をブックマークに残すため（folder_access.rs）、テキストウィンドウをポインターのあるディスプレイへ動かすため（lib.rs の move_to_pointer_display）、VoiceOver などから押されたメニューバーのアイコンのメニューを開く前にアプリを前面にするため（lib.rs の show_tray_menu）、窓の位置と大きさを AppKit に記録させるため（window_frame.rs）。Tauri（tray-icon）が使うのと同じ版に揃える（scripts/check-pinned-deps.mjs が見る）
+# トレイのメニューを開いている間を知るため（menu_tracking.rs）と、テキストウィンドウの見た目と Space の扱いを読み書きするため（focus.rs）、テキストウィンドウをポインターのあるディスプレイへ動かすため（lib.rs の move_to_pointer_display）、VoiceOver などから押されたメニューバーのアイコンのメニューを開く前にアプリを前面にするため（lib.rs の show_tray_menu）、窓の位置と大きさを AppKit に記録させるため（window_frame.rs）。Tauri（tray-icon）が使うのと同じ版に揃える（scripts/check-pinned-deps.mjs が見る）
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
@@ -91,14 +72,11 @@ gtk = "0.19.0"
 # glib-unix は gtk が使う glib と同じ系列（0.22）にする。系列が違うと glib が2版入り、戻り値の ControlFlow の型が合わなくなる
 libc = "0.2.191"
 glib-unix = "0.22.8"
-# `mawok --toggle` を、動いている Mawok に単一起動のプラグインと同じ D-Bus の呼び出しで渡す（toggle.rs）。プラグインが使うのと同じ版（scripts/check-pinned-deps.mjs が見る）
-zbus = "5.19.0"
-# Wayland のホットキーを、デスクトップの GlobalShortcuts portal に登録する（portal_hotkey.rs）。ashpd の zbus は、Tokio の機能でなく zbus 自身の実行環境（ashpd の async-io）で動かす
-ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "global_shortcuts"] }
-futures-util = "0.3.34"
 # Wayland では、クリップボードを XWayland 越しでなく Wayland の仕組み（data-control）で書く。持たないデスクトップ（GNOME）は X11 の道に落ちる
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 
 [dev-dependencies]
 # 画面 (TS) に渡す型を Rust から書き出す。cargo test で src/lib/bindings/ に出力する
 ts-rs = "12"
+# 画面に渡す型が含む core の型にも ts_rs::TS を付け、テストの一時フォルダー（test_support）を使う
+mawok-core = { path = "../crates/core", features = ["ts", "test-support"] }
