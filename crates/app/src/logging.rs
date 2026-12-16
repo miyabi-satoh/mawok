@@ -101,6 +101,10 @@ impl RotatingFile {
 impl Write for RotatingFile {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.buffer.extend_from_slice(buf);
+        // FIX: simplelog の WriteLogger は記録ごとに flush を呼ばない。記録は改行で終わるので、そこで書き出す
+        if buf.ends_with(b"\n") {
+            self.flush()?;
+        }
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -130,6 +134,19 @@ pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn 記録は改行で終わればflushを待たずにファイルへ書く() {
+        let dir = mawok_core::test_support::TempDir::new("log-line");
+        let mut file = RotatingFile::open(dir.path()).unwrap();
+        write!(file, "started").unwrap();
+        assert_eq!(fs::read(dir.path().join("Mawok.log")).unwrap(), b"");
+        writeln!(file).unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("Mawok.log")).unwrap(),
+            b"started\n"
+        );
+    }
+
     #[test]
     fn 上限を超えたログは日付を付けて三件まで残す() {
         let dir = mawok_core::test_support::TempDir::new("rotating-log");
