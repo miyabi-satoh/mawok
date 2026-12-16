@@ -142,13 +142,16 @@ pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     #[test]
-    fn 行を書き終えたらflushを待たずにファイルへ残す() {
+    fn 記録は改行で終わればflushを待たずにファイルへ書く() {
         let dir = mawok_core::test_support::TempDir::new("log-line");
         let mut file = RotatingFile::open(dir.path()).unwrap();
         write!(file, "started").unwrap();
+        assert_eq!(fs::read(dir.path().join("Mawok.log")).unwrap(), b"");
         writeln!(file).unwrap();
-        let written = fs::read_to_string(dir.path().join("Mawok.log")).unwrap();
-        assert_eq!(written, "started\n");
+        assert_eq!(
+            fs::read(dir.path().join("Mawok.log")).unwrap(),
+            b"started\n"
+        );
     }
 
     #[test]

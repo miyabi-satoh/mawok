@@ -11,7 +11,8 @@ use ::windows::Win32::{
         GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
         IsIconic, IsWindowVisible, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
         SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongW, SetWindowPos,
-        SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
     },
 };
 use gpui_kit::{App, Keystroke, Window};
@@ -260,7 +261,9 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
                 );
             }
             // ADR: ツールウィンドウにして、タスクバーと Alt+Tab のどちらにも出さない。
-            let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 | WS_EX_TOOLWINDOW.0;
+            // FIX: gpui-fast は通常の窓に WS_EX_APPWINDOW を付け、残すとタスクバーに出続けるので外す。
+            let style = (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & !WS_EX_APPWINDOW.0)
+                | WS_EX_TOOLWINDOW.0;
             SetWindowLongW(hwnd, GWL_EXSTYLE, style as i32);
             let _ = SetWindowPos(
                 hwnd,

@@ -1,5 +1,5 @@
 //! Windows のテキストウィンドウの位置と大きさを、デバイスの手元に保存する。
-use gpui_kit::{Bounds, Pixels, point, px, size};
+use gpui_kit::{App, Bounds, Pixels, point, px, size};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -42,4 +42,23 @@ pub fn load(path: &Path) -> Option<Bounds<Pixels>> {
         origin: point(px(record.x), px(record.y)),
         size: size(px(record.width), px(record.height)),
     })
+}
+
+/// 保存した位置（画面の座標）を、gpui-fast が窓を作るときに読む作業領域の座標に直す。
+// FIX: gpui-fast は作った窓に SetWindowPlacement で位置を渡す。ツールウィンドウにする前なので、Windows はその値を
+// 作業領域（タスクバーを除いた所）の座標として読む。保存するときはツールウィンドウになっていて、GetWindowPlacement は
+// 画面の座標を返すので、そのまま渡すと、タスクバーが上か左にあるときに、出すたびにその幅だけずれる
+pub fn to_workspace(bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
+    let Some(display) = cx
+        .displays()
+        .into_iter()
+        .find(|display| display.bounds().contains(&bounds.origin))
+    else {
+        return bounds;
+    };
+    let offset = display.visible_bounds().origin - display.bounds().origin;
+    Bounds {
+        origin: bounds.origin - offset,
+        size: bounds.size,
+    }
 }

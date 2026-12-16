@@ -291,6 +291,7 @@ pub fn toggle(cx: &mut App) {
             .device_path
             .with_file_name("window-state.json"),
     )
+    .map(|bounds| crate::window_state::to_workspace(bounds, cx))
     .unwrap_or(initial_bounds);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
