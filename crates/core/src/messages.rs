@@ -395,7 +395,8 @@ mod tests {
         ];
         let is_japanese = |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ');
         let breakable: Vec<Msg> = Msg::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|msg| {
                 let text = msg.text(Lang::Ja);
                 text.match_indices(' ').any(|(at, _)| {
