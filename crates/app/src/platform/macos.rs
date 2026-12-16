@@ -91,8 +91,10 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
     let Some(window) = view.window() else {
         return;
     };
+    // FIX: GPUI の PopUp は CanJoinAllSpaces を付けるが、MoveToActiveSpace と同時に付けると AppKit が
+    // NSInternalInconsistencyException を投げて落ちるので外す。Tauri 版のパネルと同じ組み合わせにする（docs/platform.md「パネル」）
     window.setCollectionBehavior(
-        window.collectionBehavior()
+        (window.collectionBehavior() & !NSWindowCollectionBehavior::CanJoinAllSpaces)
             | NSWindowCollectionBehavior::MoveToActiveSpace
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
