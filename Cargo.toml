@@ -2,7 +2,7 @@
 # 移行の間は両方をここに置き、切り替えで src-tauri を消す
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/core"]
+members = ["src-tauri", "crates/core", "crates/app"]
 
 # デバッグ情報を行番号だけにして、target の肥大を抑える。
 # バックトレースのファイル名と行番号は残るので、ログから追う分には困らない
