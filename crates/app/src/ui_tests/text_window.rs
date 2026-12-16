@@ -551,9 +551,12 @@ fn ピン留めを切り替えて保存し_印を出す(cx: &mut TestAppContext)
     // 検索の一覧にもピン留めの印を出す（印のある行が先頭に来る）
     press(cx, handle, &primary("r"));
     assert_eq!(palette(cx), Some(PaletteKind::History));
-    let first = cx.update(|cx| cx.global::<DraftState>().history.search_items().remove(0));
-    assert!(first.pinned);
-    assert_eq!(first.body, "two");
+    assert_eq!(palette_labels(cx), ["two", "one"]);
+    let view = view(cx);
+    assert_eq!(
+        cx.update(|cx| view.read(cx).palette_pins(cx)),
+        [true, false]
+    );
     // 件数を減らして読み直しても、ピン留めは残る
     configure(cx, |c| c.text_history_size = 1);
     let size = config(cx, |c| c.text_history_size);

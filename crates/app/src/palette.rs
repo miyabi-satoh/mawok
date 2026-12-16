@@ -131,6 +131,12 @@ impl Palette {
         self.rows(cx).2.into_iter().map(|row| row.label).collect()
     }
 
+    /// テストから、描いている項目にピン留めの印を付けるかを読む
+    #[cfg(test)]
+    pub(crate) fn pins(&self, cx: &App) -> Vec<bool> {
+        self.rows(cx).2.into_iter().map(|row| row.pinned).collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn filter_for_test(&self) -> Entity<InputState> {
         self.filter.clone()

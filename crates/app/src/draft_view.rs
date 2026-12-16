@@ -1357,6 +1357,12 @@ impl DraftView {
             .map(|palette| palette.read(cx).labels(cx))
             .unwrap_or_default()
     }
+    pub(crate) fn palette_pins(&self, cx: &App) -> Vec<bool> {
+        self.palette
+            .as_ref()
+            .map(|palette| palette.read(cx).pins(cx))
+            .unwrap_or_default()
+    }
     pub(crate) fn palette_status(&self, cx: &App) -> Option<String> {
         self.palette
             .as_ref()
