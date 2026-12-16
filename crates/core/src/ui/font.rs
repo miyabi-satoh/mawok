@@ -65,6 +65,7 @@ pub enum FontFamily {
 }
 
 /// 設定のフォント名をカンマで分け、前後の空白と引用符を取り除く。空の要素を落とし、総称ファミリーを名前と区別する。
+/// OS 標準の書体の受け皿は含まない。呼ぶ側が後ろに足す（空の設定や入っていない書体でも日本語を読めるようにするため）。
 pub fn font_families(setting: &str) -> Vec<FontFamily> {
     setting
         .split(',')

@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{config, error_codes};
 
-/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは画面側の src/lib/keys.ts が持つ）
+/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは画面側の src/lib/keys.ts と、それを写した crates/core/src/ui/keys.rs が持つ）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[cfg_attr(any(test, feature = "ts"), ts(export))]

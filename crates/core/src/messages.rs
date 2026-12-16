@@ -43,6 +43,8 @@ impl Msg {
         if cfg!(test) {
             let mut wanted = placeholders(text);
             wanted.sort_unstable();
+            // 同じ名前を2回差し込む文もある
+            wanted.dedup();
             let mut given: Vec<&str> = args.iter().map(|(name, _)| *name).collect();
             given.sort_unstable();
             assert_eq!(wanted, given, "{self:?} in {lang:?}");
@@ -371,6 +373,10 @@ mod tests {
             "ここに書いて ⌘Enter を押すと、コピーして閉じます。"
         );
         assert_eq!(Msg::CommonCancel.fmt(Lang::En, &[]), "Cancel");
+        assert_eq!(
+            Msg::SettingsHistorySizePinnedError.fmt(Lang::En, &[("count", &3)]),
+            "3 items are pinned. Enter 3 or more."
+        );
     }
 
     #[test]

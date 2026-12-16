@@ -389,7 +389,7 @@ impl DraftHistory {
     /// 1つ新しい履歴を返す。いちばん新しいものの先では、たどり始める前の内容を返してたどるのをやめる。たどっていなければ None。
     pub fn newer(&mut self) -> Option<String> {
         let index = self.index?;
-        if index == self.entries.len() - 1 {
+        if index + 1 >= self.entries.len() {
             let draft = self.draft.clone();
             self.stop_browsing();
             Some(draft)

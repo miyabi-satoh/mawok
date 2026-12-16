@@ -13,7 +13,7 @@
 
 - 画面との境目の型・定数・イベント名は Rust 側が持ち、`cargo test`（`just test`）が `src/lib/bindings/` に書き出す（型は ts-rs、定数は `src-tauri/src/bindings.rs`）。`src/lib/bindings/` は手で直さない。境目の型や定数を変えたら、書き出し直した結果もコミットする（`just bindings-check` が見る）。
 - 既定のキー・既定のアクションのように両側で必要な値は、Rust 側に置いて画面へ渡す。
-- GPUI への移行の間、`crates/core/src/ui/` は `src/lib/` の画面のルールを Rust に写したもの（各ファイルの先頭に対応するファイルを書いている）。片方を直したら、同じ変更でもう片方も直す。どの検査も食い違いを見ないため。
+- GPUI への移行の間、`crates/core/src/ui/` は `src/lib/` の画面のルールを Rust に写したもの（各ファイルの先頭に対応するファイルを書いている）。片方を直したら、同じ変更でもう片方も直す。どの検査も食い違いを見ないため。画面の文言の表（`crates/core/src/messages.rs`）は `messages/*.json` を写したもので、こちらは食い違うと `cargo test` が落ちる。
 
 ### OS で分けるコード
 
