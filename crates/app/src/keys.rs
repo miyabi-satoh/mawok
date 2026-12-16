@@ -1,0 +1,108 @@
+use gpui_kit::KeyDownEvent;
+use mawok_core::ui::keys::KeyEvent;
+
+/// OS から位置を取れないときは、US 配列のキー名から位置を推定する。
+pub fn fallback_code(key: &str) -> Option<String> {
+    let lower = key.to_ascii_lowercase();
+    let key = lower.as_str();
+    if key.len() == 1 {
+        let byte = key.as_bytes()[0];
+        if byte.is_ascii_lowercase() {
+            return Some(format!("Key{}", (byte as char).to_ascii_uppercase()));
+        }
+        if byte.is_ascii_digit() {
+            return Some(format!("Digit{}", byte as char));
+        }
+    }
+    let code = match key {
+        "`" | "~" => "Backquote",
+        "\\" | "|" => "Backslash",
+        "[" | "{" => "BracketLeft",
+        "]" | "}" => "BracketRight",
+        "," | "<" => "Comma",
+        "=" | "+" => "Equal",
+        "-" | "_" => "Minus",
+        "." | ">" => "Period",
+        "'" | "\"" => "Quote",
+        ";" | ":" => "Semicolon",
+        "/" | "?" => "Slash",
+        " " | "space" => "Space",
+        "!" => "Digit1",
+        "@" => "Digit2",
+        "#" => "Digit3",
+        "$" => "Digit4",
+        "%" => "Digit5",
+        "^" => "Digit6",
+        "&" => "Digit7",
+        "*" => "Digit8",
+        "(" => "Digit9",
+        ")" => "Digit0",
+        "backspace" => "Backspace",
+        "capslock" => "CapsLock",
+        "enter" => "Enter",
+        "tab" => "Tab",
+        "delete" => "Delete",
+        "end" => "End",
+        "home" => "Home",
+        "insert" => "Insert",
+        "pagedown" => "PageDown",
+        "pageup" => "PageUp",
+        "escape" => "Escape",
+        "up" | "arrowup" => "ArrowUp",
+        "down" | "arrowdown" => "ArrowDown",
+        "left" | "arrowleft" => "ArrowLeft",
+        "right" | "arrowright" => "ArrowRight",
+        _ => {
+            if let Some(n) = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok())
+                && (1..=24).contains(&n)
+            {
+                return Some(format!("F{n}"));
+            }
+            return None;
+        }
+    };
+    Some(code.into())
+}
+
+pub fn from_gpui(event: &KeyDownEvent, physical_code: Option<&str>, composing: bool) -> KeyEvent {
+    let key = &event.keystroke.key;
+    let modifiers = event.keystroke.modifiers;
+    KeyEvent {
+        key: if key.eq_ignore_ascii_case("escape") {
+            "Escape".into()
+        } else {
+            key.clone()
+        },
+        code: physical_code
+            .map(str::to_owned)
+            .or_else(|| fallback_code(key))
+            .unwrap_or_default(),
+        meta: modifiers.platform,
+        ctrl: modifiers.control,
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+        composing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn us_配列の文字と特殊キーを位置に変える() {
+        for (key, expected) in [
+            ("a", "KeyA"),
+            ("Z", "KeyZ"),
+            ("!", "Digit1"),
+            ("+", "Equal"),
+            ("enter", "Enter"),
+            ("left", "ArrowLeft"),
+            ("f24", "F24"),
+        ] {
+            assert_eq!(fallback_code(key).as_deref(), Some(expected));
+        }
+        assert_eq!(fallback_code("f25"), None);
+        assert_eq!(fallback_code("あ"), None);
+    }
+}
