@@ -953,7 +953,10 @@ impl Render for DraftView {
             .map(|value| rgb(value).into())
             .unwrap_or(theme.foreground);
         let guidance_color: Hsla = if dark { rgb(0x6f9e89) } else { rgb(0x517f6b) }.into();
-        let (by_desktop, desktop_keys) = (cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(), None);
+        let (by_desktop, desktop_keys) = (
+            cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
+            None,
+        );
         let guidance = view_guidance(
             config.input_guidance.as_deref(),
             &config.hotkey,

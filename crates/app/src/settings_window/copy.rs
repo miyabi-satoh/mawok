@@ -116,12 +116,19 @@ impl SettingsView {
                 })),
         ))
         // 結果が見えにくい設定なので、オンにした結果を1文で出す
-        .child(description(Msg::SettingsExcludeHistoryDescription.text(lang), cx));
+        .child(description(
+            Msg::SettingsExcludeHistoryDescription.text(lang),
+            cx,
+        ));
 
         // 句読点は幅でなく形を選ぶ。「、。」と「，．」はどちらも全角で、「、。」にはふつうに使う半角が無いため
         let view = weak.clone();
         let mut widths = row("char-width", modified(&config, "char_width"), cx)
-            .child(div().text_sm().child(text(Msg::SettingsCharWidth.text(lang))))
+            .child(
+                div()
+                    .text_sm()
+                    .child(text(Msg::SettingsCharWidth.text(lang))),
+            )
             .child(width_line(
                 Msg::SettingsCharWidthPunctuation.text(lang),
                 choices(
@@ -139,10 +146,30 @@ impl SettingsView {
         type Get = fn(&CharWidths) -> WidthStyle;
         type Set = fn(&mut CharWidths, WidthStyle);
         let kinds: [(&'static str, Msg, Get, Set); 4] = [
-            ("alphabet", Msg::SettingsCharWidthAlphabet, |w| w.alphabet, |w, v| w.alphabet = v),
-            ("digit", Msg::SettingsCharWidthDigit, |w| w.digit, |w, v| w.digit = v),
-            ("space", Msg::SettingsCharWidthSpace, |w| w.space, |w, v| w.space = v),
-            ("symbol", Msg::SettingsCharWidthSymbol, |w| w.symbol, |w, v| w.symbol = v),
+            (
+                "alphabet",
+                Msg::SettingsCharWidthAlphabet,
+                |w| w.alphabet,
+                |w, v| w.alphabet = v,
+            ),
+            (
+                "digit",
+                Msg::SettingsCharWidthDigit,
+                |w| w.digit,
+                |w, v| w.digit = v,
+            ),
+            (
+                "space",
+                Msg::SettingsCharWidthSpace,
+                |w| w.space,
+                |w, v| w.space = v,
+            ),
+            (
+                "symbol",
+                Msg::SettingsCharWidthSymbol,
+                |w| w.symbol,
+                |w, v| w.symbol = v,
+            ),
         ];
         for (id, label, get, set) in kinds {
             let view = weak.clone();
@@ -202,7 +229,12 @@ impl SettingsView {
             .cloned()
             .collect();
         let muted = cx.theme().muted_foreground;
-        let mut rows = div().id("replacements").test_support().flex().flex_col().gap_2();
+        let mut rows = div()
+            .id("replacements")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2();
         for row_item in &shown {
             let key = row_item.key;
             let Some(inputs) = self.replacement_inputs.get(&key) else {
@@ -211,7 +243,9 @@ impl SettingsView {
             let from = row_item.item.from.trim().to_owned();
             let (enabled_label, remove_label) = if from.is_empty() {
                 (
-                    Msg::SettingsReplacementsEnabledUnnamed.text(lang).to_owned(),
+                    Msg::SettingsReplacementsEnabledUnnamed
+                        .text(lang)
+                        .to_owned(),
                     Msg::SettingsReplacementsRemoveUnnamed.text(lang).to_owned(),
                 )
             } else {
@@ -313,9 +347,9 @@ impl SettingsView {
                         .small()
                         .icon(Icon::new(IconName::Plus))
                         .child(text(Msg::SettingsReplacementsAdd.text(lang)))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.add_replacement(window, cx)
-                        })),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.add_replacement(window, cx)),
+                        ),
                 ),
             )
             .into_any_element()

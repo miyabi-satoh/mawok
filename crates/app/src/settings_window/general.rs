@@ -20,8 +20,8 @@ use mawok_core::{
 };
 
 use super::{
-    PendingFolder, SettingsView, actions, field, field_error, lang, outline_button,
-    problem_alert, row, section, text,
+    PendingFolder, SettingsView, actions, field, field_error, lang, outline_button, problem_alert,
+    row, section, text,
 };
 use crate::settings::{ConfigProblem, Settings};
 
@@ -145,9 +145,9 @@ impl SettingsView {
                 Switch::new("autostart-switch")
                     .checked(config.autostart)
                     .accessibility_label(Msg::SettingsAutostart.text(lang))
-                    .on_change(cx.listener(|this, enabled: &bool, _, cx| {
-                        this.set_autostart(*enabled, cx)
-                    })),
+                    .on_change(
+                        cx.listener(|this, enabled: &bool, _, cx| this.set_autostart(*enabled, cx)),
+                    ),
             ))
             .when(autostart_problem, |this| {
                 this.child(problem_alert(
@@ -187,57 +187,63 @@ impl SettingsView {
         if !cfg!(target_os = "linux") {
             let view = weak.clone();
             window_rows.push(
-                row("draft-display", modified(&config, "text_window_display"), cx)
-                    .child(field(
-                        Msg::SettingsDraftDisplay.text(lang),
-                        choices(
-                            "draft-display-choices",
-                            &DISPLAYS,
-                            config.text_window_display,
-                            |value| display_name(value, lang).into(),
-                            move |display, _, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    this.save(cx, move |config| {
-                                        config.text_window_display = display
-                                    });
-                                });
-                            },
-                        ),
-                    ))
-                    .into_any_element(),
+                row(
+                    "draft-display",
+                    modified(&config, "text_window_display"),
+                    cx,
+                )
+                .child(field(
+                    Msg::SettingsDraftDisplay.text(lang),
+                    choices(
+                        "draft-display-choices",
+                        &DISPLAYS,
+                        config.text_window_display,
+                        |value| display_name(value, lang).into(),
+                        move |display, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.save(cx, move |config| config.text_window_display = display);
+                            });
+                        },
+                    ),
+                ))
+                .into_any_element(),
             );
         }
         let view = weak.clone();
         let current_after = config.clear_text_after;
         window_rows.push(
-            row("clear-text-after", modified(&config, "clear_text_after"), cx)
-                .child(field(
-                    Msg::SettingsClearTextAfter.text(lang),
-                    Button::new("clear-text-after-select")
-                        .outline()
-                        .small()
-                        .accessibility_label(Msg::SettingsClearTextAfter.text(lang))
-                        .child(text(clear_after_name(current_after, lang)))
-                        .child(gpui_kit::component::Icon::new(IconName::ChevronDown).size_4())
-                        .dropdown_menu(move |mut menu, _, _| {
-                            for after in CLEAR_AFTER {
-                                let view = view.clone();
-                                menu = menu.item(
-                                    PopupMenuItem::new(clear_after_name(after, lang))
-                                        .checked(after == current_after)
-                                        .on_click(move |_, _, cx| {
-                                            let _ = view.update(cx, |this, cx| {
-                                                this.save(cx, move |config| {
-                                                    config.clear_text_after = after
-                                                });
+            row(
+                "clear-text-after",
+                modified(&config, "clear_text_after"),
+                cx,
+            )
+            .child(field(
+                Msg::SettingsClearTextAfter.text(lang),
+                Button::new("clear-text-after-select")
+                    .outline()
+                    .small()
+                    .accessibility_label(Msg::SettingsClearTextAfter.text(lang))
+                    .child(text(clear_after_name(current_after, lang)))
+                    .child(gpui_kit::component::Icon::new(IconName::ChevronDown).size_4())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for after in CLEAR_AFTER {
+                            let view = view.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(clear_after_name(after, lang))
+                                    .checked(after == current_after)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.save(cx, move |config| {
+                                                config.clear_text_after = after
                                             });
-                                        }),
-                                );
-                            }
-                            menu
-                        }),
-                ))
-                .into_any_element(),
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            ))
+            .into_any_element(),
         );
         window_rows.push(self.render_history_row(&config, window, cx));
 
@@ -311,31 +317,37 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = lang(cx);
-        row("draft-history-size", modified(config, "text_history_size"), cx)
-            .child(field(
-                Msg::SettingsDraftHistorySize.text(lang),
-                div().w(px(80.)).child(
-                    Input::new(&self.history_size)
-                        .small()
-                        .aria_label(Msg::SettingsDraftHistorySize.text(lang)),
-                ),
-            ))
-            .when_some(self.history_size_error.clone(), |this, error| {
-                this.child(field_error("draft-history-size-error", error, cx))
-            })
-            .child(
-                div().child(
-                    Button::new("clear-history")
-                        .danger()
-                        .small()
-                        .icon(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Trash))
-                        .child(text(Msg::SettingsDraftHistoryClear.text(lang)))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_clear_history(window, cx)
-                        })),
-                ),
-            )
-            .into_any_element()
+        row(
+            "draft-history-size",
+            modified(config, "text_history_size"),
+            cx,
+        )
+        .child(field(
+            Msg::SettingsDraftHistorySize.text(lang),
+            div().w(px(80.)).child(
+                Input::new(&self.history_size)
+                    .small()
+                    .aria_label(Msg::SettingsDraftHistorySize.text(lang)),
+            ),
+        ))
+        .when_some(self.history_size_error.clone(), |this, error| {
+            this.child(field_error("draft-history-size-error", error, cx))
+        })
+        .child(
+            div().child(
+                Button::new("clear-history")
+                    .danger()
+                    .small()
+                    .icon(gpui_kit::component::Icon::new(
+                        gpui_kit::assets::IconName::Trash,
+                    ))
+                    .child(text(Msg::SettingsDraftHistoryClear.text(lang)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.confirm_clear_history(window, cx)),
+                    ),
+            ),
+        )
+        .into_any_element()
     }
 
     /// 「履歴を削除…」の確かめ。取り返しの付かない操作なので、題で問い、本文で何が消えるかを書く
@@ -391,17 +403,27 @@ impl SettingsView {
     fn render_folder(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let lang = lang(cx);
         let settings = cx.global::<Settings>();
-        let shown = actions::shown_path(&settings.directory).display().to_string();
+        let shown = actions::shown_path(&settings.directory)
+            .display()
+            .to_string();
         let is_default = settings.device.settings_dir.is_none();
-        let problem = settings.problems.config.clone().map(|problem| match problem {
-            ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable { files },
-            ConfigProblem::Unavailable(Unreachable::Missing(path)) => SettingsProblem::FolderMissing {
-                path: actions::shown_path(&path).display().to_string(),
-            },
-            ConfigProblem::Unavailable(Unreachable::Denied(path)) => SettingsProblem::AccessNeeded {
-                path: path.display().to_string(),
-            },
-        });
+        let problem = settings
+            .problems
+            .config
+            .clone()
+            .map(|problem| match problem {
+                ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable { files },
+                ConfigProblem::Unavailable(Unreachable::Missing(path)) => {
+                    SettingsProblem::FolderMissing {
+                        path: actions::shown_path(&path).display().to_string(),
+                    }
+                }
+                ConfigProblem::Unavailable(Unreachable::Denied(path)) => {
+                    SettingsProblem::AccessNeeded {
+                        path: path.display().to_string(),
+                    }
+                }
+            });
         let busy = self.folder_busy;
         let (reveal, reveal_label) = reveal_labels(lang);
         row("settings-folder", false, cx)
@@ -420,11 +442,14 @@ impl SettingsView {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        outline_button("settings-folder-change", Msg::SettingsFolderChange.text(lang))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.change_folder(window, cx)
-                            })),
+                        outline_button(
+                            "settings-folder-change",
+                            Msg::SettingsFolderChange.text(lang),
+                        )
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.change_folder(window, cx)),
+                        ),
                     )
                     .child(
                         outline_button("settings-folder-reveal", reveal)
@@ -432,7 +457,10 @@ impl SettingsView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Err(error) = actions::reveal_folder(cx) {
                                     log::warn!("couldn't reveal the settings folder: {error}");
-                                    this.show_error(Msg::SettingsFailed.text(super::lang(cx)).into(), cx);
+                                    this.show_error(
+                                        Msg::SettingsFailed.text(super::lang(cx)).into(),
+                                        cx,
+                                    );
                                 }
                             })),
                     )
@@ -443,9 +471,9 @@ impl SettingsView {
                                 Msg::SettingsFolderReset.text(lang),
                             )
                             .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.reset_folder(window, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.reset_folder(window, cx)),
+                            ),
                         )
                     }),
             )
@@ -464,9 +492,11 @@ impl SettingsView {
                                     Msg::SettingsFolderGrantAccess.text(lang),
                                 )
                                 .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.grant_access(window, cx)
-                                })),
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.grant_access(window, cx)
+                                    }),
+                                ),
                             ),
                         )
                     })
@@ -606,7 +636,12 @@ impl SettingsView {
     }
 
     /// 替え先に設定が無ければ、聞かずにこのデバイスの設定を書いて替える
-    pub(crate) fn ask_folder(&mut self, pending: PendingFolder, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn ask_folder(
+        &mut self,
+        pending: PendingFolder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !pending.picked.has_settings {
             self.move_folder(pending, false, cx);
             return;
@@ -706,7 +741,9 @@ impl SettingsView {
         let settings = cx.global::<Settings>();
         let dir = settings.directory.clone();
         let chosen = settings.device.settings_dir.is_some();
-        self.grant_then(dir, chosen, window, cx, |_, _, cx| actions::access_granted(cx));
+        self.grant_then(dir, chosen, window, cx, |_, _, cx| {
+            actions::access_granted(cx)
+        });
     }
 }
 

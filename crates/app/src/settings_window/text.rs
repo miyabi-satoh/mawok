@@ -22,7 +22,11 @@ impl SettingsView {
         let config = cx.global::<Settings>().config.clone();
         let muted = cx.theme().muted_foreground;
         let font = row("text-font", modified(&config, "text_font"), cx)
-            .child(div().text_sm().child(text(Msg::SettingsDraftFont.text(lang))))
+            .child(
+                div()
+                    .text_sm()
+                    .child(text(Msg::SettingsDraftFont.text(lang))),
+            )
             .child(
                 div()
                     .flex()
@@ -56,7 +60,10 @@ impl SettingsView {
                             ),
                     ),
             )
-            .child(description(Msg::SettingsDraftFontDescription.text(lang), cx));
+            .child(description(
+                Msg::SettingsDraftFontDescription.text(lang),
+                cx,
+            ));
 
         let mut colors = div().flex().flex_col().gap_2();
         for theme in ColorTheme::ALL {
@@ -109,7 +116,11 @@ impl SettingsView {
             );
         }
         let color = row("text-color", modified(&config, "text_color"), cx)
-            .child(div().text_sm().child(text(Msg::SettingsDraftTextColor.text(lang))))
+            .child(
+                div()
+                    .text_sm()
+                    .child(text(Msg::SettingsDraftTextColor.text(lang))),
+            )
             .child(colors);
 
         let guidance = row("input-guidance", modified(&config, "input_guidance"), cx)
@@ -119,14 +130,22 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .min_h_8()
-                    .child(div().flex_1().text_sm().child(text(Msg::SettingsDraftGuidance.text(lang))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .child(text(Msg::SettingsDraftGuidance.text(lang))),
+                    )
                     // 既定のままなら戻すものがないので押せなくする
                     .child(
-                        outline_button("guidance-reset", Msg::SettingsDraftGuidanceReset.text(lang))
-                            .disabled(self.guidance_value.is_none())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.reset_guidance(window, cx)
-                            })),
+                        outline_button(
+                            "guidance-reset",
+                            Msg::SettingsDraftGuidanceReset.text(lang),
+                        )
+                        .disabled(self.guidance_value.is_none())
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.reset_guidance(window, cx)),
+                        ),
                     ),
             )
             .child(

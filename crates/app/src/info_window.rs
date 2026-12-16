@@ -53,11 +53,21 @@ pub(crate) enum Link {
 #[derive(Clone, Debug)]
 pub(crate) enum Block {
     /// 見出し2（節）。番号は目次の順
-    Section { index: usize, title: String },
+    Section {
+        index: usize,
+        title: String,
+    },
     Heading(Vec<Run>),
     Paragraph(Vec<Run>),
-    List { ordered: bool, start: u32, items: Vec<Vec<Block>> },
-    Table { head: Vec<Vec<Run>>, rows: Vec<Vec<Vec<Run>>> },
+    List {
+        ordered: bool,
+        start: u32,
+        items: Vec<Vec<Block>>,
+    },
+    Table {
+        head: Vec<Vec<Run>>,
+        rows: Vec<Vec<Vec<Run>>>,
+    },
     Code(String),
 }
 
@@ -77,7 +87,8 @@ fn manual_source(lang: Lang) -> &'static str {
 
 /// 同梱のマニュアルから、開いた OS の分だけを読む（src/lib/manual.ts の renderManual）
 pub(crate) fn manual(lang: Lang, platform: Platform) -> Manual {
-    let source = select_platform(manual_source(lang), platform).expect("the bundled manual is valid");
+    let source =
+        select_platform(manual_source(lang), platform).expect("the bundled manual is valid");
     parse_manual(&source)
 }
 
@@ -150,7 +161,9 @@ fn block(node: &markdown::mdast::Node, slugs: &[String]) -> Option<Block> {
                     .map(|cells| {
                         cells
                             .iter()
-                            .map(|cell| runs(cell.children().map(Vec::as_slice).unwrap_or(&[]), slugs))
+                            .map(|cell| {
+                                runs(cell.children().map(Vec::as_slice).unwrap_or(&[]), slugs)
+                            })
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default()
@@ -457,7 +470,9 @@ impl InfoView {
         };
         if let Some(jumped) = self.jumped {
             match jumped {
-                Some(offset) if (self.scroll.offset().y - offset).abs() >= px(1.) => self.jumped = None,
+                Some(offset) if (self.scroll.offset().y - offset).abs() >= px(1.) => {
+                    self.jumped = None
+                }
                 _ => return self.current,
             }
         }
@@ -571,7 +586,15 @@ impl InfoView {
             .flex()
             .size_full()
             .child(toc)
-            .child(div().relative().flex_1().min_w_0().h_full().child(body).vertical_scrollbar(&self.scroll))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(body)
+                    .vertical_scrollbar(&self.scroll),
+            )
             .into_any_element()
     }
 
@@ -666,7 +689,9 @@ impl InfoView {
                         .py_2()
                         .border_b_1()
                         .border_color(theme.border)
-                        .when(header, |this| this.font_weight(FontWeight::SEMIBOLD).bg(theme.muted))
+                        .when(header, |this| {
+                            this.font_weight(FontWeight::SEMIBOLD).bg(theme.muted)
+                        })
                         .child(self.rich_text(runs, &cell_id, cx))
                 };
                 let mut grid = div()
@@ -774,11 +799,10 @@ impl InfoView {
                     .test_text(Msg::LicensesTitle.text(lang)),
             )
             .when(self.open_failed, |this| {
-                this.child(
-                    div().mt_2().child(
-                        Alert::error("licenses-open-failed", Msg::LicensesOpenFailed.text(lang)),
-                    ),
-                )
+                this.child(div().mt_2().child(Alert::error(
+                    "licenses-open-failed",
+                    Msg::LicensesOpenFailed.text(lang),
+                )))
             });
         let Some(list) = self.licenses.clone() else {
             return content
@@ -817,7 +841,9 @@ impl InfoView {
                 .test_support()
                 .flex()
                 .flex_col()
-                .when(index + 1 < count, |this| this.border_b_1().border_color(theme.border))
+                .when(index + 1 < count, |this| {
+                    this.border_b_1().border_color(theme.border)
+                })
                 .child(
                     div()
                         .id(("license-toggle", index))

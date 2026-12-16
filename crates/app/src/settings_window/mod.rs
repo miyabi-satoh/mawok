@@ -1,8 +1,8 @@
 //! 設定ウィンドウ。src/routes/settings/+page.svelte と、そこから使う部品（settings-folder・backup-dialog・
 //! settings-snippets・reorderable-rows・row-menu）と同じ画面にする（knowledge の spec/07-settings.md）。
 //! 分類ごとの画面は general.rs・keys.rs・text.rs・copy.rs・snippets.rs・about.rs。窓の出し入れは windows.rs。
-pub mod actions;
 mod about;
+pub mod actions;
 mod copy;
 mod general;
 mod keys;
@@ -15,7 +15,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
     component::{
-        ActiveTheme as _, WindowExt as _, Icon, IconName, Sizable as _,
+        ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
         alert::Alert,
         button::Button,
         color_picker::{ColorPickerEvent, ColorPickerState},
@@ -371,13 +371,11 @@ impl SettingsView {
             view.update(cx, |view, cx| view.key_down(&event, window, cx));
         }));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
-        subscriptions.push(
-            cx.observe_window_activation(window, |this, window, cx| {
-                if !window.is_window_active() && this.recording.is_some() {
-                    this.stop_recording(cx);
-                }
-            }),
-        );
+        subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.recording.is_some() {
+                this.stop_recording(cx);
+            }
+        }));
         let replacements = RowList::new(config.replacements.clone(), is_blank_replacement, |r| {
             r.from.clone()
         });
@@ -458,14 +456,22 @@ impl SettingsView {
     }
 
     /// 設定を変えて保存する。保存先の都合で保存できなければ、画面の下に知らせを出す
-    pub(crate) fn save(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Config)) -> bool {
+    pub(crate) fn save(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Config),
+    ) -> bool {
         self.error = None;
         self.backup_notice = None;
         let result = crate::settings::update(cx, change);
         self.after_save(result, cx)
     }
 
-    pub(crate) fn after_save(&mut self, result: Result<(), String>, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn after_save(
+        &mut self,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         match result {
             Ok(()) => {
                 cx.notify();
@@ -505,7 +511,12 @@ impl SettingsView {
         }
         let history_size = self.history_size.clone();
         if !history_size.read(cx).focus_handle(cx).is_focused(window) {
-            self.set_input(&history_size, config.text_history_size.to_string(), window, cx);
+            self.set_input(
+                &history_size,
+                config.text_history_size.to_string(),
+                window,
+                cx,
+            );
         }
         let guidance = self.guidance.clone();
         let text = guidance_text(config.input_guidance.as_deref(), cx);
@@ -538,7 +549,10 @@ impl SettingsView {
         let config = cx.global::<Settings>().config.clone();
         for (input, value) in [
             (self.font_size.clone(), config.text_font_size.to_string()),
-            (self.history_size.clone(), config.text_history_size.to_string()),
+            (
+                self.history_size.clone(),
+                config.text_history_size.to_string(),
+            ),
         ] {
             if !input.read(cx).focus_handle(cx).is_focused(window) {
                 self.set_input(&input, value, window, cx);
@@ -581,10 +595,10 @@ impl SettingsView {
                 if let Some(count) =
                     code.strip_prefix(mawok_core::error_codes::HISTORY_SIZE_BELOW_PINNED)
                 {
-                    self.history_size_error = Some(Msg::SettingsHistorySizePinnedError.fmt(
-                        lang,
-                        &[("count", &count.to_owned())],
-                    ));
+                    self.history_size_error = Some(
+                        Msg::SettingsHistorySizePinnedError
+                            .fmt(lang, &[("count", &count.to_owned())]),
+                    );
                 } else {
                     self.error = Some(mawok_core::ui::errors::settings_failure(&code, lang));
                 }
@@ -662,9 +676,8 @@ impl SettingsView {
             config::normalize_text_color(value)
         };
         let Some(color) = color else {
-            self.colors[index].error = Some(
-                Msg::SettingsDraftTextColorInvalid.fmt(lang, &[("value", &value.to_owned())]),
-            );
+            self.colors[index].error =
+                Some(Msg::SettingsDraftTextColorInvalid.fmt(lang, &[("value", &value.to_owned())]));
             cx.notify();
             return;
         };
@@ -712,7 +725,8 @@ impl SettingsView {
                 continue;
             }
             let key = row.key;
-            let from = cx.new(|cx| InputState::new(window, cx).default_value(row.item.from.clone()));
+            let from =
+                cx.new(|cx| InputState::new(window, cx).default_value(row.item.from.clone()));
             let to = cx.new(|cx| InputState::new(window, cx).default_value(row.item.to.clone()));
             let subscriptions = [(from.clone(), true), (to.clone(), false)]
                 .into_iter()
@@ -722,7 +736,8 @@ impl SettingsView {
                             return;
                         }
                         let value = input.read(cx).value().to_string();
-                        if let Some(row) = this.replacements.rows.iter_mut().find(|r| r.key == key) {
+                        if let Some(row) = this.replacements.rows.iter_mut().find(|r| r.key == key)
+                        {
                             if is_from {
                                 row.item.from = value;
                             } else {
@@ -753,7 +768,8 @@ impl SettingsView {
                 continue;
             }
             let key = row.key;
-            let name = cx.new(|cx| InputState::new(window, cx).default_value(row.item.name.clone()));
+            let name =
+                cx.new(|cx| InputState::new(window, cx).default_value(row.item.name.clone()));
             let body = cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .rows(4)
@@ -971,7 +987,10 @@ impl SettingsView {
 pub(crate) fn guidance_text(setting: Option<&str>, cx: &App) -> String {
     let settings = cx.global::<Settings>();
     let config = &settings.config;
-    let (by_desktop, desktop_keys) = (cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(), None);
+    let (by_desktop, desktop_keys) = (
+        cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
+        None,
+    );
     mawok_core::ui::guidance::view_guidance(
         setting,
         &config.hotkey,
@@ -1021,7 +1040,11 @@ pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) ->
 }
 
 /// 設定の1行。既定から変えた設定には、左端に印を付ける（読み上げは「変更済み」）
-pub(crate) fn row(id: impl Into<ElementId>, modified: bool, cx: &App) -> ObservedElement<Stateful<Div>> {
+pub(crate) fn row(
+    id: impl Into<ElementId>,
+    modified: bool,
+    cx: &App,
+) -> ObservedElement<Stateful<Div>> {
     let theme = cx.theme();
     let lang = lang(cx);
     div()
@@ -1160,9 +1183,9 @@ impl Render for SettingsView {
                             })
                             .child(category.icon().size_4())
                             .child(text(category.label().text(lang)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.show_category(category, cx)
-                            }))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.show_category(category, cx)),
+                            )
                     })),
             )
             .child(
@@ -1203,7 +1226,10 @@ impl Render for SettingsView {
                                 .test_support()
                                 .px_6()
                                 .pb_4()
-                                .child(Alert::error("settings-error-alert", error.clone()).test_text(error)),
+                                .child(
+                                    Alert::error("settings-error-alert", error.clone())
+                                        .test_text(error),
+                                ),
                         )
                     }),
             )

@@ -296,7 +296,10 @@ pub fn hide_for_settings(cx: &mut App) {
 /// 設定を閉じた後に、設定のために隠したテキストウィンドウを出し直す。戻り先は記録し直さない
 /// （記録し直すと、テキストウィンドウを出したときに覚えた戻り先が設定ウィンドウで上書きされる）
 pub fn show_again(cx: &mut App) {
-    if !std::mem::replace(&mut cx.global_mut::<DraftState>().hidden_for_settings, false) {
+    if !std::mem::replace(
+        &mut cx.global_mut::<DraftState>().hidden_for_settings,
+        false,
+    ) {
         return;
     }
     if cx.global::<DraftState>().window.is_some() {

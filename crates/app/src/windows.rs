@@ -113,7 +113,8 @@ fn settle_activation_policy(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         let windows = cx.global::<Windows>();
-        let open = windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
+        let open =
+            windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
         cx.set_activation_policy(if open {
             ActivationPolicy::Regular
         } else {
@@ -271,7 +272,10 @@ pub fn open_licenses(cx: &mut App) {
     open_info(InfoKind::Licenses, cx);
 }
 
-fn info_slot(kind: InfoKind, windows: &mut Windows) -> &mut Option<(AnyWindowHandle, WeakEntity<InfoView>)> {
+fn info_slot(
+    kind: InfoKind,
+    windows: &mut Windows,
+) -> &mut Option<(AnyWindowHandle, WeakEntity<InfoView>)> {
     match kind {
         InfoKind::Manual => &mut windows.manual,
         InfoKind::Licenses => &mut windows.licenses,
@@ -342,7 +346,10 @@ fn open_info(kind: InfoKind, cx: &mut App) {
             log::error!("couldn't open the {} window: {error:#}", info_name(kind));
             if kind == InfoKind::Licenses {
                 update_settings_view(cx, move |view, _, cx| {
-                    view.show_error(mawok_core::messages::Msg::SettingsFailed.text(lang).into(), cx)
+                    view.show_error(
+                        mawok_core::messages::Msg::SettingsFailed.text(lang).into(),
+                        cx,
+                    )
                 });
             }
         }
@@ -360,13 +367,10 @@ fn info_closing(kind: InfoKind, window: &mut Window, cx: &mut App) {
 
 /// 使い方・第三者のソフトウェアの窓を、キー（Esc・Cmd+W）で閉じる
 pub fn close_info(kind: InfoKind, cx: &mut App) {
-    let Some((handle, _)) = cx
-        .try_global::<Windows>()
-        .and_then(|windows| match kind {
-            InfoKind::Manual => windows.manual.clone(),
-            InfoKind::Licenses => windows.licenses.clone(),
-        })
-    else {
+    let Some((handle, _)) = cx.try_global::<Windows>().and_then(|windows| match kind {
+        InfoKind::Manual => windows.manual.clone(),
+        InfoKind::Licenses => windows.licenses.clone(),
+    }) else {
         return;
     };
     let _ = handle.update(cx, |_, window, cx| info_closing(kind, window, cx));

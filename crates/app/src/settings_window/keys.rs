@@ -180,7 +180,12 @@ impl SettingsView {
                         .items_center()
                         .gap_2()
                         .min_h_8()
-                        .child(div().flex_1().text_sm().child(text(Msg::SettingsHotkey.text(lang))))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child(text(Msg::SettingsHotkey.text(lang))),
+                        )
                         .child(div().ml_auto().child(control)),
                 )
                 .when(recording, |this| {
@@ -232,7 +237,8 @@ impl SettingsView {
                     SharedString::from(format!("key-{}", action.name())),
                     Recording::Action(action),
                     &key,
-                    Msg::SettingsKeyChange.fmt(lang, &[("action", &label.to_owned()), ("key", &shown)]),
+                    Msg::SettingsKeyChange
+                        .fmt(lang, &[("action", &label.to_owned()), ("key", &shown)]),
                     cx,
                 )
                 .into_any_element()
@@ -291,7 +297,10 @@ impl SettingsView {
         let actions_row = row("text-window-keys", false, cx).child(actions_list);
         div().child(section(
             None,
-            vec![hotkey_row.into_any_element(), actions_row.into_any_element()],
+            vec![
+                hotkey_row.into_any_element(),
+                actions_row.into_any_element(),
+            ],
             cx,
         ))
     }
@@ -315,7 +324,10 @@ impl SettingsView {
         let result = actions::set_draft_key(cx, action, "");
         crate::hotkey::resume(cx);
         if let Err(code) = result {
-            self.show_error(mawok_core::ui::errors::settings_failure(&code, lang(cx)), cx);
+            self.show_error(
+                mawok_core::ui::errors::settings_failure(&code, lang(cx)),
+                cx,
+            );
         }
         cx.notify();
     }

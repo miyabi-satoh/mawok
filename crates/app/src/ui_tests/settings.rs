@@ -72,7 +72,11 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
     on(cx, handle, |window, cx| window.press(key, cx));
 }
 
-fn exists(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) -> bool {
+fn exists(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
     let id = id.into();
     on(cx, handle, |window, cx| {
         window.render_frame(cx);
@@ -116,7 +120,8 @@ fn modified_rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String
             .into_iter()
             .filter_map(|mark| {
                 let path = mark.path();
-                path.get(path.len().checked_sub(2)?).map(|id| id.to_string())
+                path.get(path.len().checked_sub(2)?)
+                    .map(|id| id.to_string())
             })
             .collect()
     })
@@ -221,7 +226,9 @@ fn replacement(from: &str, to: &str) -> Replacement {
 // --- サイドバーと窓 ---
 
 #[gpui_kit::test]
-fn 開くと一般を選んだ状態で_その分類の項目だけを出す(cx: &mut TestAppContext) {
+fn 開くと一般を選んだ状態で_その分類の項目だけを出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-open");
     setup(cx, &dir);
     let handle = open(cx);
@@ -255,7 +262,9 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn トレイの知らせから分類を頼まれたら_その分類に切り替える(cx: &mut TestAppContext) {
+fn トレイの知らせから分類を頼まれたら_その分類に切り替える(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-requested");
     setup(cx, &dir);
     let handle = open(cx);
@@ -288,10 +297,7 @@ fn 表示言語を切り替えると_その場で文言が変わる(cx: &mut Tes
     assert!(shows(cx, handle, "一般"));
     // 選択肢の並びは「システム」「日本語」「English」
     click(cx, handle, ("language-choices", 2usize));
-    assert_eq!(
-        config(cx, |c| c.language),
-        mawok_core::config::Language::En
-    );
+    assert_eq!(config(cx, |c| c.language), mawok_core::config::Language::En);
     assert!(shows(cx, handle, "General"));
     assert!(!shows(cx, handle, "一般"));
     assert_eq!(saved(&dir).language, mawok_core::config::Language::En);
@@ -305,8 +311,13 @@ fn 変更した行にだけ印を出す(cx: &mut TestAppContext) {
     setup(cx, &dir);
     let handle = open(cx);
     assert!(modified_rows(cx, handle).is_empty());
-    configure(cx, |c| c.text_window_always_on_top = !c.text_window_always_on_top);
-    assert_eq!(modified_rows(cx, handle), vec!["draft-always-on-top".to_owned()]);
+    configure(cx, |c| {
+        c.text_window_always_on_top = !c.text_window_always_on_top
+    });
+    assert_eq!(
+        modified_rows(cx, handle),
+        vec!["draft-always-on-top".to_owned()]
+    );
     // 読み上げは「変更済み」
     let lang = lang(cx);
     let mark = on(cx, handle, |window, cx| {
@@ -332,11 +343,19 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
     for (id, get) in switches {
         let before = config(cx, get);
         let switch = format!("{id}-switch");
-        assert_eq!(snapshot(cx, handle, switch.clone()).checked(), Some(before), "{id}");
+        assert_eq!(
+            snapshot(cx, handle, switch.clone()).checked(),
+            Some(before),
+            "{id}"
+        );
         click(cx, handle, switch.clone());
         assert_eq!(config(cx, get), !before, "{id}");
         assert_eq!(get(&saved(&dir)), !before, "{id}");
-        assert_eq!(snapshot(cx, handle, switch).checked(), Some(!before), "{id}");
+        assert_eq!(
+            snapshot(cx, handle, switch).checked(),
+            Some(!before),
+            "{id}"
+        );
     }
     category(cx, handle, "copy");
     let switches: [(&str, Get); 2] = [
@@ -351,7 +370,9 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn ログイン時に起動を切り替えると_osに頼んで保存する(cx: &mut TestAppContext) {
+fn ログイン時に起動を切り替えると_osに頼んで保存する(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-autostart");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -402,11 +423,15 @@ fn history_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
 }
 
 fn history_size_value(cx: &mut TestAppContext) -> String {
-    value(cx, |view, cx| view.history_size.read(cx).value().to_string())
+    value(cx, |view, cx| {
+        view.history_size.read(cx).value().to_string()
+    })
 }
 
 #[gpui_kit::test]
-fn 履歴の件数は打っている途中では保存せず_欄から離れたときに保存する(cx: &mut TestAppContext) {
+fn 履歴の件数は打っている途中では保存せず_欄から離れたときに保存する(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-history-size");
     setup(cx, &dir);
     let handle = open(cx);
@@ -444,7 +469,9 @@ fn 打った件数を_欄から離れずに窓を閉じても保存する(cx: &m
 }
 
 #[gpui_kit::test]
-fn ピン留めの件数より小さければ欄に理由を出して値を戻す(cx: &mut TestAppContext) {
+fn ピン留めの件数より小さければ欄に理由を出して値を戻す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-history-pinned");
     setup(cx, &dir);
     // 履歴のファイルに、3件をピン留めしておく
@@ -477,7 +504,9 @@ fn ピン留めの件数より小さければ欄に理由を出して値を戻�
 }
 
 #[gpui_kit::test]
-fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消さない(cx: &mut TestAppContext) {
+fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-clear-history");
     setup(cx, &dir);
     cx.update(|cx| {
@@ -489,12 +518,22 @@ fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消�
     let handle = open(cx);
     click(cx, handle, "clear-history");
     let lang = lang(cx);
-    assert!(shows(cx, handle, Msg::SettingsDraftHistoryClearTitle.text(lang)));
+    assert!(shows(
+        cx,
+        handle,
+        Msg::SettingsDraftHistoryClearTitle.text(lang)
+    ));
     click(cx, handle, "cancel");
-    assert_eq!(cx.update(|cx| cx.global::<DraftState>().history.entries()), vec!["keep me"]);
+    assert_eq!(
+        cx.update(|cx| cx.global::<DraftState>().history.entries()),
+        vec!["keep me"]
+    );
     click(cx, handle, "clear-history");
     click(cx, handle, "ok");
-    assert!(cx.update(|cx| cx.global::<DraftState>().history.entries()).is_empty());
+    assert!(
+        cx.update(|cx| cx.global::<DraftState>().history.entries())
+            .is_empty()
+    );
     let file = dir.join("local/history.json");
     assert!(
         !std::fs::read_to_string(&file)
@@ -514,7 +553,9 @@ fn font_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
 }
 
 #[gpui_kit::test]
-fn フォント名と大きさを保存し_大きさは確定したときに範囲へ収める(cx: &mut TestAppContext) {
+fn フォント名と大きさを保存し_大きさは確定したときに範囲へ収める(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-font");
     setup(cx, &dir);
     configure(cx, |c| {
@@ -523,8 +564,14 @@ fn フォント名と大きさを保存し_大きさは確定したときに範�
     });
     let handle = open(cx);
     category(cx, handle, "draft");
-    assert_eq!(value(cx, |v, cx| v.font_family.read(cx).value().to_string()), "Osaka");
-    assert_eq!(value(cx, |v, cx| v.font_size.read(cx).value().to_string()), "18");
+    assert_eq!(
+        value(cx, |v, cx| v.font_family.read(cx).value().to_string()),
+        "Osaka"
+    );
+    assert_eq!(
+        value(cx, |v, cx| v.font_size.read(cx).value().to_string()),
+        "18"
+    );
     clear(cx, handle, |v| Field::Line(v.font_family.clone()));
     type_into(cx, handle, font_family, "Menlo");
     assert_eq!(saved(&dir).text_font_family, "Menlo");
@@ -532,20 +579,31 @@ fn フォント名と大きさを保存し_大きさは確定したときに範�
     // 1文字ずつ打つ途中の値では、欄を書き換えない
     clear(cx, handle, |v| Field::Line(v.font_size.clone()));
     type_into(cx, handle, font_size, "2");
-    assert_eq!(value(cx, |v, cx| v.font_size.read(cx).value().to_string()), "2");
+    assert_eq!(
+        value(cx, |v, cx| v.font_size.read(cx).value().to_string()),
+        "2"
+    );
     type_into(cx, handle, font_size, "00");
     press(cx, handle, "enter");
     let max = mawok_core::config::MAX_DRAFT_FONT_SIZE;
     assert_eq!(saved(&dir).text_font_size, max);
-    assert_eq!(value(cx, |v, cx| v.font_size.read(cx).value().to_string()), max.to_string());
+    assert_eq!(
+        value(cx, |v, cx| v.font_size.read(cx).value().to_string()),
+        max.to_string()
+    );
     // ほかの窓（テキストウィンドウのキー）で変えた大きさを出す
     blur(cx, handle);
     configure(cx, |c| c.text_font_size = 20);
-    assert_eq!(value(cx, |v, cx| v.font_size.read(cx).value().to_string()), "20");
+    assert_eq!(
+        value(cx, |v, cx| v.font_size.read(cx).value().to_string()),
+        "20"
+    );
 }
 
 #[gpui_kit::test]
-fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せずその旨を出す(cx: &mut TestAppContext) {
+fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せずその旨を出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-color");
     setup(cx, &dir);
     let handle = open(cx);
@@ -577,33 +635,49 @@ fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せ
 }
 
 #[gpui_kit::test]
-fn 入力欄の案内は書き換えると保存し_空なら出さない設定_既定に戻すと既定にする(cx: &mut TestAppContext) {
+fn 入力欄の案内は書き換えると保存し_空なら出さない設定_既定に戻すと既定にする(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-guidance");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "draft");
     // 既定のままなら、既定に戻すは押せない
-    assert_eq!(snapshot(cx, handle, "guidance-reset").disabled(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, "guidance-reset").disabled(),
+        Some(true)
+    );
     let guidance = |v: &SettingsView, cx: &App| v.guidance.read(cx).focus_handle(cx);
     clear(cx, handle, |v| Field::Area(v.guidance.clone()));
     assert_eq!(saved(&dir).input_guidance.as_deref(), Some(""));
     type_into(cx, handle, guidance, "メモ");
     assert_eq!(saved(&dir).input_guidance.as_deref(), Some("メモ"));
-    assert_ne!(snapshot(cx, handle, "guidance-reset").disabled(), Some(true));
+    assert_ne!(
+        snapshot(cx, handle, "guidance-reset").disabled(),
+        Some(true)
+    );
     click(cx, handle, "guidance-reset");
     assert_eq!(saved(&dir).input_guidance, None);
-    assert_ne!(value(cx, |v, cx| v.guidance.read(cx).value().to_string()), "メモ");
+    assert_ne!(
+        value(cx, |v, cx| v.guidance.read(cx).value().to_string()),
+        "メモ"
+    );
 }
 
 // --- コピーの整え ---
 
 #[gpui_kit::test]
-fn 句読点と全角半角は選ぶと保存し_カタカナには半角を出さない(cx: &mut TestAppContext) {
+fn 句読点と全角半角は選ぶと保存し_カタカナには半角を出さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-widths");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "copy");
-    assert_eq!(snapshot(cx, handle, ("punctuation", 0usize)).checked(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, ("punctuation", 0usize)).checked(),
+        Some(true)
+    );
     click(cx, handle, ("punctuation", 1usize));
     assert_eq!(saved(&dir).punctuation_style, PunctuationStyle::Kutouten);
     // 選んでいるものをもう一度押しても、揃えないには戻さない
@@ -636,10 +710,14 @@ fn replacement_rows(cx: &mut TestAppContext) -> Vec<(String, String)> {
 }
 
 #[gpui_kit::test]
-fn 置き換え辞書は保存されている行を出し_追加_入力_無効_削除をそのつど保存する(cx: &mut TestAppContext) {
+fn 置き換え辞書は保存されている行を出し_追加_入力_無効_削除をそのつど保存する(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-replacements");
     setup(cx, &dir);
-    configure(cx, |c| c.replacements = vec![replacement("よろ", "よろしくお願いします")]);
+    configure(cx, |c| {
+        c.replacements = vec![replacement("よろ", "よろしくお願いします")]
+    });
     let handle = open(cx);
     category(cx, handle, "copy");
     assert_eq!(
@@ -649,10 +727,18 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
     // 置き換え元を行の操作名に含める
     let key = value(cx, |v, _| v.replacements.rows[0].key.to_string());
     let lang = lang(cx);
-    let switch = snapshot(cx, handle, ("replacement-enabled", key.parse::<usize>().unwrap()));
+    let switch = snapshot(
+        cx,
+        handle,
+        ("replacement-enabled", key.parse::<usize>().unwrap()),
+    );
     assert_eq!(
         switch.label(),
-        Some(Msg::SettingsReplacementsEnabled.fmt(lang, &[("from", &"よろ".to_owned())]).as_str())
+        Some(
+            Msg::SettingsReplacementsEnabled
+                .fmt(lang, &[("from", &"よろ".to_owned())])
+                .as_str()
+        )
     );
     // 追加すると空の行のまま保存し、置き換える前の欄へフォーカスを移す
     click(cx, handle, "replacements-add");
@@ -661,39 +747,62 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
         let view = windows::settings_view(cx).unwrap();
         let view = view.read(cx);
         let row = &view.replacements.rows[1];
-        view.replacement_inputs[&row.key].from.read(cx).focus_handle(cx)
+        view.replacement_inputs[&row.key]
+            .from
+            .read(cx)
+            .focus_handle(cx)
     });
     assert!(on(cx, handle, |window, _| focused.is_focused(window)));
     on(cx, handle, |window, cx| window.input("tks", cx));
     assert_eq!(saved(&dir).replacements[1].from, "tks");
     // 空白だけの置き換え元は共通の名前を使う
-    let second = value(cx, |v, _| v.replacements.rows[1].key.to_string()).parse::<usize>().unwrap();
+    let second = value(cx, |v, _| v.replacements.rows[1].key.to_string())
+        .parse::<usize>()
+        .unwrap();
     clear(cx, handle, |v| {
         let row = &v.replacements.rows[1];
         Field::Line(v.replacement_inputs[&row.key].from.clone())
     });
-    type_into(cx, handle, |v, cx| {
-        let row = &v.replacements.rows[1];
-        v.replacement_inputs[&row.key].from.read(cx).focus_handle(cx)
-    }, " ");
+    type_into(
+        cx,
+        handle,
+        |v, cx| {
+            let row = &v.replacements.rows[1];
+            v.replacement_inputs[&row.key]
+                .from
+                .read(cx)
+                .focus_handle(cx)
+        },
+        " ",
+    );
     assert_eq!(
         snapshot(cx, handle, ("replacement-enabled", second)).label(),
         Some(Msg::SettingsReplacementsEnabledUnnamed.text(lang))
     );
     // スイッチを切ると、その行だけを無効にする
-    click(cx, handle, ("replacement-enabled", key.parse::<usize>().unwrap()));
+    click(
+        cx,
+        handle,
+        ("replacement-enabled", key.parse::<usize>().unwrap()),
+    );
     let stored = saved(&dir).replacements;
     assert!(!stored[0].enabled);
     assert!(stored[1].enabled);
     // 削除すると、その行を除いて保存する
-    click(cx, handle, ("replacement-remove", key.parse::<usize>().unwrap()));
+    click(
+        cx,
+        handle,
+        ("replacement-remove", key.parse::<usize>().unwrap()),
+    );
     let stored = saved(&dir).replacements;
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].from, " ");
 }
 
 #[gpui_kit::test]
-fn 置き換え辞書は6件から絞り込みを出し_当たる行がなければその旨を出す(cx: &mut TestAppContext) {
+fn 置き換え辞書は6件から絞り込みを出し_当たる行がなければその旨を出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-replacements-filter");
     setup(cx, &dir);
     configure(cx, |c| {
@@ -711,10 +820,18 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
     type_into(cx, handle, filter, "k3");
     assert_eq!(replacement_rows(cx).len(), 6);
     let keys: Vec<usize> = (0..6)
-        .map(|index| value(cx, move |v, _| v.replacements.rows[index].key.to_string()).parse().unwrap())
+        .map(|index| {
+            value(cx, move |v, _| v.replacements.rows[index].key.to_string())
+                .parse()
+                .unwrap()
+        })
         .collect();
     for (index, key) in keys.into_iter().enumerate() {
-        assert_eq!(exists(cx, handle, ("replacement", key)), index == 3, "{index}");
+        assert_eq!(
+            exists(cx, handle, ("replacement", key)),
+            index == 3,
+            "{index}"
+        );
     }
     // 絞り込んだ行を書き換えて当たらなくなっても、語を変えるまで出したままにする
     type_into(cx, handle, filter, "zz");
@@ -759,7 +876,12 @@ fn menu(cx: &mut TestAppContext, handle: AnyWindowHandle, key: usize, item: &str
     });
 }
 
-fn menu_item_disabled(cx: &mut TestAppContext, handle: AnyWindowHandle, key: usize, item: &str) -> Option<bool> {
+fn menu_item_disabled(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    key: usize,
+    item: &str,
+) -> Option<bool> {
     click(cx, handle, ("snippet-menu", key));
     let item = item.to_owned();
     let disabled = on(cx, handle, move |window, cx| {
@@ -781,11 +903,16 @@ fn saved_names(dir: &TempDir) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文の欄を出す(cx: &mut TestAppContext) {
+fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文の欄を出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets");
     setup(cx, &dir);
     configure(cx, |c| {
-        c.snippets = vec![snippet("挨拶", "こんにちは\n二行目"), snippet("  ", "本文だけ")]
+        c.snippets = vec![
+            snippet("挨拶", "こんにちは\n二行目"),
+            snippet("  ", "本文だけ"),
+        ]
     });
     let handle = open(cx);
     category(cx, handle, "snippets");
@@ -802,7 +929,11 @@ fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文�
     let third = snippet_key(cx, 1);
     assert_eq!(
         snapshot(cx, handle, ("snippet-enabled", third)).label(),
-        Some(Msg::SettingsSnippetsEnabled.fmt(lang, &[("name", &"本文だけ".to_owned())]).as_str())
+        Some(
+            Msg::SettingsSnippetsEnabled
+                .fmt(lang, &[("name", &"本文だけ".to_owned())])
+                .as_str()
+        )
     );
     let first = snippet_key(cx, 0);
     assert!(!exists(cx, handle, ("snippet-fields", first)));
@@ -818,7 +949,9 @@ fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文�
 }
 
 #[gpui_kit::test]
-fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォーカスを移し_打つとそのつど保存する(cx: &mut TestAppContext) {
+fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォーカスを移し_打つとそのつど保存する(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-add");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
@@ -830,10 +963,15 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
     assert!(exists(cx, handle, ("snippet-fields", key)));
     on(cx, handle, |window, cx| window.input("署名", cx));
     assert_eq!(saved(&dir).snippets[1].name, "署名");
-    type_into(cx, handle, |v, cx| {
-        let row = &v.snippets.rows[1];
-        v.snippet_inputs[&row.key].body.read(cx).focus_handle(cx)
-    }, "山田");
+    type_into(
+        cx,
+        handle,
+        |v, cx| {
+            let row = &v.snippets.rows[1];
+            v.snippet_inputs[&row.key].body.read(cx).focus_handle(cx)
+        },
+        "山田",
+    );
     assert_eq!(saved(&dir).snippets[1].body, "山田");
     // 空の行が残っていれば、追加しても足さずにその行へ戻り、分類を離れると捨てる
     click(cx, handle, "snippets-add");
@@ -846,10 +984,14 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
 }
 
 #[gpui_kit::test]
-fn スイッチを切ると_消さずに使わない定型文として保存する(cx: &mut TestAppContext) {
+fn スイッチを切ると_消さずに使わない定型文として保存する(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-enabled");
     setup(cx, &dir);
-    configure(cx, |c| c.snippets = vec![snippet("a", "1"), snippet("b", "2")]);
+    configure(cx, |c| {
+        c.snippets = vec![snippet("a", "1"), snippet("b", "2")]
+    });
     let handle = open(cx);
     category(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
@@ -861,7 +1003,9 @@ fn スイッチを切ると_消さずに使わない定型文として保存す�
 }
 
 #[gpui_kit::test]
-fn メニューの移動で並べ替えて保存し_端の行では押せなくする(cx: &mut TestAppContext) {
+fn メニューの移動で並べ替えて保存し_端の行では押せなくする(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-move");
     setup(cx, &dir);
     configure(cx, |c| {
@@ -871,9 +1015,18 @@ fn メニューの移動で並べ替えて保存し_端の行では押せなく�
     category(cx, handle, "snippets");
     let lang = lang(cx);
     let first = snippet_key(cx, 0);
-    assert_eq!(menu_item_disabled(cx, handle, first, Msg::SettingsReorderUp.text(lang)), Some(true));
-    assert_eq!(menu_item_disabled(cx, handle, first, Msg::SettingsReorderTop.text(lang)), Some(true));
-    assert_eq!(menu_item_disabled(cx, handle, first, Msg::SettingsReorderDown.text(lang)), Some(false));
+    assert_eq!(
+        menu_item_disabled(cx, handle, first, Msg::SettingsReorderUp.text(lang)),
+        Some(true)
+    );
+    assert_eq!(
+        menu_item_disabled(cx, handle, first, Msg::SettingsReorderTop.text(lang)),
+        Some(true)
+    );
+    assert_eq!(
+        menu_item_disabled(cx, handle, first, Msg::SettingsReorderDown.text(lang)),
+        Some(false)
+    );
     menu(cx, handle, first, Msg::SettingsReorderDown.text(lang));
     assert_eq!(saved_names(&dir), ["b", "a", "c"]);
     let a = snippet_key(cx, 1);
@@ -882,14 +1035,22 @@ fn メニューの移動で並べ替えて保存し_端の行では押せなく�
     menu(cx, handle, a, Msg::SettingsReorderBottom.text(lang));
     assert_eq!(saved_names(&dir), ["b", "c", "a"]);
     let last = snippet_key(cx, 2);
-    assert_eq!(menu_item_disabled(cx, handle, last, Msg::SettingsReorderDown.text(lang)), Some(true));
-    assert_eq!(menu_item_disabled(cx, handle, last, Msg::SettingsReorderBottom.text(lang)), Some(true));
+    assert_eq!(
+        menu_item_disabled(cx, handle, last, Msg::SettingsReorderDown.text(lang)),
+        Some(true)
+    );
+    assert_eq!(
+        menu_item_disabled(cx, handle, last, Msg::SettingsReorderBottom.text(lang)),
+        Some(true)
+    );
     menu(cx, handle, last, Msg::SettingsReorderTop.text(lang));
     assert_eq!(saved_names(&dir), ["a", "b", "c"]);
 }
 
 #[gpui_kit::test]
-fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニューにフォーカスを移す(cx: &mut TestAppContext) {
+fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニューにフォーカスを移す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-remove");
     setup(cx, &dir);
     configure(cx, |c| {
@@ -902,19 +1063,33 @@ fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニ�
     let third = snippet_key(cx, 2);
     menu(cx, handle, second, Msg::SettingsRowRemove.text(lang));
     assert_eq!(saved_names(&dir), ["a", "c"]);
-    assert_eq!(snapshot(cx, handle, ("snippet-menu", third)).focused(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, ("snippet-menu", third)).focused(),
+        Some(true)
+    );
     // 末尾を消したら、前の行の「…」へ
     let first = snippet_key(cx, 0);
     menu(cx, handle, third, Msg::SettingsRowRemove.text(lang));
     assert_eq!(saved_names(&dir), ["a"]);
-    assert_eq!(snapshot(cx, handle, ("snippet-menu", first)).focused(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, ("snippet-menu", first)).focused(),
+        Some(true)
+    );
     // 1件だけなら、メニューに移動を出さず削除だけにする
-    assert_eq!(menu_item_disabled(cx, handle, first, Msg::SettingsReorderDown.text(lang)), None);
-    assert_eq!(menu_item_disabled(cx, handle, first, Msg::SettingsRowRemove.text(lang)), Some(false));
+    assert_eq!(
+        menu_item_disabled(cx, handle, first, Msg::SettingsReorderDown.text(lang)),
+        None
+    );
+    assert_eq!(
+        menu_item_disabled(cx, handle, first, Msg::SettingsRowRemove.text(lang)),
+        Some(false)
+    );
 }
 
 #[gpui_kit::test]
-fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定の窓を閉じる(cx: &mut TestAppContext) {
+fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定の窓を閉じる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-menu-escape");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
@@ -931,7 +1106,9 @@ fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定
 }
 
 #[gpui_kit::test]
-fn テキストウィンドウから足した定型文とファイルの変更を_開いている並びに出し_その後の保存に含める(cx: &mut TestAppContext) {
+fn テキストウィンドウから足した定型文とファイルの変更を_開いている並びに出し_その後の保存に含める(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-external");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
@@ -949,32 +1126,51 @@ fn テキストウィンドウから足した定型文とファイルの変更�
 }
 
 #[gpui_kit::test]
-fn 定型文は6件から絞り込みを出し_絞り込んでいる間は並べ替えを出さない(cx: &mut TestAppContext) {
+fn 定型文は6件から絞り込みを出し_絞り込んでいる間は並べ替えを出さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-snippets-filter");
     setup(cx, &dir);
     configure(cx, |c| {
-        c.snippets = (0..6).map(|i| snippet(&format!("name{i}"), &format!("body{i}"))).collect()
+        c.snippets = (0..6)
+            .map(|i| snippet(&format!("name{i}"), &format!("body{i}")))
+            .collect()
     });
     let handle = open(cx);
     category(cx, handle, "snippets");
     let first = snippet_key(cx, 0);
     assert!(exists(cx, handle, ("snippet-grip", first)));
-    type_into(cx, handle, |v, cx| v.snippet_filter.read(cx).focus_handle(cx), "body3");
+    type_into(
+        cx,
+        handle,
+        |v, cx| v.snippet_filter.read(cx).focus_handle(cx),
+        "body3",
+    );
     let shown = texts(cx, handle);
     assert!(shown.contains(&"name3".to_owned()));
     assert!(!shown.contains(&"name0".to_owned()));
     let third = snippet_key(cx, 3);
     assert!(!exists(cx, handle, ("snippet-grip", third)));
     let lang = lang(cx);
-    assert_eq!(menu_item_disabled(cx, handle, third, Msg::SettingsReorderUp.text(lang)), None);
-    type_into(cx, handle, |v, cx| v.snippet_filter.read(cx).focus_handle(cx), "zz");
+    assert_eq!(
+        menu_item_disabled(cx, handle, third, Msg::SettingsReorderUp.text(lang)),
+        None
+    );
+    type_into(
+        cx,
+        handle,
+        |v, cx| v.snippet_filter.read(cx).focus_handle(cx),
+        "zz",
+    );
     assert!(shows(cx, handle, Msg::SettingsFilterNoMatch.text(lang)));
 }
 
 // --- キー操作 ---
 
 #[gpui_kit::test]
-fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_と出す(cx: &mut TestAppContext) {
+fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_と出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-keys");
     setup(cx, &dir);
     configure(cx, |c| {
@@ -984,14 +1180,25 @@ fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_�
     category(cx, handle, "keys");
     let lang = lang(cx);
     let new = snapshot(cx, handle, "key-new");
-    assert!(new.label().unwrap().contains(Msg::SettingsKeyNone.text(lang)));
+    assert!(
+        new.label()
+            .unwrap()
+            .contains(Msg::SettingsKeyNone.text(lang))
+    );
     let copy = snapshot(cx, handle, "key-copy");
-    assert!(!copy.label().unwrap().contains(Msg::SettingsKeyNone.text(lang)));
+    assert!(
+        !copy
+            .label()
+            .unwrap()
+            .contains(Msg::SettingsKeyNone.text(lang))
+    );
     assert!(texts(cx, handle).iter().any(|t| t == "Enter" || t == "↩"));
 }
 
 #[gpui_kit::test]
-fn ホットキーの記録は修飾キーと組み合わせたキーで登録し_esc_では記録をやめるだけで窓を閉じない(cx: &mut TestAppContext) {
+fn ホットキーの記録は修飾キーと組み合わせたキーで登録し_esc_では記録をやめるだけで窓を閉じない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-hotkey-record");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -1019,12 +1226,17 @@ fn ホットキーの記録は修飾キーと組み合わせたキーで登録�
 }
 
 #[gpui_kit::test]
-fn ホットキーを登録できなければ_押したキーと今のホットキーを添えてその旨を出す(cx: &mut TestAppContext) {
+fn ホットキーを登録できなければ_押したキーと今のホットキーを添えてその旨を出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-hotkey-taken");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
-    calls.borrow_mut().taken.insert("CommandOrControl+Alt+KeyJ".into());
+    calls
+        .borrow_mut()
+        .taken
+        .insert("CommandOrControl+Alt+KeyJ".into());
     let old = config(cx, |c| c.hotkey.clone());
     click(cx, handle, "hotkey-button");
     press(cx, handle, "ctrl-alt-j");
@@ -1036,7 +1248,9 @@ fn ホットキーを登録できなければ_押したキーと今のホット�
 }
 
 #[gpui_kit::test]
-fn ホットキーの記録中に分類を切り替えたり窓を離れたら_記録をやめてホットキーを戻す(cx: &mut TestAppContext) {
+fn ホットキーの記録中に分類を切り替えたり窓を離れたら_記録をやめてホットキーを戻す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-hotkey-leave");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -1055,7 +1269,9 @@ fn ホットキーの記録中に分類を切り替えたり窓を離れたら_�
 }
 
 #[gpui_kit::test]
-fn 操作のキーを割り当て_重なりを断ったら使っている操作をその行に出す(cx: &mut TestAppContext) {
+fn 操作のキーを割り当て_重なりを断ったら使っている操作をその行に出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-draft-keys");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -1068,7 +1284,10 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
     assert!(exists(cx, handle, "action-new-clear"));
     press(cx, handle, "ctrl-alt-n");
     assert!(!exists(cx, handle, "action-new-recording"));
-    let key = saved(&dir).text_window_keys.get(DraftAction::New).to_owned();
+    let key = saved(&dir)
+        .text_window_keys
+        .get(DraftAction::New)
+        .to_owned();
     assert!(key.contains("KeyN"), "{key}");
     // 止めていたホットキーを戻す
     assert!(calls.borrow().registered.contains(&old_hotkey));
@@ -1076,7 +1295,10 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
     let copy_key = config(cx, |c| c.text_window_keys.get(DraftAction::Copy).to_owned());
     click(cx, handle, "key-new");
     press(cx, handle, &primary("enter"));
-    assert_eq!(saved(&dir).text_window_keys.get(DraftAction::Copy), copy_key.as_str());
+    assert_eq!(
+        saved(&dir).text_window_keys.get(DraftAction::Copy),
+        copy_key.as_str()
+    );
     assert!(exists(cx, handle, "key-error-new"));
     // 外すと「なし」にする
     click(cx, handle, "key-new");
@@ -1092,7 +1314,9 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
 }
 
 #[gpui_kit::test]
-fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(cx: &mut TestAppContext) {
+fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-draft-key-escape");
     setup(cx, &dir);
     let handle = open(cx);
@@ -1106,7 +1330,9 @@ fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(cx
 }
 
 #[gpui_kit::test]
-fn ホットキーを外していたら_なし_と出し_外すは押せない(cx: &mut TestAppContext) {
+fn ホットキーを外していたら_なし_と出し_外すは押せない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-hotkey-none");
     setup(cx, &dir);
     configure(cx, |c| c.hotkey = String::new());
@@ -1126,7 +1352,9 @@ fn ホットキーを外していたら_なし_と出し_外すは押せない(c
 // --- このアプリについて ---
 
 #[gpui_kit::test]
-fn このアプリについては名前_版_リンクを出し_押すとブラウザーで開く(cx: &mut TestAppContext) {
+fn このアプリについては名前_版_リンクを出し_押すとブラウザーで開く(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-about");
     let calls = setup(cx, &dir);
     let handle = open(cx);
@@ -1134,10 +1362,9 @@ fn このアプリについては名前_版_リンクを出し_押すとブラ�
     let lang = lang(cx);
     let shown = texts(cx, handle);
     assert!(shown.contains(&Msg::SettingsAppCatchphrase.text(lang).to_owned()));
-    assert!(shown.contains(&Msg::SettingsVersion.fmt(
-        lang,
-        &[("version", &env!("CARGO_PKG_VERSION").to_owned())]
-    )));
+    assert!(shown.contains(
+        &Msg::SettingsVersion.fmt(lang, &[("version", &env!("CARGO_PKG_VERSION").to_owned())])
+    ));
     click(cx, handle, "terms");
     click(cx, handle, "privacy");
     click(cx, handle, "contact");
@@ -1158,11 +1385,15 @@ fn このアプリについては名前_版_リンクを出し_押すとブラ�
 }
 
 #[gpui_kit::test]
-fn 今すぐバックアップすると_書いたか_もう書いてあったかを出す(cx: &mut TestAppContext) {
+fn 今すぐバックアップすると_書いたか_もう書いてあったかを出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-backup-now");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_800_000_000_000;
-    configure(cx, |c| c.text_window_always_on_top = !c.text_window_always_on_top);
+    configure(cx, |c| {
+        c.text_window_always_on_top = !c.text_window_always_on_top
+    });
     let handle = open(cx);
     category(cx, handle, "about");
     let lang = lang(cx);
@@ -1175,7 +1406,9 @@ fn 今すぐバックアップすると_書いたか_もう書いてあったか
 }
 
 #[gpui_kit::test]
-fn 選んだバックアップに戻せる_今と同じバックアップは選べない(cx: &mut TestAppContext) {
+fn 選んだバックアップに戻せる_今と同じバックアップは選べない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-restore");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_800_000_000_000;
@@ -1191,11 +1424,20 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
     assert!(shows(cx, handle, Msg::BackupRestoreTitle.text(lang)));
     // 新しい順。いちばん上は今と同じ設定なので選べない
     assert!(shows(cx, handle, Msg::BackupRestoreSame.text(lang)));
-    assert_eq!(snapshot(cx, handle, "backup-restore").disabled(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, "backup-restore").disabled(),
+        Some(true)
+    );
     click(cx, handle, ("backup", 0usize));
-    assert_eq!(snapshot(cx, handle, "backup-restore").disabled(), Some(true));
+    assert_eq!(
+        snapshot(cx, handle, "backup-restore").disabled(),
+        Some(true)
+    );
     click(cx, handle, ("backup", 1usize));
-    assert_ne!(snapshot(cx, handle, "backup-restore").disabled(), Some(true));
+    assert_ne!(
+        snapshot(cx, handle, "backup-restore").disabled(),
+        Some(true)
+    );
     click(cx, handle, "backup-restore");
     assert_eq!(saved(&dir).replacements[0].from, "old");
     // 閉じずに一覧を読み直し、戻せたことを出す
@@ -1226,7 +1468,9 @@ fn remove_backups(cx: &mut TestAppContext) {
 // --- 設定の保存先 ---
 
 #[gpui_kit::test]
-fn 今の保存先を出し_既定のままなら既定に戻すを出さない(cx: &mut TestAppContext) {
+fn 今の保存先を出し_既定のままなら既定に戻すを出さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-folder");
     setup(cx, &dir);
     let handle = open(cx);
@@ -1236,7 +1480,9 @@ fn 今の保存先を出し_既定のままなら既定に戻すを出さない(
 }
 
 #[gpui_kit::test]
-fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの設定で替え_あるフォルダーでは聞く(cx: &mut TestAppContext) {
+fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの設定で替え_あるフォルダーでは聞く(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-folder-change");
     setup(cx, &dir);
     configure(cx, |c| c.replacements = vec![replacement("mine", "x")]);
@@ -1252,7 +1498,10 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
         view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
     });
     assert!(!exists(cx, handle, "settings-folder-pending"));
-    assert_eq!(cx.update(|cx| cx.global::<Settings>().directory.clone()), empty);
+    assert_eq!(
+        cx.update(|cx| cx.global::<Settings>().directory.clone()),
+        empty
+    );
     assert!(mawok_core::settings_files::exists_in(&empty));
     assert_eq!(saved(&dir).replacements[0].from, "mine");
     assert!(exists(cx, handle, "settings-folder-reset"));
@@ -1268,9 +1517,16 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
         view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
     });
     let lang = lang(cx);
-    assert!(shows(cx, handle, Msg::SettingsFolderHasSettingsTitle.text(lang)));
+    assert!(shows(
+        cx,
+        handle,
+        Msg::SettingsFolderHasSettingsTitle.text(lang)
+    ));
     click(cx, handle, "settings-folder-use-existing");
-    assert_eq!(cx.update(|cx| cx.global::<Settings>().directory.clone()), other);
+    assert_eq!(
+        cx.update(|cx| cx.global::<Settings>().directory.clone()),
+        other
+    );
     assert_eq!(config(cx, |c| c.language), mawok_core::config::Language::En);
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
 }
@@ -1278,19 +1534,27 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
 // --- テキストウィンドウとのつながり（e2e/tests/settings-window） ---
 
 #[gpui_kit::test]
-fn 書きかけのテキストウィンドウで設定のキーを押すと_設定が開いてテキストウィンドウが隠れ_閉じると書きかけのまま出し直す(cx: &mut TestAppContext) {
+fn 書きかけのテキストウィンドウで設定のキーを押すと_設定が開いてテキストウィンドウが隠れ_閉じると書きかけのまま出し直す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-from-text-window");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     cx.run_until_parked();
     let text_window = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
     on(cx, text_window, |window, cx| window.input("書きかけ", cx));
-    on(cx, text_window, |window, cx| window.press(&primary(","), cx));
-    let settings_window = cx.update(|cx| windows::settings_window(cx)).expect("settings opened");
+    on(cx, text_window, |window, cx| {
+        window.press(&primary(","), cx)
+    });
+    let settings_window = cx
+        .update(|cx| windows::settings_window(cx))
+        .expect("settings opened");
     assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
     assert!(calls.borrow().copies.is_empty());
     press(cx, settings_window, "escape");
-    let text_window = cx.update(|cx| cx.global::<DraftState>().window).expect("shown again");
+    let text_window = cx
+        .update(|cx| cx.global::<DraftState>().window)
+        .expect("shown again");
     let text = cx.update(|cx| {
         cx.global::<DraftState>()
             .input
@@ -1305,7 +1569,9 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_設�
 }
 
 #[gpui_kit::test]
-fn テキストウィンドウを隠した状態でトレイから開くと_閉じてもテキストウィンドウは出さない(cx: &mut TestAppContext) {
+fn テキストウィンドウを隠した状態でトレイから開くと_閉じてもテキストウィンドウは出さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-from-tray");
     setup(cx, &dir);
     let handle = open(cx);
@@ -1314,7 +1580,9 @@ fn テキストウィンドウを隠した状態でトレイから開くと_閉�
 }
 
 #[gpui_kit::test]
-fn 設定を開いた後にホットキーで出したテキストウィンドウは_設定を閉じても出たまま_隠せば出し直さない(cx: &mut TestAppContext) {
+fn 設定を開いた後にホットキーで出したテキストウィンドウは_設定を閉じても出たまま_隠せば出し直さない(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-hotkey-after");
     setup(cx, &dir);
     let handle = open(cx);
@@ -1340,20 +1608,26 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
 }
 
 #[gpui_kit::test]
-fn 設定を開いたままテキストウィンドウで設定のキーを押すと_設定が閉じる(cx: &mut TestAppContext) {
+fn 設定を開いたままテキストウィンドウで設定のキーを押すと_設定が閉じる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-toggle");
     setup(cx, &dir);
     open(cx);
     cx.update(draft::toggle);
     cx.run_until_parked();
     let text_window = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    on(cx, text_window, |window, cx| window.press(&primary(","), cx));
+    on(cx, text_window, |window, cx| {
+        window.press(&primary(","), cx)
+    });
     assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
     assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
 }
 
 #[gpui_kit::test]
-fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も閉じる(cx: &mut TestAppContext) {
+fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も閉じる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-settings-licenses-close");
     setup(cx, &dir);
     let handle = open(cx);
@@ -1363,4 +1637,3 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
     press(cx, handle, "escape");
     assert!(cx.update(|cx| cx.global::<windows::Windows>().licenses.is_none()));
 }
-

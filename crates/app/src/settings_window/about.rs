@@ -124,7 +124,12 @@ fn reveal_log_labels(lang: Lang) -> (&'static str, &'static str) {
 }
 
 /// この画面の primary は文字と同じ色なので、下線を常に引いてリンクと分かるようにする
-fn link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Context<SettingsView>) -> impl IntoElement {
+fn link(
+    id: &'static str,
+    label: &'static str,
+    url: &'static str,
+    cx: &mut Context<SettingsView>,
+) -> impl IntoElement {
     div()
         .id(id)
         .test_support()
@@ -159,17 +164,29 @@ impl SettingsView {
                     .child(text(app_name(lang))),
             )
             .child(text(Msg::SettingsAppCatchphrase.text(lang)))
-            .child(div().text_color(muted).child(text(Msg::SettingsVersion.fmt(
-                lang,
-                &[("version", &env!("CARGO_PKG_VERSION").to_owned())],
-            ))))
+            .child(
+                div().text_color(muted).child(text(
+                    Msg::SettingsVersion
+                        .fmt(lang, &[("version", &env!("CARGO_PKG_VERSION").to_owned())]),
+                )),
+            )
             .child(
                 div()
                     .flex()
                     .gap_3()
                     .child(link("terms", Msg::SettingsTerms.text(lang), TERMS_URL, cx))
-                    .child(link("privacy", Msg::SettingsPrivacy.text(lang), PRIVACY_URL, cx))
-                    .child(link("contact", Msg::SettingsContact.text(lang), CONTACT_URL, cx)),
+                    .child(link(
+                        "privacy",
+                        Msg::SettingsPrivacy.text(lang),
+                        PRIVACY_URL,
+                        cx,
+                    ))
+                    .child(link(
+                        "contact",
+                        Msg::SettingsContact.text(lang),
+                        CONTACT_URL,
+                        cx,
+                    )),
             );
         let (reveal, reveal_label) = reveal_log_labels(lang);
         let rows = vec![
@@ -188,7 +205,10 @@ impl SettingsView {
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Err(error) = actions::reveal_log(cx) {
                                 log::warn!("couldn't reveal the log: {error}");
-                                this.show_error(Msg::SettingsFailed.text(super::lang(cx)).into(), cx);
+                                this.show_error(
+                                    Msg::SettingsFailed.text(super::lang(cx)).into(),
+                                    cx,
+                                );
                             }
                         })),
                 ))
@@ -209,10 +229,12 @@ impl SettingsView {
                                 "backup-restore-open",
                                 Msg::SettingsBackupRestoreOpen.text(lang),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.backup_notice = None;
-                                this.open_backups(window, cx);
-                            })),
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.backup_notice = None;
+                                    this.open_backups(window, cx);
+                                },
+                            )),
                         ),
                 ))
                 .when_some(self.backup_notice.clone(), |this, notice| {
@@ -342,7 +364,9 @@ impl SettingsView {
                                 .border_1()
                                 .border_color(if checked { theme.primary } else { theme.input })
                                 .when(checked, |this| {
-                                    this.child(div().m(px(3.)).size_2().rounded_full().bg(theme.primary))
+                                    this.child(
+                                        div().m(px(3.)).size_2().rounded_full().bg(theme.primary),
+                                    )
                                 }),
                         )
                         .child(
@@ -352,7 +376,9 @@ impl SettingsView {
                                 .gap_1()
                                 .min_w_0()
                                 .child(text(backup_date(backup, lang)))
-                                .when(same, |this| this.child(text(Msg::BackupRestoreSame.text(lang))))
+                                .when(same, |this| {
+                                    this.child(text(Msg::BackupRestoreSame.text(lang)))
+                                })
                                 .children(
                                     [changes.changes, changes.removes, changes.brings_back]
                                         .into_iter()
@@ -396,11 +422,19 @@ impl SettingsView {
                                     let mut state = restore_state.borrow_mut();
                                     match result {
                                         // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
-                                        Ok(()) => state.load(Some(Msg::BackupRestored.text(lang).into()), cx),
-                                        Err(code) if code == error_codes::BACKUP_RESTORE_PARTIAL => {
-                                            state.load(Some(Msg::BackupRestorePartial.text(lang).into()), cx)
+                                        Ok(()) => state
+                                            .load(Some(Msg::BackupRestored.text(lang).into()), cx),
+                                        Err(code)
+                                            if code == error_codes::BACKUP_RESTORE_PARTIAL =>
+                                        {
+                                            state.load(
+                                                Some(Msg::BackupRestorePartial.text(lang).into()),
+                                                cx,
+                                            )
                                         }
-                                        Err(code) => state.notice = Some(settings_failure(&code, lang)),
+                                        Err(code) => {
+                                            state.notice = Some(settings_failure(&code, lang))
+                                        }
                                     }
                                     window.refresh();
                                 }),

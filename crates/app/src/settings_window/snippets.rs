@@ -66,7 +66,12 @@ impl SettingsView {
             .cloned()
             .collect();
         let count = self.snippets.rows.len();
-        let mut list = div().id("snippets").test_support().flex().flex_col().gap_1();
+        let mut list = div()
+            .id("snippets")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_1();
         for row_item in &shown {
             let key = row_item.key;
             let Some(index) = self.snippets.rows.iter().position(|row| row.key == key) else {
@@ -78,7 +83,11 @@ impl SettingsView {
             let label = snippet_label(snippet).to_owned();
             let dimmed = !snippet.enabled;
             let name = snippet.name.trim().to_owned();
-            let menu_name = if name.is_empty() { head.clone() } else { name.clone() };
+            let menu_name = if name.is_empty() {
+                head.clone()
+            } else {
+                name.clone()
+            };
             let shown_name: SharedString = if !name.is_empty() {
                 name.clone().into()
             } else if head.is_empty() {
@@ -325,10 +334,30 @@ impl SettingsView {
                 let last = count.saturating_sub(1);
                 if reorderable && count > 1 {
                     let moves = [
-                        (Msg::SettingsReorderUp, Lucide::ArrowUp, index == 0, index.saturating_sub(1)),
-                        (Msg::SettingsReorderDown, Lucide::ArrowDown, index == last, (index + 1).min(last)),
-                        (Msg::SettingsReorderTop, Lucide::ArrowUpToLine, index == 0, 0),
-                        (Msg::SettingsReorderBottom, Lucide::ArrowDownToLine, index == last, last),
+                        (
+                            Msg::SettingsReorderUp,
+                            Lucide::ArrowUp,
+                            index == 0,
+                            index.saturating_sub(1),
+                        ),
+                        (
+                            Msg::SettingsReorderDown,
+                            Lucide::ArrowDown,
+                            index == last,
+                            (index + 1).min(last),
+                        ),
+                        (
+                            Msg::SettingsReorderTop,
+                            Lucide::ArrowUpToLine,
+                            index == 0,
+                            0,
+                        ),
+                        (
+                            Msg::SettingsReorderBottom,
+                            Lucide::ArrowDownToLine,
+                            index == last,
+                            last,
+                        ),
                     ];
                     for (label, icon, disabled, to) in moves {
                         let view = view.clone();
@@ -337,7 +366,8 @@ impl SettingsView {
                                 .icon(Icon::new(icon))
                                 .disabled(disabled)
                                 .on_click(move |_, _, cx| {
-                                    let _ = view.update(cx, |this, cx| this.move_snippet(key, to, cx));
+                                    let _ =
+                                        view.update(cx, |this, cx| this.move_snippet(key, to, cx));
                                 }),
                         );
                     }
@@ -349,7 +379,8 @@ impl SettingsView {
                         .icon(Icon::new(Lucide::Trash))
                         .danger()
                         .on_click(move |_, window, cx| {
-                            let _ = view.update(cx, |this, cx| this.remove_snippet(key, window, cx));
+                            let _ =
+                                view.update(cx, |this, cx| this.remove_snippet(key, window, cx));
                         }),
                 )
             })
@@ -370,7 +401,12 @@ impl SettingsView {
 
     /// 行を消し、見えている並びで同じ位置の行（末尾を消したなら1つ前の行）の「…」へフォーカスを移す。
     /// メニューは閉じると「…」へフォーカスを戻すが、その行ごと消えるので、そのままではキーボードでの操作が途切れるため
-    pub(crate) fn remove_snippet(&mut self, key: RowKey, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn remove_snippet(
+        &mut self,
+        key: RowKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let query = self.snippet_filter.read(cx).value().to_string();
         let matched = matched_keys(&self.snippets.rows, &query, |snippet: &Snippet| {
             vec![snippet.name.clone(), snippet.body.clone()]

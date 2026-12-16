@@ -1,6 +1,8 @@
 //! 使い方と第三者のソフトウェアの窓のテスト。src/routes/manual・licenses の page.svelte.test.ts と、
 //! Windows の E2E（e2e/tests/settings-licenses）のうち、OS によらないものを移した
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, TestAppContext, Window, test::TestWindowExt};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, TestAppContext, Window, test::TestWindowExt,
+};
 use mawok_core::{draft_keys::Platform, i18n::Lang, messages::Msg, test_support::TempDir};
 
 use super::setup;
@@ -67,11 +69,18 @@ fn 本文はキーをキーごとのキーキャップにし_日本語の行送�
     let Block::Paragraph(runs) = &manual.blocks[1] else {
         panic!("{:?}", manual.blocks)
     };
-    let keys: Vec<_> = runs.iter().filter(|run| run.key).map(|run| run.text.trim().to_owned()).collect();
+    let keys: Vec<_> = runs
+        .iter()
+        .filter(|run| run.key)
+        .map(|run| run.text.trim().to_owned())
+        .collect();
     assert_eq!(keys, ["Cmd", "Enter"]);
     // 約物の後の改行は詰め、欧文どうしの改行は空白にする
     let text = info_window::plain(runs);
-    assert!(text.ends_with("を押します。続けて書きます。Then more."), "{text}");
+    assert!(
+        text.ends_with("を押します。続けて書きます。Then more."),
+        "{text}"
+    );
     let Block::Paragraph(runs) = &manual.blocks[2] else {
         panic!()
     };
@@ -84,8 +93,12 @@ fn all_text(blocks: &[Block]) -> String {
     for block in blocks {
         match block {
             Block::Section { title, .. } => out.push_str(title),
-            Block::Heading(runs) | Block::Paragraph(runs) => out.push_str(&info_window::plain(runs)),
-            Block::List { items, .. } => items.iter().for_each(|item| out.push_str(&all_text(item))),
+            Block::Heading(runs) | Block::Paragraph(runs) => {
+                out.push_str(&info_window::plain(runs))
+            }
+            Block::List { items, .. } => {
+                items.iter().for_each(|item| out.push_str(&all_text(item)))
+            }
             Block::Table { head, rows } => head
                 .iter()
                 .chain(rows.iter().flatten())
@@ -116,7 +129,9 @@ fn 開いた_os_の書き分けだけを出す() {
 }
 
 #[gpui_kit::test]
-fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じる(cx: &mut TestAppContext) {
+fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-manual");
     setup(cx, &dir);
     let handle = open(cx, InfoKind::Manual);
@@ -125,10 +140,15 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
     let shown = texts(cx, handle);
     assert!(shown.contains(&manual.title));
     for section in &manual.sections {
-        assert!(shown.iter().filter(|text| *text == section).count() >= 2, "{section}");
+        assert!(
+            shown.iter().filter(|text| *text == section).count() >= 2,
+            "{section}"
+        );
     }
     let last = manual.sections.len() - 1;
-    on(cx, handle, |window, cx| window.click(("manual-toc-item", last), cx));
+    on(cx, handle, |window, cx| {
+        window.click(("manual-toc-item", last), cx)
+    });
     let selected = on(cx, handle, |window, cx| {
         window.render_frame(cx);
         window.find(("manual-toc-item", last)).selected()
@@ -141,15 +161,21 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
 }
 
 #[gpui_kit::test]
-fn 開いたまま表示言語を変えると_本文と目次がその言語に替わる(cx: &mut TestAppContext) {
+fn 開いたまま表示言語を変えると_本文と目次がその言語に替わる(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-manual-language");
     setup(cx, &dir);
-    cx.update(|cx| settings::update(cx, |c| c.language = mawok_core::config::Language::Ja).unwrap());
+    cx.update(|cx| {
+        settings::update(cx, |c| c.language = mawok_core::config::Language::Ja).unwrap()
+    });
     let handle = open(cx, InfoKind::Manual);
     let ja = info_window::manual(Lang::Ja, Platform::current());
     let en = info_window::manual(Lang::En, Platform::current());
     assert!(texts(cx, handle).contains(&ja.sections[0]));
-    cx.update(|cx| settings::update(cx, |c| c.language = mawok_core::config::Language::En).unwrap());
+    cx.update(|cx| {
+        settings::update(cx, |c| c.language = mawok_core::config::Language::En).unwrap()
+    });
     cx.run_until_parked();
     let shown = texts(cx, handle);
     assert!(shown.contains(&en.sections[0]));
@@ -176,14 +202,21 @@ fn open_licenses(cx: &mut TestAppContext, data: &str) -> AnyWindowHandle {
 }
 
 #[gpui_kit::test]
-fn パッケージごとに1行で名前_版_ライセンスの式を出し_本文は閉じてある(cx: &mut TestAppContext) {
+fn パッケージごとに1行で名前_版_ライセンスの式を出し_本文は閉じてある(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-licenses");
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     let shown = texts(cx, handle);
     let lang = cx.update(|cx| settings::lang(cx));
     assert!(shown.contains(&Msg::LicensesTitle.text(lang).to_owned()));
-    for text in ["brotli", "BSD-3-Clause AND MIT", "windows_x86_64_msvc", "MIT OR Apache-2.0"] {
+    for text in [
+        "brotli",
+        "BSD-3-Clause AND MIT",
+        "windows_x86_64_msvc",
+        "MIT OR Apache-2.0",
+    ] {
         assert!(shown.contains(&text.to_owned()), "{text}");
     }
     assert!(!shown.iter().any(|text| text.contains("Redistribution")));
@@ -196,16 +229,27 @@ fn パッケージごとに1行で名前_版_ライセンスの式を出し_本�
 }
 
 #[gpui_kit::test]
-fn 行を開くと条文を見出し付きで全部出し_ソースの置き場所を押すとブラウザーで開く(cx: &mut TestAppContext) {
+fn 行を開くと条文を見出し付きで全部出し_ソースの置き場所を押すとブラウザーで開く(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-licenses-open");
     let calls = setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
-    on(cx, handle, |window, cx| window.click(("license-toggle", 0usize), cx));
+    on(cx, handle, |window, cx| {
+        window.click(("license-toggle", 0usize), cx)
+    });
     let shown = texts(cx, handle);
-    for text in ["BSD 3-Clause License", "Redistribution and use", "MIT License", "Copyright (c) brotli authors\n\nPermission is hereby granted"] {
+    for text in [
+        "BSD 3-Clause License",
+        "Redistribution and use",
+        "MIT License",
+        "Copyright (c) brotli authors\n\nPermission is hereby granted",
+    ] {
         assert!(shown.contains(&text.to_owned()), "{text}");
     }
-    on(cx, handle, |window, cx| window.click(("license-source", 0usize), cx));
+    on(cx, handle, |window, cx| {
+        window.click(("license-source", 0usize), cx)
+    });
     assert!(
         calls
             .borrow()
@@ -213,7 +257,9 @@ fn 行を開くと条文を見出し付きで全部出し_ソースの置き場�
             .contains(&"url:https://github.com/dropbox/rust-brotli".to_owned())
     );
     // 置き場所を持たないパッケージは、開いてもリンクを出さない
-    on(cx, handle, |window, cx| window.click(("license-toggle", 1usize), cx));
+    on(cx, handle, |window, cx| {
+        window.click(("license-toggle", 1usize), cx)
+    });
     let has_link = on(cx, handle, |window, cx| {
         window.render_frame(cx);
         window.try_find(("license-source", 1usize)).is_some()
@@ -231,7 +277,9 @@ fn 一覧を読み込めなければ_その旨だけを出す(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一度開くと前面に出す(cx: &mut TestAppContext) {
+fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一度開くと前面に出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("gpui-licenses-close");
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
