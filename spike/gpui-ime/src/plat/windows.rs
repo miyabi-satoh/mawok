@@ -196,6 +196,19 @@ pub fn after_open(_handle: AnyWindowHandle, native: Option<Native>, opts: &Opts,
             "after_open: topmost={topmost} foreground is ours={}",
             foreground == native.0
         );
+        // FIX: gpui-fast の open_window（focus: true）は、ホットキーから作った窓を前面にも表示にもしないことがある
+        // （初めて作った窓は次の入力まで描かれない）。出すときの show と同じく、OS の呼び出しで出して前面にする
+        if foreground != native.0 {
+            let ok = unsafe {
+                ShowWindow(hwnd(native.0), SW_SHOW);
+                SetForegroundWindow(hwnd(native.0))
+            };
+            let foreground = unsafe { GetForegroundWindow() } as isize;
+            log!(
+                "after_open: ShowWindow + SetForegroundWindow = {ok}; foreground is ours={}",
+                foreground == native.0
+            );
+        }
     })
     .detach();
 }
