@@ -248,6 +248,8 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
     clear_notice(cx);
     let state = cx.global_mut::<DraftState>();
     state.input = Some(input.clone());
+    // ファイルの窓を出したまま前の窓を閉じると、窓が返ったときに下ろす画面がもう無い。残すと、開く・保存が効かなくなる
+    state.file_dialog_open = false;
     // 窓の通知は、開く処理から戻る前にも届く。通知の受け口が今の窓かを見分けられるよう、ここで覚える
     state.window = Some(window.window_handle());
     input

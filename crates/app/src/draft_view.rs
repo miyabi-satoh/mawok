@@ -76,9 +76,11 @@ pub struct DraftView {
     font_buttons_until: Option<std::time::Instant>,
     font_buttons_timer: bool,
     highlights: Vec<Highlight>,
-    highlights_key: Option<(String, Vec<Replacement>)>,
+    highlights_key: Option<(String, Vec<Replacement>, bool)>,
     hovered: Option<Hovered>,
     _subscriptions: Vec<Subscription>,
+    /// 出している一覧の知らせの受け口。一覧を出すたびに入れ替える
+    _palette_subscription: Option<Subscription>,
 }
 
 fn lang(cx: &App) -> Lang {
@@ -95,7 +97,6 @@ impl DraftView {
         });
         let appearance =
             cx.observe_window_appearance(window, |_, window, cx| draft::apply_theme(window, cx));
-        // 出した履歴を書き換えたら、そこで履歴をたどるのをやめる。入力欄の中身をこちらで替える set_value は知らせを出さない
         // ADR: キーは、入力欄や一覧の欄に割り当てた操作（上下キーでの移動・Tab・Enter・Esc など）より先に受ける。
         // GPUI は割り当てた操作を key_down の受け口より先に呼び、そこで止まるため
         let view = cx.entity().downgrade();
@@ -114,6 +115,7 @@ impl DraftView {
             };
             view.update(cx, |view, cx| view.key_down(&event, window, cx));
         });
+        // 出した履歴を書き換えたら、そこで履歴をたどるのをやめる。入力欄の中身をこちらで替える set_value は知らせを出さない
         let change = cx.subscribe(&input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.global_mut::<DraftState>().history.stop_browsing();
@@ -133,6 +135,7 @@ impl DraftView {
             highlights_key: None,
             hovered: None,
             _subscriptions: vec![activation, appearance, change, keys],
+            _palette_subscription: None,
         }
     }
 
@@ -443,7 +446,7 @@ impl DraftView {
                 PaletteEvent::Close => this.close_palette(window, cx),
                 PaletteEvent::Pick(picked) => this.pick(picked.clone(), window, cx),
             });
-        self._subscriptions.push(subscription);
+        self._palette_subscription = Some(subscription);
         self.palette = Some(palette);
         self.hovered = None;
         cx.notify();
@@ -468,9 +471,16 @@ impl DraftView {
                 self.input
                     .update(cx, |input, cx| input.replace(body, window, cx));
             }
-            Picked::History(index) => {
+            Picked::History(body) => {
                 let current = self.value(cx);
-                let entry = cx.global_mut::<DraftState>().history.jump(index, &current);
+                // 位置は今の履歴から引く。一覧を出している間に、ほかのデバイスの履歴を混ぜて並びが変わることがある
+                let history = &mut cx.global_mut::<DraftState>().history;
+                let index = history
+                    .search_items()
+                    .into_iter()
+                    .find(|item| item.body == body)
+                    .map(|item| item.index);
+                let entry = index.and_then(|index| history.jump(index, &current));
                 self.close_palette(window, cx);
                 if let Some(entry) = entry {
                     self.show_entry(entry, HistoryDirection::Older, window, cx);
@@ -666,7 +676,8 @@ impl DraftView {
         let value = self.value(cx);
         let composing = self.input.read(cx).is_composing();
         let replacements = cx.global::<Settings>().config.replacements.clone();
-        let key = (value.clone(), replacements.clone());
+        let dark = cx.theme().is_dark();
+        let key = (value.clone(), replacements.clone(), dark);
         if !composing && self.highlights_key.as_ref() == Some(&key) {
             return;
         }
@@ -675,12 +686,16 @@ impl DraftView {
         } else {
             byte_highlights(&value, &replacements)
         };
+        // 色は外観で変わるので、範囲が同じでも外観が変わったら付け直す
+        let same_look = self
+            .highlights_key
+            .as_ref()
+            .is_some_and(|old| old.2 == dark);
         self.highlights_key = (!composing).then_some(key);
-        if highlights == self.highlights {
+        if highlights == self.highlights && (same_look || highlights.is_empty()) {
             return;
         }
         self.highlights = highlights;
-        let dark = cx.theme().is_dark();
         let background = if dark {
             rgba(0xfacc1566)
         } else {
@@ -1140,7 +1155,10 @@ impl Render for DraftView {
             .flex_1()
             .min_h_0()
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                this.hover_highlight(event.position, cx)
+                // 一覧を出している間は、その下の入力欄のハイライトにツールチップを出さない
+                if this.palette.is_none() {
+                    this.hover_highlight(event.position, cx)
+                }
             }))
             .child(
                 Textarea::new(&self.input)

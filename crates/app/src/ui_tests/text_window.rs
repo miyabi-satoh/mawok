@@ -328,6 +328,19 @@ fn コピーできなければエラーの帯を出して下書きとフォー�
 }
 
 #[gpui_kit::test]
+fn ファイルの窓を出したまま閉じても_出し直すと開くと保存が効く(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-file-dialog-left");
+    setup(cx, &dir);
+    let handle = open(cx);
+    cx.update(|cx| cx.global_mut::<DraftState>().file_dialog_open = true);
+    press(cx, handle, "escape");
+    open(cx);
+    assert!(!cx.update(|cx| cx.global::<DraftState>().file_dialog_open));
+}
+
+#[gpui_kit::test]
 fn tab_はタブ文字を入れ_フォーカスを入力欄に残す(cx: &mut TestAppContext) {
     let dir = TempDir::new("gpui-tab");
     setup(cx, &dir);

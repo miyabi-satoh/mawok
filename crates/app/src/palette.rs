@@ -35,7 +35,8 @@ pub enum PaletteKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Picked {
     Snippet(String),
-    History(usize),
+    /// 選んだ履歴の本文
+    History(String),
     /// 末尾の「テキストを定型文に登録」。名前は絞り込みの欄に打った文字
     Register {
         name: String,
@@ -187,7 +188,7 @@ impl Palette {
                         preview: history_preview(&item.body, &query),
                         pinned: item.pinned,
                         action: false,
-                        picked: Picked::History(item.index),
+                        picked: Picked::History(item.body.clone()),
                     })
                     .collect();
                 (usable, filtered.len(), rows)
@@ -475,7 +476,6 @@ impl Render for Palette {
     }
 }
 
-/// 定型文が1件もないときの案内。設定を開くキーを割り当てていれば添える
 /// 一覧の名前・絞り込みの欄の名前・当たる項目がないときの案内
 fn labels(kind: PaletteKind) -> (Msg, Msg, Msg) {
     match kind {
@@ -484,6 +484,7 @@ fn labels(kind: PaletteKind) -> (Msg, Msg, Msg) {
     }
 }
 
+/// 定型文が1件もないときの案内。設定を開くキーを割り当てていれば添える
 pub fn snippets_empty_message(settings_key: &str, platform: Platform, lang: Lang) -> String {
     if settings_key.is_empty() {
         Msg::SnippetsEmptyNoKey.text(lang).into()
