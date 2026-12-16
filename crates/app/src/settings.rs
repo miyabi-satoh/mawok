@@ -1,3 +1,4 @@
+//! デバイス設定と保存先のファイルを読み、変更を保存する。
 use std::path::PathBuf;
 
 use gpui_kit::{App, Global};
@@ -121,5 +122,8 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
         )?;
     }
     state.config = next;
+    if let Some(window) = cx.global::<crate::draft::DraftState>().window {
+        let _ = window.update(cx, |_, window, cx| crate::draft::apply_theme(window, cx));
+    }
     Ok(())
 }

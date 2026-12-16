@@ -1,11 +1,15 @@
+//! ウィンドウを画面なしで開き、OS の副作用を記録する。
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+use gpui_kit::{
+    AppContext, ElementInputHandler, TestAppContext, VisualTestContext,
+    test::{TestInput, TestWindowExt},
+};
 use mawok_core::test_support::TempDir;
 
 use crate::{
     draft::{self, DraftState},
-    hooks::{Hooks, OsHooks},
+    hooks::OsHooks,
     paths::Paths,
     settings::Settings,
 };
@@ -16,9 +20,13 @@ struct Calls {
     captures: usize,
     returns: usize,
     now: u64,
+    effects: Vec<String>,
 }
 struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
+    fn use_native_window(&self) -> bool {
+        false
+    }
     fn copy(&mut self, text: &str, conceal: bool) -> Result<(), String> {
         self.0.borrow_mut().copies.push((text.into(), conceal));
         Ok(())
@@ -26,11 +34,41 @@ impl OsHooks for Fake {
     fn capture_return_target(&mut self) {
         self.0.borrow_mut().captures += 1;
     }
-    fn return_focus(&mut self) {
-        self.0.borrow_mut().returns += 1;
+    fn return_focus(&mut self) -> Box<dyn FnOnce()> {
+        let calls = self.0.clone();
+        Box::new(move || calls.borrow_mut().returns += 1)
     }
     fn now_ms(&self) -> u64 {
         self.0.borrow().now
+    }
+    fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
+        self.0.borrow_mut().effects.push(format!("register:{key}"));
+        Ok(())
+    }
+    fn unregister_hotkey(&mut self, key: &str) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .effects
+            .push(format!("unregister:{key}"));
+        Ok(())
+    }
+    fn autostart(&mut self) -> Result<bool, String> {
+        self.0.borrow_mut().effects.push("autostart".into());
+        Ok(false)
+    }
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .effects
+            .push(format!("autostart:{enabled}"));
+        Ok(())
+    }
+    fn update_tray(&mut self) {
+        self.0.borrow_mut().effects.push("tray".into());
+    }
+    fn open_url(&mut self, url: &str) -> Result<(), String> {
+        self.0.borrow_mut().effects.push(format!("url:{url}"));
+        Ok(())
     }
 }
 
@@ -51,14 +89,29 @@ fn tauri_の設定フォルダーを読む() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../core/tests/fixtures/tauri-settings");
     let device = mawok_core::device::load(&root.join("local/device.json")).unwrap();
+    let paths = Paths {
+        config: root.join("settings"),
+        local_data: root.join("local"),
+        logs: root.join("local/logs"),
+    };
+    let app = Settings::load(&paths);
+    let os = mawok_core::config::choice_name(&mawok_core::draft_keys::Platform::current());
     let loaded = mawok_core::settings_files::load_config(
         &root.join("settings"),
-        "linux",
+        &os,
         &device,
         &Default::default(),
     );
     assert!(loaded.unreadable.is_empty());
-    assert_eq!(loaded.config.hotkey, "Super+KeyM");
+    assert_eq!(app.config, loaded.config);
+    assert_eq!(
+        loaded.config.hotkey,
+        match mawok_core::draft_keys::Platform::current() {
+            mawok_core::draft_keys::Platform::MacOs => "Alt+Space",
+            mawok_core::draft_keys::Platform::Windows => "CommandOrControl+Alt+KeyM",
+            mawok_core::draft_keys::Platform::Linux => "Super+KeyM",
+        }
+    );
     assert_eq!(loaded.config.language, mawok_core::config::Language::Ja);
     assert_eq!(loaded.config.theme, mawok_core::config::Theme::Dark);
     assert_eq!(loaded.config.replacements[0].to, "よろしくお願いします");
@@ -93,6 +146,7 @@ fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestApp
             );
         })
         .unwrap();
+        cx.run_until_parked();
         assert_eq!(calls.borrow().copies, vec![("world".into(), conceal)]);
         assert_eq!(calls.borrow().returns, 1);
         assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
@@ -157,6 +211,170 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
     );
 }
 
+#[gpui_kit::test]
+fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-composing");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        let input = cx.global::<DraftState>().input.clone().unwrap();
+        let handler = ElementInputHandler::new(window.bounds(), input.clone());
+        TestInput::new(handler, window).compose_text(None, "にほん", Some(3..3), cx);
+        assert!(input.read(cx).is_composing());
+        window.press(
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            cx,
+        );
+        assert!(cx.global::<DraftState>().window.is_some());
+        let handler = ElementInputHandler::new(window.bounds(), input.clone());
+        TestInput::new(handler, window).compose_text(None, "にほん", Some(3..3), cx);
+        window.press("escape", cx);
+        assert!(cx.global::<DraftState>().window.is_some());
+        window.press("escape", cx);
+        assert!(cx.global::<DraftState>().window.is_none());
+    })
+    .unwrap();
+    assert!(calls.borrow().copies.is_empty());
+    cx.run_until_parked();
+    assert_eq!(calls.borrow().returns, 1);
+}
+
+#[gpui_kit::test]
+fn 閉じるボタンは入力を残して隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-close");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| window.input("kept", cx))
+        .unwrap();
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    assert!(!visual.simulate_close());
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert_eq!(calls.borrow().returns, 1);
+    assert!(calls.borrow().copies.is_empty());
+    cx.update(draft::toggle);
+    assert_eq!(
+        cx.update(|cx| cx
+            .global::<DraftState>()
+            .input
+            .as_ref()
+            .unwrap()
+            .read(cx)
+            .value()
+            .to_string()),
+        "kept"
+    );
+}
+
+#[gpui_kit::test]
+fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
+    cx: &mut TestAppContext,
+) {
+    for enabled in [true, false] {
+        let dir = TempDir::new("gpui-blur");
+        let calls = setup(cx, &dir);
+        cx.update(|cx| {
+            cx.global_mut::<Settings>().config.hide_text_window_on_blur = enabled;
+            draft::toggle(cx);
+        });
+        let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+        cx.update_window(handle, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.deactivate_window();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(149));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|cx| cx.global::<DraftState>().window.is_none()),
+            enabled
+        );
+        assert_eq!(calls.borrow().returns, 0);
+    }
+}
+
+#[gpui_kit::test]
+fn 最初のフォーカスが入る前の通知では隠さない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-before-focus");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    assert!(
+        !cx.update_window(handle, |_, window, _| window.is_window_active())
+            .unwrap()
+    );
+    cx.update(draft::schedule_blur);
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert_eq!(calls.borrow().returns, 0);
+}
+
+#[gpui_kit::test]
+fn 前面にない窓を呼ぶとコピーせず戻り先を取り直す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-inactive-toggle");
+    let calls = setup(cx, &dir);
+    cx.update(|cx| {
+        cx.global_mut::<Settings>().config.hide_text_window_on_blur = false;
+        draft::toggle(cx);
+    });
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        window.input("kept", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    cx.update(draft::toggle);
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert_eq!(calls.borrow().captures, 2);
+    assert!(calls.borrow().copies.is_empty());
+    assert_eq!(
+        cx.update(|cx| cx
+            .global::<DraftState>()
+            .input
+            .as_ref()
+            .unwrap()
+            .read(cx)
+            .value()
+            .to_string()),
+        "kept"
+    );
+}
+
+#[gpui_kit::test]
+fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-active-toggle");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        window.input("hello  ", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(draft::toggle);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert_eq!(calls.borrow().copies[0].0, "hello");
+    assert_eq!(calls.borrow().returns, 1);
+}
+
 fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
     let calls = Rc::new(RefCell::new(Calls::default()));
     let paths = Paths {
@@ -166,12 +384,33 @@ fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
     };
     let settings = Settings::load(&paths);
     cx.update(|cx| {
-        gpui_kit::init(cx);
-        cx.set_global(settings);
-        cx.set_global(DraftState::default());
-        cx.set_global(Hooks(Box::new(Fake(calls.clone()))));
+        crate::initialize(cx, settings, Box::new(Fake(calls.clone())), false);
     });
     calls
+}
+
+#[gpui_kit::test]
+fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-launch-ui");
+    let paths = Paths {
+        config: dir.join("config"),
+        local_data: dir.join("local"),
+        logs: dir.join("logs"),
+    };
+    let calls = Rc::new(RefCell::new(Calls::default()));
+    let settings = Settings::load(&paths);
+    let first = settings.first_launch;
+    cx.update(|cx| crate::initialize(cx, settings, Box::new(Fake(calls.clone())), first));
+    cx.run_until_parked();
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| window.press("escape", cx))
+        .unwrap();
+    cx.run_until_parked();
+    let settings = Settings::load(&paths);
+    let first = settings.first_launch;
+    cx.update(|cx| crate::initialize(cx, settings, Box::new(Fake(calls.clone())), first));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
 }
 
 #[gpui_kit::test]
@@ -185,6 +424,7 @@ fn esc_で隠した入力と取り消しを次の窓に残す(cx: &mut TestAppCo
         window.press("escape", cx);
     })
     .unwrap();
+    cx.run_until_parked();
     assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
     assert_eq!(calls.borrow().returns, 1);
     cx.update(draft::toggle);

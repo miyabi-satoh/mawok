@@ -1,3 +1,4 @@
+//! GPUI のキー入力を、設定で使うキーの表現に変える。
 use gpui_kit::KeyDownEvent;
 use mawok_core::ui::keys::KeyEvent;
 

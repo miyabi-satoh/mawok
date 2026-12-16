@@ -3,14 +3,22 @@
 pub mod draft;
 pub mod hooks;
 pub mod keys;
+mod logging;
 pub mod paths;
+pub mod platform;
 pub mod settings;
 pub mod tray_model;
+#[cfg(windows)]
+mod window_state;
 
 #[cfg(test)]
 mod ui_tests;
 
 use gpui_kit::*;
+
+/// OS から受けた表示の要求を GPUI のスレッドへ渡す。
+pub struct Commands(pub gpui_kit::base::async_util::Sender<()>);
+impl Global for Commands {}
 
 pub fn run() {
     let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
@@ -18,17 +26,19 @@ pub fn run() {
         eprintln!("couldn't resolve application directories");
         return;
     };
-    if std::fs::create_dir_all(&paths.logs).is_ok()
-        && let Ok(file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(paths.logs.join("Mawok.log"))
+    if let Err(error) = logging::init(&paths.logs) {
+        eprintln!("couldn't initialize logging: {error}");
+    }
+    log::info!(
+        "Mawok {} started ({} {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    #[cfg(windows)]
     {
-        let _ = simplelog::WriteLogger::init(
-            log::LevelFilter::Info,
-            simplelog::Config::default(),
-            file,
-        );
+        log::info!("packaged (MSIX): {}", mawok_core::package::packaged());
+        mawok_core::package::register_restart_after_update();
     }
     let settings = settings::Settings::load(&paths);
     let first_launch = settings.first_launch;
@@ -40,25 +50,31 @@ pub fn run() {
         let _: *mut objc2::runtime::AnyObject =
             unsafe { objc2::msg_send![class, sharedApplication] };
     }
-    let (commands, receiver) = gpui_kit::base::async_util::unbounded::<()>();
     gpui_kit::application().run(move |cx| {
-        gpui_kit::init(cx);
+        platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);
         #[cfg(target_os = "macos")]
         cx.set_activation_policy(ActivationPolicy::Accessory);
-        cx.set_global(settings);
-        cx.set_global(draft::DraftState::default());
-        cx.set_global(hooks::Hooks(Box::new(hooks::RealOs::default())));
-        cx.spawn(async move |cx| {
-            while receiver.recv().await.is_ok() {
-                cx.update(draft::toggle);
-            }
-        })
-        .detach();
+        initialize(cx, settings, Box::new(hooks::RealOs::default()), show);
         // TODO(step 2): 多重起動、トレイ、ホットキー、ログイン時の起動。
         // TODO(step 3): 設定の監視、バックアップ、終了シグナル。
-        if show {
-            let _ = commands.send_blocking(());
-        }
     });
+}
+
+fn initialize(cx: &mut App, settings: settings::Settings, os: Box<dyn hooks::OsHooks>, show: bool) {
+    let (commands, receiver) = gpui_kit::base::async_util::unbounded::<()>();
+    gpui_kit::init(cx);
+    cx.set_global(settings);
+    cx.set_global(draft::DraftState::default());
+    cx.set_global(hooks::Hooks(os));
+    cx.set_global(Commands(commands.clone()));
+    cx.spawn(async move |cx| {
+        while receiver.recv().await.is_ok() {
+            cx.update(draft::toggle);
+        }
+    })
+    .detach();
+    if show {
+        let _ = commands.send_blocking(());
+    }
 }

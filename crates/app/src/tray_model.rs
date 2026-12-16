@@ -1,3 +1,4 @@
+//! OS のトレイを作る前に、メニューの項目と文言を決める。
 use mawok_core::{draft_keys::Platform, i18n::Lang, ui::keys::format_keys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+//! テキストウィンドウの表示・非表示と入力欄の操作。
 use std::time::Duration;
 
 use gpui_kit::{
@@ -19,6 +20,8 @@ pub struct DraftState {
     pub input: Option<Entity<TextareaState>>,
     hidden_at: Option<u64>,
     focused_once: bool,
+    #[cfg(target_os = "linux")]
+    last_size: Option<Size<Pixels>>,
 }
 impl Global for DraftState {}
 
@@ -29,10 +32,13 @@ fn now(cx: &App) -> u64 {
 struct Draft {
     input: Entity<TextareaState>,
     _activation: Subscription,
+    _appearance: Subscription,
+    escape_composing: bool,
 }
 
 impl Draft {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        apply_theme(window, cx);
         let input = cx
             .global::<DraftState>()
             .input
@@ -57,14 +63,24 @@ impl Draft {
                 schedule_blur(cx);
             }
         });
+        let appearance =
+            cx.observe_window_appearance(window, |_, window, cx| apply_theme(window, cx));
         Self {
             input,
             _activation: activation,
+            _appearance: appearance,
+            escape_composing: false,
         }
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let event = crate::keys::from_gpui(event, None, self.input.read(cx).is_composing());
+        let code = crate::platform::physical_code(&event.keystroke);
+        let was_composing = std::mem::take(&mut self.escape_composing);
+        let event = crate::keys::from_gpui(
+            event,
+            code,
+            was_composing || self.input.read(cx).is_composing(),
+        );
         if keys::is_dismiss_key(&event) {
             cx.stop_propagation();
             hide(false, true, self.input.clone(), window, cx);
@@ -80,17 +96,33 @@ impl Draft {
     }
 }
 
+pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
+    let mode = match cx.global::<Settings>().config.theme {
+        mawok_core::config::Theme::Light => gpui_kit::component::ThemeMode::Light,
+        mawok_core::config::Theme::Dark => gpui_kit::component::ThemeMode::Dark,
+        mawok_core::config::Theme::System => window.appearance().into(),
+    };
+    gpui_kit::component::Theme::change(mode, Some(window), cx);
+}
+
 impl Render for Draft {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
+            .capture_action(
+                cx.listener(|this, _: &gpui_kit::base::input::Escape, _, cx| {
+                    // FIX: gpui-base は Escape の action で変換を解除してからキーを伝える。
+                    this.escape_composing = this.input.read(cx).is_composing();
+                    cx.propagate();
+                }),
+            )
             .capture_key_down(cx.listener(Self::key_down))
             .child(Textarea::new(&self.input).flex_1())
     }
 }
 
-fn schedule_blur(cx: &mut App) {
+pub(crate) fn schedule_blur(cx: &mut App) {
     let Some(handle) = cx.global::<DraftState>().window else {
         return;
     };
@@ -155,13 +187,41 @@ fn hide(
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
     let at = now(cx);
+    #[cfg(windows)]
+    crate::window_state::save(
+        &cx.global::<Settings>()
+            .device_path
+            .with_file_name("window-state.json"),
+        window.window_bounds().get_bounds(),
+    );
+    #[cfg(target_os = "linux")]
+    let last_size = window.bounds().size;
     let state = cx.global_mut::<DraftState>();
     state.window = None;
     state.hidden_at = Some(at);
-    window.remove_window();
-    if return_focus {
-        cx.global_mut::<Hooks>().0.return_focus();
+    #[cfg(target_os = "linux")]
+    {
+        state.last_size = Some(last_size);
     }
+    let handle = window.window_handle();
+    // ADR: 窓を閉じて作り直し、IME の確定が隠した後に残るのを防ぐ。
+    // FIX: 窓を閉じる操作で発生する OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる。
+    cx.spawn(async move |cx| {
+        #[cfg(not(target_os = "macos"))]
+        if return_focus {
+            let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
+            effect();
+        }
+        cx.update(|cx| {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        });
+        #[cfg(target_os = "macos")]
+        if return_focus {
+            let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
+            effect();
+        }
+    })
+    .detach();
 }
 
 pub fn toggle(cx: &mut App) {
@@ -173,19 +233,34 @@ pub fn toggle(cx: &mut App) {
                 }
             } else {
                 cx.global_mut::<Hooks>().0.capture_return_target();
-                window.activate_window();
+                if cx.global::<Hooks>().0.use_native_window() {
+                    crate::platform::bring_to_front(window, cx);
+                } else {
+                    window.activate_window();
+                }
             }
         });
         return;
     }
     cx.global_mut::<Hooks>().0.capture_return_target();
     cx.global_mut::<DraftState>().focused_once = false;
+    #[cfg(target_os = "linux")]
+    let initial_size = cx
+        .global::<DraftState>()
+        .last_size
+        .unwrap_or(size(px(560.), px(360.)));
+    #[cfg(not(target_os = "linux"))]
+    let initial_size = size(px(560.), px(360.));
+    let initial_bounds = Bounds::centered(None, initial_size, cx);
+    #[cfg(windows)]
+    let initial_bounds = crate::window_state::load(
+        &cx.global::<Settings>()
+            .device_path
+            .with_file_name("window-state.json"),
+    )
+    .unwrap_or(initial_bounds);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(560.), px(360.)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
         window_min_size: Some(size(px(480.), px(300.))),
         titlebar: Some(TitlebarOptions {
             title: Some("Mawok".into()),
@@ -210,6 +285,14 @@ pub fn toggle(cx: &mut App) {
     }) {
         Ok((handle, _)) => {
             cx.global_mut::<DraftState>().window = Some(handle);
+            let topmost = cx.global::<Settings>().config.text_window_always_on_top;
+            let pointer_display = cx.global::<Settings>().config.text_window_display
+                == mawok_core::config::TextWindowDisplay::Pointer;
+            if cx.global::<Hooks>().0.use_native_window() {
+                let _ = handle.update(cx, |_, window, cx| {
+                    crate::platform::after_open(window, topmost, pointer_display, cx)
+                });
+            }
             #[cfg(not(target_os = "macos"))]
             cx.activate(true);
         }

@@ -1,0 +1,155 @@
+//! Tauri 版と同じログ名と上限で、診断に必要な動きを UTC で残す。
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+const LIMIT: u64 = 1_000_000;
+const NAME: &str = "Mawok";
+
+struct RotatingFile {
+    dir: PathBuf,
+    file: Option<File>,
+    size: u64,
+    buffer: Vec<u8>,
+}
+
+impl RotatingFile {
+    fn open(dir: &Path) -> io::Result<Self> {
+        fs::create_dir_all(dir)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("Mawok.log"))?;
+        let size = file.metadata()?.len();
+        let mut this = Self {
+            dir: dir.into(),
+            file: Some(file),
+            size,
+            buffer: Vec::new(),
+        };
+        if size >= LIMIT {
+            this.rotate()?;
+        }
+        this.prune(3)?;
+        Ok(this)
+    }
+
+    fn prune(&self, keep: usize) -> io::Result<()> {
+        let mut files: Vec<_> = fs::read_dir(&self.dir)?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let suffix = name.strip_prefix("Mawok_")?;
+                if suffix.ends_with(".log") || suffix.ends_with(".log.bak") {
+                    Some((name, entry.path()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, path) in files.iter().take(files.len().saturating_sub(keep)) {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        if let Some(mut file) = self.file.take() {
+            file.flush()?;
+        }
+        self.prune(2)?;
+        let stamp = mawok_core::atomic_file::utc_stamp(SystemTime::now());
+        let date = format!(
+            "{}-{}-{}_{}-{}-{}",
+            &stamp[0..4],
+            &stamp[4..6],
+            &stamp[6..8],
+            &stamp[9..11],
+            &stamp[11..13],
+            &stamp[13..15]
+        );
+        let mut suffix = 0;
+        let target = loop {
+            let tail = if suffix == 0 {
+                String::new()
+            } else {
+                format!("_{suffix}")
+            };
+            let path = self.dir.join(format!("{NAME}_{date}{tail}.log"));
+            if !path.exists() {
+                break path;
+            }
+            suffix += 1;
+        };
+        fs::rename(self.dir.join("Mawok.log"), target)?;
+        self.file = Some(
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.dir.join("Mawok.log"))?,
+        );
+        self.size = 0;
+        Ok(())
+    }
+}
+
+impl Write for RotatingFile {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.buffer.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        if self.size != 0 && self.size + self.buffer.len() as u64 > LIMIT {
+            self.rotate()?;
+        }
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("log file is closed"))?;
+        file.write_all(&self.buffer)?;
+        self.size += self.buffer.len() as u64;
+        self.buffer.clear();
+        file.flush()
+    }
+}
+
+pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let file = RotatingFile::open(dir)?;
+    simplelog::WriteLogger::init(log::LevelFilter::Info, simplelog::Config::default(), file)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn 上限を超えたログは日付を付けて三件まで残す() {
+        let dir = mawok_core::test_support::TempDir::new("rotating-log");
+        let mut file = RotatingFile::open(dir.path()).unwrap();
+        for _ in 0..5 {
+            file.write_all(&vec![b'x'; LIMIT as usize]).unwrap();
+            file.flush().unwrap();
+        }
+        let paths: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(paths.len(), 4);
+        assert!(paths.contains(&"Mawok.log".to_string()));
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|name| name.starts_with("Mawok_") && name.ends_with(".log"))
+                .count(),
+            3
+        );
+    }
+}
