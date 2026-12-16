@@ -16,7 +16,7 @@ mawok-core = { path = "../core" }
 # haruka・rencon と同じ版に固定し、揃えて上げる（knowledge の gpui-migration.md「構成」）。
 # FIX: 既定の feature（gpui-pre）は外さない。Windows の実行ファイルのマニフェスト（Common-Controls v6・DPI）は gpui-pre が埋め込む（haruka の crates/app/Cargo.toml）
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }
-# macOS・Windows・X11 のホットキー。crates/core と同じ版（scripts/check-pinned-deps.mjs が見る）
+# macOS・Windows・X11 のホットキー。crates/core と同じ版
 global-hotkey = "0.8.0"
 log = "0.4.34"
 # ログをファイルに書く（log.rs）
@@ -49,7 +49,7 @@ block2 = "0.6.2"
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService"] }
 
 [target.'cfg(windows)'.dependencies]
-# crates/core・src-tauri と同じ版（scripts/check-pinned-deps.mjs が見る）
+# crates/core・src-tauri と同じ版
 windows = { version = "0.62.2", features = ["ApplicationModel", "Foundation", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # 多重起動を見分け、2つ目から1つ目へテキストウィンドウを出すよう頼む（haruka の single.rs と同じ形）
 interprocess = "2.4.11"
