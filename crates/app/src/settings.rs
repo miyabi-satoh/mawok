@@ -258,6 +258,8 @@ fn os_name() -> String {
     config::choice_name(&Platform::current())
 }
 
+/// 設定を変えて保存する。保存先に書けなければ何も変えずに Err を返す。保存先に書けてデバイス（ログイン時の起動）にだけ
+/// 書けなかったときは、ほかの設定を反映したうえで Err を返すので、呼ぶ側は Err の後も `config` を読み直して画面に出す
 pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), String> {
     let state = cx.global_mut::<Settings>();
     let mut next = state.config.clone();
