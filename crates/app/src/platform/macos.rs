@@ -103,7 +103,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
     }
     if let Some(main) = objc2::MainThreadMarker::new() {
         for other in NSApplication::sharedApplication(main).windows() {
-            if &*other != &*window && !other.isVisible() && *other.frameAutosaveName() == *name {
+            if *other != *window && !other.isVisible() && *other.frameAutosaveName() == *name {
                 other.setFrameAutosaveName(&NSString::from_str(""));
             }
         }

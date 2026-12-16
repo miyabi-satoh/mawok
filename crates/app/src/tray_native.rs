@@ -67,7 +67,11 @@ pub fn start(cx: &mut App, model: &Model, commands: Sender<Command>) -> Result<(
     Ok(())
 }
 pub fn refresh(cx: &mut App, model: &Model) {
-    if let (Some(tray), Ok(menu)) = (cx.try_global::<NativeTray>(), menu(model)) {
+    // トレイが無いとき（UI テスト）はメニューを作らない。muda のメニューはメインスレッドでしか作れず、テストのスレッドで落ちる
+    let Some(tray) = cx.try_global::<NativeTray>() else {
+        return;
+    };
+    if let Ok(menu) = menu(model) {
         tray.0.set_menu(Some(Box::new(menu)));
         if let Err(error) = tray.0.set_tooltip(Some(&model.tooltip)) {
             log::warn!("couldn't update tray tooltip: {error}");
