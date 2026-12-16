@@ -128,7 +128,13 @@ impl Write for RotatingFile {
 
 pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let file = RotatingFile::open(dir)?;
-    simplelog::WriteLogger::init(log::LevelFilter::Info, simplelog::Config::default(), file)?;
+    // zbus（単一起動・トレイ・portal の D-Bus）は、つなぐたびに送ったバイト列まで Info で出し、記録が埋もれるので除く
+    let config = simplelog::ConfigBuilder::new()
+        .add_filter_ignore_str("zbus")
+        // 日をまたいでも追えるよう、日付まで UTC で書く
+        .set_time_format_rfc3339()
+        .build();
+    simplelog::WriteLogger::init(log::LevelFilter::Info, config, file)?;
     Ok(())
 }
 
