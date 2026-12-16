@@ -196,11 +196,11 @@ impl Draft {
         if ks.key == "escape" {
             cx.stop_propagation();
             log!("action: hide (Esc)");
-            hide(false, window, cx);
+            hide(false, self.input.clone(), window, cx);
         } else if ks.key == "enter" && secondary {
             cx.stop_propagation();
             log!("action: copy and hide (Cmd/Ctrl+Enter)");
-            hide(true, window, cx);
+            hide(true, self.input.clone(), window, cx);
         }
     }
 }
@@ -292,8 +292,8 @@ fn schedule_blur_hide(cx: &mut App) {
 }
 
 /// 書きかけを残して隠し、戻り先のアプリへフォーカスを返す
-fn hide(copy: bool, window: &mut Window, cx: &mut Context<Draft>) {
-    hide_window(copy, true, window, cx);
+fn hide(copy: bool, input: Entity<TextareaState>, window: &mut Window, cx: &mut Context<Draft>) {
+    hide_input(copy, true, input, window, cx);
 }
 
 /// 隠す。`copy` なら書いた内容（未確定の文字を含む）をクリップボードへ入れて空にする。
@@ -303,6 +303,17 @@ fn hide_window(copy: bool, return_focus: bool, window: &mut Window, cx: &mut App
         return;
     };
     let input = view.read(cx).input.clone();
+    hide_input(copy, return_focus, input, window, cx);
+}
+
+/// `hide_window` の本体。Draft を更新している最中（キーの受け口）は Draft を読めないので、入力欄を渡す
+fn hide_input(
+    copy: bool,
+    return_focus: bool,
+    input: Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let (value, composing) = {
         let state = input.read(cx);
         (state.value().to_string(), state.is_composing())
