@@ -161,9 +161,8 @@ fn hide(
     cx: &mut App,
 ) {
     if copy {
-        if input.read(cx).is_composing() {
-            return;
-        }
+        // 変換中のホットキーは、未確定の文字も含めてコピーする（仕様のテキストウィンドウ 8）。未確定の文字は値に入っている。
+        // 変換中のコピーのキーは、キーの受け口が変換の操作として扱い、ここへ来ない
         let value = input.read(cx).value().to_string();
         let config = &cx.global::<Settings>().config;
         let replaced = text::apply_replacements(&value, &config.replacements);

@@ -501,6 +501,30 @@ fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn 変換中のホットキーは未確定の文字も含めてコピーする(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-composing-hotkey");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        window.input("abc", cx);
+        let input = cx.global::<DraftState>().input.clone().unwrap();
+        let handler = ElementInputHandler::new(window.bounds(), input.clone());
+        TestInput::new(handler, window).compose_text(None, "にほん", Some(3..3), cx);
+        assert!(input.read(cx).is_composing());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(draft::toggle);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert_eq!(calls.borrow().copies[0].0, "abcにほん");
+}
+
+#[gpui_kit::test]
 fn 閉じるボタンは入力を残して隠す(cx: &mut TestAppContext) {
     let dir = TempDir::new("gpui-close");
     let calls = setup(cx, &dir);
