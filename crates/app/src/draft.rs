@@ -160,6 +160,12 @@ fn hide(
     window: &mut Window,
     cx: &mut App,
 ) {
+    // FIX: Windows の IME は、変換を残したまま前面がほかのアプリへ移ると、残りを確定して入力欄へ送る。入力欄は窓を作り直しても残るので、
+    // 変換中にコピーして空にした入力欄に、未確定だった文字が確定して戻る。前面を戻す前に変換を取り消す
+    #[cfg(windows)]
+    let cancel_composition = (copy && input.read(cx).is_composing())
+        .then(|| crate::platform::composition_canceller(window))
+        .flatten();
     if copy {
         // 変換中のホットキーは、未確定の文字も含めてコピーする（仕様のテキストウィンドウ 8）。未確定の文字は値に入っている。
         // 変換中のコピーのキーは、キーの受け口が変換の操作として扱い、ここへ来ない
@@ -204,6 +210,10 @@ fn hide(
     // ADR: 窓を閉じて作り直し、IME の確定が隠した後に残るのを防ぐ。
     // FIX: 窓を閉じる操作で発生する OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる。
     cx.spawn(async move |cx| {
+        #[cfg(windows)]
+        if let Some(cancel) = cancel_composition {
+            cancel();
+        }
         #[cfg(not(target_os = "macos"))]
         if return_focus {
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());

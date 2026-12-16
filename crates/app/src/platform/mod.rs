@@ -21,6 +21,6 @@ pub use macos::{
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    return_focus, set_topmost,
+    after_open, bring_to_front, capture_return_target, composition_canceller, install_key_monitor,
+    physical_code, return_focus, set_topmost,
 };

@@ -6,6 +6,9 @@ use ::windows::Win32::{
         Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
     },
     System::Threading::GetCurrentThreadId,
+    UI::Input::Ime::{
+        CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
+    },
     UI::WindowsAndMessaging::{
         CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
         GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST,
@@ -284,4 +287,29 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
         }
     })
     .detach();
+}
+
+/// 窓の IME の変換を、確定せずに取り消す関数を返す。窓の操作の受け口から戻った後に呼ぶ。
+/// 変換中にコピーして隠すとき、変換を残したまま前面を戻すと、IME が残りを確定して、空にした入力欄へ書き戻すため。
+pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static> {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return None;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return None;
+    };
+    let raw = handle.hwnd.get();
+    Some(move || {
+        let hwnd = HWND(raw as *mut _);
+        unsafe {
+            let context = ImmGetContext(hwnd);
+            if context.is_invalid() {
+                return;
+            }
+            if !ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0).as_bool() {
+                log::warn!("couldn't cancel IME composition");
+            }
+            let _ = ImmReleaseContext(hwnd, context);
+        }
+    })
 }
