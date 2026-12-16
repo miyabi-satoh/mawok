@@ -512,10 +512,13 @@ impl DraftView {
         });
         let input = self.input.clone();
         cx.spawn_in(window, async move |this, cx| {
+            // ファイルの窓を出せなかったときは、取り消しと分けてエラーを出す
+            let mut failed = false;
             let path = match picked.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 Ok(Err(error)) => {
                     log::error!("couldn't show the open dialog: {error:#}");
+                    failed = true;
                     None
                 }
                 _ => None,
@@ -553,6 +556,10 @@ impl DraftView {
                         let description = draft_file_problem(&code, lang(cx));
                         draft::show_error(Msg::DraftOpenFailed, description, cx);
                     }
+                    None if failed => {
+                        draft::clear_notice(cx);
+                        draft::show_error(Msg::DraftOpenFailed, String::new(), cx);
+                    }
                     None => {}
                 }
                 this.focus_input(window, cx);
@@ -573,10 +580,12 @@ impl DraftView {
             .unwrap_or_default();
         let picked = cx.prompt_for_new_path(&directory, None);
         cx.spawn_in(window, async move |this, cx| {
+            let mut failed = false;
             let path = match picked.await {
                 Ok(Ok(path)) => path,
                 Ok(Err(error)) => {
                     log::error!("couldn't show the save dialog: {error:#}");
+                    failed = true;
                     None
                 }
                 Err(_) => None,
@@ -597,6 +606,8 @@ impl DraftView {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 cx.global_mut::<DraftState>().file_dialog_open = false;
+                // ファイルの窓を出せなかったときも、取り消しと分けて保存の失敗として出す
+                let written = if failed { Some(Err(())) } else { written };
                 match (written, path) {
                     (Some(Ok(())), Some(path)) => {
                         let name = path

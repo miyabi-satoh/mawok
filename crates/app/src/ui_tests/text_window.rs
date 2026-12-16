@@ -328,7 +328,7 @@ fn コピーできなければエラーの帯を出して下書きとフォー�
 }
 
 #[gpui_kit::test]
-fn ファイルの窓を出したまま閉じても_出し直すと開くと保存が効く(
+fn ファイルの窓を出したまま閉じても_出し直すとファイルの窓の印を下ろす(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("gpui-file-dialog-left");
@@ -551,6 +551,9 @@ fn ピン留めを切り替えて保存し_印を出す(cx: &mut TestAppContext)
     // 検索の一覧にもピン留めの印を出す（印のある行が先頭に来る）
     press(cx, handle, &primary("r"));
     assert_eq!(palette(cx), Some(PaletteKind::History));
+    let first = cx.update(|cx| cx.global::<DraftState>().history.search_items().remove(0));
+    assert!(first.pinned);
+    assert_eq!(first.body, "two");
     // 件数を減らして読み直しても、ピン留めは残る
     configure(cx, |c| c.text_history_size = 1);
     let size = config(cx, |c| c.text_history_size);
@@ -630,6 +633,12 @@ fn 件数を0にすると_コピーしても覚えず_ファイルも消す(
     configure(cx, |c| c.text_history_size = 0);
     assert!(history(cx).is_empty());
     assert!(!exists(cx, handle, "draft-older"));
+    let saved = cx.update(|cx| {
+        let settings = cx.global::<Settings>();
+        let path = mawok_core::history_store::path_in(&settings.directory, &settings.device.id);
+        mawok_core::history_store::load_merged(&path)
+    });
+    assert!(saved.is_ok_and(|history| history.entries.is_empty()));
     let handle = copy(cx, "new");
     press(cx, handle, "up");
     assert_eq!(value(cx), "");
@@ -775,8 +784,11 @@ fn 変換中の_enter_と_esc_では差し込みも閉じもしない(cx: &mut T
         let filter = view.read(cx).palette_filter(cx);
         let handler = ElementInputHandler::new(window.bounds(), filter.clone());
         TestInput::new(handler, window).compose_text(None, "あ", Some(0..0), cx);
-        window.press("escape", cx);
+        window.press("enter", cx);
     });
+    assert_eq!(palette(cx), Some(PaletteKind::Snippets));
+    assert_eq!(value(cx), "");
+    on(cx, handle, |window, cx| window.press("escape", cx));
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
     assert_eq!(value(cx), "");
 }
