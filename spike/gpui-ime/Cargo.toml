@@ -8,6 +8,10 @@ publish = false
 
 [workspace]
 
+[features]
+# 古い glibc の VM で動かすとき（src/plat/linux.rs の cosh・sinh）
+glibc-2-43 = []
+
 [dependencies]
 # FIX: 既定の feature（gpui-pre）は外さない。Windows の実行ファイルのマニフェストを gpui-pre が埋め込む（haruka の crates/app/Cargo.toml）
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }

@@ -330,3 +330,17 @@ fn load_keymap(fd: OwnedFd, size: usize) {
     log!("keymap: layouts={layouts:?} sample: {}", sample.join(" "));
     *TABLE.lock().unwrap() = table;
 }
+
+/// glibc 2.43 の Linux（Ubuntu 26.04 の VM）で動かすための作り。Arch の glibc 2.44 で作ると、cosh・sinh が
+/// GLIBC_2.44 の版を指して、古い glibc では起動しない。実行ファイルの中に定義を置いて、版のついた参照を作らせない
+#[cfg(feature = "glibc-2-43")]
+#[unsafe(no_mangle)]
+pub extern "C" fn cosh(x: f64) -> f64 {
+    (x.exp() + (-x).exp()) / 2.0
+}
+
+#[cfg(feature = "glibc-2-43")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sinh(x: f64) -> f64 {
+    (x.exp() - (-x).exp()) / 2.0
+}
