@@ -1150,3 +1150,195 @@ thread 'main' (40195797) panicked at ~/.cargo/registry/src/index.crates.io-1949c
 platform ivar is missing
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 ```
+
+# popup と gpui#134 の回避策（72e7417、2026-12-16）
+
+手順は `tools.md` の scenario.sh を縮めたもの（出す→ka→nji→スペース2回→変換中の Esc 2回→kana+Enter→kana+Cmd+Enter→Enter→Esc で隠す→出して ka→Enter→ホットキーでコピーして隠す）。`###` は手順の側の出力（候補の窓の階層と前面のアプリ）。
+
+## popup / close / --early-nsapp
+
+```
+[       0.2] start: Opts { kind: PopUp, hide: Close, hotkey: "CmdOrCtrl+Shift+Space", topmost: true, hide_on_blur: true, show_at_start: false, early_nsapp: true, level: None, unhide: false, log_path: … } pid=20402
+[      51.9] GPUIApplication created before GPUI's platform (gpui#134 workaround)
+[     194.4] hotkey "CmdOrCtrl+Shift+Space" registered
+[  106341.1] toggle reached GPUI thread 0.1 ms after it was received
+[  106341.6] toggle from hotkey (frontmost=テキストエディット, token=false)
+[  106419.7] show: first render 78.7 ms after toggle
+[  106430.5] show: open_window returned 89.5 ms after toggle
+[  106430.6] after_open: level=101 behavior=NSWindowCollectionBehavior(257) key=true
+[  106477.6] show: first frame 136.6 ms after toggle (active=true)
+[  106487.3] window active=true frontmost=テキストエディット
+[  113708.6] input change: value="かな" composing=false
+[  116196.7] input change: value="かなかな" composing=false
+[  116861.9] key down: key="escape" key_char=None mods= composing=false held=false native=keyCode=0x35 Escape
+[  116861.9] action: hide (Esc)
+[  116862.0] hide: copy=false value="かなかな" composing=false
+[  117086.3] hide: frontmost 200 ms later = テキストエディット
+[  117908.2] toggle reached GPUI thread 0.1 ms after it was received
+[  117908.3] toggle from hotkey (frontmost=テキストエディット, token=false)
+[  117918.3] show: first render 10.2 ms after toggle
+[  117919.2] show: open_window returned 11.1 ms after toggle
+[  117919.2] after_open: level=101 behavior=NSWindowCollectionBehavior(257) key=true
+[  117919.6] window active=true frontmost=テキストエディット
+[  117926.2] show: first frame 18.1 ms after toggle (active=true)
+[  120119.3] input change: value="かかなかな" composing=false
+[  120609.4] toggle reached GPUI thread 0.1 ms after it was received
+[  120609.5] toggle from hotkey (frontmost=テキストエディット, token=false)
+[  120609.5] action: copy and hide (hotkey)
+[  120609.6] hide: copy=true value="かかなかな" composing=false
+[  120822.9] hide: frontmost 200 ms later = テキストエディット
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### spike windows: 1045 555 560 392 45682 layer=101;
+### renderer windows: 1035 624 145 193 2496 layer=101;
+### front of the two: front=846 layer=101
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+```
+
+## popup / os / --early-nsapp
+
+```
+[       0.3] start: Opts { kind: PopUp, hide: Os, hotkey: "CmdOrCtrl+Shift+Space", topmost: true, hide_on_blur: true, show_at_start: false, early_nsapp: true, level: None, unhide: false, log_path: … } pid=27711
+[      72.3] GPUIApplication created before GPUI's platform (gpui#134 workaround)
+[     209.5] hotkey "CmdOrCtrl+Shift+Space" registered
+[    6020.2] toggle reached GPUI thread 0.1 ms after it was received
+[    6020.4] toggle from hotkey (frontmost=テキストエディット, token=false)
+[    6077.9] show: first render 57.8 ms after toggle
+[    6087.5] show: open_window returned 67.4 ms after toggle
+[    6087.6] after_open: level=101 behavior=NSWindowCollectionBehavior(257) key=true
+[    6094.5] window active=true frontmost=テキストエディット
+[    6104.4] show: first frame 84.3 ms after toggle (active=true)
+[   13353.6] input change: value="かな" composing=false
+[   15857.0] input change: value="かなかな" composing=false
+[   16513.0] key down: key="escape" key_char=None mods= composing=false held=false native=keyCode=0x35 Escape
+[   16513.1] action: hide (Esc)
+[   16513.1] hide: copy=false value="かなかな" composing=false
+[   16531.0] window active=false frontmost=テキストエディット
+[   16736.1] hide: frontmost 200 ms later = テキストエディット
+[   17552.8] toggle reached GPUI thread 0.1 ms after it was received
+[   17553.0] toggle from hotkey (frontmost=テキストエディット, token=false)
+[   17554.6] show: first render 1.8 ms after toggle
+[   17555.1] input blur
+[   17555.7] show: OS show done 2.9 ms after toggle (active=false)
+[   17556.0] window active=true frontmost=テキストエディット
+[   17580.5] show: first frame 27.7 ms after toggle (active=true)
+[   17581.0] input focus
+[   19757.9] input change: value="かなかなか" composing=false
+[   20268.1] toggle reached GPUI thread 0.1 ms after it was received
+[   20268.4] toggle from hotkey (frontmost=テキストエディット, token=false)
+[   20268.4] action: copy and hide (hotkey)
+[   20268.4] hide: copy=true value="かなかなか" composing=false
+[   20280.1] window active=false frontmost=テキストエディット
+[   20486.7] hide: frontmost 200 ms later = テキストエディット
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### spike windows: 1045 555 560 392 45700 layer=101;
+### renderer windows: 1035 624 145 193 2496 layer=101;
+### front of the two: front=846 layer=101
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+```
+
+## normal / close / --early-nsapp
+
+```
+[       0.5] start: Opts { kind: Normal, hide: Close, hotkey: "CmdOrCtrl+Shift+Space", topmost: true, hide_on_blur: true, show_at_start: false, early_nsapp: true, level: None, unhide: false, log_path: … } pid=29397
+[      69.7] GPUIApplication created before GPUI's platform (gpui#134 workaround)
+[     173.5] hotkey "CmdOrCtrl+Shift+Space" registered
+[    5998.0] toggle reached GPUI thread 0.1 ms after it was received
+[    5998.2] toggle from hotkey (frontmost=テキストエディット, token=false)
+[    6058.2] show: first render 60.3 ms after toggle
+[    6066.3] show: open_window returned 68.4 ms after toggle
+[    6066.5] after_open: level=3 behavior=NSWindowCollectionBehavior(258) key=false
+[    6085.4] show: first frame 87.5 ms after toggle (active=false)
+[    6120.6] window active=true frontmost=mawok-gpui-spike
+[    6124.6] input focus
+[   13284.8] input change: value="かな" composing=false
+[   15742.4] input change: value="かなかな" composing=false
+[   16374.5] key down: key="escape" key_char=None mods= composing=false held=false native=keyCode=0x35 Escape
+[   16374.5] action: hide (Esc)
+[   16374.5] hide: copy=false value="かなかな" composing=false
+[   16593.8] hide: frontmost 200 ms later = テキストエディット
+[   17428.1] toggle reached GPUI thread 0.1 ms after it was received
+[   17428.4] toggle from hotkey (frontmost=テキストエディット, token=false)
+[   17440.0] show: first render 12.0 ms after toggle
+[   17441.2] show: open_window returned 13.2 ms after toggle
+[   17441.3] after_open: level=3 behavior=NSWindowCollectionBehavior(258) key=false
+[   17451.1] show: first frame 23.1 ms after toggle (active=false)
+[   17463.9] window active=true frontmost=mawok-gpui-spike
+[   17470.4] input focus
+[   19624.7] input change: value="かかなかな" composing=false
+[   20109.7] toggle reached GPUI thread 0.1 ms after it was received
+[   20109.9] toggle from hotkey (frontmost=mawok-gpui-spike, token=false)
+[   20109.9] action: copy and hide (hotkey)
+[   20109.9] hide: copy=true value="かかなかな" composing=false
+[   20323.0] hide: frontmost 200 ms later = テキストエディット
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=mawok-gpui-spike source=com.google.inputmethod.Japanese.base
+### spike windows: 1045 555 560 392 45717 layer=3;
+### renderer windows: 1035 624 145 193 2496 layer=101;
+### front of the two: front=846 layer=101
+### front=mawok-gpui-spike source=com.google.inputmethod.Japanese.base
+### front=mawok-gpui-spike source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=mawok-gpui-spike source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+```
+
+## popup / close（--early-nsapp なし。対照）
+
+```
+[       0.3] start: Opts { kind: PopUp, hide: Close, hotkey: "CmdOrCtrl+Shift+Space", topmost: true, hide_on_blur: true, show_at_start: false, early_nsapp: false, level: None, unhide: false, log_path: … } pid=34030
+[     169.5] hotkey "CmdOrCtrl+Shift+Space" registered
+[    6001.9] toggle reached GPUI thread 0.9 ms after it was received
+[    6002.1] toggle from hotkey (frontmost=テキストエディット, token=false)
+[    6062.1] show: first render 61.1 ms after toggle
+[    6076.8] show: open_window returned 75.7 ms after toggle
+[    6076.8] after_open: level=101 behavior=NSWindowCollectionBehavior(257) key=true
+[    6084.4] window active=true frontmost=テキストエディット
+[    6093.6] show: first frame 92.5 ms after toggle (active=true)
+[    7251.0] input change: value="k" composing=false
+[    7361.0] input change: value="ka" composing=false
+[    8310.5] input change: value="kan" composing=false
+[    8427.8] input change: value="kanj" composing=false
+[    8552.9] input change: value="kanji" composing=false
+[    9276.9] input change: value="kanji " composing=false
+[    9978.0] input change: value="kanji  " composing=false
+[   11106.3] key down: key="escape" key_char=None mods= composing=false held=false native=keyCode=0x35 Escape
+[   11106.3] action: hide (Esc)
+[   11106.3] hide: copy=false value="kanji  " composing=false
+[   11323.1] hide: frontmost 200 ms later = テキストエディット
+[   17591.4] toggle reached GPUI thread 0.1 ms after it was received
+[   17591.6] toggle from hotkey (frontmost=テキストエディット, token=false)
+[   17611.3] show: first render 20.0 ms after toggle
+[   17612.3] show: open_window returned 21.0 ms after toggle
+[   17612.3] after_open: level=101 behavior=NSWindowCollectionBehavior(257) key=true
+[   17617.9] show: first frame 26.5 ms after toggle (active=true)
+[   17620.3] window active=true frontmost=テキストエディット
+[   18839.6] input change: value="kkanji  " composing=false
+[   18959.7] input change: value="kakanji  " composing=false
+[   19818.7] input change: value="ka\nkanji  " composing=false
+[   19818.7] input PressEnter secondary=false shift=false composing=false
+[   20300.1] toggle reached GPUI thread 0.1 ms after it was received
+[   20300.2] toggle from hotkey (frontmost=テキストエディット, token=false)
+[   20300.3] action: copy and hide (hotkey)
+[   20300.3] hide: copy=true value="ka\nkanji  " composing=false
+[   20511.6] hide: frontmost 200 ms later = テキストエディット
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### spike windows: 1045 555 560 392 45738 layer=101;
+### renderer windows: 
+### front of the two: front=34030 layer=101
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+### front=テキストエディット source=com.google.inputmethod.Japanese.base
+```

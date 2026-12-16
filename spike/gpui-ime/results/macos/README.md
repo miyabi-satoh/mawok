@@ -99,3 +99,21 @@ gpui-fast は NSApplication の下位クラス `GPUIApplication` を登録して
 - 試作の release の実行ファイルを最小の .app（`LSUIElement`、識別子 `com.amiiby.mawok.gpui-spike`）に入れ、ad-hoc で、`app-sandbox`・`network.server`・`network.client` の entitlements を付けて署名し、`open` で起動した（normal / close）。
 - ホットキー（Carbon の `RegisterEventHotKey`）は届いた。`かんじ` → スペースで「感じ」に変換して確定し、変換中に `か` を打ってホットキーでコピーした値は `感じか`（`composing=true`）。隠すとフォーカスは TextEdit に戻った。サンドボックスの外から `--toggle`（127.0.0.1:47391）でも出た。
 - ログはコンテナ（`~/Library/Containers/com.amiiby.mawok.gpui-spike/Data/spike.log`）に書けた。
+
+## popup と gpui#134 の回避策（2026-12-16、72e7417）
+
+`--early-nsapp` を、gpui-fast が main の前に登録する `GPUIApplication` を `sharedApplication` で作る形に直した版（72e7417）で確かめ直した。環境・道具・直前のアプリ（TextEdit）・入力ソース（Google 日本語入力）は上と同じ。手順は scenario.sh を縮めたもの、ログは `logs.md`「popup と gpui#134 の回避策」。
+
+| 項目 | popup / close + `--early-nsapp` | popup / os + `--early-nsapp` | normal / close + `--early-nsapp` | popup / close（回避策なし。対照） |
+| --- | --- | --- | --- | --- |
+| 起動 | 通過（`GPUIApplication created before GPUI's platform (gpui#134 workaround)`） | 通過（同じ行） | 通過（同じ行） | ― |
+| `ka`・`kanji` + スペース | 通過（入力欄の中に下線つきの未確定の文字、予測と変換の候補の窓。`popup-early-close-1a-ka.png`・`popup-early-close-2b-candidates.png`） | 通過（`popup-early-os-2b-candidates.png`） | 通過 | **不可**（前回と同じ。`value="kanji  "`） |
+| 候補の窓の見え方 | 見える。パネルも Google 日本語入力の候補の窓も layer 101 で、候補の窓が前（`front of the two: front=<renderer の pid> layer=101`） | 同じ | 見える（パネルは layer 3） | ― |
+| 変換中の Esc・Enter・Cmd+Enter | 通過（`action:` の行が出ず IME だけが受ける。確定した値は `かな`→`かなかな`） | 通過 | 通過 | ― |
+| 出ている間の前面のアプリ | 通過（TextEdit のまま。`window active=true frontmost=テキストエディット`） | 通過 | normal なので試作が前面（前回と同じ） | TextEdit のまま |
+| 隠したときのフォーカス | 通過（Esc・ホットキーのどちらも `hide: frontmost 200 ms later = テキストエディット`） | 通過 | 通過 | 通過 |
+
+- gpui#134 の回避策（GPUI の platform より前に `GPUIApplication` の共有のアプリを作る）で、popup（NonactivatingPanel）でも IME が通った。アプリを前面にしないまま変換でき、隠すと TextEdit にフォーカスが戻る。今の Tauri の mawok と同じ動きになる。
+- 候補の窓は、layer 101 のパネルの上に出た（1つのディスプレイで、Google 日本語入力の候補の窓）。パネルの階層を 3 に下げる直しは要らなかった。Apple の日本語入力の候補の窓は試していない（入れていない）。
+- 回避策が効いたので、`[NSApp unhideWithoutActivation]` の試しはしていない。
+- normal + `--early-nsapp` は、前回の表の項目 1・2 を同じく通過した（回帰なし）。
