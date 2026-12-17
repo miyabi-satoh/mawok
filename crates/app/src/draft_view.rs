@@ -511,6 +511,8 @@ impl DraftView {
         if std::mem::replace(&mut cx.global_mut::<DraftState>().file_dialog_open, true) {
             return;
         }
+        #[cfg(target_os = "macos")]
+        crate::platform::activate_for_dialog(window, cx);
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -569,6 +571,9 @@ impl DraftView {
                     }
                     None => {}
                 }
+                // ファイルの窓を閉じた後、最前面の設定を戻し、前面にしたアプリの中でテキストウィンドウにキーを戻す
+                #[cfg(target_os = "macos")]
+                crate::platform::after_dialog(window, cx);
                 this.focus_input(window, cx);
                 cx.notify();
             });
@@ -585,6 +590,8 @@ impl DraftView {
         let directory = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        crate::platform::activate_for_dialog(window, cx);
         let picked = cx.prompt_for_new_path(&directory, None);
         cx.spawn_in(window, async move |this, cx| {
             let mut failed = false;
@@ -632,6 +639,9 @@ impl DraftView {
                     }
                     _ => {}
                 }
+                // ファイルの窓を閉じた後、最前面の設定を戻し、前面にしたアプリの中でテキストウィンドウにキーを戻す
+                #[cfg(target_os = "macos")]
+                crate::platform::after_dialog(window, cx);
                 this.focus_input(window, cx);
                 cx.notify();
             });
@@ -1347,7 +1357,15 @@ impl Render for DraftView {
                     .text_sm()
                     .text_color(theme.muted_foreground)
                     .child(Icon::new(IconName::CircleCheck).size_4().flex_none())
-                    .child(div().truncate().child(notice))
+                    // 役割の無い要素はアクセシビリティに出ず、VoiceOver が知らせを読めないので、設定の文と同じく Label にする
+                    .child(
+                        div()
+                            .id("draft-notice-text")
+                            .role(Role::Label)
+                            .aria_value(notice.clone())
+                            .truncate()
+                            .child(notice),
+                    )
             }))
             .children(bottom)
             .children(error.map(|(title, description)| {

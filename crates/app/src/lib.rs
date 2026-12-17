@@ -112,7 +112,14 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let lock = match single_macos::claim(&paths.config) {
         Ok(Some(lock)) => Some(lock),
-        Ok(None) => return,
+        Ok(None) => {
+            // 動いている Mawok は、LaunchServices が開き直し (reopen) で前に出す。終わったことを同じログに残す
+            // (Tauri 版と同じ行。macOS の確かめ (e2e/macos/launch.test.mjs) が読む)
+            if logging::init(&paths.logs).is_ok() {
+                log::info!("another instance is running; exiting");
+            }
+            return;
+        }
         Err(error) => {
             eprintln!("couldn't check single instance: {error}");
             None

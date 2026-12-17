@@ -13,8 +13,9 @@ pub use linux::{
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    after_open, bring_to_front, capture_return_target, holds_input_focus, install_key_monitor,
-    physical_code, prepare_window, return_focus, set_topmost,
+    activate_for_dialog, after_dialog, after_open, bring_to_front, capture_return_target,
+    holds_input_focus, install_key_monitor, physical_code, prepare_window, return_focus,
+    set_topmost,
 };
 
 #[cfg(windows)]

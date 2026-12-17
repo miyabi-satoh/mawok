@@ -47,6 +47,31 @@ pub fn return_focus(_: isize) {
     }
 }
 
+/// テキストウィンドウからファイルの窓を出す前に、アプリを前面にする。テキストウィンドウはアプリを前面にしないパネルで、
+/// GPUI はファイルの窓をシートでなく別の窓で出す (`beginWithCompletionHandler`) ので、そのままでは窓が前に出ず、キーも
+/// 前のアプリに届く (GPUI 版の macOS の確かめ、e2e/macos/file-dialog.test.mjs で見つけた)
+///
+/// 「常に最前面に表示」のテキストウィンドウは、ファイルの窓より上の層にあって覆うので、出している間はふつうの層に下ろす
+/// (閉じたら `after_dialog` で戻す)
+pub fn activate_for_dialog(window: &Window, cx: &mut App) {
+    set_topmost(window, false, cx);
+    if let Some(main) = objc2::MainThreadMarker::new() {
+        // ADR: macOS 13 も支えるので、14 からの activate でなく activateIgnoringOtherApps を使う
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(main).activateIgnoringOtherApps(true);
+    }
+}
+
+/// ファイルの窓を閉じた後、テキストウィンドウの層を設定に戻して、前に出す
+pub fn after_dialog(window: &mut Window, cx: &mut App) {
+    let top = cx
+        .global::<crate::settings::Settings>()
+        .config
+        .text_window_always_on_top;
+    set_topmost(window, top, cx);
+    bring_to_front(window, cx);
+}
+
 /// 窓が OS の入力フォーカスを持っているか。X11 の掴みの回避（platform/linux.rs）で、ほかの OS では `is_window_active` だけで足りる
 pub fn holds_input_focus(_: &Window) -> bool {
     false
@@ -105,6 +130,10 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
     window.setLevel(if topmost { 3 } else { 0 });
+    // 拡大のボタンは押せなくする (Tauri 版と同じ。spec/01-text-window.md)。GPUI の PopUp は最小化だけを外す
+    if let Some(zoom) = window.standardWindowButton(NSWindowButton::ZoomButton) {
+        zoom.setEnabled(false);
+    }
     let name = NSString::from_str("main");
     if !window.setFrameUsingName(&name) {
         window.center();
