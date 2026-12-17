@@ -13,12 +13,12 @@ use ::windows::Win32::{
         CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
         GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
         HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_SHOW, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongW,
-        SetWindowPos, SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_APPWINDOW,
+        SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+        SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_APPWINDOW,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
     },
 };
-use gpui_kit::{App, Keystroke, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -287,6 +287,46 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
         }
     })
     .detach();
+}
+
+/// 窓を消す前に隠し、GPUI が前面から外れた知らせを受け終えるまで待つ。窓を消す処理（windows.rs の close_window）が、受け口の外から呼ぶ。
+/// FIX: gpui-fast-windows は、前面から外れた知らせ（WM_ACTIVATE）を後で動く処理として GPUI に渡す。窓を消した後にその処理が動くと、
+/// 消えた窓を探して「window not found」の ERROR をログに出す。隠して知らせを先に済ませてから消す
+pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    let raw = cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| match HasWindowHandle::window_handle(window) {
+                Ok(handle) => match handle.as_raw() {
+                    RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+                    _ => None,
+                },
+                Err(_) => None,
+            })
+            .ok()
+            .flatten()
+    });
+    let Some(raw) = raw else {
+        return;
+    };
+    // 受け口の外なので、隠したことで GPUI に同期で届く知らせ（WM_SHOWWINDOW・ほかの窓の WM_ACTIVATE）は再入しない
+    unsafe {
+        let _ = ShowWindow(HWND(raw as *mut _), SW_HIDE);
+    }
+    // 知らせはメッセージの処理の後に動くので、待つ間もメッセージを回す（timer で待つ）。前面でなかった窓には知らせが来ないので、すぐ抜ける
+    for _ in 0..50 {
+        let active = cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| window.is_window_active())
+                .unwrap_or(false)
+        });
+        if !active {
+            return;
+        }
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(10))
+            .await;
+    }
+    log::warn!("the window stayed active after hiding it");
 }
 
 /// 窓の IME の変換を、確定せずに取り消す関数を返す。窓の操作の受け口から戻った後に呼ぶ。

@@ -217,9 +217,7 @@ pub(crate) fn hide(
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
             effect();
         }
-        cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-        });
+        crate::windows::remove(handle, cx).await;
         #[cfg(target_os = "macos")]
         if return_focus {
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
