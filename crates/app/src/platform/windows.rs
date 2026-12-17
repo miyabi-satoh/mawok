@@ -99,6 +99,11 @@ pub fn return_focus(target: isize) {
     }
 }
 
+/// 窓が OS の入力フォーカスを持っているか。X11 の掴みの回避（platform/linux.rs）で、ほかの OS では `is_window_active` だけで足りる
+pub fn holds_input_focus(_: &Window) -> bool {
+    false
+}
+
 pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
         return;

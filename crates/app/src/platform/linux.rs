@@ -28,55 +28,151 @@ pub fn set_topmost(window: &gpui_kit::Window, enabled: bool, _: &mut gpui_kit::A
 }
 
 /// GPUI の XCB のつながりとは別につなぐ（窓の ID は X サーバーの上で共通なので、どのつながりからでも指せる）。
-/// 出した後の窓は、ウィンドウマネージャーへの依頼（ルートの窓への ClientMessage）で変える。出す前の窓は依頼を受け付けないので、
-/// 窓の `_NET_WM_STATE` を書き、出すときにウィンドウマネージャーに読ませる（EWMH の `_NET_WM_STATE`）
+/// ウィンドウマネージャーが管理している窓は、ルートの窓へのクライアントメッセージで変え、管理する前の窓は、窓の `_NET_WM_STATE` を書いて
+/// 管理を始めるときに読ませる（EWMH の `_NET_WM_STATE`）。GPUI が窓を出す（MapWindow）のとウィンドウマネージャーが管理を始めるのは
+/// 非同期で、その間に送ったメッセージは捨てられ、書いた属性も管理を始めたときに上書きされることがある（GNOME 46 の Xorg で起きた）。
+/// そこで属性を書いた上で、別のスレッドでメッセージを送り、反映されるまで送り直す
 fn set_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     use x11rb::{
         connection::Connection,
-        protocol::xproto::{
-            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState, PropMode,
-        },
+        protocol::xproto::{AtomEnum, PropMode},
         wrapper::ConnectionExt as _,
+    };
+    let (connection, _) = x11rb::connect(None)?;
+    let atoms = X11Atoms::new(&connection)?;
+    let mut next: Vec<u32> = x11_states(&connection, window, &atoms)?
+        .into_iter()
+        .filter(|atom| *atom != atoms.above)
+        .collect();
+    if enabled {
+        next.push(atoms.above);
+    }
+    connection.change_property32(
+        PropMode::REPLACE,
+        window,
+        atoms.state,
+        AtomEnum::ATOM,
+        &next,
+    )?;
+    connection.flush()?;
+    std::thread::spawn(move || {
+        if let Err(error) = request_x11_above(window, enabled) {
+            log::warn!("couldn't set always on top on X11: {error}");
+        }
+    });
+    Ok(())
+}
+
+struct X11Atoms {
+    wm_state: u32,
+    state: u32,
+    above: u32,
+}
+
+impl X11Atoms {
+    fn new(
+        connection: &impl x11rb::connection::Connection,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let intern = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
+            Ok(connection.intern_atom(false, name)?.reply()?.atom)
+        };
+        Ok(Self {
+            wm_state: intern(b"WM_STATE")?,
+            state: intern(b"_NET_WM_STATE")?,
+            above: intern(b"_NET_WM_STATE_ABOVE")?,
+        })
+    }
+}
+
+fn x11_states(
+    connection: &impl x11rb::connection::Connection,
+    window: u32,
+    atoms: &X11Atoms,
+) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    let reply = connection
+        .get_property(false, window, atoms.state, AtomEnum::ATOM, 0, 64)?
+        .reply()?;
+    Ok(reply.value32().into_iter().flatten().collect())
+}
+
+/// 窓が管理されて（`WM_STATE` が付き）見えるようになったら `_NET_WM_STATE_ABOVE` の付け外しを依頼し、反映されるまで2秒まで送り直す。
+/// GNOME の Xorg は、管理を始めてから枠を付けて見せるまでの間に届いた依頼を捨てる
+fn request_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState},
     };
     let (connection, screen) = x11rb::connect(None)?;
     let root = connection.setup().roots[screen].root;
-    let state = connection
-        .intern_atom(false, b"_NET_WM_STATE")?
-        .reply()?
-        .atom;
-    let above = connection
-        .intern_atom(false, b"_NET_WM_STATE_ABOVE")?
-        .reply()?
-        .atom;
-    let mapped = connection.get_window_attributes(window)?.reply()?.map_state != MapState::UNMAPPED;
-    if mapped {
-        // data: 1 が付ける・0 が外す、変える状態、2つ目の状態（無し）、依頼元はふつうのアプリ（1）
-        let event =
-            ClientMessageEvent::new(32, window, state, [u32::from(enabled), above, 0, 1, 0]);
-        connection.send_event(
-            false,
-            root,
-            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-            event,
-        )?;
-    } else {
-        let current = connection
-            .get_property(false, window, state, AtomEnum::ATOM, 0, 64)?
-            .reply()?;
-        let mut next: Vec<u32> = current
-            .value32()
-            .into_iter()
-            .flatten()
-            .filter(|atom| *atom != above)
-            .collect();
-        if enabled {
-            next.push(above);
+    let atoms = X11Atoms::new(&connection)?;
+    for _ in 0..20 {
+        // 待つ間に窓を閉じた（隠した）ら、やめる
+        let (Ok(property), Ok(attributes)) = (
+            connection
+                .get_property(false, window, atoms.wm_state, AtomEnum::ANY, 0, 2)?
+                .reply(),
+            connection.get_window_attributes(window)?.reply(),
+        ) else {
+            return Ok(());
+        };
+        let managed = property.value_len > 0;
+        let viewable = attributes.map_state == MapState::VIEWABLE;
+        if managed && viewable {
+            // data: 1 が付ける・0 が外す、変える状態、2つ目の状態（無し）、依頼元はふつうのアプリ（1）
+            let event = ClientMessageEvent::new(
+                32,
+                window,
+                atoms.state,
+                [u32::from(enabled), atoms.above, 0, 1, 0],
+            );
+            connection.send_event(
+                false,
+                root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )?;
+            connection.flush()?;
         }
-        connection.change_property32(PropMode::REPLACE, window, state, AtomEnum::ATOM, &next)?;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if managed
+            && viewable
+            && x11_states(&connection, window, &atoms)?.contains(&atoms.above) == enabled
+        {
+            return Ok(());
+        }
     }
-    connection.flush()?;
-    Ok(())
+    Err("the window manager didn't apply the request".into())
 }
+
+/// X11 で、窓が X の入力フォーカスを持っているか（Wayland では false）。
+/// FIX: gpui-fast-linux 0.1.20 は、キーボードの掴み（grab）で届く FocusOut（mode が Grab）でも窓を非アクティブにする。
+/// ホットキー（Mawok の XGrabKey もデスクトップのキー設定も）を押すと掴みが始まり、押している間は前面の窓でも
+/// `is_window_active` が false になるので、出ている窓をホットキーで隠せない。掴みの間も入力フォーカスは変わらないので、それを読む
+pub fn holds_input_focus(window: &gpui_kit::Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::Xcb(handle) = handle.as_raw() else {
+        return false;
+    };
+    match x11_input_focus() {
+        Ok(focus) => focus == handle.window.get(),
+        Err(error) => {
+            log::warn!("couldn't read the X11 input focus: {error}");
+            false
+        }
+    }
+}
+
+fn x11_input_focus() -> Result<u32, Box<dyn std::error::Error>> {
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    let (connection, _) = x11rb::connect(None)?;
+    Ok(connection.get_input_focus()?.reply()?.focus)
+}
+
 /// 設定・使い方・第三者のソフトウェアの窓。Linux では位置も大きさも戻さず、毎回既定の大きさで開く（docs/platform.md「Linux のそのほか」）
 pub fn prepare_window(_: &gpui_kit::Window, _: &str, _: &mut gpui_kit::App) {}
 pub fn bring_to_front(window: &mut gpui_kit::Window, _: &mut gpui_kit::App) {

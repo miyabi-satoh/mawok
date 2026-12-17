@@ -122,7 +122,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     enabled: cx.global::<Settings>().config.hide_text_window_on_blur,
                     visible: state.window.is_some(),
                     focused_since_shown: state.focused_once,
-                    focused: window.is_window_active(),
+                    focused: is_front(window),
                     settings_focused,
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
@@ -259,6 +259,11 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
     input
 }
 
+/// 窓が前面にあるか。X11 ではホットキーを押している間も前面として数える（platform/linux.rs の `holds_input_focus`）
+fn is_front(window: &Window) -> bool {
+    window.is_window_active() || crate::platform::holds_input_focus(window)
+}
+
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
 pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     if cx.global::<DraftState>().window != Some(window.window_handle()) {
@@ -309,7 +314,7 @@ pub fn show_again(cx: &mut App) {
 pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
-            if !window.is_window_active() {
+            if !is_front(window) {
                 log::info!("show text window");
                 cx.global_mut::<DraftState>().hidden_for_settings = false;
                 cx.global_mut::<Hooks>().0.capture_return_target();
@@ -332,7 +337,7 @@ pub fn tray_toggle(cx: &mut App) {
                 log::info!("dismiss (tray)");
                 // フォーカスがなければ隠すだけにする。利用者はすでにほかのアプリを使っていて、戻すとそこから前面を奪うため
                 // （docs/platform.md「常駐」のトレイの項）
-                let return_focus = window.is_window_active();
+                let return_focus = is_front(window);
                 hide(false, return_focus, input, window, cx);
             }
         });
@@ -344,7 +349,7 @@ pub fn tray_toggle(cx: &mut App) {
 pub fn toggle(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
-            if window.is_window_active() {
+            if is_front(window) {
                 if let Some(input) = cx.global::<DraftState>().input.clone() {
                     hide(true, true, input, window, cx);
                 }
