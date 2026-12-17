@@ -22,7 +22,7 @@ function notBuilt(file) {
  * ファイルの更新時刻で見るのは、checkout や pull で入った変更は、コミットの時刻がビルドより前でも、ファイルの更新時刻が
  * 入れた時になるため
  */
-async function changedSinceBuild(repoRoot, builtAt) {
+async function changedSinceBuild(repoRoot, builtAt, isSource) {
 	const { stdout } = await execFileAsync(
 		'git',
 		['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -30,7 +30,7 @@ async function changedSinceBuild(repoRoot, builtAt) {
 	);
 	let newest = null;
 	for (const file of stdout.split('\0')) {
-		if (!file || notBuilt(file)) continue;
+		if (!file || notBuilt(file) || (isSource && !isSource(file))) continue;
 		const stat = await fs.stat(path.join(repoRoot, file)).catch(() => null);
 		if (stat && stat.mtimeMs > builtAt && (!newest || stat.mtimeMs > newest.mtimeMs)) {
 			newest = { file, mtimeMs: stat.mtimeMs };
@@ -42,15 +42,15 @@ async function changedSinceBuild(repoRoot, builtAt) {
 /**
  * `binary` のビルドが無いか、そのビルドの後にアプリのソースが変わっていれば、そのことを伝える文を返す。どちらでもなければ null。
  * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`buildHint`・`rebuildHint` は
- * 無いとき・古いときに添える直し方
+ * 無いとき・古いときに添える直し方。`isSource` を渡すと、それが true を返すファイルだけを見る (GPUI 版は src-tauri と画面を読まない)
  */
 export async function staleBuildMessage(
 	repoRoot,
-	{ binary, shownAs = binary, buildHint, rebuildHint }
+	{ binary, shownAs = binary, buildHint, rebuildHint, isSource }
 ) {
 	const built = await fs.stat(binary).catch(() => null);
 	if (!built) return `${shownAs} がありません。${buildHint}`;
-	const changed = await changedSinceBuild(repoRoot, built.mtimeMs);
+	const changed = await changedSinceBuild(repoRoot, built.mtimeMs, isSource);
 	if (!changed) return null;
 	return `ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${rebuildHint}`;
 }

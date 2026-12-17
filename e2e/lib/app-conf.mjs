@@ -11,6 +11,12 @@ const tauriConf = JSON.parse(
 );
 const draftWindow = tauriConf.app.windows.find((w) => w.label === 'main');
 
+/**
+ * GPUI 版 (crates/app) を確かめているか。`just gpui-macos-check` (macos-run.mjs に MAWOK_E2E_GPUI=1) が付ける。
+ * 識別子・窓のタイトル・最小の大きさ・メニューの文言は Tauri 版と同じなので、ここの値は両方に使う
+ */
+export const GPUI = process.env.MAWOK_E2E_GPUI === '1';
+
 /** 設定や履歴のフォルダー名になる、アプリの識別子 */
 export const APP_IDENTIFIER = tauriConf.identifier;
 // 自動の確認は、常用の Mawok と設定・履歴・ログの置き場を分けて起動する (crates/core/src/profile.rs)。

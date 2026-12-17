@@ -242,6 +242,29 @@ just macos-check --restore   # 中断して残った控えから戻すだけ
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（主のディスプレイ）と、画面に出ている窓の一覧（手前から順に、アプリ・窓の名前・位置と大きさ、前面のアプリ）を `e2e/screenshots/macos-failures/` に置く（gitignore 済み。回すたびに消す）。ファイルの後始末（`test.after`）の前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/macos-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
+## GPUI 版の macOS の確認
+
+```
+just gpui-macos-check             # ユニバーサル版を作って入れ、macos-gpui/*.test.mjs を全部
+just gpui-macos-check draft ime   # 選んだファイルだけ
+just gpui-macos-check --no-build  # ビルドを飛ばす
+just gpui-macos-check --restore   # 中断して残った控えから戻すだけ
+```
+
+GPUI 版（`crates/app`）の macOS の確認。見る項目と動かし方は上の「macOS の確認」と同じで、`MAWOK_E2E_GPUI=1` で `macos-run.mjs` と `lib/macos.mjs` を GPUI 版に合わせて動かす。切り替えたら、上の Tauri 版の節と入れ替える。
+
+- **入れる版**: `scripts/bundle-macos-gpui.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`src-tauri/target/gpui-bundle/local/Mawok.app`）を `/Applications/Mawok.app` に入れる。常用の Mawok もこの版に置き換わる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`messages/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **ファイル**: `e2e/macos-gpui/` のほとんどは、`e2e/macos/` の同じ名前のファイルを読み込むだけで、Tauri 版と同じ確かめを流す。GPUI 版で違うのは次のとおり。
+  - `licenses.test.mjs` は GPUI 版だけのもの。一覧の行がアクセシビリティに出ないので、中身は `crates/app/src/ui_tests/` に任せ、窓の出し方・閉じるキー・Dock だけを見る。
+  - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
+- **GPUI 版のアクセシビリティに合わせた読み方**（`lib/macos.mjs` の `GPUI` の分かれ目。理由は docs/platform.md「GPUI 版の macOS」）:
+  - 読み始める前に、アプリの要素に `AXManualAccessibility` を書いて、accesskit を起こす。
+  - フォーカスは出ないので、テキストウィンドウの入力欄にフォーカスがあることは、アプリが前面で、前面の窓がテキストウィンドウであることで見る。打った文字がその入力欄に入ることは、各テストが値で見る。設定の欄は、本物のマウスでクリックしてフォーカスを入れ、その欄の値を読む。
+  - スクロールで見えていない設定の要素は、押す前にホイール（CGEvent）で見える所まで回す。
+  - 入力欄の案内（placeholder）・使い方の見出しは読めないので、案内の確かめは飛ばし、使い方は本文の文で見る。
+  - 窓の最小の大きさは、枠がタイトルバーの分（32 ポイント）高い値で見る。
+  - メニューバーは、アプリのメニューが無いので、`menuBars()[0]` がメニューバーのアイコン。起動したことは、ログの `started (macos` で見る。
+
 ## Linux の確認
 
 Linux だけの作り（`#[cfg(target_os = "linux")]`。portal と `mawok --toggle` のホットキー、トレイ、コピーした中身を持ち続けるクリップボード、XDG autostart の .desktop、WebKitGTK の描画プロセスが落ちたときの読み込み直し、ログアウトで受ける SIGTERM）と、利用者がたどる起動と終了の入口（アプリの一覧の .desktop からの起動・動いていないときの `mawok --toggle`・ログアウト）と、デスクトップの窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。手前に出るか・出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）を、Wayland のデスクトップの上で見る。画面の中は WebDriver（`tauri-driver` + WebKitWebDriver）、キーは ydotool（uinput の本物の入力）、トレイは D-Bus（StatusNotifierItem と dbusmenu）、クリップボードは wl-clipboard で扱う。窓とフォーカスとホットキーの割り当てはデスクトップで違うので、Hyprland は hyprctl（`lib/linux-hyprland.mjs`）、GNOME はアクセシビリティの AT-SPI と gsettings（`lib/linux-gnome.mjs`・`lib/atspi.py`）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。CI の runner には Wayland のデスクトップと portal が無いので、CI では回さない。
