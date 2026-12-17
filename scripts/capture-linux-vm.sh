@@ -42,6 +42,8 @@ if [[ "${1:-}" == --in-vm ]]; then
 	# FIX: bash は coproc が終わると SCENES と SCENES_PID を消すので、始めた直後に控える (残りの出力と終了コードを読むため)
 	scenes_pid=$SCENES_PID
 	exec {scenes_out}<&"${SCENES[0]}" {scenes_in}>&"${SCENES[1]}"
+	# 場面が先に終わっていたときの返事の書き込みで、このスクリプトが SIGPIPE で終わらないようにする
+	trap '' PIPE
 	while IFS= read -r line <&"$scenes_out" || [[ -n "$line" ]]; do
 		if [[ "$line" == "shot "* ]]; then
 			read -r _ name title <<<"$line"
