@@ -266,8 +266,12 @@ async function relaunch(pkg, settingsDir) {
 	await stopMawok();
 	fs.rmSync(path.join(settingsDir, 'history'), { recursive: true, force: true });
 	await launch(pkg);
-	await sleep(1500);
-	if (!(await isDraftWindowVisible())) await showDraft('テキストを消すために出す');
+	// 初めての起動ではテキストウィンドウが出る。出ているところへホットキーを送ると隠れるので、出るのを少し待ってから決める
+	const shown = await waitFor(isDraftWindowVisible, Boolean, {
+		label: '起動で出る',
+		timeout: 3000
+	}).catch(() => false);
+	if (!shown) await showDraft('テキストを消すために出す');
 	await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
 	await sendKeySequence([[VK.ESCAPE]]);
 	await waitDraftHidden('テキストを消して隠す');
@@ -524,13 +528,8 @@ async function store(pkg) {
 		await selectCategory(settings, d.categories.general);
 		await scrollDown(settings);
 		await saveWindow(`store-${lang}-5-settings-folder`, settings);
+		// テキストは、次の言語の relaunch が消す
 		await closeWindow(settings);
-
-		// 次の言語の前に、テキストを消す
-		if (!(await isDraftWindowVisible())) await showDraft('テキストを消す');
-		await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
-		await sendKeySequence([[VK.ESCAPE]]);
-		await waitDraftHidden('テキストを消して隠す');
 	}
 }
 
