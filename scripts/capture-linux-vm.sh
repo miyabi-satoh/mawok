@@ -42,16 +42,16 @@ if [[ "${1:-}" == --in-vm ]]; then
 	# FIX: bash は coproc が終わると SCENES と SCENES_PID を消すので、始めた直後に控える (残りの出力と終了コードを読むため)
 	scenes_pid=$SCENES_PID
 	exec {scenes_out}<&"${SCENES[0]}" {scenes_in}>&"${SCENES[1]}"
-	# 場面が先に終わっていたときの返事の書き込みで、このスクリプトが SIGPIPE で終わらないようにする
-	trap '' PIPE
+	# 返事はサブシェルで書く。場面が先に終わっていたときの SIGPIPE を、このスクリプトが受けないようにするため
+	reply() { (echo "$1" >&"$scenes_in") 2>/dev/null || true; }
 	while IFS= read -r line <&"$scenes_out" || [[ -n "$line" ]]; do
 		if [[ "$line" == "shot "* ]]; then
 			read -r _ name title <<<"$line"
 			if "$VM_SH" screenshot "$VM_NAME" "$SHOTS/$name.png" --window "$title"; then
 				echo "shot $name"
-				echo ok >&"$scenes_in" 2>/dev/null || true
+				reply ok
 			else
-				echo fail >&"$scenes_in" 2>/dev/null || true
+				reply fail
 			fi
 		else
 			echo "$line"
