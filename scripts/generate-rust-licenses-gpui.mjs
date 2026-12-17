@@ -38,7 +38,7 @@ const INPUTS = [
 	MANIFEST,
 	'crates/core/Cargo.toml',
 	ABOUT_CONFIG,
-	'scripts/generate-rust-licenses.mjs',
+	'scripts/generate-rust-licenses-gpui.mjs',
 	'scripts/license-display.mjs'
 ];
 

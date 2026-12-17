@@ -113,5 +113,11 @@ if ($Unsigned) {
     return
 }
 # 証明書は、今の人の証明書ストア (CurrentUser\My) から Subject で選ぶ
-Invoke-Tool (Find-SdkTool signtool SIGNTOOL) @('sign', '/fd', 'SHA256', '/s', 'My', '/n', ($identity.Publisher -replace '^CN=', ''), $output)
+# 署名できなかった MSIX を、配る名前で残さない
+try {
+    Invoke-Tool (Find-SdkTool signtool SIGNTOOL) @('sign', '/fd', 'SHA256', '/s', 'My', '/n', ($identity.Publisher -replace '^CN=', ''), $output)
+} catch {
+    Remove-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
+    throw
+}
 Write-Host "wrote $output"
