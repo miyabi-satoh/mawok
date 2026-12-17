@@ -75,7 +75,7 @@
 ### 生成物と取得物
 
 - `src/lib/components/ui/` は shadcn-svelte の registry から取得したもので、整形と lint の対象から外している。shadcn-svelte の部品（`src/lib/components/ui/`）を直すときは、取得し直し（`shadcn-svelte add`）で上書きされて消えることを考えに入れ、直した所に理由をコメントで残す。
-- `src-tauri/icons/` は `just icons` が `src-tauri/assets/` の SVG から作成する。
+- `src-tauri/icons/` は `just icons` が、`crates/app/assets/` の SVG から作成する。`crates/app/assets/` の PNG・ICNS・ICO は、macOS で `just gpui-icons` が同じ SVG から作成する。
 - `crates/core/tests/fixtures/tauri-settings/` は、Tauri 版が書く形の設定の保存先の見本で、整形の対象から外している。手で直さない（作り方と、ファイルの形を変えるときの扱いは `crates/core/tests/tauri_settings_fixture.rs` の先頭）。
 - 依存のライセンス表示は、どちらもビルドのたびに作成し、リポジトリには入れない。Rust の分（`static/third-party-licenses/rust.json`）は画面のビルド（`pnpm build`）の始めに `scripts/generate-rust-licenses.mjs`（手で実行するときは `just licenses`）が、npm の分はビルドの中で `scripts/third-party-licenses.ts` が作成する（→ docs/third-party-licenses.md）。
 

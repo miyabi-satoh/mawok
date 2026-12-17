@@ -1,5 +1,7 @@
 // 第三者のソフトウェアの一覧（`target/third-party-licenses/app.json`）を OUT_DIR に写して、アプリに埋め込ませる。
-// 無ければ空にする（窓は読み込めないと出す）。GPUI 版の依存の一覧を作るのはフェーズ 5（配布）の作業
+// 無ければ空にする（窓は読み込めないと出す）。一覧は `just gpui-licenses` が作り、配る形を作るレシピが先に流す。
+// Windows の実行ファイルには、アプリのアイコンをアイコンのリソース 1 として埋め込む。
+// エクスプローラーとタスクバーが出し、GPUI もウィンドウのアイコンとして読む（gpui-fast-windows の `load_icon`。haruka の build.rs と同じ）
 fn main() {
     let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     // ワークスペースの target-dir は src-tauri/target（.cargo/config.toml）
@@ -18,5 +20,15 @@ fn main() {
     };
     if std::fs::read(&output).ok().as_deref() != Some(data.as_slice()) {
         std::fs::write(output, data).expect("write license data");
+    }
+    println!("cargo:rerun-if-changed=assets/icon.ico");
+    #[cfg(windows)]
+    {
+        let mut resource = winresource::WindowsResource::new();
+        resource.set_icon("assets/icon.ico");
+        resource.set("LegalCopyright", "Copyright © 2026 amiiby");
+        resource.set("ProductName", "Mawok");
+        resource.set("FileDescription", "Mawok");
+        resource.compile().expect("embed the app icon");
     }
 }

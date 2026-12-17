@@ -185,15 +185,56 @@ release-mas *args:
     node scripts/release-mac.mjs --app-store {{ args }}
 
 # デスクトップ専用なので Android・iOS 用は消す
-[doc('アイコンを src-tauri/assets の SVG から作り直す')]
+[doc('Tauri 版のアイコンを crates/app/assets の SVG から作り直す')]
 [group('生成')]
 icons:
-    pnpm tauri icon src-tauri/assets/app-icon.svg
+    pnpm tauri icon crates/app/assets/app-icon.svg
     # MSIX 版のタスクバーのアイコン。Microsoft の文書が Required とする大きさの全部 (scripts/msix.mjs が並べる)
-    pnpm tauri icon src-tauri/assets/app-icon.svg --png 16,20,24,30,32,36,40,48,60,64,72,80,96,256 -o src-tauri/icons/msix
-    pnpm tauri icon src-tauri/assets/tray.svg --png 32 -o src-tauri/icons/tray
-    pnpm tauri icon src-tauri/assets/tray-template.svg --png 36 -o src-tauri/icons/tray-template
+    pnpm tauri icon crates/app/assets/app-icon.svg --png 16,20,24,30,32,36,40,48,60,64,72,80,96,256 -o src-tauri/icons/msix
+    pnpm tauri icon crates/app/assets/tray.svg --png 32 -o src-tauri/icons/tray
+    pnpm tauri icon crates/app/assets/tray-template.svg --png 36 -o src-tauri/icons/tray-template
     node -e "for (const dir of ['android', 'ios']) require('fs').rmSync('src-tauri/icons/' + dir, { recursive: true, force: true })"
+
+# haruka の icons と同じ作り (sips・iconutil が要るので macOS だけ)。作ったものはリポジトリに入れる。
+# tray*.png はトレイ、icon.icns は Mac の束、icon.ico は Windows の実行ファイルのリソースと MSIX のロゴ (scripts/msix-gpui.ps1 が層から作る)、
+# linux/ は .deb の hicolor のアイコンと「このアプリについて」の画像
+[doc('GPUI 版のアイコンを crates/app/assets の SVG から作り直す')]
+[group('生成')]
+[macos]
+gpui-icons:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    assets=crates/app/assets
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    png() { sips -s format png -z "$2" "$2" "$1" --out "$3" >/dev/null; }
+    png "$assets/tray.svg" 32 "$assets/tray.png"
+    png "$assets/tray-template.svg" 36 "$assets/tray-template.png"
+    for size in 32 128 256; do png "$assets/app-icon.svg" "$size" "$assets/linux/${size}x${size}.png"; done
+    mkdir "$work/icon.iconset"
+    for size in 16 32 128 256 512; do
+        png "$assets/app-icon.svg" "$size" "$work/icon.iconset/icon_${size}x${size}.png"
+        png "$assets/app-icon.svg" "$((size * 2))" "$work/icon.iconset/icon_${size}x${size}@2x.png"
+    done
+    iconutil -c icns "$work/icon.iconset" -o "$assets/icon.icns"
+    layers=()
+    for size in 16 24 32 48 64 256; do
+        png "$assets/app-icon.svg" "$size" "$work/ico-$size.png"
+        layers+=("$work/ico-$size.png")
+    done
+    python3 - "$assets/icon.ico" "${layers[@]}" <<'PY'
+    import struct, sys
+    out, *paths = sys.argv[1:]
+    images = [open(path, "rb").read() for path in paths]
+    head = struct.pack("<HHH", 0, 1, len(images))
+    body = b""
+    for data in images:
+        width, height = struct.unpack(">II", data[16:24])
+        offset = 6 + 16 * len(images) + len(body)
+        head += struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(data), offset)
+        body += data
+    open(out, "wb").write(head + body)
+    PY
 
 # 要: cargo-about。画面のビルド (pnpm build) が始めに流すので、ふだんは手で流さなくてよい。
 # 入力と結果が前に作ったときのままなら作り直さない。→ docs/third-party-licenses.md「第三者のソフトウェア」

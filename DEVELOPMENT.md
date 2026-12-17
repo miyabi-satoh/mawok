@@ -11,7 +11,7 @@
 - `messages/`: 画面の文言（Paraglide JS）
 - `src-tauri/`: 常駐、ホットキー、クリップボード、フォーカス復帰などのネイティブ側（Rust）のうち、Tauri の型に触れる分。
 - `crates/core/`: Tauri にも画面にも触れないロジック（設定・履歴・置き換え・キーの決まりなど）と、画面のルールを Rust に移したもの。Tauri 版と、移行中の GPUI 版が同じものを使う。トレイメニューとエラーの文言は `crates/core/src/i18n.rs` で翻訳する。リポジトリの直下が、`src-tauri` と `crates/core` の Cargo の workspace で、ビルドの置き場は `src-tauri/target` のまま（`.cargo/config.toml`）。
-- `src-tauri/assets/`: アイコンの元の SVG。アプリのアイコン、トレイ用、macOS のメニューバー用（モノクロ）がある。変えたら `just icons` で `src-tauri/icons/` を作成し直す。
+- `crates/app/assets/`: アイコンの元の SVG（アプリのアイコン、トレイ用、macOS のメニューバー用（モノクロ））と、GPUI 版が使うアイコン。SVG を変えたら、`just icons` で Tauri 版の `src-tauri/icons/` を、macOS で `just gpui-icons` で GPUI 版のアイコンを作成し直す。
 - `e2e/`: Windows 向けの E2E テスト（`tauri-driver` + WebdriverIO）と、macOS の自動の確認（`e2e/macos/`。アクセシビリティで動かす）と、Linux の自動の確認（`e2e/linux/`。VM は `e2e/vm/`）。依存はここだけ別に持ち、確認を実行するスクリプトが、実行する前に入れる。
 
 技術の説明:

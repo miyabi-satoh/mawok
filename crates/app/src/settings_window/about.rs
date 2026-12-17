@@ -89,7 +89,7 @@ fn app_icon() -> std::sync::Arc<Image> {
     ICON.get_or_init(|| {
         std::sync::Arc::new(Image::from_bytes(
             ImageFormat::Png,
-            include_bytes!("../../../../src-tauri/icons/128x128@2x.png").to_vec(),
+            include_bytes!("../../assets/linux/256x256.png").to_vec(),
         ))
     })
     .clone()
