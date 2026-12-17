@@ -222,6 +222,13 @@ fn initialize_with_channel(
     let first_launch = cx.global::<settings::Settings>().first_launch;
     autostart::settle(cx, first_launch);
     cx.set_global(Commands(commands.clone()));
+    // 終了の記録は、トレイの「終了」・シグナルと、Windows のサインアウト・シャットダウン（WM_ENDSESSION）の
+    // どれで終わっても通る、GPUI の終了の処理で残す
+    cx.on_app_quit(|_| {
+        log::info!("exit");
+        async {}
+    })
+    .detach();
     #[cfg(target_os = "linux")]
     if cx.global::<hooks::Hooks>().0.use_native_window() {
         let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
@@ -254,10 +261,7 @@ fn initialize_with_channel(
                 }
                 Command::SettingsChanged => settings::reload(cx),
                 Command::HistoryChanged => history_file::merge_from_other_devices(cx),
-                Command::Quit => {
-                    log::info!("exit");
-                    cx.quit();
-                }
+                Command::Quit => cx.quit(),
             });
         }
     })
