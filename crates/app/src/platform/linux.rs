@@ -8,10 +8,75 @@ use wayland_client::{
 };
 use xkbcommon::xkb;
 
-// FIX: Linux では「常に最前面に表示」を反映しない。Wayland には窓を最前面に保つ口がなく（Tauri 版でも効かない）、
-// GPUI は X11 の窓の最前面の指定（_NET_WM_STATE_ABOVE）を出していない
-pub fn after_open(_: &gpui_kit::Window, _: bool, _: bool, _: &mut gpui_kit::App) {}
-pub fn set_topmost(_: &gpui_kit::Window, _: bool, _: &mut gpui_kit::App) {}
+pub fn after_open(window: &gpui_kit::Window, topmost: bool, _: bool, cx: &mut gpui_kit::App) {
+    set_topmost(window, topmost, cx);
+}
+
+/// 「常に最前面に表示」。X11 では窓に `_NET_WM_STATE_ABOVE` を付け外しする（EWMH。Tauri 版の GTK の keep_above と同じ指定）。
+/// FIX: Wayland では反映しない。窓を最前面に保つ口が Wayland に無く（Tauri 版でも効かない）、GPUI もこの指定を出さないため
+pub fn set_topmost(window: &gpui_kit::Window, enabled: bool, _: &mut gpui_kit::App) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Xcb(handle) = handle.as_raw() else {
+        return;
+    };
+    if let Err(error) = set_x11_above(handle.window.get(), enabled) {
+        log::warn!("couldn't set always on top on X11: {error}");
+    }
+}
+
+/// GPUI の XCB のつながりとは別につなぐ（窓の ID は X サーバーの上で共通なので、どのつながりからでも指せる）。
+/// 出した後の窓は、ウィンドウマネージャーへの依頼（ルートの窓への ClientMessage）で変える。出す前の窓は依頼を受け付けないので、
+/// 窓の `_NET_WM_STATE` を書き、出すときにウィンドウマネージャーに読ませる（EWMH の `_NET_WM_STATE`）
+fn set_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{
+            AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState, PropMode,
+        },
+        wrapper::ConnectionExt as _,
+    };
+    let (connection, screen) = x11rb::connect(None)?;
+    let root = connection.setup().roots[screen].root;
+    let state = connection
+        .intern_atom(false, b"_NET_WM_STATE")?
+        .reply()?
+        .atom;
+    let above = connection
+        .intern_atom(false, b"_NET_WM_STATE_ABOVE")?
+        .reply()?
+        .atom;
+    let mapped = connection.get_window_attributes(window)?.reply()?.map_state != MapState::UNMAPPED;
+    if mapped {
+        // data: 1 が付ける・0 が外す、変える状態、2つ目の状態（無し）、依頼元はふつうのアプリ（1）
+        let event =
+            ClientMessageEvent::new(32, window, state, [u32::from(enabled), above, 0, 1, 0]);
+        connection.send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            event,
+        )?;
+    } else {
+        let current = connection
+            .get_property(false, window, state, AtomEnum::ATOM, 0, 64)?
+            .reply()?;
+        let mut next: Vec<u32> = current
+            .value32()
+            .into_iter()
+            .flatten()
+            .filter(|atom| *atom != above)
+            .collect();
+        if enabled {
+            next.push(above);
+        }
+        connection.change_property32(PropMode::REPLACE, window, state, AtomEnum::ATOM, &next)?;
+    }
+    connection.flush()?;
+    Ok(())
+}
 /// 設定・使い方・第三者のソフトウェアの窓。Linux では位置も大きさも戻さず、毎回既定の大きさで開く（docs/platform.md「Linux のそのほか」）
 pub fn prepare_window(_: &gpui_kit::Window, _: &str, _: &mut gpui_kit::App) {}
 pub fn bring_to_front(window: &mut gpui_kit::Window, _: &mut gpui_kit::App) {

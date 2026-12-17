@@ -56,6 +56,8 @@ arboard = { version = "3.6.1", default-features = false }
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 # 使い方の窓で、同梱のマニュアル（docs/manual）を読む。gpui-kit が使うのと同じ版
 markdown = "1.0.0"
+# 窓の OS のハンドル（macOS の NSWindow・Windows の HWND・X11 の窓の ID）
+raw-window-handle = "0.6.2"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast", "test-support"] }
@@ -65,7 +67,6 @@ mawok-core = { path = "../core", features = ["test-support"] }
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # FIX: 既定の feature（libappindicator）は Linux の後ろの口で、使わないうえに gtk を引く（haruka の crates/app/Cargo.toml）
 tray-icon = { version = "0.28", default-features = false }
-raw-window-handle = "0.6.2"
 
 # 実行ファイルのアイコンと版の情報（build.rs）。haruka と同じ版
 [target.'cfg(windows)'.build-dependencies]
