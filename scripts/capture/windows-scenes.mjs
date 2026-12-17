@@ -74,7 +74,7 @@ async function startRecording(name, hwnd) {
 	await waitFor(
 		() => output,
 		(text) => text.includes('started') || child.exitCode !== null,
-		{ label: `録画 ${name} の開始`, timeout: 20000 }
+		{ label: `録画 ${name} の開始`, timeout: 60000 }
 	);
 	if (!output.includes('started')) throw new Error(`録画を始められません: ${output}`);
 	return {
