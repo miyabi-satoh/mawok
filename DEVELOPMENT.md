@@ -124,6 +124,12 @@ just gpui-release-mac  # macOS で、Developer ID の DMG を作って公証す�
 
 Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .deb を作り、使い捨ての apt リポジトリと Arch の `makepkg` で入れて確かめます。公開（GitHub Releases・apt・AUR）は、切り替えるときに Tauri 版の workflow と入れ替えます。
 
+## 紹介とストアの画面を撮る
+
+紹介のページの画像とストアの画面写真は、GPUI 版を vm-checks の撮影用の状態の VM（3840×2160 を 200% で描く）の中で撮ります。手元の画面と入力は使いません。場面のテキスト・設定・置き換え辞書・定型文・履歴は、どの OS も `scripts/capture/scene-data.mjs` から使います。
+
+- Linux: `just capture-linux-vm <VM> [場面]` が、`just gpui-deb` で作った .deb を撮影の状態の Ubuntu の VM（`ubuntu-2604`・`ubuntu-2404`。先に vm-checks の `vm.sh stage` で作る）に入れ、`scripts/capture/linux-scenes.mjs` の場面を動かして、窓だけを撮ります。場面は `intro`（`draft.png`・`settings-keys.png`）と `store`（`store-<ja|en>-<1〜5>-*.png`）で、省くと両方です。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-linux/shots/` に残ります。窓の大きさは外から決められない（GNOME の Wayland）ので、アプリの既定の大きさで撮ります。設定の保存先は `~/OneDrive/Mawok`（VM の確認用のユーザー `e2e` の下）です。録画はしません。
+
 ## 設定とデータの置き場所
 
 設定の保存先の形と場所は [設定の保存先](docs/config.md)、Microsoft Store（MSIX）で入れたときの設定とログの置き場所は [OS ごとの実装](docs/platform.md)「Windows の MSIX 版」にあります。

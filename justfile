@@ -159,6 +159,15 @@ gpui-windows-check-vm vm *args:
 capture-windows-vm vm *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\capture-windows-vm.ps1 {{ vm }} {{ args }}
 
+# 紹介のページの画像とストア風の画面写真を、vm-checks の撮影の状態の Ubuntu の VM (ubuntu-2404・ubuntu-2604) の中で撮る。
+# 先に just gpui-deb で .deb を作る。場面は intro・store (省くと両方)。撮ったものは src-tauri/target/vm-captures/<VM>/<日時>-linux/shots に残る。
+# 詳細は DEVELOPMENT.md の「紹介とストアの画面を撮る」
+[doc('紹介とストアの画面を VM の中で撮る (Linux)')]
+[group('撮影')]
+[linux]
+capture-linux-vm vm *args:
+    bash scripts/capture-linux-vm.sh {{ vm }} {{ args }}
+
 # 配る形 (.deb) を VM に入れて、e2e/linux-gpui/*.test.mjs を流す。先に just gpui-deb で .deb を作る。
 # 例: just gpui-linux-check-vm arch-hyprland window。詳細は e2e/README.md の「GPUI 版の Linux の確認」
 [doc('GPUI 版の Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
