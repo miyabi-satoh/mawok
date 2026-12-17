@@ -55,12 +55,31 @@ fn set_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::error::E
         &next,
     )?;
     connection.flush()?;
+    // 送り直している間に次の指定が来たら、前の指定の送り直しをやめる（続けて切り替えると、前の指定が後から当たるため）
+    let turn = {
+        let mut turns = X11_ABOVE_TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        let turn = turns.entry(window).or_insert(0);
+        *turn += 1;
+        *turn
+    };
     std::thread::spawn(move || {
-        if let Err(error) = request_x11_above(window, enabled) {
+        if let Err(error) = request_x11_above(window, enabled, turn) {
             log::warn!("couldn't set always on top on X11: {error}");
         }
     });
     Ok(())
+}
+
+/// 窓ごとの、「常に最前面に表示」の指定の通し番号
+static X11_ABOVE_TURNS: Mutex<std::collections::BTreeMap<u32, u64>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+fn is_latest_x11_above(window: u32, turn: u64) -> bool {
+    X11_ABOVE_TURNS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&window)
+        == Some(&turn)
 }
 
 struct X11Atoms {
@@ -99,7 +118,11 @@ fn x11_states(
 
 /// 窓が管理されて（`WM_STATE` が付き）見えるようになったら `_NET_WM_STATE_ABOVE` の付け外しを依頼し、反映されるまで2秒まで送り直す。
 /// GNOME の Xorg は、管理を始めてから枠を付けて見せるまでの間に届いた依頼を捨てる
-fn request_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn request_x11_above(
+    window: u32,
+    enabled: bool,
+    turn: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, MapState},
@@ -108,6 +131,9 @@ fn request_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::erro
     let root = connection.setup().roots[screen].root;
     let atoms = X11Atoms::new(&connection)?;
     for _ in 0..20 {
+        if !is_latest_x11_above(window, turn) {
+            return Ok(());
+        }
         // 待つ間に窓を閉じた（隠した）ら、やめる
         let (Ok(property), Ok(attributes)) = (
             connection
@@ -136,6 +162,9 @@ fn request_x11_above(window: u32, enabled: bool) -> Result<(), Box<dyn std::erro
             connection.flush()?;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
+        if !is_latest_x11_above(window, turn) {
+            return Ok(());
+        }
         if managed
             && viewable
             && x11_states(&connection, window, &atoms)?.contains(&atoms.above) == enabled
