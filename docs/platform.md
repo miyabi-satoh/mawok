@@ -157,3 +157,15 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
   - EXE 版の実行中に MSIX 版を起動すると、多重起動の防止で MSIX 版は終わり、EXE 版のテキストウィンドウが出る。
 - タスクバーに出すアイコンは、下地なし（`Square44x44Logo.targetsize-<大きさ>` の既定・`altform-unplated`・`altform-lightunplated` の3つ）で入れ、makepri で作成する `resources.pri` に載せる。ないと、Windows はアクセントカラーの四角い下地に載せて出す（2026-09-27 に Windows 11 の実機で、設定のウィンドウのタスクバーのボタンを比べて確認。Alt+Tab とスタートメニューの検索は、どちらでも下地なしだった）。Windows の設定の「スタートアップ アプリ」は、これを入れても下地に載る。この画面は、下地なしの画像を持つほかのパッケージのアプリ（Claude・Microsoft Defender）も下地に載せていた。アイコンは自前の暗い下地を持つので、3つとも同じ画像にしている。大きさは Microsoft の文書（「Construct your Windows App's Icon」の App icon の節）が Required とする 16〜256 の14通りで、`just icons` が `src-tauri/icons/msix` に作成する。
 - WebView2 は入っている前提にする（Windows 11 には OS に含まれる。MSIX には入れる処理がない）。
+
+## GPUI 版の Windows
+
+- MSIX は `just gpui-msix`（`scripts/msix-gpui.ps1`）が作る。識別子・StartupTask・最低の Windows の版は Tauri 版の MSIX と同じ（`packaging/windows/AppxManifest.xml`。Store では同じ製品の次の版として出す）。中身は `cargo build --release -p mawok-app` の `mawok-gpui.exe` を `mawok.exe` の名前で入れたものと、`crates/app/assets/icon.ico` の各大きさから作るロゴ（タスクバーの下地なしの3つを含む。理由は上の「Windows の MSIX 版」）と、makepri の `resources.pri`。依存のライセンス表示（`just gpui-licenses`）はビルドの前に作り直す。出力は `src-tauri/target/gpui-msix/Mawok_<版>_x64.msix`。試しの署名の証明書は Tauri 版と同じもの（`packaging/windows/new-test-cert.ps1` で作る）で、`-Unsigned` で Store に上げる署名なしの版を作る。
+- リリースビルドの `mawok.exe` は、ソースの木なしで動く。シェーダーは gpui-fast-windows がリリースビルドに埋め込み、窓とタスクバーのアイコンは `crates/app/build.rs` が埋め込むリソース ID 1 の `icon.ico` を読む。入れた MSIX を VM で動かして見ている（`e2e/README.md`「GPUI 版の Windows の確認」の `entry`）。
+- MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`。Tauri 版は tauri-build が同じことをする）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
+- WebView2 は使わないので、入っている前提が要らない。
+- Windows 10（22H2 の VM で見た）では、パッケージのアプリが `%LOCALAPPDATA%` の下に新しく作るフォルダーは LocalCache に回されず、実際の `%LOCALAPPDATA%\com.amiiby.mawok`（ログ・デバイスの設定・設定の控え）にでき、アンインストールの後も残る。`%APPDATA%` の設定は回される。Windows 11 では両方が回される（上の「Windows の MSIX 版」）。
+- テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す（Tauri 版の `maximizable: false` と同じ）。
+- 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
+- サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。
+- 設定・ログの置き場所と、エクスプローラーで表示するときのリダイレクトの先の扱いは Tauri 版と同じ（上の「Windows の MSIX 版」）。

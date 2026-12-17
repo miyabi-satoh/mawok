@@ -180,6 +180,28 @@ just msix-check msix        # msix/msix.test.mjs だけ
 - 壊れたら落ちることを一度は確認してから直す。実装をわざと壊して red になることを見ないと、
   待ち方が甘いテストや条件が緩いテストに気づけない。
 
+## GPUI 版の Windows の確認
+
+```
+just gpui-windows-check-vm win10-22h2              # MSIX を作り直して、すべて流す
+just gpui-windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、選んだファイルだけ
+```
+
+`e2e/windows-gpui/`。GPUI 版には WebDriver がないので、配る形の MSIX (`just gpui-msix`) を vm-checks の VM に入れ、スタートメニューと同じ `shell:AppsFolder` の AUMID で起動して、OS の側から動かして読む。キーとマウスは SendInput、窓は Win32 の API、設定画面の部品とトレイのメニューは UI Automation (GPUI の accesskit)、ほかにクリップボード・レジストリ (StartupTask)・エクスプローラー・Restart Manager を使う。補助は `e2e/lib/` の WebDriver を使わないもの (`input.mjs`・`window.mjs`・`tray.mjs`・`os.mjs` など) を使い回し、GPUI 版だけの分は `windows-gpui/lib.mjs` に置く。
+
+- **動かし方**: `scripts/gpui-windows-vm-check.ps1` が MSIX を作り、確認のファイル・手元の `node.exe`・試しの署名の証明書 (公開鍵だけ) を写して、vm-checks の流し手 (`vm.ps1 run <VM> -Interactive`) で VM のチェックポイントから起動する。VM の中では、管理者で証明書を信頼させ (`vm-trust-cert.ps1`)、ログインした利用者の画面で MSIX を入れて (`vm-guest.ps1`) `run.mjs` が各ファイルを順に `node --test` で流す。手元の画面・キーボード・常用の Mawok には触れないので、入力の鍵は要らない (VM の鍵は流し手が取る)。
+- **記録**: `src-tauri/target/vm-checks/<VM>/<日時>-gpui-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちたテストの画面は `failure-*.png`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
+- **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面を通すのは、OS に頼む所 (ログイン時の起動・エクスプローラーで表示) だけ。
+- **ファイルと見るもの**:
+  - `entry`: 素の VM で入れた MSIX が動く (cargo のソースの木なし)・窓のアイコン・初めての起動でテキストウィンドウが出る・2回目はトレイに常駐する・動いている間の2つ目の起動はプロセスもトレイのアイコンも増やさずに窓を出す・起動した親がエクスプローラー・トレイのメニューの項目と動き・トレイの「終了」でログに `exit`。ここまでの ERROR の行が無いこと。
+  - `draft`: ホットキーで出て入力欄にフォーカスが入る・コピーのキーで戻り先へ戻り、貼り付け先に末尾の改行なしで届く・`ExcludeClipboardContentFromMonitorProcessing` の印が設定に従う・Esc は書きかけを残す・ほかのアプリのクリックで隠れる (オフなら隠れない)・常に最前面 (`WS_EX_TOPMOST`) が設定に従う。明るい・暗いテーマの画面を撮る。
+  - `ime`: 本物の Microsoft IME で、変換中の Esc・Enter は変換だけに効く・候補の一覧で隠れない・変換中のコピーのキーはコピーしない・変換中のホットキーは未確定の文字も含めてコピーし、出し直した入力欄に戻らない。
+  - `window`: テキストウィンドウに最小化・最大化のボタンがなく、タスクバーと Alt+Tab に出ず、最小の大きさより縮まない・位置と大きさが出し直しと起動し直しで残る・設定ウィンドウはタスクバーと Alt+Tab に出て、アイコンが下地に載らない (読み方は「MSIX 版の確認」の「読み方」と同じ)。
+  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く。
+  - `file-dialog`: Ctrl+S・Ctrl+O の窓がテキストウィンドウに結び付いて前に出る・保存したファイルの行末が CRLF・取り消すとテキストもフォーカスも残る。
+  - `session-end`: Restart Manager (`RmShutdown`) で送るサインアウト・シャットダウンの知らせで、トレイだけのときも書きかけがあるときも、終了の処理 (ログの `exit` が1回) を通って終わる。
+  - `uninstall` (最後に流す): 設定・ログが LocalCache に回され、EXE 版の場所に何もできず、アンインストールでまるごと消える。
+
 ## macOS の確認
 
 macOS の WKWebView には WebDriver がないので、macOS だけの作り（フォーカスの戻し方・クリップボードへの書き込み・隠し方など、OS ごとに作りが分かれているところの macOS の側）と、OS の窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）は、`osascript` の JXA で動かして見る。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API（AXUIElement）、マウスは CGEvent、ウィンドウの重なりの層はウィンドウサーバーの一覧（CGWindowList）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。
