@@ -1,6 +1,6 @@
 //! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先（settings-folder.svelte）
 use gpui_kit::{
-    base::TestSupportExt as _,
+    base::{TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariants as _, Toggle, ToggleGroup, ToggleVariants as _},
@@ -434,13 +434,13 @@ impl SettingsView {
         let (reveal, reveal_label) = reveal_labels(lang);
         row("settings-folder", false, cx)
             .child(
-                // 長いパスも窓に収まるよう、どこででも折り返す
+                // 長いパスも窓に収まるよう、区切りで折り返す
                 div()
                     .id("settings-folder-path")
                     .test_support()
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_sm()
-                    .child(text(shown.clone())),
+                    .child(path_text(shown.clone())),
             )
             .child(
                 div()
@@ -680,7 +680,7 @@ impl SettingsView {
                                 .test_support()
                                 .font_family(mono)
                                 .text_sm()
-                                .child(text(shown.clone())),
+                                .child(path_text(shown.clone())),
                         ),
                 )
                 .on_close({
@@ -771,4 +771,24 @@ pub(crate) fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
             Msg::SettingsFolderRevealLinux.text(lang),
         )
     }
+}
+
+/// フォルダーのパス。区切り（/・\）の後ろで折り返す。
+/// FIX: 行の分け方（UAX #14）は \ の前で分けることがあり、Windows のパスが「C:」だけの行で折り返すので、
+/// 区切りの後ろに幅のない空白を入れる。読み上げとテストには元のパスを渡す
+fn path_text(path: impl Into<String>) -> impl IntoElement {
+    let path: String = path.into();
+    let shown: String = path
+        .chars()
+        .flat_map(|c| {
+            let wrap = matches!(c, '/' | '\\').then_some('\u{200B}');
+            std::iter::once(c).chain(wrap)
+        })
+        .collect();
+    div()
+        .id(SharedString::from(format!("path-{path}")))
+        .role(Role::Label)
+        .aria_value(path.clone())
+        .child(shown)
+        .test_text(path)
 }

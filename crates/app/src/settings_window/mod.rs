@@ -210,16 +210,21 @@ pub struct SettingsView {
     _subscriptions: Vec<Subscription>,
 }
 
-/// 文言を描く。テストが描いた文字を読めるよう、Label にする
 /// 画面の文。gpui-kit の Label と同じく読み上げに名前を渡すが、文字色は親から受け継ぐ。
-/// FIX: Label は文字色を前景色に決め打ちするので、ボタン（主・無効・危険・リンク）や薄い説明文の中に置くと、その色が消える
+/// FIX: Label は文字色を前景色に決め打ちするので、ボタン（主・無効・危険・リンク）や薄い説明文の中に置くと、その色が消える。
+/// 要素の ID は呼んだ場所と文の組にする。呼んだ場所だけでは、同じ関数から描く見出しや説明が並ぶと読み上げのノードの ID が重なり、
+/// 重なったノードは読み上げから落ちる（debug ビルドでは止まる）
 #[track_caller]
 pub(crate) fn text(
     value: impl Into<SharedString>,
 ) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    use std::hash::{Hash as _, Hasher as _};
     let value: SharedString = value.into();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::panic::Location::caller().hash(&mut hasher);
+    value.hash(&mut hasher);
     div()
-        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .id(ElementId::NamedInteger("text".into(), hasher.finish()))
         .role(Role::Label)
         .aria_value(value.clone())
         .line_height(rems(1.25))
@@ -1243,7 +1248,14 @@ impl Render for SettingsView {
                                         .child(text(category.label().text(lang))),
                                 )
                                 .on_click(cx.listener(
-                                    move |this, _, _, cx| this.show_category(category, cx),
+                                    move |this, event: &ClickEvent, window, cx| {
+                                        // マウスで押してもボタンはフォーカスを取らない。前の分類の入力欄にフォーカスが残ると、
+                                        // 消えた欄にキーが届き、Tab も見えている項目へ移らないので、外す
+                                        if !event.is_keyboard() {
+                                            window.blur(cx);
+                                        }
+                                        this.show_category(category, cx)
+                                    },
                                 )),
                             )
                     })),

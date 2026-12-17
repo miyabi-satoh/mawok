@@ -1729,6 +1729,26 @@ fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn 入力欄にいる間に分類をマウスで切り替えると_欄からフォーカスを外し_tabで見えている項目へ移る(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-settings-mouse-category");
+    setup(cx, &dir);
+    let handle = open(cx);
+    category(cx, handle, "draft");
+    type_into(cx, handle, font_family, "Mono");
+    category(cx, handle, "copy");
+    let view = view(cx);
+    let left_in_field = on(cx, handle, |window, cx| {
+        font_family(view.read(cx), cx).is_focused(window)
+    });
+    assert!(!left_in_field);
+    // 離れたときに打った値は保存してある
+    assert_eq!(saved(&dir).text_font_family, "Mono");
+    assert!(super::tab_to(cx, handle, "category-general"));
+}
+
+#[gpui_kit::test]
 fn このアプリについてのリンクはtabで移り_enterでブラウザーで開く(
     cx: &mut TestAppContext,
 ) {

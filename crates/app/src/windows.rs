@@ -221,11 +221,14 @@ pub fn close_settings(cx: &mut App) {
     else {
         return;
     };
-    let _ = handle.update(cx, |_, window, cx| settings_closing(window, cx));
-    // FIX: 窓を閉じる操作の OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる（draft.rs の hide と同じ）
+    // FIX: 窓を閉じる操作の OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる（draft.rs の hide と同じ）。
+    // 後始末も同じ所で行い、その続き（settings_closed）が窓を消した後に動くようにする
     cx.spawn(async move |cx| {
         cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            let _ = handle.update(cx, |_, window, cx| {
+                settings_closing(window, cx);
+                window.remove_window();
+            });
         });
     })
     .detach();
@@ -246,25 +249,40 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
     remember_bounds("settings", window, cx);
     // 第三者のソフトウェアの窓は設定から開くものなので、一緒に閉じる
     close_info(InfoKind::Licenses, cx);
-    settle_activation_policy(cx);
-    // 窓を作る・前面に出すのは、設定ウィンドウの受け口から戻ってからにする
-    cx.defer(|cx| {
-        if cx.global::<DraftState>().hidden_for_settings {
-            draft::show_again(cx);
-        } else if let Some(handle) = cx.global::<DraftState>().window {
-            // 設定を開いた後にホットキーで出したテキストウィンドウは、出たまま。アプリごと前面にしてフォーカスを戻す
-            let _ = handle.update(cx, |_, window, cx| {
-                if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                    crate::platform::bring_to_front(window, cx);
-                } else {
-                    window.activate_window();
-                }
-            });
-        }
-    });
+    // Dock から外す・テキストウィンドウを出し直すのは、設定ウィンドウが消えてからにする
+    cx.spawn(async move |cx| cx.update(settings_closed))
+        .detach();
     // キーの記録中に閉じたら、止めていたホットキーを戻す
     if recording {
         crate::hotkey::resume(cx);
+    }
+}
+
+/// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、隠したテキストウィンドウを出し直し、アプリごと前面にする。
+/// FIX: 常駐のアプリに戻す操作は、窓の無いアプリを非アクティブにする。テキストウィンドウを先に出すと、その後で非アクティブになって
+/// 「ほかのアプリに移ったら非表示にする」が働き、すぐ隠れる（Tauri 版の設定の Destroyed と同じ順）
+fn settings_closed(cx: &mut App) {
+    // 消えるまでの間に開き直したら、そちらに任せる
+    let reopened = cx
+        .try_global::<Windows>()
+        .is_some_and(|windows| windows.settings.is_some() || windows.settings_opening);
+    if reopened {
+        return;
+    }
+    settle_activation_policy(cx);
+    if cx.global::<DraftState>().hidden_for_settings {
+        draft::show_again(cx);
+    }
+    // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
+    if let Some(handle) = cx.global::<DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+                crate::platform::bring_to_front(window, cx);
+            } else {
+                window.activate_window();
+            }
+        });
+        cx.activate(true);
     }
 }
 
