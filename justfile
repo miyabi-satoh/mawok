@@ -131,6 +131,16 @@ linux-check *tests:
 linux-check-vm vm *tests:
     cd e2e && node linux-vm-run.mjs {{ vm }} {{ tests }}
 
+# 配る形の MSIX (just gpui-msix) を vm-checks の VM (win10-22h2 など) に入れ、e2e/windows-gpui のテストを VM の中の画面で流す。
+# 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、前に作った実行ファイルを固め直す。
+# 引数でテストファイルを選べる (例: just gpui-windows-check-vm win10-22h2 draft ime)。
+# 記録は src-tauri/target/vm-checks/<VM>/<日時>-gpui-windows に残る。詳細は e2e/README.md の「GPUI 版の Windows の確認」
+[doc('GPUI 版の Windows の確認を VM の中で流す (MSIX を入れて動かす)')]
+[group('実機の確認')]
+[windows]
+gpui-windows-check-vm vm *args:
+    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\gpui-windows-vm-check.ps1 {{ vm }} {{ args }}
+
 # 出力は src-tauri/target/release/mawok-gpui。配る形 (.app・MSIX・.deb) はまだ作らない
 [doc('GPUI 版をリリースの設定でビルドする')]
 [group('ビルド')]
@@ -181,6 +191,15 @@ bundle:
 msix *args:
     pnpm tauri build --no-bundle
     node scripts/msix.mjs {{ args }}
+
+# 出力は src-tauri/target/gpui-msix/Mawok_<版>_x64.msix、要: Windows SDK。識別子は Tauri 版の MSIX と同じ。
+# ライセンスの一覧を作り、リリースでビルドしてから固め、試しの証明書 (packaging/windows/new-test-cert.ps1) で署名する。
+# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「GPUI 版の Windows」)
+[doc('GPUI 版の MSIX を作る')]
+[group('ビルド')]
+[windows]
+gpui-msix *args:
+    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\msix-gpui.ps1 {{ args }}
 
 # 公証とアップロードの Apple Account とアプリ用パスワードを、ログインのキーチェーンに入れる (→ docs/platform.md「Mac 版の配布」)
 [doc('公証とアップロードの認証情報をキーチェーンに入れる')]

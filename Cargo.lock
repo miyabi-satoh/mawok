@@ -5314,6 +5314,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "simplelog",
+ "static_vcruntime",
  "tokio",
  "tray-icon 0.28.0",
  "wayland-client",
