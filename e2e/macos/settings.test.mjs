@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAFT_TITLE, GPUI, SETTINGS_MIN_SIZE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import {
+	DRAFT_TITLE,
+	GPUI,
+	SETTINGS_MIN_SIZE,
+	SETTINGS_TITLE,
+	TRAY_MENU_JA
+} from '../lib/app-conf.mjs';
 import {
 	KEY,
 	closeSettings,

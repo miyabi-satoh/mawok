@@ -1157,8 +1157,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
-		() =>
-			jxa('return mawok().exists() && trayIcon() !== undefined;').catch(() => false),
+		() => jxa('return mawok().exists() && trayIcon() !== undefined;').catch(() => false),
 		Boolean,
 		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
 	);

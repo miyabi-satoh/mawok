@@ -14,7 +14,9 @@ export const INSTALLED_APP = '/Applications/Mawok.app';
 // GPUI 版は scripts/bundle-macos-gpui.sh local (just gpui-bundle) が作るユニバーサル・サンドボックスの版
 export const BUILT_APP = path.join(
 	repoRoot,
-	GPUI ? 'src-tauri/target/gpui-bundle/local/Mawok.app' : 'src-tauri/target/release/bundle/macos/Mawok.app'
+	GPUI
+		? 'src-tauri/target/gpui-bundle/local/Mawok.app'
+		: 'src-tauri/target/release/bundle/macos/Mawok.app'
 );
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
