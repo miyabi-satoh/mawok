@@ -329,7 +329,7 @@ export async function openTrayMenu(pid, name = ICON_NAME) {
 }
 
 /** 今出ている、`pid` のプロセスのメニューのウィンドウのハンドルの一覧 */
-async function listTrayMenuWindows(pid) {
+export async function listTrayMenuWindows(pid) {
 	// pid がないまま呼ぶと、どのプロセスのメニューでも拾ってしまう。
 	// アプリが動いていなければ getMawokProcessId() は null を返すので、そのまま渡させない
 	if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) {
