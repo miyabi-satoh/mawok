@@ -142,7 +142,9 @@ export async function preflight() {
 	const missing = [];
 	for (const [command, how] of [
 		['ydotool', 'ydotool のパッケージを入れる'],
-		onX11() ? ['xclip', 'xclip のパッケージを入れる'] : ['wl-paste', 'wl-clipboard のパッケージを入れる'],
+		onX11()
+			? ['xclip', 'xclip のパッケージを入れる']
+			: ['wl-paste', 'wl-clipboard のパッケージを入れる'],
 		['busctl', 'systemd に含まれる'],
 		...(GPUI
 			? []
@@ -256,7 +258,8 @@ const XCLIP = ['-selection', 'clipboard'];
 
 export async function clipboardText() {
 	try {
-		if (onX11()) return (await execFileAsync('xclip', [...XCLIP, '-o', '-t', 'UTF8_STRING'])).stdout;
+		if (onX11())
+			return (await execFileAsync('xclip', [...XCLIP, '-o', '-t', 'UTF8_STRING'])).stdout;
 		return (await execFileAsync('wl-paste', ['-n', '-t', 'text/plain;charset=utf-8'])).stdout;
 	} catch {
 		return null;
@@ -266,7 +269,9 @@ export async function clipboardText() {
 export async function clipboardTypes() {
 	try {
 		if (onX11()) {
-			return (await execFileAsync('xclip', [...XCLIP, '-o', '-t', 'TARGETS'])).stdout.trim().split('\n');
+			return (await execFileAsync('xclip', [...XCLIP, '-o', '-t', 'TARGETS'])).stdout
+				.trim()
+				.split('\n');
 		}
 		return (await execFileAsync('wl-paste', ['--list-types'])).stdout.trim().split('\n');
 	} catch {
@@ -287,7 +292,9 @@ export async function setClipboard(data, type) {
 			stdio: ['pipe', 'ignore', 'ignore']
 		});
 		child.once('error', reject);
-		child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command}: ${code}`))));
+		child.once('exit', (code) =>
+			code === 0 ? resolve() : reject(new Error(`${command}: ${code}`))
+		);
 		child.stdin.end(data);
 	});
 }
