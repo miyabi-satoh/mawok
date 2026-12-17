@@ -106,6 +106,21 @@
 - apt リポジトリの署名の鍵は GitHub の secret（`APT_SIGNING_KEY`）に置く。公開鍵は workflow がその鍵から書き出して `mawok.gpg` として Pages に置き、利用者は `signed-by` でこのリポジトリにだけ結ぶ。
 - AUR へは、`packaging/aur/PKGBUILD.in` にバージョンとハッシュを埋め、`.SRCINFO` を作成して、secret（`AUR_SSH_PRIVATE_KEY`）の鍵で push する。secret がなければ、警告を出して AUR だけを飛ばす。配るアプリはソースの `LICENSE` でなく利用規約で扱うので、ライセンスには利用規約の URL を書いたファイルを入れる。
 
+## GPUI 版の Linux
+
+Tauri 版から移している GPUI 版（`crates/app`）の、上の Tauri 版と違う所。切り替えたら、上の Tauri 版の記述と入れ替える。
+
+- 窓の app_id（X11 では WM_CLASS）は `mawok`（`crates/app/src/lib.rs` の `WINDOW_APP_ID`）。アプリの一覧の .desktop の `StartupWMClass` と同じにして、デスクトップが窓を Mawok のアイコンにまとめるようにする。
+- 「常に最前面に表示」: X11 では、窓を開いたときと設定を変えたときに、`_NET_WM_STATE_ABOVE` を窓に付け・外す（`crates/app/src/platform/linux.rs`）。GPUI は X11 の窓の状態を変える口を持たないので、窓のハンドル（`raw-window-handle` の XCB の窓）から、x11rb で別につないで送る。`_NET_WM_STATE` の属性を書き（ウィンドウマネージャーが管理する前の窓は、管理を始めるときに読む）、管理を始めた印（ICCCM の `WM_STATE`）が付くのを待ってから、同じ変更をクライアントメッセージでルートの窓へ送る（管理している窓は、EWMH の決まりでウィンドウマネージャーが受けて変える）。GPUI が窓を出すのとウィンドウマネージャーが管理を始めるのは非同期で、その間に送ったメッセージは捨てられ、書いた属性も上書きされることがあるため（GNOME 46 の Xorg で起きた）。Wayland には、アプリが窓を最前面に保つ仕組みがないので、Tauri 版と同じく反映しない。
+- X11 では、窓が前面にあるかを、GPUI のアクティブの印に加えて X の入力フォーカスでも見る（`crates/app/src/platform/linux.rs` の `holds_input_focus`）。GPUI はキーボードの掴み（grab）で届く FocusOut でも窓を非アクティブにするので、ホットキー（Mawok の登録もデスクトップのキー設定も、押している間はキーボードを掴む）で出ている窓を隠そうとすると、前面にないと見て出し直してしまうため。掴みの間も入力フォーカスは変わらない。
+- 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
+- 描画は wgpu（Vulkan）。GPU のドライバーが無い環境でも、Mesa のソフトウェアの描画（lavapipe）で動く。
+- 配布は、Tauri 版と同じく amd64 の .deb と AUR。.deb は `cargo-deb` が作る（`crates/app/Cargo.toml` の `[package.metadata.deb]`。`just gpui-deb`）。依存（`Depends`）は、GPUI がつなぐライブラリ（xkbcommon・xcb・Wayland・EGL・Vulkan のローダー）と Vulkan のドライバーを手で書く。WebKitGTK・GTK・トレイのライブラリは要らない（トレイは ksni が D-Bus の StatusNotifierItem として出す）。
+  - 支える中でいちばん古い Ubuntu（24.04）の glibc（2.39）で動くよう、ほかの Linux で作るときは zig でその版の glibc に向けてリンクする（`scripts/zig-cc-glibc.sh`）。CI の Ubuntu 24.04 では、そのまま作る。
+  - AUR の PKGBUILD は `packaging/aur/PKGBUILD-gpui.in`。.deb を展開するだけで、`depends` は .deb の依存を Arch の名前にしたもの。
+  - `.github/workflows/release-linux-gpui.yml` は、PR で .deb を作り、使い捨ての apt リポジトリから Ubuntu に入れ、Arch で `makepkg` して、どちらも `ldd` で足りないライブラリが無いことを見る。公開はしない（切り替えるときに `release-linux.yml` と入れ替える）。
+- 確認: `just gpui-linux-check-vm` が .deb を vm-checks の VM に入れて流す（mawok の `e2e/README.md`「GPUI 版の Linux の確認」）。GPUI 版の窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では窓とフォーカスを vm-checks の GNOME Shell の拡張（D-Bus で窓の一覧を返す）で読む。
+
 ## macOS の窓の位置と大きさ
 
 - 窓（テキストウィンドウ・設定・ライセンス・使い方）の位置と大きさは、window-state プラグインでなく、AppKit の frame autosave（`setFrameUsingName`・`setFrameAutosaveName`。`window_frame.rs`）で記録して戻す。Mac のふつうのアプリと同じ仕組みで、記録はアプリの defaults に置かれる。

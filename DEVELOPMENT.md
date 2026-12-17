@@ -98,6 +98,30 @@ just release-mac
 
 Linux 版は、`tauri.conf.json` のバージョンと同じ `v<バージョン>` のタグを push すると、GitHub Actions（`.github/workflows/release-linux.yml`）が .deb を作成し、GitHub Releases・apt リポジトリ（GitHub Pages）・AUR の `mawok-bin` に出します（→ docs/platform.md「Linux の配布」）。
 
+## GPUI 版
+
+Tauri 版から移している GPUI 版（`crates/app`。実行ファイルは `mawok-gpui`）の作り方と確かめ方。切り替えるまでは、上の Tauri 版のコマンドと並べて置いている。設定の保存先・識別子・MSIX のパッケージの名前は Tauri 版と同じなので、同じ機械で両方を常用版として入れて並べることはできない。
+
+必要なもの（上の「セットアップ」に加えて）:
+
+- [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。Linux の .deb を作る）
+- Ubuntu 24.04 以外の Linux で .deb を作るときは [zig](https://ziglang.org/)（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「GPUI 版の Linux」）
+
+```sh
+just gpui-dev        # 開発版を起動する
+just gpui-build      # リリースの設定でビルドする（src-tauri/target/release/mawok-gpui）
+just gpui-licenses   # 配布物に入る Rust の依存のライセンス表示を作る（要: cargo-about。→ docs/third-party-licenses.md「GPUI 版」）
+just gpui-icons      # macOS で、crates/app/assets の SVG からアイコンを作り直す
+just gpui-shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（src-tauri/target/gpui-shots）
+just gpui-deb        # Linux で .deb を作る（src-tauri/target/gpui-deb/Mawok_<版>_amd64.deb）
+```
+
+テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
+
+- Linux: `just gpui-linux-check-vm <VM> [テスト]` が、`just gpui-deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux-gpui/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Linux の確認」にあります。
+
+Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .deb を作り、使い捨ての apt リポジトリと Arch の `makepkg` で入れて確かめます。公開（GitHub Releases・apt・AUR）は、切り替えるときに Tauri 版の workflow と入れ替えます。
+
 ## 設定とデータの置き場所
 
 設定の保存先の形と場所は [設定の保存先](docs/config.md)、Microsoft Store（MSIX）で入れたときの設定とログの置き場所は [OS ごとの実装](docs/platform.md)「Windows の MSIX 版」にあります。

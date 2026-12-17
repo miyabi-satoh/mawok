@@ -22,3 +22,13 @@
   - 設定ウィンドウと同じく、隠した状態で作成し、画面を描いたら表示する。すでに開いていれば前面に出す。
   - Esc か Cmd+W（Windows は Ctrl+W）で閉じる（設定ウィンドウと同じ）。
   - **設定ウィンドウを閉じたら、一緒に閉じる。** 設定から開くものなので。残すと、設定を閉じたときに出し直したテキストウィンドウと重なり、macOS では Dock から消えてメニューバーだけの常駐に戻った後も、このウィンドウだけが残る。
+
+## GPUI 版
+
+Tauri 版から移している GPUI 版（`crates/app`）での作り方。見せ方（1パッケージ1行・開くと条文とソースの置き場所・ウィンドウの動き）は上と同じ。切り替えたら、上の記述のうち Tauri 版の作り方を、ここの内容に置き換える。
+
+- GPUI 版は画面も Rust で描くので、npm のパッケージを配らない。一覧は Rust の依存の1つだけで、「アプリ本体」「画面」の分け方はない。
+- 一覧は `scripts/generate-rust-licenses-gpui.mjs`（手で実行するときは `just gpui-licenses`）が cargo-about で作成し、`src-tauri/target/third-party-licenses/app.json` に置く。`crates/app/build.rs` がそれを実行ファイルに埋め込むので、配る形には別のファイルを置かない。無ければ空を埋め込み、窓は「一覧を読み込めませんでした。」と出す。配る形を作るレシピ（`just gpui-deb` など）が、ビルドの前に作成する。リポジトリには入れない（理由は上と同じ）。
+  - 入力（ロックファイル・`Cargo.toml`・`crates/app/about.toml`・差し替えの条文・整える手順）も結果も前と同じなら、作り直さない（30秒ほどかかり、配る形を作るたびに流すため）。
+  - 数えるのは、配るターゲット（`crates/app/about.toml` の `targets`。macOS の Apple シリコンと Intel・Windows・Linux）のどれかで実際にリンクされるクレートだけ。整える手順（`scripts/license-display.mjs`）、ひな形や本文の無いものを止める検査、許すライセンスの一覧（`crates/app/about.toml` の `accepted`）は Tauri 版と同じ扱い。
+  - 条文を同梱していないクレートの差し替えは `crates/app/license-texts/` に置き、`scripts/generate-rust-licenses-gpui.mjs` の `OVERRIDES` で版ごとに当てる。haruka（同じ GPUI の土台）の差し替えを写した。
