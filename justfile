@@ -141,7 +141,15 @@ linux-check-vm vm *tests:
 gpui-windows-check-vm vm *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\gpui-windows-vm-check.ps1 {{ vm }} {{ args }}
 
-# 出力は src-tauri/target/release/mawok-gpui。配る形 (.app・MSIX・.deb) はまだ作らない
+# 配る形 (.deb) を VM に入れて、e2e/linux-gpui/*.test.mjs を流す。先に just gpui-deb で .deb を作る。
+# 例: just gpui-linux-check-vm arch-hyprland window。詳細は e2e/README.md の「GPUI 版の Linux の確認」
+[doc('GPUI 版の Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
+[group('実機の確認')]
+[linux]
+gpui-linux-check-vm vm *tests:
+    bash scripts/gpui-linux-vm-check.sh {{ vm }} {{ tests }}
+
+# 出力は src-tauri/target/release/mawok-gpui。配る形は just gpui-deb など、OS ごとのレシピが作る
 [doc('GPUI 版をリリースの設定でビルドする')]
 [group('ビルド')]
 gpui-build:
