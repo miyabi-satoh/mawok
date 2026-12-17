@@ -242,3 +242,11 @@ gpui-icons:
 [group('生成')]
 licenses:
     node scripts/generate-rust-licenses.mjs
+
+# 要: cargo-about。配る形を作るレシピ (gpui-bundle・gpui-msix・gpui-deb) が先に流すので、ふだんは手で流さなくてよい。
+# 結果は src-tauri/target/third-party-licenses/app.json で、crates/app/build.rs がアプリに埋め込む。開発版で「第三者のソフトウェア」を見る前にも流す。
+# 条文の無い依存・ひな形のままの条文・許していないライセンスがあると止まる。→ docs/third-party-licenses.md「GPUI 版」
+[doc('GPUI 版の配布物に入る Rust の依存のライセンス表示を作る')]
+[group('生成')]
+gpui-licenses:
+    node scripts/generate-rust-licenses-gpui.mjs
