@@ -35,6 +35,8 @@ pub(super) fn tab_to(
 
 mod info;
 mod settings;
+#[cfg(target_os = "linux")]
+mod shots;
 mod text_window;
 
 use crate::{

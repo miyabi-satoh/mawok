@@ -266,6 +266,13 @@ licenses:
 
 # 要: cargo-about。配る形を作るレシピ (gpui-bundle・gpui-msix・gpui-deb) が先に流すので、ふだんは手で流さなくてよい。
 # 結果は src-tauri/target/third-party-licenses/app.json で、crates/app/build.rs がアプリに埋め込む。開発版で「第三者のソフトウェア」を見る前にも流す。
+# 窓を出さずに描いて撮る（crates/app/src/ui_tests/shots.rs）。macOS と Windows では撮れない（同じファイルの先頭）
+[doc('GPUI 版の画面の状態を PNG に撮る（src-tauri/target/gpui-shots）')]
+[group('検査')]
+[linux]
+gpui-shots *filter:
+    cargo test -p mawok-app --lib ui_tests::shots -- --ignored --nocapture --test-threads=1 {{filter}}
+
 # 条文の無い依存・ひな形のままの条文・許していないライセンスがあると止まる。→ docs/third-party-licenses.md「GPUI 版」
 [doc('GPUI 版の配布物に入る Rust の依存のライセンス表示を作る')]
 [group('生成')]

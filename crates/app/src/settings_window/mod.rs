@@ -4,7 +4,7 @@
 mod about;
 pub mod actions;
 mod copy;
-mod general;
+pub(crate) mod general;
 mod keys;
 mod snippets;
 mod text;

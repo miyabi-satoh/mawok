@@ -9,6 +9,7 @@
 		"just e2e",
 		"just licenses",
 		"just icons",
+		"just gpui-shots",
 		"just gpui-deb",
 		"just gpui-bundle",
 		"just gpui-msix",
