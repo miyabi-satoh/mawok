@@ -1714,3 +1714,87 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
     press(cx, handle, "escape");
     assert!(cx.update(|cx| cx.global::<windows::Windows>().licenses.is_none()));
 }
+
+// --- キーボードだけでの操作（Tauri 版のボタン・リンク・ラジオボタンと同じく、Tab で移れて Enter・Space で押せる） ---
+
+#[gpui_kit::test]
+fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-settings-keyboard-category");
+    setup(cx, &dir);
+    let handle = open(cx);
+    assert!(super::tab_to(cx, handle, "category-keys"));
+    press(cx, handle, "enter");
+    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
+    assert!(exists(cx, handle, "text-window-keys"));
+}
+
+#[gpui_kit::test]
+fn このアプリについてのリンクはtabで移り_enterでブラウザーで開く(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-settings-keyboard-link");
+    let calls = setup(cx, &dir);
+    let handle = open(cx);
+    category(cx, handle, "about");
+    assert!(super::tab_to(cx, handle, "terms"));
+    press(cx, handle, "enter");
+    assert!(
+        calls
+            .borrow()
+            .effects
+            .iter()
+            .any(|effect| effect.starts_with("url:") && effect.contains("terms"))
+    );
+}
+
+#[gpui_kit::test]
+fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-settings-keyboard-snippet");
+    setup(cx, &dir);
+    configure(cx, |c| c.snippets = vec![snippet("挨拶", "こんにちは")]);
+    let handle = open(cx);
+    category(cx, handle, "snippets");
+    let key = snippet_key(cx, 0);
+    assert!(super::tab_to(cx, handle, ("snippet-toggle", key)));
+    assert_eq!(
+        snapshot(cx, handle, ("snippet-toggle", key)).expanded(),
+        Some(false)
+    );
+    press(cx, handle, "space");
+    assert_eq!(
+        snapshot(cx, handle, ("snippet-toggle", key)).expanded(),
+        Some(true)
+    );
+    assert!(exists(cx, handle, ("snippet-fields", key)));
+}
+
+#[gpui_kit::test]
+fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-settings-keyboard-backup");
+    let calls = setup(cx, &dir);
+    calls.borrow_mut().now = 1_800_000_000_000;
+    configure(cx, |c| c.replacements = vec![replacement("old", "x")]);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    calls.borrow_mut().now += 60_000;
+    configure(cx, |c| c.replacements = vec![replacement("new", "y")]);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    let handle = open(cx);
+    category(cx, handle, "about");
+    click(cx, handle, "backup-restore-open");
+    assert_eq!(
+        snapshot(cx, handle, "backup-restore").disabled(),
+        Some(true)
+    );
+    assert!(super::tab_to(cx, handle, ("backup", 1usize)));
+    press(cx, handle, "space");
+    assert_eq!(
+        snapshot(cx, handle, ("backup", 1usize)).checked(),
+        Some(true)
+    );
+    assert_ne!(
+        snapshot(cx, handle, "backup-restore").disabled(),
+        Some(true)
+    );
+}

@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, WindowExt as _,
         button::{Button, ButtonVariants as _},
+        radio::Radio,
     },
     prelude::FluentBuilder as _,
     *,
@@ -130,12 +131,11 @@ fn link(
     url: &'static str,
     cx: &mut Context<SettingsView>,
 ) -> impl IntoElement {
-    div()
-        .id(id)
-        .test_support()
+    // ADR: Tab で移れ、Enter で開けるよう、ボタンのリンクの形にする（Tauri 版の <a> と同じ操作）
+    Button::new(id)
+        .link()
         .text_sm()
         .underline()
-        .cursor_pointer()
         .child(text(label))
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Err(error) = cx.global_mut::<crate::hooks::Hooks>().0.open_url(url) {
@@ -337,11 +337,12 @@ impl SettingsView {
                 let checked = selected.as_deref() == Some(backup.name.as_str());
                 let name = backup.name.clone();
                 let pick = state.clone();
+                // ADR: 選択肢は Radio にする。Tab で移れ、Space で選べる（Tauri 版のラジオボタンと同じ操作）
                 list = list.child(
-                    div()
-                        .id(("backup", index))
-                        .test_support()
-                        .flex()
+                    Radio::new(("backup", index))
+                        .checked(checked)
+                        .disabled(same)
+                        .accessibility_label(backup_date(backup, lang))
                         .gap_3()
                         .p_3()
                         .rounded_lg()
@@ -349,26 +350,10 @@ impl SettingsView {
                         .text_sm()
                         .border_color(if checked { theme.primary } else { theme.border })
                         .when(same, |this| this.text_color(theme.muted_foreground))
-                        .when(!same, |this| {
-                            this.cursor_pointer().on_click(move |_, window, _| {
-                                pick.borrow_mut().selected = Some(name.clone());
-                                window.refresh();
-                            })
+                        .on_click(move |_, window, _| {
+                            pick.borrow_mut().selected = Some(name.clone());
+                            window.refresh();
                         })
-                        .child(
-                            div()
-                                .flex_none()
-                                .mt_0p5()
-                                .size_4()
-                                .rounded_full()
-                                .border_1()
-                                .border_color(if checked { theme.primary } else { theme.input })
-                                .when(checked, |this| {
-                                    this.child(
-                                        div().m(px(3.)).size_2().rounded_full().bg(theme.primary),
-                                    )
-                                }),
-                        )
                         .child(
                             div()
                                 .flex()

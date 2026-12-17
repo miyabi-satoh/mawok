@@ -129,58 +129,64 @@ impl SettingsView {
             }
             line = line
                 .child(
-                    div()
-                        .id(("snippet-toggle", key))
-                        .test_support()
-                        .flex()
+                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする（Tauri 版の Collapsible と同じ操作）
+                    Button::new(("snippet-toggle", key))
+                        .ghost()
+                        .aria_expanded(open)
                         .flex_1()
                         .min_w_0()
-                        .items_center()
-                        .gap_2()
                         .h_8()
                         .px_2()
                         .rounded_md()
                         .text_sm()
-                        .cursor_pointer()
-                        .hover(|this| this.bg(theme.muted.opacity(0.5)))
-                        .child(
-                            Icon::new(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .size_4()
-                            .text_color(theme.muted_foreground),
-                        )
+                        .font_weight(FontWeight::NORMAL)
+                        // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
                         .child(
                             div()
-                                .flex()
+                                .w_full()
                                 .min_w_0()
+                                .flex()
                                 .items_center()
                                 .gap_2()
-                                .when(dimmed, |this| this.opacity(0.5))
-                                .when(!shown_name.is_empty(), |this| {
-                                    this.child(
-                                        div()
-                                            .flex_none()
-                                            .max_w_full()
-                                            .truncate()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .when(name.is_empty(), |this| {
-                                                this.font_weight(FontWeight::NORMAL)
+                                .child(
+                                    Icon::new(if open {
+                                        IconName::ChevronDown
+                                    } else {
+                                        IconName::ChevronRight
+                                    })
+                                    .size_4()
+                                    .text_color(theme.muted_foreground),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .min_w_0()
+                                        .items_center()
+                                        .gap_2()
+                                        .when(dimmed, |this| this.opacity(0.5))
+                                        .when(!shown_name.is_empty(), |this| {
+                                            this.child(
+                                                div()
+                                                    .flex_none()
+                                                    .max_w_full()
+                                                    .truncate()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .when(name.is_empty(), |this| {
+                                                        this.font_weight(FontWeight::NORMAL)
+                                                            .text_color(theme.muted_foreground)
+                                                    })
+                                                    .child(text(shown_name.clone())),
+                                            )
+                                        })
+                                        .when(!head.is_empty(), |this| {
+                                            this.child(
+                                                div()
+                                                    .truncate()
                                                     .text_color(theme.muted_foreground)
-                                            })
-                                            .child(text(shown_name.clone())),
-                                    )
-                                })
-                                .when(!head.is_empty(), |this| {
-                                    this.child(
-                                        div()
-                                            .truncate()
-                                            .text_color(theme.muted_foreground)
-                                            .child(text(head.clone())),
-                                    )
-                                }),
+                                                    .child(text(head.clone())),
+                                            )
+                                        }),
+                                ),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.expanded.remove(&key) {

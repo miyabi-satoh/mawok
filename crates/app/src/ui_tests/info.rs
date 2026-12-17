@@ -299,3 +299,41 @@ fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一�
     on(cx, handle, |window, cx| window.press(&primary("w"), cx));
     assert!(window(cx, InfoKind::Licenses).is_none());
 }
+
+// --- キーボードだけでの操作（Tauri 版のボタン・リンクと同じく、Tab で移れて Enter で押せる） ---
+
+#[gpui_kit::test]
+fn 目次はtabで移り_enterでその節へ移る(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-manual-keyboard");
+    setup(cx, &dir);
+    let handle = open(cx, InfoKind::Manual);
+    assert!(super::tab_to(cx, handle, ("manual-toc-link", 2usize)));
+    on(cx, handle, |window, cx| window.press("enter", cx));
+    let item = on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.find(("manual-toc-item", 2usize))
+    });
+    assert_eq!(item.selected(), Some(true));
+}
+
+#[gpui_kit::test]
+fn ライセンスの行と置き場所はtabで移り_enterで開く(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-licenses-keyboard");
+    let calls = setup(cx, &dir);
+    let handle = open_licenses(cx, LICENSES);
+    assert!(super::tab_to(cx, handle, ("license-toggle", 0usize)));
+    on(cx, handle, |window, cx| window.press("enter", cx));
+    let toggle = on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.find(("license-toggle", 0usize))
+    });
+    assert_eq!(toggle.expanded(), Some(true));
+    assert!(super::tab_to(cx, handle, ("license-source", 0usize)));
+    on(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(
+        calls
+            .borrow()
+            .effects
+            .contains(&"url:https://github.com/dropbox/rust-brotli".to_owned())
+    );
+}

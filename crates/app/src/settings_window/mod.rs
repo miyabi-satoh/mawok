@@ -17,7 +17,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
         alert::Alert,
-        button::Button,
+        button::{Button, ButtonVariants as _},
         color_picker::{ColorPickerEvent, ColorPickerState},
         input::{InputEvent, InputState, TextareaState},
         label::Label,
@@ -1198,31 +1198,42 @@ impl Render for SettingsView {
                     .bg(theme.sidebar)
                     .children(Category::ALL.into_iter().map(|category| {
                         let active = category == current;
+                        // 選んだ状態は外側の行に持たせ、押す所は Tab で移れて Enter・Space で押せるボタンにする
                         div()
                             .id(category.id())
                             .test_support()
                             .aria_label(category.label().text(lang))
                             .aria_selected(active)
                             .when(category == Category::About, |this| this.mt_auto())
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .h_8()
-                            .px_2()
-                            .rounded_md()
-                            .text_sm()
-                            .cursor_pointer()
-                            .when(active, |this| {
-                                this.bg(theme.sidebar_accent)
-                                    .text_color(theme.sidebar_accent_foreground)
-                            })
-                            .when(!active, |this| {
-                                this.hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
-                            })
-                            .child(category.icon().size_4())
-                            .child(text(category.label().text(lang)))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.show_category(category, cx)),
+                            .child(
+                                Button::new(SharedString::from(format!(
+                                    "category-{}",
+                                    category.id()
+                                )))
+                                .ghost()
+                                .w_full()
+                                .h_8()
+                                .px_2()
+                                .rounded_md()
+                                .text_sm()
+                                .font_weight(FontWeight::NORMAL)
+                                .when(active, |this| {
+                                    this.bg(theme.sidebar_accent)
+                                        .text_color(theme.sidebar_accent_foreground)
+                                })
+                                // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(category.icon().size_4())
+                                        .child(text(category.label().text(lang))),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.show_category(category, cx),
+                                )),
                             )
                     })),
             )

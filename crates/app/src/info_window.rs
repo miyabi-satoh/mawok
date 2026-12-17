@@ -3,7 +3,12 @@ use std::{collections::HashSet, ops::Range};
 
 use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
-    component::{ActiveTheme as _, Icon, IconName, alert::Alert, scroll::ScrollableElement as _},
+    component::{
+        ActiveTheme as _, Icon, IconName,
+        alert::Alert,
+        button::{Button, ButtonVariants as _},
+        scroll::ScrollableElement as _,
+    },
     prelude::FluentBuilder as _,
     *,
 };
@@ -547,26 +552,41 @@ impl InfoView {
             );
         for (index, title) in manual.sections.iter().enumerate() {
             let current = index == reading;
-            toc = toc.child(
-                div()
-                    .id(("manual-toc-item", index))
-                    .test_support()
-                    .when(current, |this| this.aria_selected(true))
-                    .px_2()
-                    .py_1p5()
-                    .rounded_md()
-                    .text_sm()
-                    .cursor_pointer()
-                    .hover(|this| this.bg(theme.sidebar_accent.opacity(0.6)))
-                    .when(current, |this| {
-                        this.bg(theme.sidebar_accent)
-                            .text_color(theme.sidebar_accent_foreground)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .child(title.clone())
-                    .test_text(title.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| this.jump(index, window, cx))),
-            );
+            toc =
+                toc.child(
+                    // 読んでいる節の印は外側の行に持たせ、押す所は Tab で移れて Enter・Space で押せるボタンにする
+                    div()
+                        .id(("manual-toc-item", index))
+                        .test_support()
+                        .when(current, |this| this.aria_selected(true))
+                        .child(
+                            Button::new(("manual-toc-link", index))
+                                .ghost()
+                                .w_full()
+                                .h_auto()
+                                .px_2()
+                                .py_1p5()
+                                .rounded_md()
+                                .text_sm()
+                                .font_weight(FontWeight::NORMAL)
+                                .when(current, |this| {
+                                    this.bg(theme.sidebar_accent)
+                                        .text_color(theme.sidebar_accent_foreground)
+                                        .font_weight(FontWeight::MEDIUM)
+                                })
+                                // ボタンは中身を1行で中央に寄せるので、行いっぱいの箱で左に寄せ、長い名前は折り返す
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .whitespace_normal()
+                                        .child(title.clone())
+                                        .test_text(title.clone()),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.jump(index, window, cx)
+                                })),
+                        ),
+                );
         }
         let mut body = div()
             .id("manual-body")
@@ -846,49 +866,57 @@ impl InfoView {
                     this.border_b_1().border_color(theme.border)
                 })
                 .child(
-                    div()
-                        .id(("license-toggle", index))
-                        .test_support()
-                        .aria_label(summary.clone())
+                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする（Tauri 版の Collapsible と同じ操作）
+                    Button::new(("license-toggle", index))
+                        .ghost()
+                        .accessibility_label(summary.clone())
                         .aria_expanded(opened)
-                        .flex()
-                        .items_center()
-                        .gap_2()
+                        .w_full()
+                        .h_auto()
                         .px_3()
                         .py_2()
+                        .rounded_none()
                         .text_sm()
-                        .cursor_pointer()
-                        .hover(|this| this.bg(theme.muted.opacity(0.5)))
-                        .child(
-                            Icon::new(if opened {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .size_4()
-                            .flex_none(),
-                        )
+                        .font_weight(FontWeight::NORMAL)
+                        // ボタンは中身を1行で中央に寄せるので、行いっぱいの箱で左に寄せ、長い式は折り返す
                         .child(
                             div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(package.name.clone())
-                                .test_text(package.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(package.versions.join(", ")),
-                        )
-                        // 長い式（rustix の「Apache-2.0 WITH LLVM-exception OR …」）は語の間で折る
-                        .child(
-                            div()
-                                .ml_auto()
-                                .max_w(relative(0.6))
-                                .pl_4()
-                                .text_right()
-                                .text_color(theme.muted_foreground)
-                                .child(package.license.clone())
-                                .test_text(package.license.clone()),
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .whitespace_normal()
+                                .child(
+                                    Icon::new(if opened {
+                                        IconName::ChevronDown
+                                    } else {
+                                        IconName::ChevronRight
+                                    })
+                                    .size_4()
+                                    .flex_none(),
+                                )
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(package.name.clone())
+                                        .test_text(package.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(theme.muted_foreground)
+                                        .child(package.versions.join(", ")),
+                                )
+                                // 長い式（rustix の「Apache-2.0 WITH LLVM-exception OR …」）は語の間で折る
+                                .child(
+                                    div()
+                                        .ml_auto()
+                                        .max_w(relative(0.6))
+                                        .pl_4()
+                                        .text_right()
+                                        .text_color(theme.muted_foreground)
+                                        .child(package.license.clone())
+                                        .test_text(package.license.clone()),
+                                ),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.opened.remove(&index) {
@@ -906,16 +934,21 @@ impl InfoView {
                     .filter(|url| url.starts_with("https://"))
                 {
                     let label = format!("{}: {url}", Msg::LicensesSource.text(lang));
+                    // Tab で移れて Enter で開けるよう、ボタンのリンクの形にする（Tauri 版の <a> と同じ操作）
                     details = details.child(
-                        div()
-                            .id(("license-source", index))
-                            .test_support()
+                        Button::new(("license-source", index))
+                            .link()
+                            .h_auto()
+                            .justify_start()
                             .text_sm()
-                            .text_color(theme.primary)
                             .underline()
-                            .cursor_pointer()
-                            .child(label.clone())
-                            .test_text(label)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .whitespace_normal()
+                                    .child(label.clone())
+                                    .test_text(label),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
                     );
                 }
