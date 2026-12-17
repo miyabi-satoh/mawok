@@ -435,13 +435,21 @@ async function intro(pkg) {
 				`${JSON.stringify({ crop: { x: origin.x - frame.x, y: origin.y - frame.y, ...INTRO.region } })}\n`
 			);
 			const recording = await startRecording(name, edgeHwnd);
+			let failed = false;
 			try {
 				await sleep(1000);
 				const started = Date.now();
 				await scene();
 				console.log(`${name}: scene ${Date.now() - started}ms`);
+			} catch (error) {
+				failed = true;
+				throw error;
 			} finally {
-				await recording.stop();
+				// 場面が失敗したときは、録画を止める失敗でその原因を隠さない
+				await recording.stop().catch((error) => {
+					if (!failed) throw error;
+					console.warn(error.message);
+				});
 			}
 		}
 	} finally {

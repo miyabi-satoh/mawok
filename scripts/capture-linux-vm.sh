@@ -39,7 +39,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 	mkdir -p "$SHOTS"
 	echo "== 場面を流す ($*)"
 	coproc SCENES { "${SSH[@]}" "$SESSION_ENV; cd ~/mawok && MAWOK_E2E_APP=gpui node scripts/capture/linux-scenes.mjs $*" 2>&1; }
-	while IFS= read -r line <&"${SCENES[0]}"; do
+	while IFS= read -r line <&"${SCENES[0]}" || [[ -n "$line" ]]; do
 		if [[ "$line" == "shot "* ]]; then
 			read -r _ name title <<<"$line"
 			if "$VM_SH" screenshot "$VM_NAME" "$SHOTS/$name.png" --window "$title"; then
