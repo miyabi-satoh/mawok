@@ -48,8 +48,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 # 設定・ログのフォルダー。Tauri（tauri の path）と同じ場所を引くため、同じクレートを使う
 dirs = "6.0.0"
-# Linux の portal のホットキー（crates/core の portal_hotkey.rs）と、ファイルの変化を落ち着かせる待ちを動かす
-tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # 履歴に残さない印を付けてクリップボードに書く（docs/platform.md「クリップボードの履歴に残さない」）。文字列しか書かない
 arboard = { version = "3.6.1", default-features = false }
 # バックアップの日時を、手元の時刻で出す（設定の「バックアップから戻す」）。ロックファイルにある版と同じ
@@ -89,6 +87,8 @@ windows = { version = "0.62.2", features = ["ApplicationModel", "Foundation", "W
 interprocess = "2.4.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Linux の portal のホットキー（crates/core の portal_hotkey.rs）を動かす（portal.rs）。ほかの OS では使わない
+tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # トレイ（StatusNotifierItem）。GTK のループが要らない
 ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
 # 多重起動の見分けと `mawok --toggle` を、Tauri 版と同じ D-Bus の名前で受ける（crates/core の toggle.rs）。crates/core と同じ版
