@@ -79,6 +79,18 @@ export function dataDirs(pkg) {
 	};
 }
 
+/**
+ * 設定の保存先 (Roaming) を、アプリより先に外から作る。Windows 11 では、LocalCache に Roaming だけがあって Local が無いと、
+ * アプリのログ・デバイスの設定が回されずに実際の %LOCALAPPDATA% にでき、logFile の場所とずれる (2026-12-17 に win11-26h2 の VM で見た)。
+ * 回される環境では Local も一緒に作る
+ */
+export function makeDataDirs(pkg) {
+	const dirs = dataDirs(pkg);
+	fs.mkdirSync(dirs.roaming, { recursive: true });
+	if (LOCAL_REDIRECTED) fs.mkdirSync(path.dirname(dirs.local), { recursive: true });
+	return dirs;
+}
+
 /** EXE 版と同じ場所 (回されなければここに書く) */
 export const EXE_DATA_DIRS = Object.freeze({
 	roaming: path.join(process.env.APPDATA ?? '', IDENTIFIER),
@@ -94,8 +106,7 @@ export function logFile(pkg) {
  * 動いている Mawok は、ファイルの変化を見て読み直す (crates/core/src/settings_watch.rs)
  */
 export function writeSettings(pkg, values) {
-	const dir = dataDirs(pkg).roaming;
-	fs.mkdirSync(dir, { recursive: true });
+	const dir = makeDataDirs(pkg).roaming;
 	const lines = Object.entries(values).map(
 		([key, value]) => `${key} = ${typeof value === 'string' ? JSON.stringify(value) : value}`
 	);

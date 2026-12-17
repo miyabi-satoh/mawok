@@ -2,7 +2,7 @@
 # VM で撮ったもの (scripts/capture-windows-vm.ps1 が持ち帰る out/shots) を、載せる形に仕上げる (DEVELOPMENT.md「紹介とストアの画面を撮る」)。
 #   pwsh scripts/capture/finish-windows.ps1 <shots のフォルダー> <書き出すフォルダー>
 # 書き出すもの:
-#   intro/draft.png・settings-keys.png   撮ったまま (amiiby-site の src/content/products/mawok/images)
+#   intro/draft.png・settings-keys.png   枠線を塗り直す (amiiby-site の src/content/products/mawok/images)
 #   intro/flow.mp4・cleanup.mp4          題の帯の下の 1492x720 に切り抜き、テキストウィンドウが出る時刻で切り出して圧縮 (public/apps/mawok)
 #   store/ja-JP・en-US/<n>-<名前>.png     Microsoft Store の画面写真 (2732x1536。knowledge の store-assets と同じ並び)
 # 要: ffmpeg (動画の仕上げ)
@@ -10,12 +10,33 @@ param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Dest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
+# 撮った窓の絵を読み、外周の枠線 (200% で 2 px) を不透明な灰色で塗り直して返す。Windows 11 の枠線は半透明で、
+# 見えている枠で切り抜くと、後ろの壁紙の色が四辺の帯になって残り、ほかの背景の上に置くと浮くため
+function Read-Shot([string]$file) {
+    $img = [Drawing.Image]::FromFile($file)
+    $bmp = [Drawing.Bitmap]::new($img.Width, $img.Height)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.DrawImage($img, 0, 0, $img.Width, $img.Height)
+    $img.Dispose()
+    $edge = 2
+    $brush = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(176, 180, 188))
+    $g.FillRectangle($brush, 0, 0, $bmp.Width, $edge)
+    $g.FillRectangle($brush, 0, $bmp.Height - $edge, $bmp.Width, $edge)
+    $g.FillRectangle($brush, 0, 0, $edge, $bmp.Height)
+    $g.FillRectangle($brush, $bmp.Width - $edge, 0, $edge, $bmp.Height)
+    $brush.Dispose(); $g.Dispose()
+    return $bmp
+}
+
 # --- 紹介の画像と動画 ---
 $intro = Join-Path $Dest 'intro'
 New-Item -ItemType Directory -Force $intro | Out-Null
 foreach ($name in 'draft', 'settings-keys') {
     $file = Join-Path $Source "$name.png"
-    if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $intro }
+    if (-not (Test-Path -LiteralPath $file)) { continue }
+    $bmp = Read-Shot $file
+    $bmp.Save((Join-Path $intro "$name.png"), [Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
 }
 
 # テキストウィンドウが出る時刻を、窓が見出しを隠す所 (切り抜いた 1492x720 の中の 600x60 を (446,340) から) の明るさの変わり目で見つけ、
@@ -49,7 +70,7 @@ foreach ($name in $videos.Keys) {
 
 # --- Microsoft Store の画面写真 ---
 # テキストウィンドウ (1〜3枚目) は、淡い灰青のグラデーションの中央に薄い影を付けて置く (画面いっぱいに広げると入力欄が間延びするため)。
-# 設定 (4・5枚目) は、撮った大きさのまま写す。撮影用の状態は 200% なので、前の 1366x768 の2倍で組む
+# 設定 (4・5枚目) は、撮った大きさのまま使う (枠線だけ塗り直す)。撮影用の状態は 200% なので、前の 1366x768 の2倍で組む
 $W = 2732; $H = 1536; $scale = 2
 $langs = @{ ja = 'ja-JP'; en = 'en-US' }
 foreach ($lang in $langs.Keys) {
@@ -57,7 +78,7 @@ foreach ($lang in $langs.Keys) {
     $out = Join-Path $Dest "store/$($langs[$lang])"
     New-Item -ItemType Directory -Force $out | Out-Null
     foreach ($name in '1-text', '2-history', '3-snippets') {
-        $shot = [Drawing.Image]::FromFile((Join-Path $Source "store-$lang-$name.png"))
+        $shot = Read-Shot (Join-Path $Source "store-$lang-$name.png")
         $canvas = [Drawing.Bitmap]::new($W, $H)
         $g = [Drawing.Graphics]::FromImage($canvas)
         $g.SmoothingMode = 'AntiAlias'
@@ -80,11 +101,11 @@ foreach ($lang in $langs.Keys) {
     }
     foreach ($name in '4-copy', '5-settings-folder') {
         $file = Join-Path $Source "store-$lang-$name.png"
-        $img = [Drawing.Image]::FromFile($file)
-        $size = "$($img.Width)x$($img.Height)"
-        $img.Dispose()
-        if ($size -ne "${W}x${H}") { throw "$file が $size (${W}x${H} のはず)" }
-        Copy-Item -LiteralPath $file -Destination (Join-Path $out "$name.png")
+        $bmp = Read-Shot $file
+        $size = "$($bmp.Width)x$($bmp.Height)"
+        if ($size -ne "${W}x${H}") { $bmp.Dispose(); throw "$file が $size (${W}x${H} のはず)" }
+        $bmp.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
     }
 }
 Write-Host "仕上げたもの: $Dest"

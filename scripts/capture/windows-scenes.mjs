@@ -20,6 +20,7 @@ import {
 	dumpUia,
 	invokeUia,
 	launch,
+	makeDataDirs,
 	pressCopy,
 	requirePackage,
 	showDraft,
@@ -343,7 +344,7 @@ if ($p) { $p.MainWindowHandle.ToInt64() } else { 0 }`);
 }
 
 async function intro(pkg) {
-	const dir = dataDirs(pkg).roaming;
+	const dir = makeDataDirs(pkg).roaming;
 	writeSettingsFiles(dir, { settings: INTRO.settings, replacements: INTRO.replacements });
 	await relaunch(pkg, dir);
 
