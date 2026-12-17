@@ -19,6 +19,8 @@
 		"just gpui-macos-check",
 		"just gpui-linux-check-vm",
 		"just gpui-windows-check-vm",
+		"just capture-windows-vm",
+		"just capture-linux-vm",
 		"just gpui-build",
 		{
 			"regex": "^(pnpm|npm|yarn)( run)? (lint|check|vitest|svelte-check|tauri|dev)\\b"

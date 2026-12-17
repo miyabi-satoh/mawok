@@ -149,6 +149,16 @@ linux-check-vm vm *tests:
 gpui-windows-check-vm vm *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\gpui-windows-vm-check.ps1 {{ vm }} {{ args }}
 
+# 紹介のページの画像・動画と Microsoft Store の画面写真を、vm-checks の撮影用の状態の VM (win11-26h2 など) の中で撮る。
+# 配る形の MSIX を作って入れ、scripts/capture/windows-scenes.mjs の場面を流す。場面は intro・store (省くと両方)。-NoBuild はビルドを飛ばす。
+# 撮ったものは src-tauri/target/vm-captures/<VM>/<日時>-windows/out/shots に残る。仕上げは scripts/capture/finish-windows.ps1。
+# 詳細は DEVELOPMENT.md の「紹介とストアの画面を撮る」
+[doc('紹介とストアの画面を VM の中で撮る (Windows)')]
+[group('撮影')]
+[windows]
+capture-windows-vm vm *args:
+    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\capture-windows-vm.ps1 {{ vm }} {{ args }}
+
 # 配る形 (.deb) を VM に入れて、e2e/linux-gpui/*.test.mjs を流す。先に just gpui-deb で .deb を作る。
 # 例: just gpui-linux-check-vm arch-hyprland window。詳細は e2e/README.md の「GPUI 版の Linux の確認」
 [doc('GPUI 版の Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
