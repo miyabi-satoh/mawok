@@ -1,0 +1,150 @@
+// テキストウィンドウの出し入れとコピー (e2e/README.md「GPUI 版の Windows の確認」)。OS で結果が変わる所を、入れた MSIX 版で見る。
+// - ホットキーで出て、入力欄にフォーカスが入る (打てる)
+// - コピーのキーで、戻り先のアプリにフォーカスが戻り、貼り付け先に末尾の改行なしで届く
+// - クリップボードの履歴に残さない印 (ExcludeClipboardContentFromMonitorProcessing) が付き、設定がオフなら付かない
+// - Esc は書きかけを残して隠す
+// - ほかのアプリをクリックすると隠れる (設定がオフなら隠れない)
+// - 常に最前面 (WS_EX_TOPMOST) が設定に従う
+
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { sendKeySequence, VK } from '../lib/input.mjs';
+import { getClipboard, getClipboardFormats, setClipboard } from '../lib/os.mjs';
+import { waitFor } from '../lib/wait.mjs';
+import { expectPasted, launchPasteTarget } from '../lib/paste-target.mjs';
+import { readWindow } from '../lib/window.mjs';
+import { clickWindow } from '../lib/input.mjs';
+import {
+	BASE_SETTINGS,
+	assertNoErrorLog,
+	captureOnFailure,
+	changeSettings,
+	expectDraftStays,
+	imeOff,
+	launch,
+	pressCopy,
+	requirePackage,
+	screenshotWindow,
+	showDraft,
+	stopMawok,
+	typeText,
+	waitDraftHidden,
+	writeSettings
+} from './lib.mjs';
+
+const EXCLUDE_FORMAT = 'ExcludeClipboardContentFromMonitorProcessing';
+
+describe('テキストウィンドウの出し入れとコピー', () => {
+	let pkg;
+	let mark;
+	let target;
+
+	before(async () => {
+		pkg = await requirePackage();
+		await stopMawok();
+		writeSettings(pkg, BASE_SETTINGS);
+		mark = await launch(pkg);
+		target = await launchPasteTarget();
+	});
+
+	after(async () => {
+		await target?.close();
+		await stopMawok();
+	});
+
+	test('ホットキーで出て入力欄にフォーカスが入り、コピーのキーで戻り先へ戻って、貼り付け先に末尾の改行なしで届く', async (t) => {
+		await captureOnFailure(t, async () => {
+			await target.activate();
+			await showDraft();
+			await imeOff();
+			await typeText('hello world');
+			await pressCopy();
+			await waitDraftHidden('コピーのキーで隠れる');
+			await expectPasted(target, 'hello world');
+			assert.ok((await getClipboardFormats()).includes(EXCLUDE_FORMAT), '履歴に残さない印が付く');
+		});
+	});
+
+	test('「クリップボードの履歴に残さない」がオフなら、印を付けない', async (t) => {
+		await captureOnFailure(t, async () => {
+			await changeSettings(pkg, { ...BASE_SETTINGS, exclude_from_clipboard_history: false });
+			// 空の文字列は Set-Clipboard が受け付けないので、目印を置く
+			await setClipboard('-');
+			await target.activate();
+			await showDraft();
+			await typeText('plain');
+			await pressCopy();
+			await waitDraftHidden('コピーのキーで隠れる');
+			await target.waitForeground();
+			await waitFor(getClipboard, (text) => text === 'plain', { label: 'コピーした中身' });
+			assert.ok(!(await getClipboardFormats()).includes(EXCLUDE_FORMAT), '印を付けない');
+			await changeSettings(pkg, BASE_SETTINGS);
+		});
+	});
+
+	test('Esc は書きかけを残して隠し、戻り先へ戻る', async (t) => {
+		await captureOnFailure(t, async () => {
+			await target.activate();
+			await showDraft();
+			await typeText('keep');
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitDraftHidden('Esc で隠れる');
+			await target.waitForeground('Esc の後の戻り先');
+			await showDraft('出し直す');
+			await typeText(' me');
+			await pressCopy();
+			await waitDraftHidden('コピーのキーで隠れる');
+			await target.waitForeground();
+			await waitFor(getClipboard, (text) => text === 'keep me', {
+				label: '残した書きかけに続けて打った中身'
+			});
+		});
+	});
+
+	test('ほかのアプリをクリックすると隠れ、設定がオフなら隠れない', async (t) => {
+		await captureOnFailure(t, async () => {
+			await showDraft();
+			await clickWindow(target.hwnd);
+			await waitDraftHidden('ほかのアプリのクリックで隠れる');
+
+			await changeSettings(pkg, { ...BASE_SETTINGS, hide_text_window_on_blur: false });
+			await showDraft();
+			await clickWindow(target.hwnd);
+			await target.waitForeground('クリックした貼り付け先が前面になる');
+			await expectDraftStays('設定がオフならクリックしても隠れない');
+			await changeSettings(pkg, BASE_SETTINGS);
+			// 残った書きかけは、次のテストの前に Esc で隠す
+			await showDraft();
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitDraftHidden('Esc で隠れる');
+		});
+	});
+
+	test('常に最前面が設定に従う (WS_EX_TOPMOST)', async (t) => {
+		await captureOnFailure(t, async () => {
+			let hwnd = await showDraft();
+			assert.equal((await readWindow(hwnd)).topmost, true, '既定はオン');
+			await screenshotWindow(hwnd, 'draft-light');
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitDraftHidden('Esc で隠れる');
+
+			await changeSettings(pkg, { ...BASE_SETTINGS, text_window_always_on_top: false });
+			hwnd = await showDraft();
+			assert.equal((await readWindow(hwnd)).topmost, false, 'オフにすると外れる');
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitDraftHidden('Esc で隠れる');
+
+			// 暗いテーマの見た目も撮る
+			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
+			hwnd = await showDraft();
+			await screenshotWindow(hwnd, 'draft-dark');
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitDraftHidden('Esc で隠れる');
+			await changeSettings(pkg, BASE_SETTINGS);
+		});
+	});
+
+	test('隠す・出すのログに ERROR の行が無い', () => {
+		assertNoErrorLog(pkg, mark, 'テキストウィンドウの出し入れ');
+	});
+});

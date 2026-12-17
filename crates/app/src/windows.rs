@@ -96,6 +96,7 @@ fn options(
             ..Default::default()
         }),
         is_minimizable: false,
+        app_id: Some(crate::WINDOW_APP_ID.into()),
         ..Default::default()
     }
 }
@@ -168,7 +169,8 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     let result = gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             settings_closing(window, cx);
-            true
+            remove_later(window.window_handle(), cx);
+            false
         });
         let view = cx.new(|cx| SettingsView::new(window, cx));
         if let Some(category) = category {
@@ -225,13 +227,27 @@ pub fn close_settings(cx: &mut App) {
     // 後始末も同じ所で行い、その続き（settings_closed）が窓を消した後に動くようにする
     cx.spawn(async move |cx| {
         cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                settings_closing(window, cx);
-                window.remove_window();
-            });
+            let _ = handle.update(cx, |_, window, cx| settings_closing(window, cx));
         });
+        remove(handle, cx).await;
     })
     .detach();
+}
+
+/// 窓を消す。受け口の中（OS の閉じるボタン）からは、戻ってから消す。
+/// FIX: 窓を閉じる操作の OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる（draft.rs の hide と同じ）。
+/// OS の閉じるボタンも GPUI に消させず（on_window_should_close で false を返す）、ここを通して Windows で先に隠す
+fn remove_later(handle: AnyWindowHandle, cx: &mut App) {
+    cx.spawn(async move |cx| remove(handle, cx).await).detach();
+}
+
+/// 窓を消す。Windows では先に隠し、前面から外れた知らせを受け終えてから消す（platform::hide_before_close）
+pub(crate) async fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    #[cfg(windows)]
+    crate::platform::hide_before_close(handle, cx).await;
+    cx.update(|cx| {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+    });
 }
 
 /// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、隠したテキストウィンドウを出し直す
@@ -351,7 +367,8 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     let result = gpui_kit::open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
             info_closing(kind, window, cx);
-            true
+            remove_later(window.window_handle(), cx);
+            false
         });
         cx.new(|cx| InfoView::new(kind, window, cx))
     });
@@ -398,12 +415,7 @@ pub fn close_info(kind: InfoKind, cx: &mut App) {
         return;
     };
     let _ = handle.update(cx, |_, window, cx| info_closing(kind, window, cx));
-    cx.spawn(async move |cx| {
-        cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-        });
-    })
-    .detach();
+    remove_later(handle, cx);
 }
 
 /// 表示言語・テーマ・設定が変わったら、開いている窓の題名・配色・画面を新しい設定にする。

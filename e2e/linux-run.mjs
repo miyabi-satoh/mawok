@@ -3,6 +3,7 @@
 //
 // ビルドはしない。e2e/ の依存を入れ、入れてある /usr/bin/mawok で回す。CI では回さない
 // (runner に Wayland のデスクトップと portal が無いため)。
+// `MAWOK_E2E_APP=gpui` では GPUI 版の組 (`linux-gpui/*.test.mjs`) を回す (just gpui-linux-check-vm)。
 // 引数でテストファイルを選べる。`tray` のように名前だけなら `linux/<名前>.test.mjs`。
 // `--restore` は、中断して残った控えから、ログイン時の起動・クリップボード・ホットキーの割り当てを戻すだけ (常用の Mawok は起動し直さない)
 import fs from 'node:fs/promises';
@@ -71,7 +72,7 @@ try {
 	// 控えの途中で落ちても、取れた分は finally で戻す
 	await holdUserState();
 	process.exitCode = await runTests(
-		testFiles('linux', options.tests, e2eDir),
+		testFiles(process.env.MAWOK_E2E_APP === 'gpui' ? 'linux-gpui' : 'linux', options.tests, e2eDir),
 		e2eDir,
 		FAILURE_CAPTURE_ARGS
 	);

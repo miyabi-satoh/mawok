@@ -122,7 +122,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     enabled: cx.global::<Settings>().config.hide_text_window_on_blur,
                     visible: state.window.is_some(),
                     focused_since_shown: state.focused_once,
-                    focused: window.is_window_active(),
+                    focused: is_front(window),
                     settings_focused,
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
@@ -217,9 +217,7 @@ pub(crate) fn hide(
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
             effect();
         }
-        cx.update(|cx| {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
-        });
+        crate::windows::remove(handle, cx).await;
         #[cfg(target_os = "macos")]
         if return_focus {
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
@@ -259,6 +257,11 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
     // 窓の通知は、開く処理から戻る前にも届く。通知の受け口が今の窓かを見分けられるよう、ここで覚える
     state.window = Some(window.window_handle());
     input
+}
+
+/// 窓が前面にあるか。X11 ではホットキーを押している間も前面として数える（platform/linux.rs の `holds_input_focus`）
+fn is_front(window: &Window) -> bool {
+    window.is_window_active() || crate::platform::holds_input_focus(window)
 }
 
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
@@ -311,7 +314,7 @@ pub fn show_again(cx: &mut App) {
 pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
-            if !window.is_window_active() {
+            if !is_front(window) {
                 log::info!("show text window");
                 cx.global_mut::<DraftState>().hidden_for_settings = false;
                 cx.global_mut::<Hooks>().0.capture_return_target();
@@ -334,7 +337,7 @@ pub fn tray_toggle(cx: &mut App) {
                 log::info!("dismiss (tray)");
                 // フォーカスがなければ隠すだけにする。利用者はすでにほかのアプリを使っていて、戻すとそこから前面を奪うため
                 // （docs/platform.md「常駐」のトレイの項）
-                let return_focus = window.is_window_active();
+                let return_focus = is_front(window);
                 hide(false, return_focus, input, window, cx);
             }
         });
@@ -346,7 +349,7 @@ pub fn tray_toggle(cx: &mut App) {
 pub fn toggle(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
-            if window.is_window_active() {
+            if is_front(window) {
                 if let Some(input) = cx.global::<DraftState>().input.clone() {
                     hide(true, true, input, window, cx);
                 }
@@ -404,6 +407,7 @@ fn open(cx: &mut App, capture: bool) {
             WindowKind::Normal
         },
         is_minimizable: false,
+        app_id: Some(crate::WINDOW_APP_ID.into()),
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, |window, cx| {

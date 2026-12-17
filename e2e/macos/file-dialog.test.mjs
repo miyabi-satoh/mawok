@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DRAFT_TITLE } from '../lib/app-conf.mjs';
+import { DRAFT_TITLE, GPUI } from '../lib/app-conf.mjs';
 import {
 	KEY,
 	draftState,
 	draftTexts,
+	fileDialogAboveDraft,
 	holdUserState,
 	isDraftVisible,
 	isFileDialogOpen,
@@ -45,6 +46,12 @@ test.describe('macOS: ファイルを開く・保存', () => {
 	/** ファイルの窓が出て、出ている間テキストウィンドウが隠れないのを確かめる */
 	async function expectDialogShown() {
 		await waitFor(isFileDialogOpen, Boolean, { timeout: 10_000, label: 'ファイルの窓が出る' });
+		// GPUI 版のファイルの窓はシートでなく別の窓なので、常に最前面のテキストウィンドウに覆われていないことも見る
+		if (GPUI) {
+			await waitFor(fileDialogAboveDraft, (above) => above === true, {
+				label: 'ファイルの窓がテキストウィンドウより手前に出る'
+			});
+		}
 		await expectStays(isDraftVisible, true, {
 			label: 'ファイルの窓が出ている間、テキストウィンドウが隠れない',
 			duration: 1500

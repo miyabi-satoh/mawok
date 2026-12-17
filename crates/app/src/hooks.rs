@@ -1,6 +1,13 @@
 //! UI テストが利用者の OS 状態を変えないよう、副作用をまとめる。
 use gpui_kit::Global;
 
+#[derive(Clone)]
+pub struct DesktopHotkey {
+    pub trigger: String,
+    pub keys: Option<String>,
+    pub configurable: bool,
+}
+
 pub trait OsHooks {
     fn use_native_window(&self) -> bool {
         true
@@ -30,6 +37,10 @@ pub trait OsHooks {
     fn hotkey_by_desktop(&self) -> bool {
         false
     }
+    fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
+        None
+    }
+    fn configure_desktop_hotkey(&mut self) {}
     fn update_tray(&mut self) {}
     fn open_url(&mut self, _url: &str) -> Result<(), String> {
         Err("opening URLs is not implemented".into())
@@ -162,6 +173,18 @@ impl RealOs {
 }
 
 impl OsHooks for RealOs {
+    #[cfg(target_os = "linux")]
+    fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
+        crate::hotkey::uses_portal()
+            .then(crate::portal::desktop_hotkey)
+            .flatten()
+    }
+    #[cfg(target_os = "linux")]
+    fn configure_desktop_hotkey(&mut self) {
+        if crate::hotkey::uses_portal() {
+            crate::portal::configure();
+        }
+    }
     fn hotkey_by_desktop(&self) -> bool {
         #[cfg(target_os = "linux")]
         return crate::hotkey::uses_portal();
@@ -179,16 +202,16 @@ impl OsHooks for RealOs {
                 });
             })
             .map_err(|error| error.to_string());
+        // FIX: サンドボックスの版では、子の `open` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む (Tauri 版の opener と同じ)
         #[cfg(target_os = "macos")]
-        let result = std::process::Command::new("open")
-            .arg(url)
-            .spawn()
-            .map(|mut child| {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            })
-            .map_err(|error| error.to_string());
+        let result = {
+            use objc2_app_kit::NSWorkspace;
+            use objc2_foundation::{NSString, NSURL};
+            match NSURL::URLWithString(&NSString::from_str(url)) {
+                Some(target) if NSWorkspace::sharedWorkspace().openURL(&target) => Ok(()),
+                _ => Err("couldn't open URL".into()),
+            }
+        };
         #[cfg(windows)]
         let result = {
             use ::windows::{
@@ -334,6 +357,7 @@ impl OsHooks for RealOs {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn spawn_detached(command: &mut std::process::Command) -> Result<(), String> {
     command
         .spawn()
@@ -345,9 +369,15 @@ fn spawn_detached(command: &mut std::process::Command) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// FIX: サンドボックスの版では、子の `open -R` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む (Tauri 版の opener と同じ)
 #[cfg(target_os = "macos")]
 fn reveal(path: &std::path::Path) -> Result<(), String> {
-    spawn_detached(std::process::Command::new("open").arg("-R").arg(path))
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSWorkspace::sharedWorkspace()
+        .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+    Ok(())
 }
 
 /// MSIX 版では、AppData の下に作ったファイルがパッケージごとの場所に回されるので、エクスプローラーには回された先を渡す

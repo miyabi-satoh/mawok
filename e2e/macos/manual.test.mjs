@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MANUAL_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { GPUI, MANUAL_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	ACTIVATION_POLICY,
 	KEY,
@@ -24,12 +24,14 @@ import { waitFor } from '../lib/wait.mjs';
 
 const isManualOpen = async () => (await windowNames()).includes(MANUAL_TITLE);
 
+// GPUI 版は見出しを AXHeading で出さないので、本文の段落 (AXStaticText) で見る
+const BODY_ROLE = GPUI ? 'AXStaticText' : 'AXHeading';
+
 /** 使い方のウィンドウが出て、本文の節の見出しが並び、前面になるまで待つ */
 async function waitManualShown(label) {
 	await waitFor(
 		async () =>
-			((await windowElements(MANUAL_TITLE)) ?? []).filter(({ role }) => role === 'AXHeading')
-				.length,
+			((await windowElements(MANUAL_TITLE)) ?? []).filter(({ role }) => role === BODY_ROLE).length,
 		(count) => count > 5,
 		{ timeout: 15_000, label: `${label}: 使い方の本文の見出し` }
 	);

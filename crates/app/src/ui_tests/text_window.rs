@@ -253,6 +253,34 @@ fn マウスを動かすと文字の大きさのボタンが出て_キーや2秒
 // --- 案内・ボタン ---
 
 #[gpui_kit::test]
+fn 空の入力欄の案内にデスクトップのキーを出す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-guidance-desktop-hotkey");
+    let calls = setup(cx, &dir);
+    {
+        let mut calls = calls.borrow_mut();
+        calls.hotkey_by_desktop = true;
+        calls.desktop_hotkey = Some(crate::hooks::DesktopHotkey {
+            trigger: "Ctrl+Shift+Space".into(),
+            keys: Some("CommandOrControl+Shift+Space".into()),
+            configurable: true,
+        });
+    }
+    let handle = open(cx);
+    let key = mawok_core::ui::keys::format_keys(
+        "CommandOrControl+Shift+Space",
+        mawok_core::draft_keys::Platform::current(),
+    );
+    let shown = on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .map(|text| text.text().to_owned())
+            .collect::<Vec<_>>()
+    });
+    assert!(shown.iter().any(|text| text.contains(&key)), "{shown:?}");
+}
+
+#[gpui_kit::test]
 fn 空の入力欄に案内を出し_打つと消え_空にすると戻る(
     cx: &mut TestAppContext,
 ) {

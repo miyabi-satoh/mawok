@@ -12,6 +12,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import {
 	APP_IDENTIFIER,
+	GPUI,
 	PROFILE,
 	PROFILE_ENV,
 	PROFILE_IDENTIFIER,
@@ -78,6 +79,18 @@ export const KEY = {
 	kana: 104
 };
 
+// GPUI 版の部品 (gpui-fast の accesskit) は、支援の道具が来たと知るまでアクセシビリティに出ない。
+// アプリの要素に AXManualAccessibility を立てて知らせる (haruka の docs/platform.md「実物の入力での確認（macOS）」)。
+// 起動し直すと消えるので、JXA を動かすたびに立てる
+const MANUAL_ACCESSIBILITY = `
+	ObjC.import('ApplicationServices');
+	try {
+		if (mawok().exists()) {
+			$.AXUIElementSetAttributeValue($.AXUIElementCreateApplication(mawok().unixId()), $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
+		}
+	} catch (e) {}
+`;
+
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
@@ -91,6 +104,7 @@ function run(argv) {
 	const args = JSON.parse(argv[0]);
 	const se = Application('System Events');
 	const mawok = () => se.processes.byName(${JSON.stringify(PROCESS_NAME)});
+	${GPUI ? MANUAL_ACCESSIBILITY : ''}
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
 	// そのときもアクセシビリティの AXFrontmost は true になる。設定を開いたときなど、アプリごと前面になったときは NSWorkspace で読む。
@@ -108,6 +122,11 @@ function run(argv) {
 	// 名前は1回の問い合わせでまとめて読む。窓ごとに読むと、読んでいる間に閉じた窓で投げる (-1728・-1719)
 	const findWindow = (p, title) => (p.windows.name().includes(title) ? p.windows.byName(title) : undefined);
 	const win = (title) => findWindow(mawok(), title);
+	// メニューバーのアイコン。Tauri 版はアプリのメニューの後ろの2本目のメニューバー、アプリのメニューを持たない GPUI 版は1本目にある
+	const trayIcon = () => {
+		const bar = mawok().menuBars()[${GPUI ? 0 : 1}];
+		return bar === undefined ? undefined : bar.menuBarItems()[0];
+	};
 	const pressClose = (w) => w.buttons().find((b) => b.subrole() === 'AXCloseButton').actions.byName('AXPress').perform();
 	const result = (() => { ${body} })();
 	return JSON.stringify(result === undefined ? null : result);
@@ -172,6 +191,7 @@ export function pressHotkey() {
  * 隠れた (orderOut した) ウィンドウは、アクセシビリティのウィンドウの一覧に出ない
  */
 export function draftState() {
+	if (GPUI) return gpuiDraftState();
 	return jxa(
 		`
 	const p = mawok();
@@ -191,6 +211,57 @@ export function draftState() {
 	return { running: true, visible, frontmost: frontName === args.process, front: frontName, focusedRole, value, placeholder, caret };
 `,
 		{ title: DRAFT_TITLE, process: PROCESS_NAME }
+	);
+}
+
+/**
+ * GPUI 版の `draftState`。GPUI (accesskit) は入力欄にフォーカスがあることをアクセシビリティに出さない
+ * (入力欄の AXFocused は false のまま、アプリの AXFocusedUIElement は窓を返す) ので、
+ * 下書きの窓がアプリの前面の窓で、キー入力が Mawok に入る (AXFrontmost) ときに、入力欄にフォーカスがあるとみなす。
+ * GPUI は窓を出したときに入力欄へフォーカスを入れる (crates/app/src/draft.rs)。キーが入力欄に届くことは、打った文字が値に出ることで見る。
+ * 案内 (placeholder) はアクセシビリティに出ないので null。選んだ範囲は AXValue の説明の文 (`location:3 length:0`) から読む
+ */
+/**
+ * GPUI 版で、テキストウィンドウの外の入力欄 (設定の欄) に `focusWindowElement` で入れたフォーカスの先。GPUI 版は
+ * フォーカスのある要素をアクセシビリティに出さないので、`draftState` は、テキストウィンドウが出ていない間、
+ * その窓が前面ならこの欄を読む
+ */
+let gpuiField = null;
+
+function gpuiDraftState() {
+	return jxa(
+		`${AX_PRELUDE}
+	const p = mawok();
+	if (!p.exists()) return { running: false, visible: false, frontmost: false };
+	const w = axWindow(args.title);
+	const frontName = front();
+	const frontmost = frontName === args.process;
+	let field = null;
+	if (w !== null) axWalk(w, (el) => { if (axPlain(el, 'AXRole') === 'AXTextArea') { field = el; return true; } return false; });
+	let focusedWindow = null;
+	try { focusedWindow = p.attributes.byName('AXFocusedWindow').value().name(); } catch (e) {}
+	let fieldRole = 'AXTextArea';
+	if (w === null && args.field !== null && focusedWindow === args.field.title) {
+		const other = axWindow(args.field.title);
+		if (other !== null) axWalk(other, (el) => {
+			const name = axName(el);
+			if (axPlain(el, 'AXRole') === args.field.role && String(name).startsWith(args.field.prefix)) { field = el; return true; }
+			return false;
+		});
+		fieldRole = args.field.role;
+	}
+	let focusedRole = null, value = null, caret = null;
+	if (field !== null) {
+		value = axPlain(field, 'AXValue');
+		value = value === null ? '' : String(value);
+		const range = axGet(field, 'AXSelectedTextRange');
+		const m = range === null ? null : /location:(\\d+) length:(\\d+)/.exec(ObjC.unwrap(range.description));
+		if (m) caret = [Number(m[1]), Number(m[1]) + Number(m[2])];
+	}
+	if (frontmost) focusedRole = field !== null && (focusedWindow === args.title || w === null) ? fieldRole : 'AXWindow';
+	return { running: true, visible: w !== null, frontmost, front: frontName, focusedRole, value, placeholder: null, caret };
+`,
+		{ title: DRAFT_TITLE, process: PROCESS_NAME, field: gpuiField }
 	);
 }
 
@@ -220,7 +291,7 @@ const SCREEN_WINDOWS_PRELUDE = `
 const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 	const menuOpen = () => screenWindows().some((w) => w.kCGWindowLayer === 101);
 	const openMenu = () => {
-		const icon = mawok().menuBars()[1].menuBarItems()[0];
+		const icon = trayIcon();
 		icon.actions.byName('AXPress').perform();
 		for (let i = 0; i < 50 && !menuOpen(); i++) delay(0.1);
 		if (!menuOpen()) throw new Error('メニューバーのアイコンのメニューが開きません');
@@ -246,7 +317,7 @@ export function readTrayMenu() {
 export function trayMenuKeys() {
 	return jxa(`
 	const read = (item, name) => item.attributes.byName(name).value();
-	return mawok().menuBars()[1].menuBarItems()[0].menus()[0].menuItems().map((m) => ({
+	return trayIcon().menus()[0].menuItems().map((m) => ({
 		name: m.name(),
 		key: read(m, 'AXMenuItemCmdChar'),
 		modifiers: read(m, 'AXMenuItemCmdModifiers')
@@ -321,7 +392,9 @@ export function windowElements(title) {
 	if (w === null) return null;
 	const out = [];
 	axWalk(w, (el) => {
-		out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue') });
+		// スイッチの値は、WebView は 0・1、GPUI (accesskit) は false・true で出す。0・1 にそろえる
+		const value = axPlain(el, 'AXValue');
+		out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: typeof value === 'boolean' ? Number(value) : value });
 	});
 	return out;
 `,
@@ -355,7 +428,16 @@ export function pressWindowElement(title, role, prefix) {
 }
 
 /** 名前のウィンドウの中の、役割が `role` で名前が `prefix` で始まる要素にフォーカスを入れる */
-export function focusWindowElement(title, role, prefix) {
+export async function focusWindowElement(title, role, prefix) {
+	if (GPUI) {
+		// GPUI 版は AXFocused の書き込みを受けないので、本物のマウスで欄をクリックする
+		await scrollIntoWindow(title, role, prefix);
+		const [frame] = await elementFrames(title, role, prefix);
+		if (!frame) throw new Error(`要素がありません: ${role} ${prefix}`);
+		await click(frameCenter(frame));
+		gpuiField = { title, role, prefix };
+		return;
+	}
 	return actOnWindowElement(
 		title,
 		role,
@@ -528,7 +610,10 @@ export async function elementCenter(title, role, prefix) {
  */
 export function pressInSettings(role, prefix) {
 	return waitFor(
-		() => pressWindowElement(SETTINGS_TITLE, role, prefix).catch(() => null),
+		async () => {
+			if (GPUI) await scrollIntoWindow(SETTINGS_TITLE, role, prefix);
+			return pressWindowElement(SETTINGS_TITLE, role, prefix).catch(() => null);
+		},
 		Boolean,
 		{
 			timeout: 10_000,
@@ -545,7 +630,10 @@ export function pressInSettings(role, prefix) {
 function openSettingsCategory(category, ready) {
 	return waitFor(
 		async () => {
-			await pressWindowElement(SETTINGS_TITLE, 'AXRadioButton', category).catch(() => null);
+			// 分類は、WebView ではタブ (AXRadioButton)、GPUI 版ではボタン (AXButton) で出る
+			await pressWindowElement(SETTINGS_TITLE, GPUI ? 'AXButton' : 'AXRadioButton', category).catch(
+				() => null
+			);
 			return elementName(SETTINGS_TITLE, 'AXButton', ready);
 		},
 		Boolean,
@@ -629,6 +717,15 @@ export function waitDraftHidden(label = '下書きウィンドウが隠れる') 
 export async function hideDraft(label) {
 	await keyCode(KEY.escape);
 	await waitDraftHidden(label);
+	// GPUI 版は、窓を隠した後にアプリを隠して (NSApp.hide) 前のアプリへ戻す。戻り終える前にメニューバーのアイコンを
+	// 押すと、メニューが開いてすぐ閉じるので、ほかの窓が無ければ前面から外れるまで待つ
+	if (GPUI) {
+		await waitFor(
+			async () => (await frontmostApp()) !== PROCESS_NAME || (await windowNames()).length > 0,
+			Boolean,
+			{ timeout: 3000, label: '隠した後に前のアプリへ戻る' }
+		).catch(() => {});
+	}
 }
 
 /** 下書きを Cmd+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */
@@ -728,6 +825,48 @@ export function closeFinderWindow(name) {
 /** Finder の出ているウィンドウの名前 */
 export function finderWindowNames() {
 	return jxa("return se.processes.byName('Finder').windows.name();");
+}
+
+/** 画面の座標 `point` の上で、本物のホイールを `lines` 行回す (CGEvent。正で上へ、負で下へ) */
+export function scrollWheel({ x, y }, lines) {
+	return jxa(
+		`
+	const move = $.CGEventCreateMouseEvent($(), $.kCGEventMouseMoved, $.CGPointMake(args.x, args.y), $.kCGMouseButtonLeft);
+	$.CGEventPost($.kCGHIDEventTap, move);
+	delay(0.05);
+	const event = $.CGEventCreateScrollWheelEvent2($(), $.kCGScrollEventUnitLine, 1, args.lines, 0, 0);
+	$.CGEventSetLocation(event, $.CGPointMake(args.x, args.y));
+	$.CGEventPost($.kCGHIDEventTap, event);
+	delay(0.15);
+`,
+		{ x, y, lines }
+	);
+}
+
+/**
+ * GPUI 版で、ウィンドウの中の要素がスクロールの外にあれば、見える所までホイールで回す。GPUI 版は、ウィンドウの外に
+ * はみ出た要素への AXPress を受けない (WebView はその場で見える所へ動かして押す)
+ */
+async function scrollIntoWindow(title, role, prefix) {
+	// 向きはシステム設定の「ナチュラルなスクロール」で逆になるので、要素が遠ざかったら逆に回す
+	let sign = -1;
+	let last = null;
+	for (let i = 0; i < 40; i++) {
+		const [frame] = await elementFrames(title, role, prefix);
+		const win = await windowFrame(title);
+		if (!frame || !win) return;
+		const top = win.y + 40;
+		const bottom = win.y + win.height - 8;
+		if (frame.y >= top && frame.y + frame.height <= bottom) return;
+		// 下にはみ出ていれば上へ寄せたい (y を減らしたい)
+		const below = frame.y + frame.height > bottom;
+		if (last !== null && (below ? frame.y > last : frame.y < last)) sign = -sign;
+		last = frame.y;
+		await scrollWheel(
+			{ x: win.x + win.width * 0.65, y: win.y + win.height / 2 },
+			3 * sign * (below ? 1 : -1)
+		);
+	}
 }
 
 /** 画面の座標を、本物のマウスで1回クリックする (CGEvent) */
@@ -1018,8 +1157,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
-		() =>
-			jxa('const p = mawok(); return p.exists() && p.menuBars().length > 1;').catch(() => false),
+		() => jxa('return mawok().exists() && trayIcon() !== undefined;').catch(() => false),
 		Boolean,
 		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
 	);
@@ -1036,8 +1174,10 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 			`${APP_BUNDLE} が ${PROFILE_ENV} を見ていません。プロファイルを知らない版が入っているか、プロファイルの読み方 (docs/platform.md「プロファイル」) が壊れています`
 		);
 	}
-	// 下書きの画面を読み込み終えるまで待つ。メニューバーのアイコンは読み込みの前に出て、その間に開いたメニューは読み込みが終わる所で閉じる
-	await waitFor(() => readLogSince(LOG_PATH, mark).includes('page ready (main '), Boolean, {
+	// 下書きの画面を読み込み終えるまで待つ。メニューバーのアイコンは読み込みの前に出て、その間に開いたメニューは読み込みが終わる所で閉じる。
+	// GPUI 版には読み込みが無いので、起動のログまで
+	const ready = GPUI ? ' started (macos ' : 'page ready (main ';
+	await waitFor(() => readLogSince(LOG_PATH, mark).includes(ready), Boolean, {
 		timeout: 15_000,
 		interval: 200,
 		label: '下書きの画面の読み込み'
@@ -1184,6 +1324,22 @@ export function draftWindowLayer() {
 		`${SCREEN_WINDOWS_PRELUDE}
 	const w = screenWindows().find((w) => w.kCGWindowName === args.title);
 	return w ? w.kCGWindowLayer : null;
+`,
+		{ title: DRAFT_TITLE }
+	);
+}
+
+/**
+ * ファイルの窓 (テキストウィンドウでない Mawok の名前つきの窓) が、テキストウィンドウより手前に重なっているか。
+ * ウィンドウサーバーの一覧は手前から順に並ぶ。どちらかが見つからなければ null
+ */
+export function fileDialogAboveDraft() {
+	return jxa(
+		`${SCREEN_WINDOWS_PRELUDE}
+	const list = screenWindows().filter((w) => w.kCGWindowLayer < 100 && w.kCGWindowName);
+	const draft = list.findIndex((w) => w.kCGWindowName === args.title);
+	const dialog = list.findIndex((w) => w.kCGWindowName !== args.title);
+	return draft < 0 || dialog < 0 ? null : dialog < draft;
 `,
 		{ title: DRAFT_TITLE }
 	);

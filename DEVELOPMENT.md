@@ -11,7 +11,7 @@
 - `messages/`: 画面の文言（Paraglide JS）
 - `src-tauri/`: 常駐、ホットキー、クリップボード、フォーカス復帰などのネイティブ側（Rust）のうち、Tauri の型に触れる分。
 - `crates/core/`: Tauri にも画面にも触れないロジック（設定・履歴・置き換え・キーの決まりなど）と、画面のルールを Rust に移したもの。Tauri 版と、移行中の GPUI 版が同じものを使う。トレイメニューとエラーの文言は `crates/core/src/i18n.rs` で翻訳する。リポジトリの直下が、`src-tauri` と `crates/core` の Cargo の workspace で、ビルドの置き場は `src-tauri/target` のまま（`.cargo/config.toml`）。
-- `src-tauri/assets/`: アイコンの元の SVG。アプリのアイコン、トレイ用、macOS のメニューバー用（モノクロ）がある。変えたら `just icons` で `src-tauri/icons/` を作成し直す。
+- `crates/app/assets/`: アイコンの元の SVG（アプリのアイコン、トレイ用、macOS のメニューバー用（モノクロ））と、GPUI 版が使うアイコン。SVG を変えたら、`just icons` で Tauri 版の `src-tauri/icons/` を、macOS で `just gpui-icons` で GPUI 版のアイコンを作成し直す。
 - `e2e/`: Windows 向けの E2E テスト（`tauri-driver` + WebdriverIO）と、macOS の自動の確認（`e2e/macos/`。アクセシビリティで動かす）と、Linux の自動の確認（`e2e/linux/`。VM は `e2e/vm/`）。依存はここだけ別に持ち、確認を実行するスクリプトが、実行する前に入れる。
 
 技術の説明:
@@ -93,6 +93,36 @@ just release-mac
 ```
 
 Linux 版は、`tauri.conf.json` のバージョンと同じ `v<バージョン>` のタグを push すると、GitHub Actions（`.github/workflows/release-linux.yml`）が .deb を作成し、GitHub Releases・apt リポジトリ（GitHub Pages）・AUR の `mawok-bin` に出します（→ docs/platform.md「Linux の配布」）。
+
+## GPUI 版
+
+Tauri 版から移している GPUI 版（`crates/app`。実行ファイルは `mawok-gpui`）の作り方と確かめ方。切り替えるまでは、上の Tauri 版のコマンドと並べて置いている。設定の保存先・識別子・MSIX のパッケージの名前は Tauri 版と同じなので、同じ機械で両方を常用版として入れて並べることはできない。
+
+必要なもの（上の「セットアップ」に加えて）:
+
+- [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。Linux の .deb を作る）
+- Ubuntu 24.04 以外の Linux で .deb を作るときは [zig](https://ziglang.org/)（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「GPUI 版の Linux」）
+
+```sh
+just gpui-dev        # 開発版を起動する
+just gpui-build      # リリースの設定でビルドする（src-tauri/target/release/mawok-gpui）
+just gpui-licenses   # 配布物に入る Rust の依存のライセンス表示を作る（要: cargo-about。→ docs/third-party-licenses.md「GPUI 版」）
+just gpui-icons      # macOS で、crates/app/assets の SVG からアイコンを作り直す
+just gpui-shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（src-tauri/target/gpui-shots）
+just gpui-deb        # Linux で .deb を作る（src-tauri/target/gpui-deb/Mawok_<版>_amd64.deb）
+just gpui-msix       # Windows で MSIX を作る（Tauri 版と同じ証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「GPUI 版の Windows」）
+just gpui-bundle     # macOS で、ユニバーサルの Mawok.app を作る（src-tauri/target/gpui-bundle/local。→ docs/platform.md「GPUI 版の macOS」）
+just gpui-release-mas  # macOS で、Store 版の pkg を作って上げる（--no-upload で作るだけ）
+just gpui-release-mac  # macOS で、Developer ID の DMG を作って公証する（--no-notarize で作るだけ）
+```
+
+テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
+
+- Linux: `just gpui-linux-check-vm <VM> [テスト]` が、`just gpui-deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux-gpui/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Linux の確認」にあります。
+- macOS: `just gpui-macos-check [テスト]` が、`just gpui-bundle` で作ったサンドボックスのユニバーサル版を `/Applications/Mawok.app` に入れ（常用版も置き換わる）、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。Tauri 版の `just macos-check` と同じく手元の画面と入力を使うので、Terminal.app の新しい窓で流します。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の macOS の確認」にあります。
+- Windows: `just gpui-windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just gpui-msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・IME・窓の形・トレイ・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Windows の確認」にあります。
+
+Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .deb を作り、使い捨ての apt リポジトリと Arch の `makepkg` で入れて確かめます。公開（GitHub Releases・apt・AUR）は、切り替えるときに Tauri 版の workflow と入れ替えます。
 
 ## 設定とデータの置き場所
 

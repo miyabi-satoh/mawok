@@ -24,9 +24,12 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
         AutostartAtLaunch::Register => cx.global_mut::<Hooks>().0.set_autostart(true),
         AutostartAtLaunch::Unregister => cx.global_mut::<Hooks>().0.set_autostart(false),
         AutostartAtLaunch::Refresh if !cx.global_mut::<Hooks>().0.autostart_is_current() => {
+            log::info!("launch at login points elsewhere; registering this app again");
             cx.global_mut::<Hooks>().0.set_autostart(true)
         }
         AutostartAtLaunch::TurnOffSetting => {
+            // macOS の確かめ (e2e/lib/macos.mjs の readAutostartOn) が、この行で利用者のログイン項目が効いていないと見分ける
+            log::info!("launch at login was turned off outside Mawok; keeping it off");
             cx.global_mut::<Settings>().config.autostart = false;
             Ok(())
         }

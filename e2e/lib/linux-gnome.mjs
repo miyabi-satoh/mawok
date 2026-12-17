@@ -11,6 +11,9 @@ import { waitFor } from './wait.mjs';
 const execFileAsync = promisify(execFile);
 
 const ATSPI = path.join(import.meta.dirname, 'atspi.py');
+// GPUI 版の窓はアクセシビリティ (AT-SPI) に出ないので、窓とフォーカスは vm-checks の GNOME の拡張
+// (org.yorozuya.VmChecks。GNOME Shell の中から窓を読んで D-Bus で返す) で読む。入れるのは scripts/gpui-linux-vm-check.sh
+const GPUI = process.env.MAWOK_E2E_APP === 'gpui';
 const OTHER_APP = 'gnome-text-editor';
 const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
 const CUSTOM_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/mawok-e2e/';
@@ -20,6 +23,29 @@ const TOGGLE_BINDING = '<Control><Alt>m';
 
 async function atspi(...args) {
 	return (await execFileAsync('python3', [ATSPI, ...args])).stdout;
+}
+
+/** 拡張の返す窓 (重なりの下から上の順)。`app` は WM_CLASS を小文字にしたもの (テキストエディターは OTHER_APP に揃える) */
+async function shellWindows() {
+	const { stdout } = await execFileAsync('busctl', [
+		'--user',
+		'--json=short',
+		'call',
+		'org.yorozuya.VmChecks',
+		'/org/yorozuya/VmChecks',
+		'org.yorozuya.VmChecks',
+		'Windows'
+	]);
+	const json = JSON.parse(stdout).data[0];
+	return JSON.parse(json).windows.map((w) => {
+		const wmClass = String(w.wmClass).toLowerCase();
+		return {
+			app: /text-?editor/.test(wmClass) ? OTHER_APP : wmClass,
+			title: w.title,
+			showing: !w.minimized && w.onActiveWorkspace,
+			active: w.focus
+		};
+	});
 }
 
 async function gsettings(...args) {
@@ -38,7 +64,8 @@ export async function detect(runtime) {
 		() => false
 	);
 	if (!running) return false;
-	process.env.WAYLAND_DISPLAY ??= 'wayland-0';
+	// Xorg のセッション (GPUI 版の X11 の確認) では Wayland につながない
+	if (process.env.XDG_SESSION_TYPE !== 'x11') process.env.WAYLAND_DISPLAY ??= 'wayland-0';
 	process.env.DBUS_SESSION_BUS_ADDRESS ??= `unix:path=${runtime}/bus`;
 	return true;
 }
@@ -51,6 +78,12 @@ export const tools = [
 ];
 
 export async function preflight() {
+	if (GPUI) {
+		await shellWindows().catch((error) => {
+			throw new Error(`vm-checks の GNOME の拡張で窓を読めません: ${error.message}`);
+		});
+		return;
+	}
 	await atspi('windows').catch((error) => {
 		throw new Error(
 			`アクセシビリティ (AT-SPI) で窓を読めません。sudo apt install python3-gi gir1.2-atspi-2.0: ${error.message}`
@@ -60,7 +93,7 @@ export async function preflight() {
 
 /** 見えている窓。`app` は AT-SPI のアプリ名 (隠した窓は一覧から消える) */
 export async function windows() {
-	return JSON.parse(await atspi('windows'))
+	return (GPUI ? await shellWindows() : JSON.parse(await atspi('windows')))
 		.filter((w) => w.showing)
 		.map((w) => ({ app: w.app, title: w.title, active: w.active }));
 }
@@ -193,5 +226,5 @@ export async function screenshot() {
 }
 
 export async function state() {
-	return { windows: JSON.parse(await atspi('windows')) };
+	return { windows: GPUI ? await shellWindows() : JSON.parse(await atspi('windows')) };
 }

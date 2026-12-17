@@ -18,9 +18,9 @@ impl Global for Tray {}
 
 pub fn icon(cx: &App) -> Result<(Vec<u8>, u32, u32), String> {
     #[cfg(target_os = "macos")]
-    let bytes = include_bytes!("../../../src-tauri/icons/tray-template/36x36.png");
+    let bytes = include_bytes!("../assets/tray-template.png");
     #[cfg(not(target_os = "macos"))]
-    let bytes = include_bytes!("../../../src-tauri/icons/tray/32x32.png");
+    let bytes = include_bytes!("../assets/tray.png");
     let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.to_vec())
         .to_image_data(cx.svg_renderer())
         .map_err(|e| e.to_string())?;
@@ -72,10 +72,7 @@ pub fn dispatch(id: &str, cx: &mut App) {
         "show" => crate::draft::tray_toggle(cx),
         "settings" => windows::open_settings(cx, None),
         "manual" => windows::open_manual(cx),
-        "quit" => {
-            log::info!("exit");
-            cx.quit();
-        }
+        "quit" => cx.quit(),
         "problem-hotkey" => windows::open_settings(cx, Some(SettingsCategory::Keys)),
         "problem-settings" | "problem-settings-unreadable" | "problem-autostart" => {
             windows::open_settings(cx, Some(SettingsCategory::General))

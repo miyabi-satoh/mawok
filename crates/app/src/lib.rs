@@ -43,6 +43,10 @@ pub mod windows;
 #[cfg(test)]
 mod ui_tests;
 
+/// Linux の窓の app_id（Wayland）と WM_CLASS（X11）。.deb の .desktop の `StartupWMClass` と同じにし、
+/// デスクトップが窓をアプリの .desktop（名前・アイコン）に結び付けられるようにする（Tauri 版と同じ値）。ほかの OS では使われない
+pub const WINDOW_APP_ID: &str = "mawok";
+
 use gpui_kit::*;
 
 /// OS から受けた表示の要求を GPUI のスレッドへ渡す。
@@ -54,6 +58,7 @@ pub enum Command {
     Tray(String),
     HotkeyProblem,
     SettingsChanged,
+    DesktopHotkeyChanged,
     HistoryChanged,
     Quit,
 }
@@ -107,7 +112,14 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let lock = match single_macos::claim(&paths.config) {
         Ok(Some(lock)) => Some(lock),
-        Ok(None) => return,
+        Ok(None) => {
+            // 動いている Mawok は、LaunchServices が開き直し (reopen) で前に出す。終わったことを同じログに残す
+            // (Tauri 版と同じ行。macOS の確かめ (e2e/macos/launch.test.mjs) が読む)
+            if logging::init(&paths.logs).is_ok() {
+                log::info!("another instance is running; exiting");
+            }
+            return;
+        }
         Err(error) => {
             eprintln!("couldn't check single instance: {error}");
             None
@@ -218,6 +230,13 @@ fn initialize_with_channel(
     let first_launch = cx.global::<settings::Settings>().first_launch;
     autostart::settle(cx, first_launch);
     cx.set_global(Commands(commands.clone()));
+    // 終了の記録は、トレイの「終了」・シグナルと、Windows のサインアウト・シャットダウン（WM_ENDSESSION）の
+    // どれで終わっても通る、GPUI の終了の処理で残す
+    cx.on_app_quit(|_| {
+        log::info!("exit");
+        async {}
+    })
+    .detach();
     #[cfg(target_os = "linux")]
     if cx.global::<hooks::Hooks>().0.use_native_window() {
         let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
@@ -249,11 +268,9 @@ fn initialize_with_channel(
                     tray::refresh(cx);
                 }
                 Command::SettingsChanged => settings::reload(cx),
+                Command::DesktopHotkeyChanged => cx.refresh_windows(),
                 Command::HistoryChanged => history_file::merge_from_other_devices(cx),
-                Command::Quit => {
-                    log::info!("exit");
-                    cx.quit();
-                }
+                Command::Quit => cx.quit(),
             });
         }
     })

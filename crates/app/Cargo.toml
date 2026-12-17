@@ -5,11 +5,34 @@ name = "mawok-app"
 version = "1.0.2"
 edition = "2024"
 publish = false
+description = "A place to write text before sending it to a terminal or other apps"
 
 # 実行ファイルの名前は、切り替えまで mawok-gpui にする。Tauri 版の mawok と同じビルドの置き場（src-tauri/target）に出るため
 [[bin]]
 name = "mawok-gpui"
 path = "src/main.rs"
+
+# Linux の .deb（`just gpui-deb`・cargo-deb。docs/platform.md「Linux の配布」）。Tauri 版の .deb と同じ包みの名前・入れる先・.desktop にし、
+# apt で上から入れ替えられるようにする。版は Tauri 版と同じく改訂の番号を付けない（1.0.2）。
+# depends は、実行ファイルがリンクするもの（readelf の NEEDED）と、GPUI が実行時に読み込むもの（Vulkan・Wayland・EGL）。
+# Vulkan のドライバーは仮の包み vulkan-icd（mesa-vulkan-drivers などが提供する）で受ける
+[package.metadata.deb]
+name = "mawok"
+maintainer = "amiiby"
+copyright = "2026 amiiby"
+extended-description = "Write text in a window you open with a hotkey, then copy it and go back to the app you were using."
+section = "utils"
+priority = "optional"
+revision = ""
+depends = "libc6 (>= 2.39), libxkbcommon0, libxkbcommon-x11-0, libxcb1, libwayland-client0, libwayland-egl1, libegl1, libvulkan1, mesa-vulkan-drivers | vulkan-icd"
+assets = [
+    ["target/release/mawok-gpui", "usr/bin/mawok", "755"],
+    ["../../packaging/linux/Mawok.desktop", "usr/share/applications/Mawok.desktop", "644"],
+    ["../../packaging/linux/com.amiiby.mawok.desktop", "usr/share/applications/com.amiiby.mawok.desktop", "644"],
+    ["assets/linux/32x32.png", "usr/share/icons/hicolor/32x32/apps/mawok.png", "644"],
+    ["assets/linux/128x128.png", "usr/share/icons/hicolor/128x128/apps/mawok.png", "644"],
+    ["assets/linux/256x256.png", "usr/share/icons/hicolor/256x256/apps/mawok.png", "644"],
+]
 
 [dependencies]
 mawok-core = { path = "../core" }
@@ -25,14 +48,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 # 設定・ログのフォルダー。Tauri（tauri の path）と同じ場所を引くため、同じクレートを使う
 dirs = "6.0.0"
-# Linux の portal のホットキー（crates/core の portal_hotkey.rs）と、ファイルの変化を落ち着かせる待ちを動かす
-tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # 履歴に残さない印を付けてクリップボードに書く（docs/platform.md「クリップボードの履歴に残さない」）。文字列しか書かない
 arboard = { version = "3.6.1", default-features = false }
 # バックアップの日時を、手元の時刻で出す（設定の「バックアップから戻す」）。ロックファイルにある版と同じ
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 # 使い方の窓で、同梱のマニュアル（docs/manual）を読む。gpui-kit が使うのと同じ版
 markdown = "1.0.0"
+# 窓の OS のハンドル（macOS の NSWindow・Windows の HWND・X11 の窓の ID）
+raw-window-handle = "0.6.2"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast", "test-support"] }
@@ -42,7 +65,12 @@ mawok-core = { path = "../core", features = ["test-support"] }
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # FIX: 既定の feature（libappindicator）は Linux の後ろの口で、使わないうえに gtk を引く（haruka の crates/app/Cargo.toml）
 tray-icon = { version = "0.28", default-features = false }
-raw-window-handle = "0.6.2"
+
+# 実行ファイルのアイコンと版の情報（build.rs）。haruka と同じ版
+[target.'cfg(windows)'.build-dependencies]
+# MSVC のランタイム (vcruntime140.dll) を exe に埋め込む。Tauri 版は tauri-build が同じものを呼んでいる
+static_vcruntime = "3.0.0"
+winresource = "0.1.34"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.4"
@@ -59,6 +87,8 @@ windows = { version = "0.62.2", features = ["ApplicationModel", "Foundation", "W
 interprocess = "2.4.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Linux の portal のホットキー（crates/core の portal_hotkey.rs）を動かす（portal.rs）。ほかの OS では使わない
+tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # トレイ（StatusNotifierItem）。GTK のループが要らない
 ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
 # 多重起動の見分けと `mawok --toggle` を、Tauri 版と同じ D-Bus の名前で受ける（crates/core の toggle.rs）。crates/core と同じ版

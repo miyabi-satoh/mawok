@@ -5,22 +5,24 @@ mod linux;
 mod linux_codes;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    prepare_window, return_focus, set_topmost,
+    after_open, bring_to_front, capture_return_target, holds_input_focus, install_key_monitor,
+    physical_code, prepare_window, return_focus, set_topmost,
 };
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    after_open, bring_to_front, capture_return_target, install_key_monitor, physical_code,
-    prepare_window, return_focus, set_topmost,
+    activate_for_dialog, after_dialog, after_open, bring_to_front, capture_return_target,
+    holds_input_focus, install_key_monitor, physical_code, prepare_window, return_focus,
+    set_topmost,
 };
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    after_open, bring_to_front, capture_return_target, composition_canceller, install_key_monitor,
-    physical_code, prepare_window, return_focus, set_topmost,
+    after_open, bring_to_front, capture_return_target, composition_canceller, hide_before_close,
+    holds_input_focus, install_key_monitor, physical_code, prepare_window, return_focus,
+    set_topmost,
 };

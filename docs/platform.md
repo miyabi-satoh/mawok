@@ -106,6 +106,21 @@
 - apt リポジトリの署名の鍵は GitHub の secret（`APT_SIGNING_KEY`）に置く。公開鍵は workflow がその鍵から書き出して `mawok.gpg` として Pages に置き、利用者は `signed-by` でこのリポジトリにだけ結ぶ。
 - AUR へは、`packaging/aur/PKGBUILD.in` にバージョンとハッシュを埋め、`.SRCINFO` を作成して、secret（`AUR_SSH_PRIVATE_KEY`）の鍵で push する。secret がなければ、警告を出して AUR だけを飛ばす。配るアプリはソースの `LICENSE` でなく利用規約で扱うので、ライセンスには利用規約の URL を書いたファイルを入れる。
 
+## GPUI 版の Linux
+
+Tauri 版から移している GPUI 版（`crates/app`）の、上の Tauri 版と違う所。切り替えたら、上の Tauri 版の記述と入れ替える。
+
+- 窓の app_id（X11 では WM_CLASS）は `mawok`（`crates/app/src/lib.rs` の `WINDOW_APP_ID`）。アプリの一覧の .desktop の `StartupWMClass` と同じにして、デスクトップが窓を Mawok のアイコンにまとめるようにする。
+- 「常に最前面に表示」: X11 では、窓を開いたときと設定を変えたときに、`_NET_WM_STATE_ABOVE` を窓に付け・外す（`crates/app/src/platform/linux.rs`）。GPUI は X11 の窓の状態を変える口を持たないので、窓のハンドル（`raw-window-handle` の XCB の窓）から、x11rb で別につないで送る。`_NET_WM_STATE` の属性を書き（ウィンドウマネージャーが管理する前の窓は、管理を始めるときに読む）、管理を始めた印（ICCCM の `WM_STATE`）が付くのを待ってから、同じ変更をクライアントメッセージでルートの窓へ送る（管理している窓は、EWMH の決まりでウィンドウマネージャーが受けて変える）。GPUI が窓を出すのとウィンドウマネージャーが管理を始めるのは非同期で、その間に送ったメッセージは捨てられ、書いた属性も上書きされることがあるため（GNOME 46 の Xorg で起きた）。Wayland には、アプリが窓を最前面に保つ仕組みがないので、Tauri 版と同じく反映しない。
+- X11 では、窓が前面にあるかを、GPUI のアクティブの印に加えて X の入力フォーカスでも見る（`crates/app/src/platform/linux.rs` の `holds_input_focus`）。GPUI はキーボードの掴み（grab）で届く FocusOut でも窓を非アクティブにするので、ホットキー（Mawok の登録もデスクトップのキー設定も、押している間はキーボードを掴む）で出ている窓を隠そうとすると、前面にないと見て出し直してしまうため。掴みの間も入力フォーカスは変わらない。
+- 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
+- 描画は wgpu（Vulkan）。GPU のドライバーが無い環境でも、Mesa のソフトウェアの描画（lavapipe）で動く。
+- 配布は、Tauri 版と同じく amd64 の .deb と AUR。.deb は `cargo-deb` が作る（`crates/app/Cargo.toml` の `[package.metadata.deb]`。`just gpui-deb`）。依存（`Depends`）は、GPUI がつなぐライブラリ（xkbcommon・xcb・Wayland・EGL・Vulkan のローダー）と Vulkan のドライバーを手で書く。WebKitGTK・GTK・トレイのライブラリは要らない（トレイは ksni が D-Bus の StatusNotifierItem として出す）。
+  - 支える中でいちばん古い Ubuntu（24.04）の glibc（2.39）で動くよう、ほかの Linux で作るときは zig でその版の glibc に向けてリンクする（`scripts/zig-cc-glibc.sh`）。CI の Ubuntu 24.04 では、そのまま作る。
+  - AUR の PKGBUILD は `packaging/aur/PKGBUILD-gpui.in`。.deb を展開するだけで、`depends` は .deb の依存を Arch の名前にしたもの。
+  - `.github/workflows/release-linux-gpui.yml` は、PR で .deb を作り、使い捨ての apt リポジトリから Ubuntu に入れ、Arch で `makepkg` して、どちらも `ldd` で足りないライブラリが無いことを見る。公開はしない（切り替えるときに `release-linux.yml` と入れ替える）。
+- 確認: `just gpui-linux-check-vm` が .deb を vm-checks の VM に入れて流す（mawok の `e2e/README.md`「GPUI 版の Linux の確認」）。GPUI 版の窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では窓とフォーカスを vm-checks の GNOME Shell の拡張（D-Bus で窓の一覧を返す）で読む。
+
 ## macOS の窓の位置と大きさ
 
 - 窓（テキストウィンドウ・設定・ライセンス・使い方）の位置と大きさは、window-state プラグインでなく、AppKit の frame autosave（`setFrameUsingName`・`setFrameAutosaveName`。`window_frame.rs`）で記録して戻す。Mac のふつうのアプリと同じ仕組みで、記録はアプリの defaults に置かれる。
@@ -157,3 +172,35 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
   - EXE 版の実行中に MSIX 版を起動すると、多重起動の防止で MSIX 版は終わり、EXE 版のテキストウィンドウが出る。
 - タスクバーに出すアイコンは、下地なし（`Square44x44Logo.targetsize-<大きさ>` の既定・`altform-unplated`・`altform-lightunplated` の3つ）で入れ、makepri で作成する `resources.pri` に載せる。ないと、Windows はアクセントカラーの四角い下地に載せて出す（2026-09-27 に Windows 11 の実機で、設定のウィンドウのタスクバーのボタンを比べて確認。Alt+Tab とスタートメニューの検索は、どちらでも下地なしだった）。Windows の設定の「スタートアップ アプリ」は、これを入れても下地に載る。この画面は、下地なしの画像を持つほかのパッケージのアプリ（Claude・Microsoft Defender）も下地に載せていた。アイコンは自前の暗い下地を持つので、3つとも同じ画像にしている。大きさは Microsoft の文書（「Construct your Windows App's Icon」の App icon の節）が Required とする 16〜256 の14通りで、`just icons` が `src-tauri/icons/msix` に作成する。
 - WebView2 は入っている前提にする（Windows 11 には OS に含まれる。MSIX には入れる処理がない）。
+
+## GPUI 版の Windows
+
+- MSIX は `just gpui-msix`（`scripts/msix-gpui.ps1`）が作る。識別子・StartupTask・最低の Windows の版は Tauri 版の MSIX と同じ（`packaging/windows/AppxManifest.xml`。Store では同じ製品の次の版として出す）。中身は `cargo build --release -p mawok-app` の `mawok-gpui.exe` を `mawok.exe` の名前で入れたものと、`crates/app/assets/icon.ico` の各大きさから作るロゴ（タスクバーの下地なしの3つを含む。理由は上の「Windows の MSIX 版」）と、makepri の `resources.pri`。依存のライセンス表示（`just gpui-licenses`）はビルドの前に作り直す。出力は `src-tauri/target/gpui-msix/Mawok_<版>_x64.msix`。試しの署名の証明書は Tauri 版と同じもの（`packaging/windows/new-test-cert.ps1` で作る）で、`-Unsigned` で Store に上げる署名なしの版を作る。
+- リリースビルドの `mawok.exe` は、ソースの木なしで動く。シェーダーは gpui-fast-windows がリリースビルドに埋め込み、窓とタスクバーのアイコンは `crates/app/build.rs` が埋め込むリソース ID 1 の `icon.ico` を読む。入れた MSIX を VM で動かして見ている（`e2e/README.md`「GPUI 版の Windows の確認」の `entry`）。
+- MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`。Tauri 版は tauri-build が同じことをする）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
+- WebView2 は使わないので、入っている前提が要らない。
+- Windows 10（22H2 の VM で見た）では、パッケージのアプリが `%LOCALAPPDATA%` の下に新しく作るフォルダーは LocalCache に回されず、実際の `%LOCALAPPDATA%\com.amiiby.mawok`（ログ・デバイスの設定・設定の控え）にでき、アンインストールの後も残る。`%APPDATA%` の設定は回される。Windows 11 では両方が回される（上の「Windows の MSIX 版」）。
+- テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す（Tauri 版の `maximizable: false` と同じ）。
+- 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
+- サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。
+- 設定・ログの置き場所と、エクスプローラーで表示するときのリダイレクトの先の扱いは Tauri 版と同じ（上の「Windows の MSIX 版」）。
+
+## GPUI 版の macOS
+
+Tauri 版から移している GPUI 版（`crates/app`）の、上の Tauri 版と違う所。切り替えたら、上の Tauri 版の記述と入れ替える。
+
+- `.app` は `scripts/bundle-macos-gpui.sh` が作る（`just gpui-bundle`）。`cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにし、`mawok-gpui` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`。`tauri.conf.json` と違えば止める）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）は Tauri 版と同じ。アイコンは `crates/app/assets/icon.icns`（`just gpui-icons`）、依存のライセンス表示はビルドの前に `just gpui-licenses` と同じものを作り直す。出力は `src-tauri/target/gpui-bundle/<種類>/Mawok.app`。
+- 署名と権限:
+  - 権限は `packaging/macos/Mawok.entitlements`。Tauri 版（上の「macOS のサンドボックス」）から `com.apple.security.network.client` を外した。付けていたのは WKWebView のコンテンツプロセスのためで、GPUI 版は WebView を使わず、外へもつながないため。
+  - 手元の版も、Apple Development の証明書で署名する（無ければ ad-hoc）。hardened runtime はどの版にも付ける。
+  - Store 版は Tauri 版と同じく、プロファイルを埋め込み、プロファイルと結ぶ権限と、Store が求める分類（`LSApplicationCategoryType`）を Store 版だけに追加する。
+- 配布: `just gpui-release-mas` が Store 版の pkg を作って上げ、`just gpui-release-mac` が Developer ID の DMG を作って公証する（`scripts/release-mac-gpui.sh`）。どちらも上の「Mac 版の配布」と同じ証明書・プロファイル・キーチェーンの認証情報を使う。`--no-upload`・`--no-notarize` は、上げずに・公証せずに作るだけにする。出力は `src-tauri/target/gpui-release-mas/<版>/`・`src-tauri/target/gpui-release-mac/<版>/`。
+- サンドボックスでは、子のプロセスの `open`・`open -R` が LaunchServices に頼めずに何も開かないので、URL を開くのと Finder での表示は NSWorkspace（`openURL`・`activateFileViewerSelectingURLs`）に頼む（`crates/app/src/hooks.rs`）。
+- テキストウィンドウはアプリを前面にしないパネルで、GPUI はファイルの窓（開く・保存）をシートでなく別の窓で出すので、出す前にアプリを前面にする（`crates/app/src/platform/macos.rs` の `activate_for_dialog`）。しないと、ファイルの窓が前に出ず、キーも前のアプリに届く。閉じた後は、テキストウィンドウを前に出して入力欄にフォーカスを戻す。
+- テキストウィンドウの拡大のボタンは、押せないようにする（Tauri 版の `maximizable: false` と同じ）。
+- 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠は Tauri 版よりタイトルバーの分（32 ポイント）高い。
+- 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
+- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。Tauri 版との違いは次のとおり。
+  - フォーカスのある要素を出さない（入力欄の `AXFocused` は常に偽で、アプリの `AXFocusedUIElement` は窓を返す）。
+  - 入力欄の案内（`AXPlaceholderValue`）と、使い方の見出し（`AXHeading`）を出さない。第三者のソフトウェアの一覧の行も出ない。
+  - スクロールで見えていない要素は、`AXPress` を受けない。

@@ -114,6 +114,14 @@ msix-check *args:
 macos-check *tests:
     cd e2e && node macos-run.mjs {{ tests }}
 
+# GPUI 版を just gpui-bundle と同じく作って /Applications/Mawok.app と入れ替え (常用版がこのビルドになる)、e2e/macos-gpui を流す。
+# 引数・控えと戻し方・Terminal.app から回すことは macos-check と同じ。詳細は e2e/README.md の「GPUI 版の macOS の確認」を参照
+[doc('GPUI 版の macOS の自動の確認を流す (ユニバーサル・サンドボックスの版を /Applications に入れて動かす)')]
+[group('実機の確認')]
+[macos]
+gpui-macos-check *tests:
+    cd e2e && MAWOK_E2E_GPUI=1 node macos-run.mjs {{ tests }}
+
 # 引数でテストファイルを選べる (例: just linux-check tray)。キーボードとフォーカスを使い、ログイン時の起動・
 # クリップボード・ホットキーの割り当てを控えて戻す。常用の Mawok は始めに終了し、終わっても起動し直さない。詳細は e2e/README.md の「Linux の確認」を参照
 [doc('Linux の自動の確認を手元のデスクトップ (Hyprland か GNOME) で流す (入れてある /usr/bin/mawok を動かす)')]
@@ -131,11 +139,50 @@ linux-check *tests:
 linux-check-vm vm *tests:
     cd e2e && node linux-vm-run.mjs {{ vm }} {{ tests }}
 
-# 出力は src-tauri/target/release/mawok-gpui。配る形 (.app・MSIX・.deb) はまだ作らない
+# 配る形の MSIX (just gpui-msix) を vm-checks の VM (win10-22h2 など) に入れ、e2e/windows-gpui のテストを VM の中の画面で流す。
+# 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、前に作った実行ファイルを固め直す。
+# 引数でテストファイルを選べる (例: just gpui-windows-check-vm win10-22h2 draft ime)。
+# 記録は src-tauri/target/vm-checks/<VM>/<日時>-gpui-windows に残る。詳細は e2e/README.md の「GPUI 版の Windows の確認」
+[doc('GPUI 版の Windows の確認を VM の中で流す (MSIX を入れて動かす)')]
+[group('実機の確認')]
+[windows]
+gpui-windows-check-vm vm *args:
+    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\gpui-windows-vm-check.ps1 {{ vm }} {{ args }}
+
+# 配る形 (.deb) を VM に入れて、e2e/linux-gpui/*.test.mjs を流す。先に just gpui-deb で .deb を作る。
+# 例: just gpui-linux-check-vm arch-hyprland window。詳細は e2e/README.md の「GPUI 版の Linux の確認」
+[doc('GPUI 版の Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
+[group('実機の確認')]
+[linux]
+gpui-linux-check-vm vm *tests:
+    bash scripts/gpui-linux-vm-check.sh {{ vm }} {{ tests }}
+
+# 出力は src-tauri/target/release/mawok-gpui。配る形は just gpui-deb など、OS ごとのレシピが作る
 [doc('GPUI 版をリリースの設定でビルドする')]
 [group('ビルド')]
 gpui-build:
     cargo build -p mawok-app --release
+
+# 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は src-tauri/target/gpui-deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)。
+# 支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、置き場を分ける (scripts/zig-cc-glibc.sh)。
+# CI の Ubuntu 24.04 ではそのまま組む (docs/platform.md「Linux の配布」)
+[doc('GPUI 版の .deb を作る')]
+[group('ビルド')]
+[linux]
+gpui-deb:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    node scripts/generate-rust-licenses-gpui.mjs
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+    if [ "$(ldd --version | sed -n '1s/.* //p')" != 2.39 ]; then
+        export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-cc-glibc.sh" CARGO_TARGET_DIR=src-tauri/target/glibc-2.39
+    fi
+    mkdir -p src-tauri/target/gpui-deb
+    deb="src-tauri/target/gpui-deb/Mawok_${version}_amd64.deb"
+    cargo deb -p mawok-app --locked --target x86_64-unknown-linux-gnu --output "$deb"
+    # dpkg の無い Linux (Arch) では中身を出さない
+    if command -v dpkg-deb >/dev/null; then dpkg-deb --info "$deb"; dpkg-deb --contents "$deb"; fi
+    echo "$deb"
 
 # DMG を開いたときのアイコンの並びを整えるには AppleScript で Finder を操作し、
 # ターミナルに Finder のオートメーション許可が要る (ないと DMG の作成が失敗する)。Tauri は CI=true のときにこの操作を飛ばす。
@@ -161,6 +208,23 @@ msix *args:
     pnpm tauri build --no-bundle
     node scripts/msix.mjs {{ args }}
 
+# 出力は src-tauri/target/gpui-msix/Mawok_<版>_x64.msix、要: Windows SDK。識別子は Tauri 版の MSIX と同じ。
+# ライセンスの一覧を作り、リリースでビルドしてから固め、試しの証明書 (packaging/windows/new-test-cert.ps1) で署名する。
+# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「GPUI 版の Windows」)
+[doc('GPUI 版の MSIX を作る')]
+[group('ビルド')]
+[windows]
+gpui-msix *args:
+    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\msix-gpui.ps1 {{ args }}
+
+# 出力は src-tauri/target/gpui-bundle/local/Mawok.app。ユニバーサルにし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
+# Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Mawok.app を作る (ユニバーサル・サンドボックス)')]
+[group('ビルド')]
+[macos]
+gpui-bundle:
+    bash scripts/bundle-macos-gpui.sh local
+
 # 公証とアップロードの Apple Account とアプリ用パスワードを、ログインのキーチェーンに入れる (→ docs/platform.md「Mac 版の配布」)
 [doc('公証とアップロードの認証情報をキーチェーンに入れる')]
 [group('ビルド')]
@@ -184,16 +248,73 @@ release-mac:
 release-mas *args:
     node scripts/release-mac.mjs --app-store {{ args }}
 
+# GPUI 版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。--no-upload で上げずに pkg までにする。
+# 出力は src-tauri/target/gpui-release-mas/<版>/。要るものは Tauri 版の release-mas と同じ (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Mac App Store に出す版を作って上げる')]
+[group('ビルド')]
+[macos]
+gpui-release-mas *args:
+    bash scripts/release-mac-gpui.sh mas {{ args }}
+
+# GPUI 版を Developer ID で署名・公証し、DMG を src-tauri/target/gpui-release-mac/<版>/ に置く。--no-notarize で公証を飛ばす。
+# 要るものは Tauri 版の release-mac と同じ (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Store の外で配る Mac 版の DMG を作る')]
+[group('ビルド')]
+[macos]
+gpui-release-mac *args:
+    bash scripts/release-mac-gpui.sh developer-id {{ args }}
+
 # デスクトップ専用なので Android・iOS 用は消す
-[doc('アイコンを src-tauri/assets の SVG から作り直す')]
+[doc('Tauri 版のアイコンを crates/app/assets の SVG から作り直す')]
 [group('生成')]
 icons:
-    pnpm tauri icon src-tauri/assets/app-icon.svg
+    pnpm tauri icon crates/app/assets/app-icon.svg
     # MSIX 版のタスクバーのアイコン。Microsoft の文書が Required とする大きさの全部 (scripts/msix.mjs が並べる)
-    pnpm tauri icon src-tauri/assets/app-icon.svg --png 16,20,24,30,32,36,40,48,60,64,72,80,96,256 -o src-tauri/icons/msix
-    pnpm tauri icon src-tauri/assets/tray.svg --png 32 -o src-tauri/icons/tray
-    pnpm tauri icon src-tauri/assets/tray-template.svg --png 36 -o src-tauri/icons/tray-template
+    pnpm tauri icon crates/app/assets/app-icon.svg --png 16,20,24,30,32,36,40,48,60,64,72,80,96,256 -o src-tauri/icons/msix
+    pnpm tauri icon crates/app/assets/tray.svg --png 32 -o src-tauri/icons/tray
+    pnpm tauri icon crates/app/assets/tray-template.svg --png 36 -o src-tauri/icons/tray-template
     node -e "for (const dir of ['android', 'ios']) require('fs').rmSync('src-tauri/icons/' + dir, { recursive: true, force: true })"
+
+# haruka の icons と同じ作り (sips・iconutil が要るので macOS だけ)。作ったものはリポジトリに入れる。
+# tray*.png はトレイ、icon.icns は Mac の束、icon.ico は Windows の実行ファイルのリソースと MSIX のロゴ (scripts/msix-gpui.ps1 が層から作る)、
+# linux/ は .deb の hicolor のアイコンと「このアプリについて」の画像
+[doc('GPUI 版のアイコンを crates/app/assets の SVG から作り直す')]
+[group('生成')]
+[macos]
+gpui-icons:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    assets=crates/app/assets
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    png() { sips -s format png -z "$2" "$2" "$1" --out "$3" >/dev/null; }
+    png "$assets/tray.svg" 32 "$assets/tray.png"
+    png "$assets/tray-template.svg" 36 "$assets/tray-template.png"
+    for size in 32 128 256; do png "$assets/app-icon.svg" "$size" "$assets/linux/${size}x${size}.png"; done
+    mkdir "$work/icon.iconset"
+    for size in 16 32 128 256 512; do
+        png "$assets/app-icon.svg" "$size" "$work/icon.iconset/icon_${size}x${size}.png"
+        png "$assets/app-icon.svg" "$((size * 2))" "$work/icon.iconset/icon_${size}x${size}@2x.png"
+    done
+    iconutil -c icns "$work/icon.iconset" -o "$assets/icon.icns"
+    layers=()
+    for size in 16 24 32 48 64 256; do
+        png "$assets/app-icon.svg" "$size" "$work/ico-$size.png"
+        layers+=("$work/ico-$size.png")
+    done
+    python3 - "$assets/icon.ico" "${layers[@]}" <<'PY'
+    import struct, sys
+    out, *paths = sys.argv[1:]
+    images = [open(path, "rb").read() for path in paths]
+    head = struct.pack("<HHH", 0, 1, len(images))
+    body = b""
+    for data in images:
+        width, height = struct.unpack(">II", data[16:24])
+        offset = 6 + 16 * len(images) + len(body)
+        head += struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(data), offset)
+        body += data
+    open(out, "wb").write(head + body)
+    PY
 
 # 要: cargo-about。画面のビルド (pnpm build) が始めに流すので、ふだんは手で流さなくてよい。
 # 入力と結果が前に作ったときのままなら作り直さない。→ docs/third-party-licenses.md「第三者のソフトウェア」
@@ -201,3 +322,18 @@ icons:
 [group('生成')]
 licenses:
     node scripts/generate-rust-licenses.mjs
+
+# 要: cargo-about。配る形を作るレシピ (gpui-bundle・gpui-msix・gpui-deb) が先に流すので、ふだんは手で流さなくてよい。
+# 結果は src-tauri/target/third-party-licenses/app.json で、crates/app/build.rs がアプリに埋め込む。開発版で「第三者のソフトウェア」を見る前にも流す。
+# 窓を出さずに描いて撮る（crates/app/src/ui_tests/shots.rs）。macOS と Windows では撮れない（同じファイルの先頭）
+[doc('GPUI 版の画面の状態を PNG に撮る（src-tauri/target/gpui-shots）')]
+[group('検査')]
+[linux]
+gpui-shots *filter:
+    cargo test -p mawok-app --lib ui_tests::shots -- --ignored --nocapture --test-threads=1 {{filter}}
+
+# 条文の無い依存・ひな形のままの条文・許していないライセンスがあると止まる。→ docs/third-party-licenses.md「GPUI 版」
+[doc('GPUI 版の配布物に入る Rust の依存のライセンス表示を作る')]
+[group('生成')]
+gpui-licenses:
+    node scripts/generate-rust-licenses-gpui.mjs

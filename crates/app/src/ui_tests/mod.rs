@@ -35,11 +35,13 @@ pub(super) fn tab_to(
 
 mod info;
 mod settings;
+#[cfg(target_os = "linux")]
+mod shots;
 mod text_window;
 
 use crate::{
     draft::{self, DraftState},
-    hooks::OsHooks,
+    hooks::{DesktopHotkey, OsHooks},
     paths::Paths,
     settings::Settings,
 };
@@ -57,9 +59,21 @@ struct Calls {
     taken: std::collections::BTreeSet<String>,
     autostart: bool,
     autostart_current: bool,
+    hotkey_by_desktop: bool,
+    desktop_hotkey: Option<DesktopHotkey>,
+    configure_desktop_hotkey: usize,
 }
 struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
+    fn hotkey_by_desktop(&self) -> bool {
+        self.0.borrow().hotkey_by_desktop
+    }
+    fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
+        self.0.borrow().desktop_hotkey.clone()
+    }
+    fn configure_desktop_hotkey(&mut self) {
+        self.0.borrow_mut().configure_desktop_hotkey += 1;
+    }
     fn use_native_window(&self) -> bool {
         false
     }

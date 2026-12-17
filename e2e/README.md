@@ -180,6 +180,28 @@ just msix-check msix        # msix/msix.test.mjs だけ
 - 壊れたら落ちることを一度は確認してから直す。実装をわざと壊して red になることを見ないと、
   待ち方が甘いテストや条件が緩いテストに気づけない。
 
+## GPUI 版の Windows の確認
+
+```
+just gpui-windows-check-vm win10-22h2              # MSIX を作り直して、すべて流す
+just gpui-windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、選んだファイルだけ
+```
+
+`e2e/windows-gpui/`。GPUI 版には WebDriver がないので、配る形の MSIX (`just gpui-msix`) を vm-checks の VM に入れ、スタートメニューと同じ `shell:AppsFolder` の AUMID で起動して、OS の側から動かして読む。キーとマウスは SendInput、窓は Win32 の API、設定画面の部品とトレイのメニューは UI Automation (GPUI の accesskit)、ほかにクリップボード・レジストリ (StartupTask)・エクスプローラー・Restart Manager を使う。補助は `e2e/lib/` の WebDriver を使わないもの (`input.mjs`・`window.mjs`・`tray.mjs`・`os.mjs` など) を使い回し、GPUI 版だけの分は `windows-gpui/lib.mjs` に置く。
+
+- **動かし方**: `scripts/gpui-windows-vm-check.ps1` が MSIX を作り、確認のファイル・手元の `node.exe`・試しの署名の証明書 (公開鍵だけ) を写して、vm-checks の流し手 (`vm.ps1 run <VM> -Interactive`) で VM のチェックポイントから起動する。VM の中では、管理者で証明書を信頼させ (`vm-trust-cert.ps1`)、ログインした利用者の画面で MSIX を入れて (`vm-guest.ps1`) `run.mjs` が各ファイルを順に `node --test` で流す。手元の画面・キーボード・常用の Mawok には触れないので、入力の鍵は要らない (VM の鍵は流し手が取る)。
+- **記録**: `src-tauri/target/vm-checks/<VM>/<日時>-gpui-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちたテストの画面は `failure-*.png`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
+- **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面を通すのは、OS に頼む所 (ログイン時の起動・エクスプローラーで表示) だけ。
+- **ファイルと見るもの**:
+  - `entry`: 素の VM で入れた MSIX が動く (cargo のソースの木なし)・窓のアイコン・初めての起動でテキストウィンドウが出る・2回目はトレイに常駐する・動いている間の2つ目の起動はプロセスもトレイのアイコンも増やさずに窓を出す・起動した親がエクスプローラー・トレイのメニューの項目と動き・トレイの「終了」でログに `exit`。ここまでの ERROR の行が無いこと。
+  - `draft`: ホットキーで出て入力欄にフォーカスが入る・コピーのキーで戻り先へ戻り、貼り付け先に末尾の改行なしで届く・`ExcludeClipboardContentFromMonitorProcessing` の印が設定に従う・Esc は書きかけを残す・ほかのアプリのクリックで隠れる (オフなら隠れない)・常に最前面 (`WS_EX_TOPMOST`) が設定に従う。明るい・暗いテーマの画面を撮る。
+  - `ime`: 本物の Microsoft IME で、変換中の Esc・Enter は変換だけに効く・候補の一覧で隠れない・変換中のコピーのキーはコピーしない・変換中のホットキーは未確定の文字も含めてコピーし、出し直した入力欄に戻らない。
+  - `window`: テキストウィンドウに最小化・最大化のボタンがなく、タスクバーと Alt+Tab に出ず、最小の大きさより縮まない・位置と大きさが出し直しと起動し直しで残る・設定ウィンドウはタスクバーと Alt+Tab に出て、アイコンが下地に載らない (読み方は「MSIX 版の確認」の「読み方」と同じ)。
+  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く。
+  - `file-dialog`: Ctrl+S・Ctrl+O の窓がテキストウィンドウに結び付いて前に出る・保存したファイルの行末が CRLF・取り消すとテキストもフォーカスも残る。
+  - `session-end`: Restart Manager (`RmShutdown`) で送るサインアウト・シャットダウンの知らせで、トレイだけのときも書きかけがあるときも、終了の処理 (ログの `exit` が1回) を通って終わる。
+  - `uninstall` (最後に流す): 設定・ログが LocalCache に回され、EXE 版の場所に何もできず、アンインストールでまるごと消える。
+
 ## macOS の確認
 
 macOS の WKWebView には WebDriver がないので、macOS だけの作り（フォーカスの戻し方・クリップボードへの書き込み・隠し方など、OS ごとに作りが分かれているところの macOS の側）と、OS の窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）は、`osascript` の JXA で動かして見る。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API（AXUIElement）、マウスは CGEvent、ウィンドウの重なりの層はウィンドウサーバーの一覧（CGWindowList）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。
@@ -220,6 +242,29 @@ just macos-check --restore   # 中断して残った控えから戻すだけ
 - **落ちたときの記録**: テストの本体が落ちると、その時点の画面（主のディスプレイ）と、画面に出ている窓の一覧（手前から順に、アプリ・窓の名前・位置と大きさ、前面のアプリ）を `e2e/screenshots/macos-failures/` に置く（gitignore 済み。回すたびに消す）。ファイルの後始末（`test.after`）の前に残すので、クリックがどの窓に落ちたか・前面がどこだったかを後から読める。テストの本体の `finally` で閉じた窓は写らず、`test.before` の準備で落ちたときは残らない。`lib/macos-failure-capture.mjs` を各テストファイルの前に読み込んで、全部のテストに掛けている。
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
+## GPUI 版の macOS の確認
+
+```
+just gpui-macos-check             # ユニバーサル版を作って入れ、macos-gpui/*.test.mjs を全部
+just gpui-macos-check draft ime   # 選んだファイルだけ
+just gpui-macos-check --no-build  # ビルドを飛ばす
+just gpui-macos-check --restore   # 中断して残った控えから戻すだけ
+```
+
+GPUI 版（`crates/app`）の macOS の確認。見る項目と動かし方は上の「macOS の確認」と同じで、`MAWOK_E2E_GPUI=1` で `macos-run.mjs` と `lib/macos.mjs` を GPUI 版に合わせて動かす。切り替えたら、上の Tauri 版の節と入れ替える。
+
+- **入れる版**: `scripts/bundle-macos-gpui.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`src-tauri/target/gpui-bundle/local/Mawok.app`）を `/Applications/Mawok.app` に入れる。常用の Mawok もこの版に置き換わる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`messages/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **ファイル**: `e2e/macos-gpui/` のほとんどは、`e2e/macos/` の同じ名前のファイルを読み込むだけで、Tauri 版と同じ確かめを流す。GPUI 版で違うのは次のとおり。
+  - `licenses.test.mjs` は GPUI 版だけのもの。一覧の行がアクセシビリティに出ないので、中身は `crates/app/src/ui_tests/` に任せ、窓の出し方・閉じるキー・Dock だけを見る。
+  - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
+- **GPUI 版のアクセシビリティに合わせた読み方**（`lib/macos.mjs` の `GPUI` の分かれ目。理由は docs/platform.md「GPUI 版の macOS」）:
+  - 読み始める前に、アプリの要素に `AXManualAccessibility` を書いて、accesskit を起こす。
+  - フォーカスは出ないので、テキストウィンドウの入力欄にフォーカスがあることは、アプリが前面で、前面の窓がテキストウィンドウであることで見る。打った文字がその入力欄に入ることは、各テストが値で見る。設定の欄は、本物のマウスでクリックしてフォーカスを入れ、その欄の値を読む。
+  - スクロールで見えていない設定の要素は、押す前にホイール（CGEvent）で見える所まで回す。
+  - 入力欄の案内（placeholder）・使い方の見出しは読めないので、案内の確かめは飛ばし、使い方は本文の文で見る。
+  - 窓の最小の大きさは、枠がタイトルバーの分（32 ポイント）高い値で見る。
+  - メニューバーは、アプリのメニューが無いので、`menuBars()[0]` がメニューバーのアイコン。起動したことは、ログの `started (macos` で見る。
+
 ## Linux の確認
 
 Linux だけの作り（`#[cfg(target_os = "linux")]`。portal と `mawok --toggle` のホットキー、トレイ、コピーした中身を持ち続けるクリップボード、XDG autostart の .desktop、WebKitGTK の描画プロセスが落ちたときの読み込み直し、ログアウトで受ける SIGTERM）と、利用者がたどる起動と終了の入口（アプリの一覧の .desktop からの起動・動いていないときの `mawok --toggle`・ログアウト）と、デスクトップの窓の扱いで決まる、テキストウィンドウに結び付けたファイルの窓（開く・保存。手前に出るか・出ている間テキストウィンドウが隠れないか・閉じた後に入力欄へフォーカスが戻るか）を、Wayland のデスクトップの上で見る。画面の中は WebDriver（`tauri-driver` + WebKitWebDriver）、キーは ydotool（uinput の本物の入力）、トレイは D-Bus（StatusNotifierItem と dbusmenu）、クリップボードは wl-clipboard で扱う。窓とフォーカスとホットキーの割り当てはデスクトップで違うので、Hyprland は hyprctl（`lib/linux-hyprland.mjs`）、GNOME はアクセシビリティの AT-SPI と gsettings（`lib/linux-gnome.mjs`・`lib/atspi.py`）で扱う。両 OS に共通の振る舞いは、Windows の E2E に任せて見ない。CI の runner には Wayland のデスクトップと portal が無いので、CI では回さない。
@@ -254,6 +299,26 @@ VM で回せない事情（VM に無い手元の設定で起きる不具合な�
 - **keyd**: すべてのキーボード（`[ids]` の `*`）を掴む設定だと、ydotool の装置も掴まれてキーが届かない（マウスは届く）。`[ids]` に `-2333:6666` を足して `sudo systemctl restart keyd` する（`keyd reload` は落ちることがある）。足りなければ、始める前に止まる。
 - **Deskflow**: サーバーのポインターがほかの機に移っていると、ydotool の入力もそちらへ送られる。始める前に ydotool でポインターを少し動かして確かめ、動かなければ止まる。
 - **キーボードとフォーカスを使う**。回している間（全部で1分ほど）は、キーボードとマウスに触らない。
+
+## GPUI 版の Linux の確認
+
+GPUI 版（`crates/app`）の Linux の確認。見る項目は上の「Linux の確認」と同じで、配る形（.deb）を vm-checks の VM に入れて、WebDriver を使わずに見る。切り替えたら、上の Tauri 版の節と入れ替える。
+
+```
+just gpui-deb                                   # 先に .deb を作る
+just gpui-linux-check-vm arch-hyprland          # VM の Hyprland で linux-gpui/*.test.mjs を全部
+just gpui-linux-check-vm ubuntu-2604 tray       # VM の GNOME 50 で tray だけ
+just gpui-linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続けて Xorg のセッション
+```
+
+- **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。`e2e/vm/` の VM は使わない。
+- **配る形で見る**: `scripts/gpui-linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD-gpui.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`MAWOK_E2E_APP=gpui` で `e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動するのは Tauri 版と同じ。
+- **テスト**は `e2e/linux-gpui/`。トレイ・ホットキー・起動と終了の入口は、Tauri 版の `linux/*.test.mjs` をそのまま読み込む（WebDriver を使う所は、`lib/linux.mjs` が `MAWOK_E2E_APP=gpui` のときにログと窓の一覧で見る形に替える）。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で書き直した。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形にした（GPUI 版は、起動したときに設定と登録をそろえる）。
+- **窓とフォーカス**: Hyprland は hyprctl。GPUI 版の窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
+- **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
+- **X11**: `ubuntu-2404` では、Wayland の後に Xorg のセッションに替えて同じテストを流し直し、`xprop` で WM_CLASS と「常に最前面に表示」（`_NET_WM_STATE_ABOVE`）を見る。
+- **記録**: テストの出力・落ちた時点の窓の一覧・Mawok のログ・テキストウィンドウと設定の画面を、`src-tauri/target/vm-checks/<VM>/<日時>-gpui/<wayland|x11>/` に置く。GNOME の Wayland では VM の中から確かめなしに画面を撮れないので、画面はホストから QMP で撮る。
+- **画面の状態を撮る**: `just gpui-shots` は、窓を出さずに画面を描いて PNG に撮る（`crates/app/src/ui_tests/shots.rs`。Linux の wgpu で描く）。フォーカスリングやダイアログの余白など、目で見る所を確かめるときに使う。
 
 ## 育て方
 
