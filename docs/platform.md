@@ -184,3 +184,23 @@ Mac App Store に出すビルドを `just release-mas` で作成して上げる�
 - 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
 - サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。
 - 設定・ログの置き場所と、エクスプローラーで表示するときのリダイレクトの先の扱いは Tauri 版と同じ（上の「Windows の MSIX 版」）。
+
+## GPUI 版の macOS
+
+Tauri 版から移している GPUI 版（`crates/app`）の、上の Tauri 版と違う所。切り替えたら、上の Tauri 版の記述と入れ替える。
+
+- `.app` は `scripts/bundle-macos-gpui.sh` が作る（`just gpui-bundle`）。`cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにし、`mawok-gpui` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`。`tauri.conf.json` と違えば止める）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）は Tauri 版と同じ。アイコンは `crates/app/assets/icon.icns`（`just gpui-icons`）、依存のライセンス表示はビルドの前に `just gpui-licenses` と同じものを作り直す。出力は `src-tauri/target/gpui-bundle/<種類>/Mawok.app`。
+- 署名と権限:
+  - 権限は `packaging/macos/Mawok.entitlements`。Tauri 版（上の「macOS のサンドボックス」）から `com.apple.security.network.client` を外した。付けていたのは WKWebView のコンテンツプロセスのためで、GPUI 版は WebView を使わず、外へもつながないため。
+  - 手元の版も、Apple Development の証明書で署名する（無ければ ad-hoc）。hardened runtime はどの版にも付ける。
+  - Store 版は Tauri 版と同じく、プロファイルを埋め込み、プロファイルと結ぶ権限と、Store が求める分類（`LSApplicationCategoryType`）を Store 版だけに追加する。
+- 配布: `just gpui-release-mas` が Store 版の pkg を作って上げ、`just gpui-release-mac` が Developer ID の DMG を作って公証する（`scripts/release-mac-gpui.sh`）。どちらも上の「Mac 版の配布」と同じ証明書・プロファイル・キーチェーンの認証情報を使う。`--no-upload`・`--no-notarize` は、上げずに・公証せずに作るだけにする。出力は `src-tauri/target/gpui-release-mas/<版>/`・`src-tauri/target/gpui-release-mac/<版>/`。
+- サンドボックスでは、子のプロセスの `open`・`open -R` が LaunchServices に頼めずに何も開かないので、URL を開くのと Finder での表示は NSWorkspace（`openURL`・`activateFileViewerSelectingURLs`）に頼む（`crates/app/src/hooks.rs`）。
+- テキストウィンドウはアプリを前面にしないパネルで、GPUI はファイルの窓（開く・保存）をシートでなく別の窓で出すので、出す前にアプリを前面にする（`crates/app/src/platform/macos.rs` の `activate_for_dialog`）。しないと、ファイルの窓が前に出ず、キーも前のアプリに届く。閉じた後は、テキストウィンドウを前に出して入力欄にフォーカスを戻す。
+- テキストウィンドウの拡大のボタンは、押せないようにする（Tauri 版の `maximizable: false` と同じ）。
+- 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠は Tauri 版よりタイトルバーの分（32 ポイント）高い。
+- 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
+- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。Tauri 版との違いは次のとおり。
+  - フォーカスのある要素を出さない（入力欄の `AXFocused` は常に偽で、アプリの `AXFocusedUIElement` は窓を返す）。
+  - 入力欄の案内（`AXPlaceholderValue`）と、使い方の見出し（`AXHeading`）を出さない。第三者のソフトウェアの一覧の行も出ない。
+  - スクロールで見えていない要素は、`AXPress` を受けない。
