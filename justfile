@@ -149,7 +149,7 @@ linux-check-vm vm *tests:
 gpui-windows-check-vm vm *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\gpui-windows-vm-check.ps1 {{ vm }} {{ args }}
 
-# 紹介のページの画像・動画と Microsoft Store の画面写真を、vm-checks の撮影用の状態の VM (win10-22h2) の中で撮る。
+# 紹介のページの画像・動画と Microsoft Store の画面写真を、vm-checks の撮影用の状態の VM (win11-26h2) の中で撮る。
 # 配る形の MSIX を作って入れ、scripts/capture/windows-scenes.mjs の場面を流す。場面は intro・store (省くと両方)。-NoBuild はビルドを飛ばす。
 # 撮ったものは src-tauri/target/vm-captures/<VM>/<日時>-windows/out/shots に残る。仕上げは scripts/capture/finish-windows.ps1。
 # 詳細は DEVELOPMENT.md の「紹介とストアの画面を撮る」

@@ -128,7 +128,7 @@ Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .d
 
 紹介のページの画像とストアの画面写真は、GPUI 版を vm-checks の撮影用の状態の VM（3840×2160 を 200% で描く）の中で撮ります。手元の画面と入力は使いません。場面のテキスト・設定・置き換え辞書・定型文・履歴は、どの OS も `scripts/capture/scene-data.mjs` から使います。macOS の画面は VM が無いので、実機で撮ります。
 
-- Windows: `just capture-windows-vm win10-22h2 [-NoBuild] [場面]` が、配る形の MSIX（`just gpui-msix` と同じ）を撮影の状態の VM に入れ、`scripts/capture/windows-scenes.mjs` の場面を動かして、vm-checks の `capture.ps1` で撮ります。`win11-26h2` はスマート アプリ コントロールがオンで、試しの署名の MSIX が起動の時点で止められるので使えません。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-windows/out/shots/` に残ります。
+- Windows: `just capture-windows-vm win11-26h2 [-NoBuild] [場面]` が、配る形の MSIX（`just gpui-msix` と同じ）を撮影の状態の VM に入れ、`scripts/capture/windows-scenes.mjs` の場面を動かして、vm-checks の `capture.ps1` で撮ります。紹介のページとストアには今の Windows の見た目を載せるので、Windows 11 の VM で撮ります。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-windows/out/shots/` に残ります。
   - `intro`: `draft.png`（1114×710）・`settings-keys.png`（1714×1120）は、窓の題の帯を含めた見えている枠で切り抜きます。`flow.mp4`・`cleanup.mp4` は、チャット風の画面（`scripts/capture/chat.html`）を開いた Edge の窓の範囲の録画で、切り抜く範囲を同じ名前の `.json` に書きます（VM の中の ffmpeg で、実際は 20 コマ/秒ほど）。
   - `store`: `store-<ja|en>-<1〜5>-*.png`。テキストウィンドウは 1520×920、設定は 2732×1536（前の 1366×768 の2倍）で撮ります。設定の保存先は `C:\OneDrive\Mawok` です。
   - 仕上げ: `pwsh scripts/capture/finish-windows.ps1 <shots> <書き出す先>` が、動画を題の帯の下の 1492×720 に切り抜き、テキストウィンドウが出る時刻で切り出して 30 fps の H.264 に圧縮し、ストアの画面写真を 2732×1536 に組みます（テキストウィンドウはグラデーションの余白の中央に置きます）。使う絵だけを amiiby-site と knowledge の `store-assets` へ写します。
