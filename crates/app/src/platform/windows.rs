@@ -12,10 +12,10 @@ use ::windows::Win32::{
     UI::WindowsAndMessaging::{
         CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
         GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
-        HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_SHOW, SWP_FRAMECHANGED,
-        SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-        SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WS_EX_APPWINDOW,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+        HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_HIDE, SW_SHOW,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+        WH_KEYBOARD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
     },
 };
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
@@ -200,6 +200,10 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
     cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
         unsafe {
+            // 最大化させない（Tauri 版の maximizable: false と同じ）。ツールウィンドウは最大化のボタンを出さないが、
+            // スタイルが残るとタイトルのダブルクリックや Win+↑ で最大化する。下の SetWindowPos が枠を引き直す
+            let style = GetWindowLongW(hwnd, GWL_STYLE);
+            SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));
             let mut outer = RECT::default();
             if GetWindowRect(hwnd, &raw mut outer).is_ok() {
                 let mut visible = RECT::default();
@@ -295,12 +299,14 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
 pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     let raw = cx.update(|cx| {
         handle
-            .update(cx, |_, window, _| match HasWindowHandle::window_handle(window) {
-                Ok(handle) => match handle.as_raw() {
-                    RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
-                    _ => None,
-                },
-                Err(_) => None,
+            .update(cx, |_, window, _| {
+                match HasWindowHandle::window_handle(window) {
+                    Ok(handle) => match handle.as_raw() {
+                        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+                        _ => None,
+                    },
+                    Err(_) => None,
+                }
             })
             .ok()
             .flatten()
