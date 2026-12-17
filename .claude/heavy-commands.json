@@ -9,9 +9,27 @@
 		"just e2e",
 		"just licenses",
 		"just icons",
-		{ "regex": "^(pnpm|npm|yarn)( run)? (lint|check|vitest|svelte-check|tauri|dev)\\b" },
-		{ "regex": "^(npx|pnpx|pnpm (exec|dlx)) (tauri|vitest|svelte-check|vite)\\b" },
-		{ "regex": "^node( -\\S+)* (\\S*[/\\\\])?run\\.mjs\\b" },
-		{ "regex": "^node( -\\S+)* --test\\b" }
+		"just gpui-deb",
+		"just gpui-bundle",
+		"just gpui-msix",
+		"just gpui-licenses",
+		"just gpui-icons",
+		"just gpui-release-mas",
+		"just gpui-macos-check",
+		"just gpui-linux-check-vm",
+		"just gpui-windows-check-vm",
+		"just gpui-build",
+		{
+			"regex": "^(pnpm|npm|yarn)( run)? (lint|check|vitest|svelte-check|tauri|dev)\\b"
+		},
+		{
+			"regex": "^(npx|pnpx|pnpm (exec|dlx)) (tauri|vitest|svelte-check|vite)\\b"
+		},
+		{
+			"regex": "^node( -\\S+)* (\\S*[/\\\\])?run\\.mjs\\b"
+		},
+		{
+			"regex": "^node( -\\S+)* --test\\b"
+		}
 	]
 }

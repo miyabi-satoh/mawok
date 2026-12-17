@@ -5,11 +5,34 @@ name = "mawok-app"
 version = "1.0.2"
 edition = "2024"
 publish = false
+description = "A place to write text before sending it to a terminal or other apps"
 
 # 実行ファイルの名前は、切り替えまで mawok-gpui にする。Tauri 版の mawok と同じビルドの置き場（src-tauri/target）に出るため
 [[bin]]
 name = "mawok-gpui"
 path = "src/main.rs"
+
+# Linux の .deb（`just gpui-deb`・cargo-deb。docs/platform.md「Linux の配布」）。Tauri 版の .deb と同じ包みの名前・入れる先・.desktop にし、
+# apt で上から入れ替えられるようにする。版は Tauri 版と同じく改訂の番号を付けない（1.0.2）。
+# depends は、実行ファイルがリンクするもの（readelf の NEEDED）と、GPUI が実行時に読み込むもの（Vulkan・Wayland・EGL）。
+# Vulkan のドライバーは仮の包み vulkan-icd（mesa-vulkan-drivers などが提供する）で受ける
+[package.metadata.deb]
+name = "mawok"
+maintainer = "amiiby"
+copyright = "2026 amiiby"
+extended-description = "Write text in a window you open with a hotkey, then copy it and go back to the app you were using."
+section = "utils"
+priority = "optional"
+revision = ""
+depends = "libc6 (>= 2.39), libxkbcommon0, libxkbcommon-x11-0, libxcb1, libwayland-client0, libwayland-egl1, libegl1, libvulkan1, mesa-vulkan-drivers | vulkan-icd"
+assets = [
+    ["target/release/mawok-gpui", "usr/bin/mawok", "755"],
+    ["../../packaging/linux/Mawok.desktop", "usr/share/applications/Mawok.desktop", "644"],
+    ["../../packaging/linux/com.amiiby.mawok.desktop", "usr/share/applications/com.amiiby.mawok.desktop", "644"],
+    ["assets/linux/32x32.png", "usr/share/icons/hicolor/32x32/apps/mawok.png", "644"],
+    ["assets/linux/128x128.png", "usr/share/icons/hicolor/128x128/apps/mawok.png", "644"],
+    ["assets/linux/256x256.png", "usr/share/icons/hicolor/256x256/apps/mawok.png", "644"],
+]
 
 [dependencies]
 mawok-core = { path = "../core" }

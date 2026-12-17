@@ -96,6 +96,7 @@ fn options(
             ..Default::default()
         }),
         is_minimizable: false,
+        app_id: Some(crate::WINDOW_APP_ID.into()),
         ..Default::default()
     }
 }

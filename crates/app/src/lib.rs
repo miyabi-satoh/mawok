@@ -43,6 +43,10 @@ pub mod windows;
 #[cfg(test)]
 mod ui_tests;
 
+/// Linux の窓の app_id（Wayland）と WM_CLASS（X11）。.deb の .desktop の `StartupWMClass` と同じにし、
+/// デスクトップが窓をアプリの .desktop（名前・アイコン）に結び付けられるようにする（Tauri 版と同じ値）。ほかの OS では使われない
+pub const WINDOW_APP_ID: &str = "mawok";
+
 use gpui_kit::*;
 
 /// OS から受けた表示の要求を GPUI のスレッドへ渡す。

@@ -404,6 +404,7 @@ fn open(cx: &mut App, capture: bool) {
             WindowKind::Normal
         },
         is_minimizable: false,
+        app_id: Some(crate::WINDOW_APP_ID.into()),
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, |window, cx| {

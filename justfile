@@ -137,6 +137,27 @@ linux-check-vm vm *tests:
 gpui-build:
     cargo build -p mawok-app --release
 
+# 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は src-tauri/target/gpui-deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)。
+# 支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、置き場を分ける (scripts/zig-cc-glibc.sh)。
+# CI の Ubuntu 24.04 ではそのまま組む (docs/platform.md「Linux の配布」)
+[doc('GPUI 版の .deb を作る')]
+[group('ビルド')]
+[linux]
+gpui-deb:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    node scripts/generate-rust-licenses-gpui.mjs
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+    if [ "$(ldd --version | sed -n '1s/.* //p')" != 2.39 ]; then
+        export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-cc-glibc.sh" CARGO_TARGET_DIR=src-tauri/target/glibc-2.39
+    fi
+    mkdir -p src-tauri/target/gpui-deb
+    deb="src-tauri/target/gpui-deb/Mawok_${version}_amd64.deb"
+    cargo deb -p mawok-app --locked --target x86_64-unknown-linux-gnu --output "$deb"
+    # dpkg の無い Linux (Arch) では中身を出さない
+    if command -v dpkg-deb >/dev/null; then dpkg-deb --info "$deb"; dpkg-deb --contents "$deb"; fi
+    echo "$deb"
+
 # DMG を開いたときのアイコンの並びを整えるには AppleScript で Finder を操作し、
 # ターミナルに Finder のオートメーション許可が要る (ないと DMG の作成が失敗する)。Tauri は CI=true のときにこの操作を飛ばす。
 [doc('配布用にビルドする')]

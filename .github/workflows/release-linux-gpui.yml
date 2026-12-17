@@ -1,0 +1,126 @@
+name: Release (Linux, GPUI)
+
+# GPUI 版 (crates/app) の .deb を作り、release-linux.yml と同じ形で apt と pacman から入れられるかを、使い捨ての鍵で確かめる。公開はしない。
+# 切り替え (knowledge の gpui-migration.md のフェーズ 6) で、release-linux.yml の .deb の作り方をこちらに替えて、このファイルを消す。
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release-linux-gpui.yml
+      - packaging/**
+      - crates/app/Cargo.toml
+      - crates/app/about.toml
+      - scripts/generate-rust-licenses-gpui.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-linux-gpui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    # glibc などは古い版に合わせて作れば新しい版でも動くので、支える中でいちばん古い Ubuntu で作る (just gpui-deb は 2.39 ならそのまま組む)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        run: echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux build dependencies
+        uses: ./.github/actions/linux-deps
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # 版は DEVELOPMENT.md のセットアップと揃える
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3,cargo-deb@3.8.0,just
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      # 配る版は、キャッシュを使わずに作り直す (前のビルドの残りが紛れ込まないように)
+      - run: just gpui-deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: src-tauri/target/gpui-deb/Mawok_${{ steps.version.outputs.version }}_amd64.deb
+          if-no-files-found: error
+
+  apt:
+    needs: deb
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+
+      - name: Install the repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils
+
+      - name: Make a throwaway signing key
+        run: gpg --batch --passphrase '' --quick-gen-key 'Mawok test key' ed25519 sign never
+
+      - run: packaging/apt/build-repo.sh dist/*.deb site
+
+      # 利用者と同じく、鍵を signed-by で結んだ apt から入れる。実行ファイルがリンクする共有ライブラリが、depends で揃うことも見る
+      - name: Install from the repository
+        run: |
+          sudo install -m 644 site/mawok.gpg /usr/share/keyrings/mawok-test.gpg
+          printf 'Types: deb\nURIs: file://%s\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/mawok-test.gpg\n' "$PWD/site" \
+            | sudo tee /etc/apt/sources.list.d/mawok.sources
+          sudo apt-get update
+          sudo apt-get install -y mawok
+          dpkg-query --show mawok
+          if ldd /usr/bin/mawok | grep 'not found'; then exit 1; fi
+          for lib in libvulkan.so.1 libwayland-client.so.0 libwayland-egl.so.1 libEGL.so.1; do
+            ldconfig -p | grep -q "$lib" || { echo "::error::$lib is not installed by the depends"; exit 1; }
+          done
+
+  aur:
+    needs: deb
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+
+      - run: pacman -Syu --noconfirm --needed git
+
+      # makepkg は、source の名前のファイルが PKGBUILD の隣にあれば落とさずに使う
+      - name: Write the PKGBUILD
+        run: |
+          version=${{ needs.deb.outputs.version }}
+          mkdir aur
+          cp "dist/Mawok_${version}_amd64.deb" aur/
+          sed -e "s/@VERSION@/${version}/" \
+            -e "s/@SHA256_DEB@/$(sha256sum "aur/Mawok_${version}_amd64.deb" | cut -d' ' -f1)/" \
+            packaging/aur/PKGBUILD-gpui.in > aur/PKGBUILD
+          cat aur/PKGBUILD
+
+      # makepkg は root では動かない。depends を pacman から入れて、実行ファイルがリンクする共有ライブラリが揃うことも見る
+      - name: Build and install the package
+        run: |
+          useradd --create-home builder
+          chown -R builder aur
+          su builder -c 'cd aur && makepkg --printsrcinfo > .SRCINFO && makepkg --force --nodeps'
+          pacman -U --noconfirm aur/mawok-bin-*.pkg.tar.zst
+          pacman -Qi mawok-bin
+          if ldd /usr/bin/mawok | grep 'not found'; then exit 1; fi

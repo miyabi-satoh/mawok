@@ -1,0 +1,26 @@
+# Maintainer: amiiby
+# GPUI 版の AUR の mawok-bin の元。@VERSION@ と @SHA256_DEB@ は .github/workflows/release-linux-gpui.yml が埋める。
+# 切り替えで PKGBUILD.in と置き換える。.deb の depends（crates/app/Cargo.toml の package.metadata.deb）と同じものを Arch の包みの名前で書く
+pkgname=mawok-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='A place to write text before sending it to a terminal or other apps'
+arch=('x86_64')
+url='https://amiiby.com/apps/mawok/'
+# 配るアプリは、ソースの LICENSE (PolyForm Strict) でなく利用規約で扱う (README.md「ライセンス」)
+license=('LicenseRef-Mawok-Terms')
+# Vulkan のドライバーは仮の包み vulkan-driver（vulkan-radeon・vulkan-intel・vulkan-swrast などが提供する）で受ける
+depends=('glibc' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'wayland' 'libglvnd' 'vulkan-icd-loader' 'vulkan-driver')
+provides=('mawok')
+conflicts=('mawok')
+# 中身は作り済みの .deb で、デバッグ情報を持たない。makepkg の既定 (debug) のままだと、中身の無い mawok-bin-debug ができる
+options=('!debug')
+source=("https://github.com/miyabi-satoh/mawok/releases/download/v${pkgver}/Mawok_${pkgver}_amd64.deb")
+sha256sums=('@SHA256_DEB@')
+
+package() {
+  # makepkg が .deb を展開した data.tar.gz の中身が、そのまま入れる先の形になっている
+  bsdtar -xf data.tar.gz -C "$pkgdir"
+  install -d "$pkgdir/usr/share/licenses/$pkgname"
+  echo 'Mawok is provided under the Terms of Use: https://amiiby.com/apps/mawok/terms/' > "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
