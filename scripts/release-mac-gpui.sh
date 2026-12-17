@@ -61,15 +61,17 @@ if [ "$mode" = mas ]; then
     if [ -z "$installer" ]; then echo "Team ID $team の Mac Installer Distribution の証明書がありません (docs/platform.md「Mac 版の配布」)" >&2; exit 1; fi
     bash scripts/bundle-macos-gpui.sh mas
     app=src-tauri/target/gpui-bundle/mas/Mawok.app
-    # 同じ版でも、前に作った pkg は確かめが通ってから置き換える
+    # 同じ版でも、前に作った pkg は確かめが通ってから置き換える (作業用のフォルダーで作り、署名を確かめてから移す)
     out=src-tauri/target/gpui-release-mas/$version
     pkg=$out/Mawok_${version}_universal.pkg
     codesign --verify --strict --deep "$app"
-    mkdir -p "$out"
-    rm -f "$pkg"
-    xcrun productbuild --sign "$installer" --component "$app" /Applications "$pkg"
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mawok-release.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    xcrun productbuild --sign "$installer" --component "$app" /Applications "$work/Mawok.pkg"
     # FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
-    /usr/sbin/pkgutil --check-signature "$pkg"
+    /usr/sbin/pkgutil --check-signature "$work/Mawok.pkg"
+    mkdir -p "$out"
+    mv -f "$work/Mawok.pkg" "$pkg"
     if "$send"; then
         # ビルドの間はパスワードを環境に置かず (呼んだシェルが APPLE_PASSWORD を export していても)、altool にだけ渡す
         APPLE_PASSWORD=$app_password xcrun altool --upload-app -f "$pkg" -t macos -u "$apple_id" -p @env:APPLE_PASSWORD
@@ -99,11 +101,12 @@ dmg=$out/Mawok_${version}_universal.dmg
 mkdir -p "$work/dmg"
 ditto "$app" "$work/dmg/Mawok.app"
 ln -s /Applications "$work/dmg/Applications"
+# 作業用のフォルダーで作り、署名を確かめてから移す (確かめが通らなかった DMG を、配る名前で残さない)
+hdiutil create -volname Mawok -srcfolder "$work/dmg" -fs HFS+ -format UDZO -ov "$work/Mawok.dmg" >/dev/null
+codesign --force --timestamp -s "$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=\(Developer ID Application: .*\)$/\1/p')" "$work/Mawok.dmg"
+codesign --verify --strict "$work/Mawok.dmg"
 mkdir -p "$out"
-rm -f "$dmg"
-hdiutil create -volname Mawok -srcfolder "$work/dmg" -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
-codesign --force --timestamp -s "$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=\(Developer ID Application: .*\)$/\1/p')" "$dmg"
-codesign --verify --strict "$dmg"
+mv -f "$work/Mawok.dmg" "$dmg"
 if "$send"; then
     echo "$dmg に置きました。"
 else
