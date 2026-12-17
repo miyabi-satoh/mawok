@@ -134,7 +134,7 @@ messages! {
     SettingsDraftHistorySize = "settings_draft_history_size" => "履歴の件数", "History size";
     SettingsDraftHistoryClear = "settings_draft_history_clear" => "履歴を削除...", "Clear history...";
     SettingsDraftHistoryClearTitle = "settings_draft_history_clear_title" => "履歴を削除しますか？", "Clear history?";
-    SettingsDraftHistoryClearDescription = "settings_draft_history_clear_description" => "このデバイスと、同期しているほかのデバイスの履歴が消えます。ピン留めした履歴は残ります。元には戻せません。", "History on this device and on other devices that sync with it will be deleted, except pinned history. This can't be undone.";
+    SettingsDraftHistoryClearDescription = "settings_draft_history_clear_description" => "履歴が消えます。ピン留めした履歴は残ります。元には戻せません。", "History will be deleted, except pinned history. This can't be undone.";
     SettingsDraftHistoryClearConfirm = "settings_draft_history_clear_confirm" => "削除", "Clear";
     SettingsLanguage = "settings_language" => "表示言語", "Language";
     SettingsLanguageSystem = "settings_language_system" => "システム", "System";
@@ -212,7 +212,7 @@ messages! {
     SettingsBackupUnchanged = "settings_backup_unchanged" => "今の設定は、もうバックアップしてあります。", "The current settings are already backed up.";
     BackupLoading = "backup_loading" => "読み込んでいます...", "Loading...";
     BackupRestoreTitle = "backup_restore_title" => "バックアップから戻す", "Restore from backup";
-    BackupRestoreDescription = "backup_restore_description" => "戻す前に、今の設定もバックアップします。同期しているときは、変わるもの・消えるものが、ほかのデバイスにも同期されます。", "Your current settings are backed up before restoring. If you sync, what changes and what is removed also syncs to your other devices.";
+    BackupRestoreDescription = "backup_restore_description" => "戻す前に、今の設定もバックアップします。", "Your current settings are backed up before restoring.";
     BackupRestoreEmpty = "backup_restore_empty" => "バックアップはまだありません。", "There are no backups yet.";
     BackupRestoreSame = "backup_restore_same" => "今の設定と同じです。", "Same as the current settings.";
     BackupRestoreChanges = "backup_restore_changes" => "変わるもの: {names}", "Changes: {names}";
