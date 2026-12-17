@@ -39,21 +39,25 @@ if [[ "${1:-}" == --in-vm ]]; then
 	mkdir -p "$SHOTS"
 	echo "== 場面を流す ($*)"
 	coproc SCENES { "${SSH[@]}" "$SESSION_ENV; cd ~/mawok && MAWOK_E2E_APP=gpui node scripts/capture/linux-scenes.mjs $*" 2>&1; }
-	while IFS= read -r line <&"${SCENES[0]}" || [[ -n "$line" ]]; do
+	# FIX: bash は coproc が終わると SCENES と SCENES_PID を消すので、始めた直後に控える (残りの出力と終了コードを読むため)
+	scenes_pid=$SCENES_PID
+	exec {scenes_out}<&"${SCENES[0]}" {scenes_in}>&"${SCENES[1]}"
+	while IFS= read -r line <&"$scenes_out" || [[ -n "$line" ]]; do
 		if [[ "$line" == "shot "* ]]; then
 			read -r _ name title <<<"$line"
 			if "$VM_SH" screenshot "$VM_NAME" "$SHOTS/$name.png" --window "$title"; then
 				echo "shot $name"
-				echo ok >&"${SCENES[1]}"
+				echo ok >&"$scenes_in" 2>/dev/null || true
 			else
-				echo fail >&"${SCENES[1]}"
+				echo fail >&"$scenes_in" 2>/dev/null || true
 			fi
 		else
 			echo "$line"
 		fi
 	done
 	code=0
-	wait "$SCENES_PID" || code=$?
+	exec {scenes_in}>&-
+	wait "$scenes_pid" || code=$?
 	if [[ "$code" != 0 ]]; then "$VM_SH" screenshot "$VM_NAME" "$VM_OUT_DIR/failure.png" || true; fi
 	"${SSH[@]}" 'cat ~/.local/share/com.amiiby.mawok.e2e/logs/Mawok.log 2>/dev/null' </dev/null >"$VM_OUT_DIR/Mawok.log" || true
 	exit "$code"
