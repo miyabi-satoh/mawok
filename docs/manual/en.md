@@ -63,7 +63,6 @@ Copied text is kept in history.
 - Delete the text shown from history with the trash button at the top. If the buttons are hidden, assign a key to “Delete from history” under “Keyboard shortcuts” in Settings.
 - Show an entry and press “Pin” at the top to keep it past the size limit and show it first in search. Press it again to unpin. Pinned entries count toward the history size and remain when you use “Clear history...”.
 - Change how many are kept under “General” in Settings. Set it to 0 to keep no history; text cleared by “New” or “Clear text box after hiding” then can’t be brought back.
-- While history is synced, clearing history with “Clear history...” in Settings also clears unpinned history on your other devices; setting the number to 0 clears pinned entries too (see “[Change the settings folder](#change-the-settings-folder)”).
 
 ## Use snippets
 
