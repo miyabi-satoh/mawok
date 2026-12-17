@@ -64,8 +64,6 @@ Windows では、これらに加えて E2E テスト（`just e2e`）がありま
 
 MSIX 版だけの実装（StartupTask でのログイン時の起動、タスクバーのアイコンの下地、設定とログの置き場所とアンインストールでの消え方）と、スタートメニューからの起動、サインアウト・シャットダウンの終了の通知は、`just msix-check` で見ます。`just msix` で作成し直した MSIX を常用版と入れ替えて入れ、パッケージの中から起動して、画面と同じコマンドを送り、結果をレジストリ・エクスプローラー・タスクバーの画素などで読みます。ビルドし直す分を入れて5分ほどです。元から MSIX 版が入っていれば、終わると試したバージョンが常用版として残ります（入っていなければ外します）。動いていた常用の Mawok は、終わっても起動し直しません。詳しくは [e2e/README.md](e2e/README.md) の「MSIX 版の確認」にあります。
 
-GPUI 版の Windows は、`just gpui-windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just gpui-msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・IME・窓の形・トレイ・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Windows の確認」にあります。
-
 Linux では、Linux だけの実装（portal と `mawok --toggle` のホットキー、トレイ、クリップボード、XDG autostart、描画プロセスが落ちたときの読み込み直し）と、ファイルを開く・保存の窓と、アプリの一覧からの起動・実行中でないときの `mawok --toggle`・ログアウトでの終了を、`just linux-check-vm <VM>` が VM の中の Hyprland（`arch-hyprland`）と GNOME（`ubuntu-2604`・`ubuntu-2404`）で確認します。VM は `e2e/vm/vm.sh <VM> create` で作成し、現在のビルド（`src-tauri/target/release/mawok`）をコピーして実行するので、手元の画面と入力は使いません。手元のデスクトップ（Hyprland か GNOME）で実行するときは `just linux-check` です（常用の Mawok を終了し、終わっても起動し直しません）。CI では実行しません。詳しくは [e2e/README.md](e2e/README.md) の「Linux の確認」にあります。
 
 macOS では、OS ごとに実装が分かれているところの macOS の側（フォーカスの戻り、クリップボードへの書き込み、ほかのアプリのクリックで隠れること、初めての起動など）と、ファイルを開く・保存の窓を、`just macos-check` がアクセシビリティで確認します。現在のツリーをビルドし、`/Applications/Mawok.app` をそのビルドに差し替えて動かします（常用の Mawok がこのビルドになります）。キーボードとフォーカスを使い、設定・履歴・クリップボードは控えて戻します。動いていた常用の Mawok は、終わっても起動し直しません。Terminal.app から実行し、Terminal.app にアクセシビリティ・画面収録・フルディスクアクセスと System Events の操作の許可が必要です。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
@@ -81,8 +79,6 @@ just bundle   # 配布用にビルドする（macOS と Windows だけ。macOS �
 ```sh
 # Windows で、Microsoft Store 向けの MSIX を作る（要: Windows SDK と、試しに入れるための証明書。→ docs/platform.md「Windows の MSIX 版」）
 just msix
-# GPUI 版の MSIX を作る（同じ証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「GPUI 版の Windows」）
-just gpui-msix
 
 # macOS で、公証とアップロードの Apple Account とアプリ用パスワードをキーチェーンに入れる（Mac ごとに一度）
 just mac-credentials
@@ -114,11 +110,13 @@ just gpui-licenses   # 配布物に入る Rust の依存のライセンス表示
 just gpui-icons      # macOS で、crates/app/assets の SVG からアイコンを作り直す
 just gpui-shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（src-tauri/target/gpui-shots）
 just gpui-deb        # Linux で .deb を作る（src-tauri/target/gpui-deb/Mawok_<版>_amd64.deb）
+just gpui-msix       # Windows で MSIX を作る（Tauri 版と同じ証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「GPUI 版の Windows」）
 ```
 
 テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
 
 - Linux: `just gpui-linux-check-vm <VM> [テスト]` が、`just gpui-deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux-gpui/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Linux の確認」にあります。
+- Windows: `just gpui-windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just gpui-msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・IME・窓の形・トレイ・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Windows の確認」にあります。
 
 Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .deb を作り、使い捨ての apt リポジトリと Arch の `makepkg` で入れて確かめます。公開（GitHub Releases・apt・AUR）は、切り替えるときに Tauri 版の workflow と入れ替えます。
 
