@@ -114,6 +114,14 @@ msix-check *args:
 macos-check *tests:
     cd e2e && node macos-run.mjs {{ tests }}
 
+# GPUI 版を just gpui-bundle と同じく作って /Applications/Mawok.app と入れ替え (常用版がこのビルドになる)、e2e/macos-gpui を流す。
+# 引数・控えと戻し方・Terminal.app から回すことは macos-check と同じ。詳細は e2e/README.md の「GPUI 版の macOS の確認」を参照
+[doc('GPUI 版の macOS の自動の確認を流す (ユニバーサル・サンドボックスの版を /Applications に入れて動かす)')]
+[group('実機の確認')]
+[macos]
+gpui-macos-check *tests:
+    cd e2e && MAWOK_E2E_GPUI=1 node macos-run.mjs {{ tests }}
+
 # 引数でテストファイルを選べる (例: just linux-check tray)。キーボードとフォーカスを使い、ログイン時の起動・
 # クリップボード・ホットキーの割り当てを控えて戻す。常用の Mawok は始めに終了し、終わっても起動し直さない。詳細は e2e/README.md の「Linux の確認」を参照
 [doc('Linux の自動の確認を手元のデスクトップ (Hyprland か GNOME) で流す (入れてある /usr/bin/mawok を動かす)')]
@@ -209,6 +217,14 @@ msix *args:
 gpui-msix *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\msix-gpui.ps1 {{ args }}
 
+# 出力は src-tauri/target/gpui-bundle/local/Mawok.app。ユニバーサルにし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
+# Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Mawok.app を作る (ユニバーサル・サンドボックス)')]
+[group('ビルド')]
+[macos]
+gpui-bundle:
+    bash scripts/bundle-macos-gpui.sh local
+
 # 公証とアップロードの Apple Account とアプリ用パスワードを、ログインのキーチェーンに入れる (→ docs/platform.md「Mac 版の配布」)
 [doc('公証とアップロードの認証情報をキーチェーンに入れる')]
 [group('ビルド')]
@@ -231,6 +247,22 @@ release-mac:
 [macos]
 release-mas *args:
     node scripts/release-mac.mjs --app-store {{ args }}
+
+# GPUI 版を Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。--no-upload で上げずに pkg までにする。
+# 出力は src-tauri/target/gpui-release-mas/<版>/。要るものは Tauri 版の release-mas と同じ (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Mac App Store に出す版を作って上げる')]
+[group('ビルド')]
+[macos]
+gpui-release-mas *args:
+    bash scripts/release-mac-gpui.sh mas {{ args }}
+
+# GPUI 版を Developer ID で署名・公証し、DMG を src-tauri/target/gpui-release-mac/<版>/ に置く。--no-notarize で公証を飛ばす。
+# 要るものは Tauri 版の release-mac と同じ (→ docs/platform.md「GPUI 版の macOS」)
+[doc('GPUI 版の Store の外で配る Mac 版の DMG を作る')]
+[group('ビルド')]
+[macos]
+gpui-release-mac *args:
+    bash scripts/release-mac-gpui.sh developer-id {{ args }}
 
 # デスクトップ専用なので Android・iOS 用は消す
 [doc('Tauri 版のアイコンを crates/app/assets の SVG から作り直す')]
