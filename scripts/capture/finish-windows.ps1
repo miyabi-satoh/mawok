@@ -40,7 +40,7 @@ foreach ($name in $videos.Keys) {
         }
     }
     if ($null -eq $appear) { throw "$name.mp4 でテキストウィンドウが出る時刻を見つけられません" }
-    $start = [math]::Max(0, $appear - $videos[$name].Lead)
+    $start = [math]::Max(0.0, $appear - $videos[$name].Lead)
     Write-Host ("{0}: 出る時刻 {1:N3} 秒、{2:N3} 秒から {3} 秒を切り出す" -f $name, $appear, $start, $videos[$name].Length)
     & ffmpeg -hide_banner -loglevel error -y -i $raw -ss $start -t $videos[$name].Length -vf $cropFilter `
         -c:v libx264 -preset veryslow -crf 30 -pix_fmt yuv420p -r 30 -an -movflags +faststart (Join-Path $intro "$name.mp4")
