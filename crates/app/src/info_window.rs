@@ -482,14 +482,15 @@ impl InfoView {
                 _ => return self.current,
             }
         }
-        let top = self.scroll.bounds().top() + READING_OFFSET;
+        // FIX: gpui-fast の bounds_for_item は、スクロールしても描き直すまで前の位置のままのことがある（実機の Linux で、
+        // 送った後も先頭の節のままだった）。先頭の項目からの距離にして、スクロールの量と比べる
+        let read_line = -self.scroll.offset().y + READING_OFFSET;
+        let first = self.scroll.bounds_for_item(0).map(|bounds| bounds.top());
         let mut reading = 0;
         for (item, block) in manual.blocks.iter().enumerate() {
             if let Block::Section { index, .. } = block
-                && self
-                    .scroll
-                    .bounds_for_item(item)
-                    .is_some_and(|bounds| bounds.top() <= top)
+                && let (Some(first), Some(bounds)) = (first, self.scroll.bounds_for_item(item))
+                && bounds.top() - first <= read_line
             {
                 reading = *index;
             }
@@ -933,23 +934,28 @@ impl InfoView {
                     .clone()
                     .filter(|url| url.starts_with("https://"))
                 {
-                    let label = format!("{}: {url}", Msg::LicensesSource.text(lang));
-                    // Tab で移れて Enter で開けるよう、ボタンのリンクの形にする（Tauri 版の <a> と同じ操作）
+                    // 見出しの語は文として置き、置き場所の URL だけをリンクにする（Tauri 版の <a> と同じ）。
+                    // Tab で移れて Enter で開けるよう、ボタンのリンクの形にする
                     details = details.child(
-                        Button::new(("license-source", index))
-                            .link()
-                            .h_auto()
-                            .justify_start()
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_baseline()
+                            .gap_1()
                             .text_sm()
-                            .underline()
+                            .child(format!("{}:", Msg::LicensesSource.text(lang)))
                             .child(
-                                div()
-                                    .w_full()
-                                    .whitespace_normal()
-                                    .child(label.clone())
-                                    .test_text(label),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_url(&url, cx))),
+                                Button::new(("license-source", index))
+                                    .link()
+                                    .h_auto()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .underline()
+                                    .child(div().child(url.clone()).test_text(url.clone()))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.open_url(&url, cx)),
+                                    ),
+                            ),
                     );
                 }
                 for &text_index in &package.texts {

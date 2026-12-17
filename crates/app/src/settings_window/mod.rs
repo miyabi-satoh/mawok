@@ -20,7 +20,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         color_picker::{ColorPickerEvent, ColorPickerState},
         input::{InputEvent, InputState, TextareaState},
-        label::Label,
         scroll::ScrollableElement as _,
     },
     prelude::FluentBuilder as _,
@@ -212,8 +211,20 @@ pub struct SettingsView {
 }
 
 /// 文言を描く。テストが描いた文字を読めるよう、Label にする
-pub(crate) fn text(value: impl Into<SharedString>) -> Label {
-    Label::new(value)
+/// 画面の文。gpui-kit の Label と同じく読み上げに名前を渡すが、文字色は親から受け継ぐ。
+/// FIX: Label は文字色を前景色に決め打ちするので、ボタン（主・無効・危険・リンク）や薄い説明文の中に置くと、その色が消える
+#[track_caller]
+pub(crate) fn text(
+    value: impl Into<SharedString>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    let value: SharedString = value.into();
+    div()
+        .id(ElementId::CodeLocation(*std::panic::Location::caller()))
+        .role(Role::Label)
+        .aria_value(value.clone())
+        .line_height(rems(1.25))
+        .child(value.clone())
+        .test_text(value)
 }
 
 pub(crate) fn lang(cx: &App) -> Lang {
