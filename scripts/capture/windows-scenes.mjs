@@ -261,17 +261,25 @@ function writeSettingsFiles(dir, { settings, replacements = [], snippets = [] })
 	);
 }
 
+/**
+ * テキストウィンドウを前面に出す。ホットキーは出ているテキストウィンドウを隠すので、出ていれば (起動や設定を閉じた後に
+ * 遅れて出ることがある) 少し待ってから Esc で隠し、ホットキーで出し直す。前面にあることも、ハンドルを返すことも同じになる
+ */
+async function freshDraft(label) {
+	await sleep(1500);
+	if (await isDraftWindowVisible()) {
+		await sendKeySequence([[VK.ESCAPE]]);
+		await waitDraftHidden(`${label} (出ていたので隠す)`);
+	}
+	return showDraft(label);
+}
+
 /** Mawok を止め、履歴を消して起動し直す。初めての起動で出たテキストウィンドウは、テキストを消して隠す */
 async function relaunch(pkg, settingsDir) {
 	await stopMawok();
 	fs.rmSync(path.join(settingsDir, 'history'), { recursive: true, force: true });
 	await launch(pkg);
-	// 初めての起動ではテキストウィンドウが出る。出ているところへホットキーを送ると隠れるので、出るのを少し待ってから決める
-	const shown = await waitFor(isDraftWindowVisible, Boolean, {
-		label: '起動で出る',
-		timeout: 3000
-	}).catch(() => false);
-	if (!shown) await showDraft('テキストを消すために出す');
+	await freshDraft('テキストを消すために出す');
 	await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
 	await sendKeySequence([[VK.ESCAPE]]);
 	await waitDraftHidden('テキストを消して隠す');
@@ -279,8 +287,7 @@ async function relaunch(pkg, settingsDir) {
 
 /** テキストウィンドウからキー (既定の Ctrl+,) で設定の窓を開き、`category` の欄を選ぶ */
 async function openSettings(category) {
-	// 出ているテキストウィンドウにホットキーを送ると隠れるので、出ていないときだけ出す
-	if (!(await isDraftWindowVisible())) await showDraft('設定を開く前に出す');
+	await freshDraft('設定を開く前に出す');
 	await sendKeySequence([[VK.CONTROL, VK.COMMA]]);
 	const hwnd = await waitFor(
 		async () => {
@@ -341,7 +348,7 @@ async function intro(pkg) {
 	await relaunch(pkg, dir);
 
 	// draft.png: テキストウィンドウに3行
-	let draft = await showDraft();
+	let draft = await freshDraft('テキストウィンドウを撮る');
 	await placeVisibleFrame(draft, { x: 400, y: 300, ...INTRO.draftSize });
 	await typeText(INTRO.draftText);
 	await saveWindow('draft', draft);
@@ -353,7 +360,6 @@ async function intro(pkg) {
 	await sleep(800);
 	await saveWindow('settings-keys', settings);
 	await closeWindow(settings);
-	if (await isDraftWindowVisible()) await sendKeySequence([[VK.ESCAPE]]);
 
 	// チャット風の画面を Edge のアプリの窓で開き、題の帯の下を 1492x720 にする
 	const edgeProfile = path.join(process.env.TEMP ?? OUT, 'mawok-capture-edge');
@@ -380,7 +386,7 @@ async function intro(pkg) {
 		const origin = { x: client.x, y: client.y + INTRO.edgeCaption };
 
 		// テキストウィンドウを動画の中の位置に置く (位置と大きさは、出し直しても残る)
-		draft = await showDraft('置くために出す');
+		draft = await freshDraft('置くために出す');
 		await placeVisibleFrame(draft, {
 			x: origin.x + INTRO.draftInRegion.x,
 			y: origin.y + INTRO.draftInRegion.y,
@@ -487,14 +493,14 @@ async function store(pkg) {
 
 		// 履歴は、テキストウィンドウで書いてコピーして作る
 		for (const text of d.history) {
-			await showDraft('履歴を作る');
+			await freshDraft('履歴を作る');
 			await typeText(text);
 			await pressCopy();
 			await waitDraftHidden('コピーで隠れる');
 		}
 
 		// 1: テキストウィンドウ (置き換え辞書のハイライト)
-		const draft = await showDraft();
+		const draft = await freshDraft('テキストウィンドウを撮る');
 		await placeVisibleFrame(draft, { x: 600, y: 400, ...STORE.draftSize });
 		await typeText(d.text);
 		await saveWindow(`store-${lang}-1-text`, draft);
