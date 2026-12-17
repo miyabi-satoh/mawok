@@ -303,6 +303,9 @@ impl SettingsView {
                 .flex_col()
                 .gap_4()
                 .max_h(window.viewport_size().height - px(220.))
+                // 選択肢のフォーカスリングは枠の外に描くので、スクロールで切られないよう内側に余白を取り、同じだけ外へ出す
+                .p_1()
+                .m_neg_1()
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .child(
@@ -349,6 +352,11 @@ impl SettingsView {
                         .border_1()
                         .text_sm()
                         .border_color(if checked { theme.primary } else { theme.border })
+                        // FIX: Radio がフォーカスで付ける枠の色は、上の枠の色で上書きされて薄く見える。キーで移ったときは枠も ring の色にする
+                        .focus_visible({
+                            let ring = theme.ring;
+                            move |style| style.border_color(ring)
+                        })
                         .when(same, |this| this.text_color(theme.muted_foreground))
                         .on_click(move |_, window, _| {
                             pick.borrow_mut().selected = Some(name.clone());

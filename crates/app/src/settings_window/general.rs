@@ -2,8 +2,9 @@
 use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{
-        ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
-        button::{Button, ButtonVariants as _, Toggle, ToggleGroup, ToggleVariants as _},
+        ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
+        WindowExt as _,
+        button::{Button, ButtonGroup, ButtonVariants as _},
         input::Input,
         menu::{DropdownMenu as _, PopupMenuItem},
         switch::Switch,
@@ -80,27 +81,28 @@ pub(crate) fn modified(config: &Config, name: &str) -> bool {
         .any(|setting| setting == name)
 }
 
-/// 並べたボタンから1つを選ぶ欄。選択中の項目を押しても空にしない
+/// 並べたボタンから1つを選ぶ欄。選択中の項目を押しても空にしない。
+/// ADR: ToggleGroup でなく ButtonGroup にする。ToggleGroup の Toggle は Tab で移ってもフォーカスリングを描かず、
+/// どれにいるか見えないため（ButtonGroup は各ボタンを押した状態として読み上げに渡す）
 pub(crate) fn choices<T: Copy + PartialEq + 'static>(
     id: &'static str,
     values: &[T],
     current: T,
     name: impl Fn(T) -> String,
     select: impl Fn(T, &mut Window, &mut App) + 'static,
-) -> ToggleGroup {
+) -> ButtonGroup {
     let values = values.to_vec();
-    let mut group = ToggleGroup::new(id).outline().small().segmented().single();
+    let mut group = ButtonGroup::new(id).outline().small();
     for (index, value) in values.iter().enumerate() {
-        let label = name(*value);
         group = group.child(
-            Toggle::new((id, index))
-                .checked(*value == current)
-                .child(text(label)),
+            Button::new((id, index))
+                .selected(*value == current)
+                .label(name(*value)),
         );
     }
-    group.on_click(move |checked, window, cx| {
-        if let Some(index) = checked.iter().position(|checked| *checked) {
-            select(values[index], window, cx);
+    group.on_click(move |clicked, window, cx| {
+        if let Some(index) = clicked.first() {
+            select(values[*index], window, cx);
         }
     })
 }
@@ -689,6 +691,7 @@ impl SettingsView {
                         let _ = view.update(cx, |this, _| this.pending_folder = None);
                     }
                 })
+                // ボタンは縮めずに次の行へ送る。縮めるとラベルがボタンの中で折り返し、決まった高さからはみ出して下の余白が無くなるため
                 .footer(
                     div()
                         .flex()
@@ -697,12 +700,14 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Button::new("settings-folder-cancel")
+                                .flex_none()
                                 .outline()
                                 .child(text(Msg::CommonCancel.text(lang)))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
                             Button::new("settings-folder-overwrite")
+                                .flex_none()
                                 .danger()
                                 .child(text(Msg::SettingsFolderOverwrite.text(lang)))
                                 .on_click(move |_, window, cx| {
@@ -716,6 +721,7 @@ impl SettingsView {
                         )
                         .child(
                             Button::new("settings-folder-use-existing")
+                                .flex_none()
                                 .primary()
                                 .child(text(Msg::SettingsFolderUseExisting.text(lang)))
                                 .on_click(move |_, window, cx| {

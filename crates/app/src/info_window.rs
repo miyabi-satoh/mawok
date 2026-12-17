@@ -927,7 +927,7 @@ impl InfoView {
                         })),
                 );
             if opened {
-                let mut details = div().flex().flex_col().gap_3().px_3().pb_3();
+                let mut details = div().flex().flex_col().gap_3().p_3();
                 // ソースの置き場所を出す。MPL-2.0 のパッケージが入っており、受け取る人にソースの入手先を知らせる必要があるため
                 if let Some(url) = package
                     .repository
@@ -940,10 +940,16 @@ impl InfoView {
                         div()
                             .flex()
                             .flex_wrap()
-                            .items_baseline()
+                            // FIX: 揃えを baseline にすると、リンクのボタンの基準の線が文字の線とずれ、「ソース:」が上に出る。
+                            // 同じ大きさの文字の行の高さを揃えて中央で並べる
+                            .items_center()
                             .gap_1()
                             .text_sm()
-                            .child(format!("{}:", Msg::LicensesSource.text(lang)))
+                            .child(
+                                div()
+                                    .line_height(relative(1.25))
+                                    .child(format!("{}:", Msg::LicensesSource.text(lang))),
+                            )
                             .child(
                                 Button::new(("license-source", index))
                                     .link()
@@ -951,6 +957,7 @@ impl InfoView {
                                     .min_w_0()
                                     .text_sm()
                                     .underline()
+                                    .line_height(relative(1.25))
                                     .child(div().child(url.clone()).test_text(url.clone()))
                                     .on_click(
                                         cx.listener(move |this, _, _, cx| this.open_url(&url, cx)),
