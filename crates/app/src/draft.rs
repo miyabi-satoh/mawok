@@ -29,6 +29,8 @@ pub struct DraftState {
     pub error: Option<(String, String)>,
     /// ファイルの窓を出している間。重ねて開かず、ほかのアプリに移ったとして隠さない
     pub file_dialog_open: bool,
+    /// 設定を開くために隠したか。設定を閉じたら出し直す。利用者が自分で出し入れしたら忘れる（spec/07-settings.md「設定画面」）
+    pub hidden_for_settings: bool,
     /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
@@ -112,6 +114,8 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             if cx.global::<DraftState>().window != Some(handle) {
                 return;
             }
+            let settings_focused = crate::windows::settings_focused(cx);
+            let settings_opening = crate::windows::settings_opening(cx);
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {
@@ -119,8 +123,8 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     visible: state.window.is_some(),
                     focused_since_shown: state.focused_once,
                     focused: window.is_window_active(),
-                    settings_focused: false,
-                    settings_opening: false,
+                    settings_focused,
+                    settings_opening,
                     file_dialog_open: state.file_dialog_open,
                 };
                 if draft_window::should_hide_on_blur(check)
@@ -144,6 +148,8 @@ pub(crate) fn hide(
     window: &mut Window,
     cx: &mut App,
 ) {
+    // 利用者が自分で隠したので、設定を閉じても出し直さない。設定のために隠すときは、hide_for_settings が隠した後に立てる
+    cx.global_mut::<DraftState>().hidden_for_settings = false;
     // FIX: Windows の IME は、変換を残したまま前面がほかのアプリへ移ると、残りを確定して入力欄へ送る。入力欄は窓を作り直しても残るので、
     // 変換中にコピーして空にした入力欄に、未確定だった文字が確定して戻る。前面を戻す前に変換を取り消す
     #[cfg(windows)]
@@ -267,11 +273,47 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     }
 }
 
+/// 設定を開くときに、出ているテキストウィンドウを隠す。コピーはせず、戻り先へも戻さない（設定ウィンドウをこれから出す）
+pub fn hide_for_settings(cx: &mut App) {
+    let Some(handle) = cx.global::<DraftState>().window else {
+        return;
+    };
+    let Some(input) = cx.global::<DraftState>().input.clone() else {
+        return;
+    };
+    let hidden = handle
+        .update(cx, |_, window, cx| {
+            log::info!("hide text window for settings");
+            hide(false, false, input, window, cx);
+        })
+        .is_ok();
+    // 立てるだけで寝かせない。開いている設定を前面に出すときは隠すものがなく、寝かせると最初に隠したことを忘れる
+    if hidden {
+        cx.global_mut::<DraftState>().hidden_for_settings = true;
+    }
+}
+
+/// 設定を閉じた後に、設定のために隠したテキストウィンドウを出し直す。戻り先は記録し直さない
+/// （記録し直すと、テキストウィンドウを出したときに覚えた戻り先が設定ウィンドウで上書きされる）
+pub fn show_again(cx: &mut App) {
+    if !std::mem::replace(
+        &mut cx.global_mut::<DraftState>().hidden_for_settings,
+        false,
+    ) {
+        return;
+    }
+    if cx.global::<DraftState>().window.is_some() {
+        return;
+    }
+    open(cx, false);
+}
+
 pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if !window.is_window_active() {
                 log::info!("show text window");
+                cx.global_mut::<DraftState>().hidden_for_settings = false;
                 cx.global_mut::<Hooks>().0.capture_return_target();
                 if cx.global::<Hooks>().0.use_native_window() {
                     crate::platform::bring_to_front(window, cx);
@@ -310,6 +352,7 @@ pub fn toggle(cx: &mut App) {
                 }
             } else {
                 log::info!("show text window");
+                cx.global_mut::<DraftState>().hidden_for_settings = false;
                 cx.global_mut::<Hooks>().0.capture_return_target();
                 if cx.global::<Hooks>().0.use_native_window() {
                     crate::platform::bring_to_front(window, cx);
@@ -320,7 +363,16 @@ pub fn toggle(cx: &mut App) {
         });
         return;
     }
-    cx.global_mut::<Hooks>().0.capture_return_target();
+    open(cx, true);
+}
+
+/// 窓を作って出す。`capture` なら戻り先を記録する（利用者が出したとき）。設定を閉じた後の出し直しでは記録しない
+fn open(cx: &mut App, capture: bool) {
+    if capture {
+        cx.global_mut::<Hooks>().0.capture_return_target();
+        // 自分で出したものは、設定を閉じたときに出し直す対象ではない
+        cx.global_mut::<DraftState>().hidden_for_settings = false;
+    }
     cx.global_mut::<DraftState>().focused_once = false;
     #[cfg(target_os = "linux")]
     let initial_size = cx
@@ -335,6 +387,7 @@ pub fn toggle(cx: &mut App) {
         &cx.global::<Settings>()
             .device_path
             .with_file_name("window-state.json"),
+        size(px(480.), px(300.)),
     )
     .map(|bounds| crate::window_state::to_workspace(bounds, cx))
     .unwrap_or(initial_bounds);

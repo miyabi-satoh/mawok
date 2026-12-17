@@ -52,6 +52,7 @@ pub fn system_changed(dark: Option<bool>, cx: &mut App) {
     if let Some(handle) = cx.global::<crate::draft::DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| apply(window, cx));
     }
+    crate::windows::refresh(cx);
 }
 
 #[cfg(target_os = "linux")]

@@ -12,6 +12,8 @@ use xkbcommon::xkb;
 // GPUI は X11 の窓の最前面の指定（_NET_WM_STATE_ABOVE）を出していない
 pub fn after_open(_: &gpui_kit::Window, _: bool, _: bool, _: &mut gpui_kit::App) {}
 pub fn set_topmost(_: &gpui_kit::Window, _: bool, _: &mut gpui_kit::App) {}
+/// 設定・使い方・第三者のソフトウェアの窓。Linux では位置も大きさも戻さず、毎回既定の大きさで開く（docs/platform.md「Linux のそのほか」）
+pub fn prepare_window(_: &gpui_kit::Window, _: &str, _: &mut gpui_kit::App) {}
 pub fn bring_to_front(window: &mut gpui_kit::Window, _: &mut gpui_kit::App) {
     window.activate_window();
 }

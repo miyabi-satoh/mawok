@@ -201,6 +201,27 @@ pub fn resize(cx: &mut App) {
     crate::draft::refresh(cx);
 }
 
+/// 「履歴を削除…」で消した。テキストウィンドウの履歴を消し、残ったピン留めを、消した後のファイルから読み直す
+pub fn cleared(cx: &mut App) {
+    cx.global_mut::<DraftState>().history.clear();
+    if let Some(history) = read(cx) {
+        cx.global_mut::<DraftState>()
+            .history
+            .load(history.texts(), history.pinned_texts());
+    }
+    crate::draft::refresh(cx);
+}
+
+/// 保存先を替えた。替えた先の、混ぜて書いた履歴をテキストウィンドウに読み直す
+pub fn reload_after_move(cx: &mut App) {
+    if size(cx) == 0 {
+        return;
+    }
+    if let Some(history) = read(cx) {
+        reload(cx, &history);
+    }
+}
+
 /// ほかのデバイスの履歴のファイルが変わった。混ぜた履歴を自分のファイルにも入れ、テキストウィンドウの履歴を読み直す
 pub fn merge_from_other_devices(cx: &mut App) {
     if !folder_ready(cx) || size(cx) == 0 {

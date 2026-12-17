@@ -1,0 +1,794 @@
+//! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先（settings-folder.svelte）
+use gpui_kit::{
+    base::{TestSupportExt as _, TestTextExt as _},
+    component::{
+        ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
+        button::{Button, ButtonVariants as _, Toggle, ToggleGroup, ToggleVariants as _},
+        input::Input,
+        menu::{DropdownMenu as _, PopupMenuItem},
+        switch::Switch,
+    },
+    prelude::FluentBuilder as _,
+    *,
+};
+use mawok_core::{
+    config::{ClearTextAfter, Config, Language, TextWindowDisplay, Theme},
+    i18n::Lang,
+    messages::Msg,
+    settings_files::Unreachable,
+    ui::errors::{SettingsProblem, settings_folder_problem, settings_problem_notice},
+};
+
+use super::{
+    PendingFolder, SettingsView, actions, field, field_error, lang, outline_button, problem_alert,
+    row, section, text,
+};
+use crate::settings::{ConfigProblem, Settings};
+
+pub(crate) const LANGUAGES: [Language; 3] = [Language::System, Language::Ja, Language::En];
+pub(crate) const THEMES: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+pub(crate) const DISPLAYS: [TextWindowDisplay; 2] =
+    [TextWindowDisplay::Last, TextWindowDisplay::Pointer];
+pub(crate) const CLEAR_AFTER: [ClearTextAfter; 6] = [
+    ClearTextAfter::Never,
+    ClearTextAfter::Seconds30,
+    ClearTextAfter::Minutes1,
+    ClearTextAfter::Minutes5,
+    ClearTextAfter::Minutes15,
+    ClearTextAfter::Hours1,
+];
+
+/// 表示言語の名前。言語の名前はその言語で書くので、表示言語で変えない
+pub(crate) fn language_name(language: Language, lang: Lang) -> String {
+    match language {
+        Language::System => Msg::SettingsLanguageSystem.text(lang).into(),
+        Language::Ja => "日本語".into(),
+        Language::En => "English".into(),
+    }
+}
+
+pub(crate) fn theme_name(theme: Theme, lang: Lang) -> &'static str {
+    match theme {
+        Theme::System => Msg::SettingsThemeSystem.text(lang),
+        Theme::Light => Msg::SettingsThemeLight.text(lang),
+        Theme::Dark => Msg::SettingsThemeDark.text(lang),
+    }
+}
+
+fn display_name(display: TextWindowDisplay, lang: Lang) -> &'static str {
+    match display {
+        TextWindowDisplay::Last => Msg::SettingsDraftDisplayLast.text(lang),
+        TextWindowDisplay::Pointer => Msg::SettingsDraftDisplayPointer.text(lang),
+    }
+}
+
+pub(crate) fn clear_after_name(after: ClearTextAfter, lang: Lang) -> &'static str {
+    match after {
+        ClearTextAfter::Never => Msg::SettingsClearTextAfterNever.text(lang),
+        ClearTextAfter::Seconds30 => Msg::SettingsClearTextAfter30s.text(lang),
+        ClearTextAfter::Minutes1 => Msg::SettingsClearTextAfter1m.text(lang),
+        ClearTextAfter::Minutes5 => Msg::SettingsClearTextAfter5m.text(lang),
+        ClearTextAfter::Minutes15 => Msg::SettingsClearTextAfter15m.text(lang),
+        ClearTextAfter::Hours1 => Msg::SettingsClearTextAfter1h.text(lang),
+    }
+}
+
+/// 既定から変えた設定か（config::modified_settings の名前）
+pub(crate) fn modified(config: &Config, name: &str) -> bool {
+    mawok_core::config::modified_settings(config)
+        .iter()
+        .any(|setting| setting == name)
+}
+
+/// 並べたボタンから1つを選ぶ欄。選択中の項目を押しても空にしない
+pub(crate) fn choices<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    values: &[T],
+    current: T,
+    name: impl Fn(T) -> String,
+    select: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> ToggleGroup {
+    let values = values.to_vec();
+    let mut group = ToggleGroup::new(id).outline().small().segmented().single();
+    for (index, value) in values.iter().enumerate() {
+        let label = name(*value);
+        group = group.child(
+            Toggle::new((id, index))
+                .checked(*value == current)
+                .child(text(label)),
+        );
+    }
+    group.on_click(move |checked, window, cx| {
+        if let Some(index) = checked.iter().position(|checked| *checked) {
+            select(values[index], window, cx);
+        }
+    })
+}
+
+impl SettingsView {
+    /// スイッチ1個の設定の行
+    pub(crate) fn switch_row(
+        &self,
+        id: &'static str,
+        name: &str,
+        label: Msg,
+        checked: bool,
+        set: fn(&mut Config, bool),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let lang = lang(cx);
+        let config = &cx.global::<Settings>().config;
+        row(id, modified(config, name), cx)
+            .child(field(
+                label.text(lang),
+                Switch::new(SharedString::from(format!("{id}-switch")))
+                    .checked(checked)
+                    .accessibility_label(label.text(lang))
+                    .on_change(cx.listener(move |this, enabled: &bool, _, cx| {
+                        let enabled = *enabled;
+                        this.save(cx, move |config| set(config, enabled));
+                    })),
+            ))
+            .into_any_element()
+    }
+
+    pub(crate) fn render_general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let lang = lang(cx);
+        let settings = cx.global::<Settings>();
+        let config = settings.config.clone();
+        let autostart_problem = settings.problems.autostart;
+        let weak = cx.entity().downgrade();
+
+        let autostart = row("autostart", modified(&config, "autostart"), cx)
+            .child(field(
+                Msg::SettingsAutostart.text(lang),
+                Switch::new("autostart-switch")
+                    .checked(config.autostart)
+                    .accessibility_label(Msg::SettingsAutostart.text(lang))
+                    .on_change(
+                        cx.listener(|this, enabled: &bool, _, cx| this.set_autostart(*enabled, cx)),
+                    ),
+            ))
+            .when(autostart_problem, |this| {
+                this.child(problem_alert(
+                    "autostart-problem",
+                    Msg::SettingsAutostartFailed.text(lang),
+                ))
+            })
+            .into_any_element();
+
+        let mut window_rows = vec![
+            self.switch_row(
+                "draft-always-on-top",
+                "text_window_always_on_top",
+                Msg::SettingsDraftAlwaysOnTop,
+                config.text_window_always_on_top,
+                |config, value| config.text_window_always_on_top = value,
+                cx,
+            ),
+            self.switch_row(
+                "hide-draft-on-blur",
+                "hide_text_window_on_blur",
+                Msg::SettingsHideDraftOnBlur,
+                config.hide_text_window_on_blur,
+                |config, value| config.hide_text_window_on_blur = value,
+                cx,
+            ),
+            self.switch_row(
+                "show-draft-buttons",
+                "show_text_window_buttons",
+                Msg::SettingsDraftButtons,
+                config.show_text_window_buttons,
+                |config, value| config.show_text_window_buttons = value,
+                cx,
+            ),
+        ];
+        // Linux では窓の位置をアプリが決められない（Wayland）ので、出すディスプレイは選べない
+        if !cfg!(target_os = "linux") {
+            let view = weak.clone();
+            window_rows.push(
+                row(
+                    "draft-display",
+                    modified(&config, "text_window_display"),
+                    cx,
+                )
+                .child(field(
+                    Msg::SettingsDraftDisplay.text(lang),
+                    choices(
+                        "draft-display-choices",
+                        &DISPLAYS,
+                        config.text_window_display,
+                        |value| display_name(value, lang).into(),
+                        move |display, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.save(cx, move |config| config.text_window_display = display);
+                            });
+                        },
+                    ),
+                ))
+                .into_any_element(),
+            );
+        }
+        let view = weak.clone();
+        let opened = weak.clone();
+        let current_after = config.clear_text_after;
+        window_rows.push(
+            row(
+                "clear-text-after",
+                modified(&config, "clear_text_after"),
+                cx,
+            )
+            .child(field(
+                Msg::SettingsClearTextAfter.text(lang),
+                Button::new("clear-text-after-select")
+                    .outline()
+                    .small()
+                    .accessibility_label(Msg::SettingsClearTextAfter.text(lang))
+                    .child(text(clear_after_name(current_after, lang)))
+                    .child(gpui_kit::component::Icon::new(IconName::ChevronDown).size_4())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for after in CLEAR_AFTER {
+                            let view = view.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(clear_after_name(after, lang))
+                                    .checked(after == current_after)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.save(cx, move |config| {
+                                                config.clear_text_after = after
+                                            });
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    })
+                    // メニューを出している間の Esc は、メニューを閉じるのに使う（設定画面は閉じない）
+                    .on_open_change(move |open, _, cx| {
+                        let open = *open;
+                        let _ = opened.update(cx, |this, _| this.menu_open = open);
+                    }),
+            ))
+            .into_any_element(),
+        );
+        window_rows.push(self.render_history_row(&config, window, cx));
+
+        let view = weak.clone();
+        let view2 = weak.clone();
+        let appearance_rows = vec![
+            row("language", modified(&config, "language"), cx)
+                .child(field(
+                    Msg::SettingsLanguage.text(lang),
+                    choices(
+                        "language-choices",
+                        &LANGUAGES,
+                        config.language,
+                        |value| language_name(value, lang),
+                        move |language, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.save(cx, move |config| config.language = language);
+                            });
+                        },
+                    ),
+                ))
+                .into_any_element(),
+            row("theme", modified(&config, "theme"), cx)
+                .child(field(
+                    Msg::SettingsTheme.text(lang),
+                    choices(
+                        "theme-choices",
+                        &THEMES,
+                        config.theme,
+                        |value| theme_name(value, lang).into(),
+                        move |theme, _, cx| {
+                            let _ = view2.update(cx, |this, cx| {
+                                this.save(cx, move |config| config.theme = theme);
+                            });
+                        },
+                    ),
+                ))
+                .into_any_element(),
+        ];
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .child(section(
+                Some(Msg::SettingsSectionStartup.text(lang).into()),
+                vec![autostart],
+                cx,
+            ))
+            .child(section(
+                Some(Msg::SettingsSectionDraftWindow.text(lang).into()),
+                window_rows,
+                cx,
+            ))
+            .child(section(
+                Some(Msg::SettingsSectionAppearance.text(lang).into()),
+                appearance_rows,
+                cx,
+            ))
+            .child(section(
+                Some(Msg::SettingsFolder.text(lang).into()),
+                vec![self.render_folder(cx)],
+                cx,
+            ))
+    }
+
+    fn render_history_row(
+        &mut self,
+        config: &Config,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let lang = lang(cx);
+        row(
+            "draft-history-size",
+            modified(config, "text_history_size"),
+            cx,
+        )
+        .child(field(
+            Msg::SettingsDraftHistorySize.text(lang),
+            div().w(px(80.)).child(
+                Input::new(&self.history_size)
+                    .small()
+                    .aria_label(Msg::SettingsDraftHistorySize.text(lang)),
+            ),
+        ))
+        .when_some(self.history_size_error.clone(), |this, error| {
+            this.child(field_error("draft-history-size-error", error, cx))
+        })
+        .child(
+            div().child(
+                Button::new("clear-history")
+                    .danger()
+                    .small()
+                    .icon(gpui_kit::component::Icon::new(
+                        gpui_kit::assets::IconName::Trash,
+                    ))
+                    .child(text(Msg::SettingsDraftHistoryClear.text(lang)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.confirm_clear_history(window, cx)),
+                    ),
+            ),
+        )
+        .into_any_element()
+    }
+
+    /// 「履歴を削除…」の確かめ。取り返しの付かない操作なので、題で問い、本文で何が消えるかを書く
+    fn confirm_clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = lang(cx);
+        let view = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            alert
+                .title(text(Msg::SettingsDraftHistoryClearTitle.text(lang)))
+                .description(text(Msg::SettingsDraftHistoryClearDescription.text(lang)))
+                .show_cancel(true)
+                .cancel_text(Msg::CommonCancel.text(lang))
+                .ok_text(Msg::SettingsDraftHistoryClearConfirm.text(lang))
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let _ = view.update(cx, |_, cx| {
+                        actions::clear_history(cx);
+                        cx.notify();
+                    });
+                    true
+                })
+        });
+    }
+
+    fn set_autostart(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        log::info!("set autostart: {enabled}");
+        // 保存できたときだけ OS のログイン項目を変える。順番が逆だと、保存に失敗したときに OS 側だけ変わって残る
+        if !self.save(cx, move |config| config.autostart = enabled) {
+            return;
+        }
+        // 開発版は OS のログイン項目を変えない（起動のときに合わせる autostart::settle と同じ）
+        let real = cx.global::<crate::hooks::Hooks>().0.use_native_window();
+        if real && cfg!(debug_assertions) {
+            return;
+        }
+        let hooks = &mut cx.global_mut::<crate::hooks::Hooks>().0;
+        let result = match hooks.autostart() {
+            Ok(registered) if registered == enabled => Ok(()),
+            Ok(_) => hooks.set_autostart(enabled),
+            Err(error) => Err(error),
+        };
+        // 設定は保存できているので、OS への登録に失敗したことはトレイの ⚠ と行の知らせに出す
+        if let Err(error) = &result {
+            log::warn!("couldn't configure launch at login: {error}");
+        }
+        cx.global_mut::<Settings>().problems.autostart = result.is_err();
+        crate::tray::refresh(cx);
+        cx.notify();
+    }
+
+    /// 設定の保存先の行。節の見出しが「設定の保存先」なので、行の題は付けず、今の場所と操作だけを出す
+    fn render_folder(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let lang = lang(cx);
+        let settings = cx.global::<Settings>();
+        let shown = actions::shown_path(&settings.directory)
+            .display()
+            .to_string();
+        let is_default = settings.device.settings_dir.is_none();
+        let problem = settings
+            .problems
+            .config
+            .clone()
+            .map(|problem| match problem {
+                ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable { files },
+                ConfigProblem::Unavailable(Unreachable::Missing(path)) => {
+                    SettingsProblem::FolderMissing {
+                        path: actions::shown_path(&path).display().to_string(),
+                    }
+                }
+                ConfigProblem::Unavailable(Unreachable::Denied(path)) => {
+                    SettingsProblem::AccessNeeded {
+                        path: path.display().to_string(),
+                    }
+                }
+            });
+        let busy = self.folder_busy;
+        let (reveal, reveal_label) = reveal_labels(lang);
+        row("settings-folder", false, cx)
+            .child(
+                // 長いパスも窓に収まるよう、区切りで折り返す
+                div()
+                    .id("settings-folder-path")
+                    .test_support()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_sm()
+                    .child(path_text(shown.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        outline_button(
+                            "settings-folder-change",
+                            Msg::SettingsFolderChange.text(lang),
+                        )
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.change_folder(window, cx)),
+                        ),
+                    )
+                    .child(
+                        outline_button("settings-folder-reveal", reveal)
+                            .accessibility_label(reveal_label)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Err(error) = actions::reveal_folder(cx) {
+                                    log::warn!("couldn't reveal the settings folder: {error}");
+                                    this.show_error(
+                                        Msg::SettingsFailed.text(super::lang(cx)).into(),
+                                        cx,
+                                    );
+                                }
+                            })),
+                    )
+                    .when(!is_default, |this| {
+                        this.child(
+                            outline_button(
+                                "settings-folder-reset",
+                                Msg::SettingsFolderReset.text(lang),
+                            )
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.reset_folder(window, cx)),
+                            ),
+                        )
+                    }),
+            )
+            .when_some(self.folder_error.clone(), |this, error| {
+                this.child(field_error("settings-folder-error", error, cx))
+            })
+            .when_some(problem, |this, problem| {
+                let notice = settings_problem_notice(&problem, &shown, lang);
+                let access = matches!(problem, SettingsProblem::AccessNeeded { .. });
+                this.child(problem_alert("settings-folder-problem", notice))
+                    .when(access, |this| {
+                        this.child(
+                            div().child(
+                                outline_button(
+                                    "settings-folder-grant",
+                                    Msg::SettingsFolderGrantAccess.text(lang),
+                                )
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.grant_access(window, cx)
+                                    }),
+                                ),
+                            ),
+                        )
+                    })
+            })
+            .into_any_element()
+    }
+
+    /// 「変更…」。フォルダーを選ぶ窓を出し、替えた先に設定があれば、使うか上書きするかを聞く
+    fn change_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folder_error = None;
+        // 選ぶ窓が開いている間は押せなくする。OS によっては窓が設定の窓をふさがず、もう一度押すと2つ目が開く
+        self.folder_busy = true;
+        cx.notify();
+        let lang = lang(cx);
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(lang.pick_settings_folder().into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = receiver.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.folder_busy = false;
+                let path = match picked {
+                    Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                    Ok(Ok(_)) => {
+                        cx.notify();
+                        return;
+                    }
+                    Ok(Err(error)) => {
+                        log::warn!("couldn't show the folder picker: {error:#}");
+                        this.show_error(Msg::SettingsFailed.text(lang).into(), cx);
+                        return;
+                    }
+                    Err(_) => {
+                        cx.notify();
+                        return;
+                    }
+                };
+                if path == cx.global::<Settings>().directory {
+                    cx.notify();
+                    return;
+                }
+                let bookmark = mawok_core::folder_access::bookmark(&path).unwrap_or_else(|error| {
+                    log::warn!("couldn't bookmark {}: {error}", path.display());
+                    None
+                });
+                this.grant_then(path.clone(), true, window, cx, move |this, window, cx| {
+                    let picked = actions::picked_dir(Some(path), cx);
+                    this.ask_folder(PendingFolder { picked, bookmark }, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// 「既定に戻す」
+    fn reset_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folder_error = None;
+        let dir = actions::default_dir(cx);
+        self.grant_then(dir, false, window, cx, |this, window, cx| {
+            let picked = actions::picked_dir(None, cx);
+            this.ask_folder(
+                PendingFolder {
+                    picked,
+                    bookmark: None,
+                },
+                window,
+                cx,
+            );
+        });
+    }
+
+    /// `dir` の symlink の先のうち、サンドボックスが読ませないものの許可を、1つずつ求める（macOS）。
+    /// 読ませないものが残っていなければ `then` を呼ぶ。取り消されたら何もしない
+    fn grant_then(
+        &mut self,
+        dir: std::path::PathBuf,
+        chosen: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(target) = actions::denied_target(&dir, chosen) else {
+            then(self, window, cx);
+            return;
+        };
+        self.folder_busy = true;
+        cx.notify();
+        let lang = lang(cx);
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(lang.grant_access_prompt().into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = receiver.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.folder_busy = false;
+                cx.notify();
+                let Ok(Ok(Some(mut paths))) = picked else {
+                    return;
+                };
+                if paths.is_empty() {
+                    return;
+                }
+                let folder = paths.remove(0);
+                if mawok_core::folder_access::contains(&folder, &target) {
+                    actions::remember_granted_folder(cx, folder);
+                    // 許可しても読めない先に、窓を出し続けない
+                    if actions::denied_target(&dir, chosen).as_ref() == Some(&target) {
+                        log::warn!("still can't read {} after granting", target.display());
+                        return;
+                    }
+                    this.grant_then(dir, chosen, window, cx, then);
+                } else {
+                    log::info!(
+                        "{} doesn't contain {}; asking again",
+                        folder.display(),
+                        target.display()
+                    );
+                    let message = lang.grant_access_wrong_folder(&target.display().to_string());
+                    let answer = window.prompt(PromptLevel::Warning, &message, None, &["OK"], cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        let _ = answer.await;
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.grant_then(dir, chosen, window, cx, then)
+                        });
+                    })
+                    .detach();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 替え先に設定が無ければ、聞かずにこのデバイスの設定を書いて替える
+    pub(crate) fn ask_folder(
+        &mut self,
+        pending: PendingFolder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !pending.picked.has_settings {
+            self.move_folder(pending, false, cx);
+            return;
+        }
+        let lang = lang(cx);
+        self.pending_folder = Some(pending.clone());
+        let view = cx.entity().downgrade();
+        let shown = pending.picked.shown.clone();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let (overwrite, use_existing) = (view.clone(), view.clone());
+            let mono = cx.theme().mono_font_family.clone();
+            let muted = cx.theme().muted_foreground;
+            dialog
+                .w(px(512.))
+                .title(text(Msg::SettingsFolderHasSettingsTitle.text(lang)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(text(Msg::SettingsFolderHasSettingsDescription.text(lang))),
+                        )
+                        .child(
+                            div()
+                                .id("settings-folder-pending")
+                                .test_support()
+                                .font_family(mono)
+                                .text_sm()
+                                .child(path_text(shown.clone())),
+                        ),
+                )
+                .on_close({
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, _| this.pending_folder = None);
+                    }
+                })
+                .footer(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("settings-folder-cancel")
+                                .outline()
+                                .child(text(Msg::CommonCancel.text(lang)))
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            Button::new("settings-folder-overwrite")
+                                .danger()
+                                .child(text(Msg::SettingsFolderOverwrite.text(lang)))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    let _ = overwrite.update(cx, |this, cx| {
+                                        if let Some(pending) = this.pending_folder.take() {
+                                            this.move_folder(pending, false, cx);
+                                        }
+                                    });
+                                }),
+                        )
+                        .child(
+                            Button::new("settings-folder-use-existing")
+                                .primary()
+                                .child(text(Msg::SettingsFolderUseExisting.text(lang)))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    let _ = use_existing.update(cx, |this, cx| {
+                                        if let Some(pending) = this.pending_folder.take() {
+                                            this.move_folder(pending, true, cx);
+                                        }
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
+    fn move_folder(&mut self, pending: PendingFolder, use_existing: bool, cx: &mut Context<Self>) {
+        self.pending_folder = None;
+        self.folder_error = None;
+        let result = actions::set_folder(cx, pending.picked.path, use_existing, pending.bookmark);
+        if let Err(code) = result {
+            self.folder_error = Some(settings_folder_problem(&code, lang(cx)));
+        }
+        cx.notify();
+    }
+
+    /// 「アクセスを許可…」。今の保存先の symlink の先を読む許可を求め、読めるようになったら読み直す
+    fn grant_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folder_error = None;
+        let settings = cx.global::<Settings>();
+        let dir = settings.directory.clone();
+        let chosen = settings.device.settings_dir.is_some();
+        self.grant_then(dir, chosen, window, cx, |_, _, cx| {
+            actions::access_granted(cx)
+        });
+    }
+}
+
+/// 「Finder で表示」などのボタンの名前と、読み上げの名前
+pub(crate) fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        (
+            Msg::SettingsRevealMacos.text(lang),
+            Msg::SettingsFolderRevealMacos.text(lang),
+        )
+    } else if cfg!(windows) {
+        (
+            Msg::SettingsRevealWindows.text(lang),
+            Msg::SettingsFolderRevealWindows.text(lang),
+        )
+    } else {
+        (
+            Msg::SettingsRevealLinux.text(lang),
+            Msg::SettingsFolderRevealLinux.text(lang),
+        )
+    }
+}
+
+/// フォルダーのパス。区切り（/・\）の後ろで折り返す。
+/// FIX: 行の分け方（UAX #14）は \ の前で分けることがあり、Windows のパスが「C:」だけの行で折り返すので、
+/// 区切りの後ろに幅のない空白を入れる。読み上げとテストには元のパスを渡す
+fn path_text(path: impl Into<String>) -> impl IntoElement {
+    let path: String = path.into();
+    let shown: String = path
+        .chars()
+        .flat_map(|c| {
+            let wrap = matches!(c, '/' | '\\').then_some('\u{200B}');
+            std::iter::once(c).chain(wrap)
+        })
+        .collect();
+    div()
+        .id(SharedString::from(format!("path-{path}")))
+        .role(Role::Label)
+        .aria_value(path.clone())
+        .child(shown)
+        .test_text(path)
+}

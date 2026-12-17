@@ -1,4 +1,4 @@
-//! 画面のアイコン。gpui-kit の既定のアイコンに、テキストウィンドウで使う Lucide のアイコンを足す（Tauri 版と同じ図柄）。
+//! 画面のアイコン。gpui-kit の既定のアイコンに、テキストウィンドウと設定で使う Lucide のアイコンを足す（Tauri 版と同じ図柄）。
 //! 足すのは使う分だけにする。全部を埋め込むと実行ファイルが 1 MiB ほど増えるため（gpui-kit-assets の README）
 use std::borrow::Cow;
 
@@ -15,7 +15,18 @@ gpui_kit::assets::icon_assets!(
         BookmarkPlus,
         AArrowDown,
         AArrowUp,
-        ALargeSmall
+        ALargeSmall,
+        Keyboard,
+        Type,
+        WandSparkles,
+        RotateCcw,
+        Eraser,
+        GripVertical,
+        ArrowRight,
+        ArrowUp,
+        ArrowDown,
+        ArrowUpToLine,
+        ArrowDownToLine
     ]
 );
 

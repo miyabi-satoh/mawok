@@ -197,7 +197,13 @@ impl DraftView {
         // 今は使えない操作のキーも、何もせずに止める
         if let Some(action) = action {
             cx.stop_propagation();
-            self.run_action(action, window, cx);
+            // 設定のキーは開閉する。開いていれば、見えているかに関わらず閉じる（ボタンは開くだけ）
+            if action == DraftAction::Settings {
+                // テキストウィンドウを更新している最中なので、受け口から戻ってから開閉する
+                cx.defer(crate::windows::toggle_settings);
+            } else {
+                self.run_action(action, window, cx);
+            }
             return;
         }
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
@@ -222,7 +228,8 @@ impl DraftView {
     ) {
         match action {
             DraftAction::Copy => draft::hide(true, true, self.input.clone(), window, cx),
-            DraftAction::Settings => crate::windows::open_settings(cx, None),
+            // テキストウィンドウを更新している最中なので、受け口から戻ってから開く
+            DraftAction::Settings => cx.defer(|cx| crate::windows::open_settings(cx, None)),
             DraftAction::Snippets => self.open_palette(PaletteKind::Snippets, window, cx),
             DraftAction::HistoryOlder => self.step_history(HistoryDirection::Older, window, cx),
             DraftAction::HistoryNewer => self.step_history(HistoryDirection::Newer, window, cx),
@@ -895,8 +902,13 @@ fn register_snippet(name: &str, body: &str, cx: &mut App) {
     }
     log::info!("add snippet");
     let snippet = new_snippet(name, body);
+    let added = snippet.clone();
     match settings::update(cx, |config| config.snippets.push(snippet)) {
-        Ok(()) => draft::show_notice(Msg::DraftSnippetRegistered.text(lang).into(), cx),
+        Ok(()) => {
+            // 開いている設定画面の並びにも足す。足さないと、次に設定画面で直したときに、足す前の並びで保存して消してしまう
+            crate::windows::snippet_added(added, cx);
+            draft::show_notice(Msg::DraftSnippetRegistered.text(lang).into(), cx)
+        }
         Err(code) => {
             log::warn!("couldn't add the snippet: {code}");
             let description = settings_save_problem(&code, lang).unwrap_or_default();
@@ -941,10 +953,10 @@ impl Render for DraftView {
             .map(|value| rgb(value).into())
             .unwrap_or(theme.foreground);
         let guidance_color: Hsla = if dark { rgb(0x6f9e89) } else { rgb(0x517f6b) }.into();
-        #[cfg(target_os = "linux")]
-        let (by_desktop, desktop_keys) = (crate::hotkey::uses_portal(), None);
-        #[cfg(not(target_os = "linux"))]
-        let (by_desktop, desktop_keys) = (false, None);
+        let (by_desktop, desktop_keys) = (
+            cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
+            None,
+        );
         let guidance = view_guidance(
             config.input_guidance.as_deref(),
             &config.hotkey,

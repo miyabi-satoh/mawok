@@ -6,8 +6,13 @@ import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..');
 
-// トレイとエラーは crates/core/src/i18n.rs。
-const files = ['messages/ja.json', 'docs/manual/ja.md', 'crates/core/src/i18n.rs'];
+// トレイとエラーは crates/core/src/i18n.rs。GPUI 版の画面の文言は crates/core/src/messages.rs。
+const files = [
+	'messages/ja.json',
+	'docs/manual/ja.md',
+	'crates/core/src/i18n.rs',
+	'crates/core/src/messages.rs'
+];
 
 // コードの文言は文字列の中だけを見る。コメントの括弧や語は、利用者に見えないため。
 const literal = /`[^`]*`|'[^']*'|"[^"]*"/g;

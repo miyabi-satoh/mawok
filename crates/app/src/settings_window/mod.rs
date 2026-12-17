@@ -1,0 +1,1309 @@
+//! 設定ウィンドウ。src/routes/settings/+page.svelte と、そこから使う部品（settings-folder・backup-dialog・
+//! settings-snippets・reorderable-rows・row-menu）と同じ画面にする（knowledge の spec/07-settings.md）。
+//! 分類ごとの画面は general.rs・keys.rs・text.rs・copy.rs・snippets.rs・about.rs。窓の出し入れは windows.rs。
+mod about;
+pub mod actions;
+mod copy;
+mod general;
+mod keys;
+mod snippets;
+mod text;
+
+use std::collections::{HashMap, HashSet};
+
+use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::{
+    base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
+    component::{
+        ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
+        alert::Alert,
+        button::{Button, ButtonVariants as _},
+        color_picker::{ColorPickerEvent, ColorPickerState},
+        input::{InputEvent, InputState, TextareaState},
+        scroll::ScrollableElement as _,
+    },
+    prelude::FluentBuilder as _,
+    *,
+};
+use mawok_core::{
+    config::{self, Config, Snippet},
+    draft_keys::{DraftAction, Platform},
+    i18n::Lang,
+    messages::Msg,
+    text::Replacement,
+    ui::{
+        color::{DEFAULT_TEXT_COLOR_DARK, DEFAULT_TEXT_COLOR_LIGHT},
+        keys::{is_close_window_key, is_ime_key},
+        list_filter::matched_keys,
+        row_list::{RowKey, RowList},
+    },
+};
+
+use crate::{settings::Settings, windows::SettingsCategory};
+
+/// サイドバーの分類。選んだ分類は覚えず、開くたびに先頭の「一般」から始める
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    General,
+    Keys,
+    Text,
+    Copy,
+    Snippets,
+    About,
+}
+
+impl Category {
+    pub const ALL: [Category; 6] = [
+        Category::General,
+        Category::Keys,
+        Category::Text,
+        Category::Copy,
+        Category::Snippets,
+        Category::About,
+    ];
+
+    /// テストで押す要素の名前（settings-categories.ts の value）
+    pub fn id(self) -> &'static str {
+        match self {
+            Category::General => "general",
+            Category::Keys => "keys",
+            Category::Text => "draft",
+            Category::Copy => "copy",
+            Category::Snippets => "snippets",
+            Category::About => "about",
+        }
+    }
+
+    pub fn label(self) -> Msg {
+        match self {
+            Category::General => Msg::SettingsCategoryGeneral,
+            Category::Keys => Msg::SettingsCategoryKeys,
+            Category::Text => Msg::SettingsCategoryDraft,
+            Category::Copy => Msg::SettingsCategoryCopy,
+            Category::Snippets => Msg::SettingsCategorySnippets,
+            Category::About => Msg::SettingsCategoryAbout,
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Category::General => Icon::new(IconName::Settings),
+            Category::Keys => Icon::new(Lucide::Keyboard),
+            Category::Text => Icon::new(Lucide::Type),
+            Category::Copy => Icon::new(Lucide::WandSparkles),
+            Category::Snippets => Icon::new(Lucide::TextQuote),
+            Category::About => Icon::new(IconName::Info),
+        }
+    }
+}
+
+/// 記録しているキー。ホットキーか、テキストウィンドウの操作か
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recording {
+    Hotkey,
+    Action(DraftAction),
+}
+
+/// 文字色の行（ライトとダーク）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorTheme {
+    Light,
+    Dark,
+}
+
+impl ColorTheme {
+    pub const ALL: [ColorTheme; 2] = [ColorTheme::Light, ColorTheme::Dark];
+
+    pub fn default_color(self) -> &'static str {
+        match self {
+            ColorTheme::Light => DEFAULT_TEXT_COLOR_LIGHT,
+            ColorTheme::Dark => DEFAULT_TEXT_COLOR_DARK,
+        }
+    }
+
+    fn saved(self, config: &Config) -> &str {
+        match self {
+            ColorTheme::Light => &config.text_color_light,
+            ColorTheme::Dark => &config.text_color_dark,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            ColorTheme::Light => "light",
+            ColorTheme::Dark => "dark",
+        }
+    }
+}
+
+pub(crate) struct ColorRow {
+    pub picker: Entity<ColorPickerState>,
+    pub input: Entity<InputState>,
+    pub error: Option<String>,
+}
+
+/// 置き換え辞書の1行の欄
+pub(crate) struct ReplacementInputs {
+    pub from: Entity<InputState>,
+    pub to: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// 定型文の1行の欄
+pub(crate) struct SnippetInputs {
+    pub name: Entity<InputState>,
+    pub body: Entity<TextareaState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// 保存先を替えるときに、替えた先に設定があったので聞いている替え先
+#[derive(Debug, Clone)]
+pub(crate) struct PendingFolder {
+    pub picked: actions::PickedDir,
+    pub bookmark: Option<String>,
+}
+
+pub struct SettingsView {
+    pub(crate) category: Category,
+    pub(crate) recording: Option<Recording>,
+    pub(crate) hotkey_error: Option<String>,
+    /// テキストウィンドウの操作のキーを割り当てられなかった理由。出すのはその操作の行の下
+    pub(crate) key_error: Option<(DraftAction, String)>,
+    /// 画面の下に留める知らせ
+    pub(crate) error: Option<String>,
+    /// 「今すぐバックアップ」の結果。設定が変わると今の設定のことでなくなるので消す
+    pub(crate) backup_notice: Option<String>,
+    pub(crate) history_size: Entity<InputState>,
+    pub(crate) history_size_error: Option<String>,
+    pub(crate) font_family: Entity<InputState>,
+    pub(crate) font_size: Entity<InputState>,
+    pub(crate) colors: [ColorRow; 2],
+    pub(crate) guidance: Entity<TextareaState>,
+    /// 入力欄の案内。None は既定の案内
+    pub(crate) guidance_value: Option<String>,
+    pub(crate) replacements: RowList<Replacement>,
+    pub(crate) replacement_inputs: HashMap<RowKey, ReplacementInputs>,
+    pub(crate) replacement_filter: Entity<InputState>,
+    /// 絞り込みに当たった行。None なら絞り込んでいない。
+    /// ADR: 語を変えたときにだけ求め直す。行を書き換えるたびに求め直すと、当たらなくなった行が打っている途中で消える
+    /// （src/lib/list-filter.ts の matchedKeys）
+    pub(crate) replacement_matched: Option<HashSet<RowKey>>,
+    pub(crate) snippets: RowList<Snippet>,
+    pub(crate) snippet_inputs: HashMap<RowKey, SnippetInputs>,
+    pub(crate) snippet_filter: Entity<InputState>,
+    /// 絞り込みに当たった定型文（`replacement_matched` と同じ）
+    pub(crate) snippet_matched: Option<HashSet<RowKey>>,
+    pub(crate) expanded: HashSet<RowKey>,
+    /// 保存先を選ぶ窓・許可を求める窓を出している間。重ねて出さない
+    pub(crate) folder_busy: bool,
+    pub(crate) folder_error: Option<String>,
+    pub(crate) pending_folder: Option<PendingFolder>,
+    /// 次に描くときに欄へフォーカスを移す
+    pub(crate) focus_next: Option<FocusHandle>,
+    pub(crate) scroll: ScrollHandle,
+    /// 行の「…」メニューを開いている間。メニューが Esc を受け持つ
+    pub(crate) menu_open: bool,
+    /// 定型文の行の「…」ボタンのフォーカス。行を消した後に、隣の行の「…」へ移すのに使う
+    pub(crate) menu_focus: HashMap<RowKey, FocusHandle>,
+    /// 設定の値を欄に写すときの印。写した値の Change で保存し直さない
+    syncing: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// 画面の文。gpui-kit の Label と同じく読み上げに名前を渡すが、文字色は親から受け継ぐ。
+/// FIX: Label は文字色を前景色に決め打ちするので、ボタン（主・無効・危険・リンク）や薄い説明文の中に置くと、その色が消える。
+/// 要素の ID は呼んだ場所と文の組にする。呼んだ場所だけでは、同じ関数から描く見出しや説明が並ぶと読み上げのノードの ID が重なり、
+/// 重なったノードは読み上げから落ちる（debug ビルドでは止まる）
+#[track_caller]
+pub(crate) fn text(
+    value: impl Into<SharedString>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    use std::hash::{Hash as _, Hasher as _};
+    let value: SharedString = value.into();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::panic::Location::caller().hash(&mut hasher);
+    value.hash(&mut hasher);
+    div()
+        .id(ElementId::NamedInteger("text".into(), hasher.finish()))
+        .role(Role::Label)
+        .aria_value(value.clone())
+        .line_height(rems(1.25))
+        .child(value.clone())
+        .test_text(value)
+}
+
+pub(crate) fn lang(cx: &App) -> Lang {
+    crate::settings::lang(cx)
+}
+
+/// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。空・数でない値なら None（呼ぶ側が今の値へ戻す）（src/lib/clamp.ts）
+pub(crate) fn committed_integer(input: &str, min: u16, max: u16) -> Option<u16> {
+    let value: f64 = input.trim().parse().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    Some(value.round().clamp(f64::from(min), f64::from(max)) as u16)
+}
+
+fn is_blank_replacement(replacement: &Replacement) -> bool {
+    replacement.from.is_empty() && replacement.to.is_empty()
+}
+
+fn is_blank_snippet(snippet: &Snippet) -> bool {
+    snippet.name.trim().is_empty() && snippet.body.trim().is_empty()
+}
+
+/// "#rrggbb" を色にする
+pub(crate) fn hex_color(value: &str) -> Option<Hsla> {
+    let normalized = config::normalize_text_color(value)?;
+    let value = u32::from_str_radix(normalized.trim_start_matches('#'), 16).ok()?;
+    Some(rgb(value).into())
+}
+
+/// 色を "#rrggbb" にする
+pub(crate) fn color_hex(color: Hsla) -> String {
+    let rgba = color.to_rgb();
+    let channel = |value: f32| (value.clamp(0., 1.) * 255.).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        channel(rgba.r),
+        channel(rgba.g),
+        channel(rgba.b)
+    )
+}
+
+impl SettingsView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let config = cx.global::<Settings>().config.clone();
+        let history_size = cx.new(|cx| {
+            InputState::new(window, cx).default_value(config.text_history_size.to_string())
+        });
+        let font_family =
+            cx.new(|cx| InputState::new(window, cx).default_value(config.text_font_family.clone()));
+        let font_size = cx
+            .new(|cx| InputState::new(window, cx).default_value(config.text_font_size.to_string()));
+        let colors = ColorTheme::ALL.map(|theme| {
+            let saved = theme.saved(&config);
+            let shown = if saved.is_empty() {
+                theme.default_color().to_owned()
+            } else {
+                saved.to_owned()
+            };
+            let initial = hex_color(&shown).unwrap_or_default();
+            ColorRow {
+                picker: cx.new(|cx| ColorPickerState::new(window, cx).default_value(initial)),
+                input: cx.new(|cx| InputState::new(window, cx).default_value(shown)),
+                error: None,
+            }
+        });
+        let guidance = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(4)
+                .default_value(guidance_text(config.input_guidance.as_deref(), cx))
+        });
+        let replacement_filter = cx.new(|cx| InputState::new(window, cx));
+        let snippet_filter = cx.new(|cx| InputState::new(window, cx));
+        let mut subscriptions = Vec::new();
+        // 履歴の件数と文字の大きさは、離れたとき（Enter でも）に確定して保存する。打つたびに保存すると、50 を 30 に打ち直す
+        // 途中の 3 や、消しかけの 0 で、履歴がその場で消えてしまう
+        subscriptions.push(cx.subscribe_in(
+            &history_size,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.commit_history_size(window, cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &font_size,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.commit_font_size(window, cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe(&font_family, |this, input, event, cx| {
+            if matches!(event, InputEvent::Change) && !this.syncing {
+                let family = input.read(cx).value().to_string();
+                this.save(cx, move |config| config.text_font_family = family);
+            }
+        }));
+        for theme in ColorTheme::ALL {
+            let index = theme as usize;
+            let input = colors[index].input.clone();
+            subscriptions.push(cx.subscribe_in(
+                &input,
+                window,
+                move |this, input, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change if !this.syncing => {
+                        let value = input.read(cx).value().to_string();
+                        this.set_text_color(theme, &value, true, window, cx);
+                    }
+                    // 欄を空にしたまま離れたら、既定に戻ったことが分かるよう標準の色を出す
+                    InputEvent::Blur if input.read(cx).value().trim().is_empty() => {
+                        this.set_input(input, theme.default_color().to_owned(), window, cx);
+                    }
+                    _ => {}
+                },
+            ));
+            let picker = colors[index].picker.clone();
+            subscriptions.push(cx.subscribe_in(
+                &picker,
+                window,
+                move |this, _, event: &ColorPickerEvent, window, cx| {
+                    let ColorPickerEvent::Change(Some(color)) = event else {
+                        return;
+                    };
+                    let hex = color_hex(*color);
+                    this.set_text_color(theme, &hex, false, window, cx);
+                },
+            ));
+        }
+        subscriptions.push(cx.subscribe(&guidance, |this, input, event, cx| {
+            if matches!(event, InputEvent::Change) && !this.syncing {
+                // 書き換えたら自分の文になる。空にしたら、既定には戻さず「出さない」になる
+                let value = input.read(cx).value().to_string();
+                this.guidance_value = Some(value.clone());
+                this.save(cx, move |config| config.input_guidance = Some(value));
+            }
+        }));
+        subscriptions.push(
+            cx.subscribe(&replacement_filter, |this, filter, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = filter.read(cx).value().to_string();
+                    this.replacement_matched =
+                        matched_keys(&this.replacements.rows, &query, |row: &Replacement| {
+                            vec![row.from.clone(), row.to.clone()]
+                        });
+                    cx.notify();
+                }
+            }),
+        );
+        subscriptions.push(cx.subscribe(&snippet_filter, |this, filter, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = filter.read(cx).value().to_string();
+                this.snippet_matched =
+                    matched_keys(&this.snippets.rows, &query, |snippet: &Snippet| {
+                        vec![snippet.name.clone(), snippet.body.clone()]
+                    });
+                cx.notify();
+            }
+        }));
+        // キーの記録と、Esc・Cmd+W で閉じるキーは、入力欄より先に受ける
+        let handle = window.window_handle();
+        let view = cx.entity().downgrade();
+        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != handle {
+                return;
+            }
+            let Some(view) = view.upgrade() else {
+                return;
+            };
+            let event = KeyDownEvent {
+                keystroke: event.keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            view.update(cx, |view, cx| view.key_down(&event, window, cx));
+        }));
+        // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
+        subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.recording.is_some() {
+                this.stop_recording(cx);
+            }
+        }));
+        let replacements = RowList::new(config.replacements.clone(), is_blank_replacement, |r| {
+            r.from.clone()
+        });
+        let snippets = RowList::new(config.snippets.clone(), is_blank_snippet, |s| {
+            s.name.clone()
+        });
+        let mut this = Self {
+            category: Category::General,
+            recording: None,
+            hotkey_error: None,
+            key_error: None,
+            error: None,
+            backup_notice: None,
+            history_size,
+            history_size_error: None,
+            font_family,
+            font_size,
+            colors,
+            guidance,
+            guidance_value: config.input_guidance.clone(),
+            replacements,
+            replacement_inputs: HashMap::new(),
+            replacement_filter,
+            replacement_matched: None,
+            snippets,
+            snippet_inputs: HashMap::new(),
+            snippet_filter,
+            snippet_matched: None,
+            expanded: HashSet::new(),
+            folder_busy: false,
+            folder_error: None,
+            pending_folder: None,
+            focus_next: None,
+            scroll: ScrollHandle::new(),
+            menu_open: false,
+            menu_focus: HashMap::new(),
+            syncing: false,
+            _subscriptions: subscriptions,
+        };
+        this.sync_row_inputs(window, cx);
+        crate::theme::apply(window, cx);
+        this
+    }
+
+    /// トレイの ⚠ の項目から開かれたら、その問題の行がある分類を出す
+    pub fn show_requested(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
+        self.show_category(
+            match category {
+                SettingsCategory::General => Category::General,
+                SettingsCategory::Keys => Category::Keys,
+            },
+            cx,
+        );
+        self.scroll.set_offset(point(px(0.), px(0.)));
+    }
+
+    pub(crate) fn show_category(&mut self, category: Category, cx: &mut Context<Self>) {
+        // 記録中の表示は「キー操作」の分類の中にしかない。ほかへ移っても記録を続けると、見えないままキーを横取りする
+        if self.recording.is_some() {
+            self.stop_recording(cx);
+        }
+        // 足したまま書かなかった行は、分類を離れたら捨てる。戻ったときに「未入力」の行が残らないように
+        if self.replacements.drop_blanks() {
+            self.save_replacements(cx);
+        }
+        if self.snippets.drop_blanks() {
+            self.save_snippets(cx);
+        }
+        self.category = category;
+        cx.notify();
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    pub fn show_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.error = Some(message);
+        cx.notify();
+    }
+
+    /// 設定を変えて保存する。保存先の都合で保存できなければ、画面の下に知らせを出す
+    pub(crate) fn save(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Config),
+    ) -> bool {
+        self.error = None;
+        self.backup_notice = None;
+        let result = crate::settings::update(cx, change);
+        self.after_save(result, cx)
+    }
+
+    pub(crate) fn after_save(
+        &mut self,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match result {
+            Ok(()) => {
+                cx.notify();
+                true
+            }
+            Err(code) => {
+                let lang = lang(cx);
+                self.error = Some(mawok_core::ui::errors::settings_failure(&code, lang));
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    pub(crate) fn save_replacements(&mut self, cx: &mut Context<Self>) {
+        let items = self.replacements.items();
+        self.save(cx, move |config| config.replacements = items);
+    }
+
+    pub(crate) fn save_snippets(&mut self, cx: &mut Context<Self>) {
+        let items = self.snippets.items();
+        self.save(cx, move |config| config.snippets = items);
+    }
+
+    /// 設定のファイルがほかで変わったか、バックアップから戻した・保存先を替えたことで設定が替わった。
+    /// 画面側で持っている一覧と欄を、新しい設定から写し直す。打っている途中の値（離れるまで保存しない件数、読めない色）は消さない
+    pub fn recopy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let config = cx.global::<Settings>().config.clone();
+        self.replacements.recopy(config.replacements.clone(), false);
+        self.snippets.recopy(config.snippets.clone(), false);
+        self.guidance_value = config.input_guidance.clone();
+        let font_family = self.font_family.clone();
+        self.set_input(&font_family, config.text_font_family.clone(), window, cx);
+        let font_size = self.font_size.clone();
+        if !font_size.read(cx).focus_handle(cx).is_focused(window) {
+            self.set_input(&font_size, config.text_font_size.to_string(), window, cx);
+        }
+        let history_size = self.history_size.clone();
+        if !history_size.read(cx).focus_handle(cx).is_focused(window) {
+            self.set_input(
+                &history_size,
+                config.text_history_size.to_string(),
+                window,
+                cx,
+            );
+        }
+        let guidance = self.guidance.clone();
+        let text = guidance_text(config.input_guidance.as_deref(), cx);
+        self.set_textarea(&guidance, text, window, cx);
+        for theme in ColorTheme::ALL {
+            let index = theme as usize;
+            let saved = theme.saved(&config).to_owned();
+            let shown = if saved.is_empty() {
+                theme.default_color().to_owned()
+            } else {
+                saved
+            };
+            if self.colors[index].error.is_none() {
+                let input = self.colors[index].input.clone();
+                self.set_input(&input, shown.clone(), window, cx);
+            }
+            if let Some(color) = hex_color(&shown) {
+                self.colors[index]
+                    .picker
+                    .update(cx, |picker, cx| picker.set_value(color, window, cx));
+            }
+        }
+        self.sync_row_inputs(window, cx);
+        cx.notify();
+    }
+
+    /// 設定がこの画面の外（テキストウィンドウの文字の大きさのキーなど）で変わった。数で持つ欄を今の値にする。
+    /// 打っている途中の欄は、離れたときに確定するので触らない
+    pub fn follow_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let config = cx.global::<Settings>().config.clone();
+        for (input, value) in [
+            (self.font_size.clone(), config.text_font_size.to_string()),
+            (
+                self.history_size.clone(),
+                config.text_history_size.to_string(),
+            ),
+        ] {
+            if !input.read(cx).focus_handle(cx).is_focused(window) {
+                self.set_input(&input, value, window, cx);
+            }
+        }
+        // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
+        if self.guidance_value.is_none() {
+            let text = guidance_text(None, cx);
+            self.set_textarea(&self.guidance.clone(), text, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// テキストウィンドウから定型文を足した。並びの末尾に足す（保存はテキストウィンドウの側で済んでいる）
+    pub fn snippet_added(&mut self, snippet: Snippet, window: &mut Window, cx: &mut Context<Self>) {
+        self.snippets.add(vec![snippet]);
+        self.sync_row_inputs(window, cx);
+        cx.notify();
+    }
+
+    /// 窓を閉じる前に、離れるまで保存しない欄（履歴の件数・文字の大きさ）に打った値を確定する
+    pub fn commit_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_font_size(window, cx);
+        self.commit_history_size(window, cx);
+    }
+
+    fn commit_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = cx.global::<Settings>().config.text_history_size;
+        let typed = self.history_size.read(cx).value().to_string();
+        // 前に出した「ピン留めより少なくできない」は、打ち直して離れたら消す
+        if self.history_size_error.take().is_some() {
+            cx.notify();
+        }
+        // 空のまま離れたら、保存せずに今の件数へ戻す。0 は履歴を使わない値なので保存する
+        let Some(size) = committed_integer(&typed, 0, config::MAX_DRAFT_HISTORY_SIZE) else {
+            self.set_input(&self.history_size.clone(), current.to_string(), window, cx);
+            return;
+        };
+        self.set_input(&self.history_size.clone(), size.to_string(), window, cx);
+        if size == current {
+            return;
+        }
+        self.history_size_error = None;
+        self.error = None;
+        match actions::set_history_size(cx, size) {
+            Ok(()) => {}
+            Err(code) => {
+                let lang = lang(cx);
+                if let Some(count) =
+                    code.strip_prefix(mawok_core::error_codes::HISTORY_SIZE_BELOW_PINNED)
+                {
+                    self.history_size_error = Some(
+                        Msg::SettingsHistorySizePinnedError
+                            .fmt(lang, &[("count", &count.to_owned())]),
+                    );
+                } else {
+                    self.error = Some(mawok_core::ui::errors::settings_failure(&code, lang));
+                }
+                // 保存できなければ、欄を今の件数に戻す。戻さないと、保存されていない値が欄に残る
+                let current = cx.global::<Settings>().config.text_history_size;
+                self.set_input(&self.history_size.clone(), current.to_string(), window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn commit_font_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = cx.global::<Settings>().config.text_font_size;
+        let typed = self.font_size.read(cx).value().to_string();
+        let Some(size) = committed_integer(
+            &typed,
+            config::MIN_DRAFT_FONT_SIZE,
+            config::MAX_DRAFT_FONT_SIZE,
+        ) else {
+            self.set_input(&self.font_size.clone(), current.to_string(), window, cx);
+            return;
+        };
+        self.set_input(&self.font_size.clone(), size.to_string(), window, cx);
+        if size != current {
+            self.save(cx, move |config| config.text_font_size = size);
+        }
+    }
+
+    /// 欄の値を、設定から書き換える。書き換えで出る Change を、利用者の入力として保存し直さない
+    pub(crate) fn set_input(
+        &mut self,
+        input: &Entity<InputState>,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if input.read(cx).value() == value.as_str() {
+            return;
+        }
+        self.syncing = true;
+        input.update(cx, |input, cx| input.set_value(value, window, cx));
+        self.syncing = false;
+    }
+
+    /// 複数行の欄の値を、設定から書き換える（`set_input` と同じ）
+    pub(crate) fn set_textarea(
+        &mut self,
+        input: &Entity<TextareaState>,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if input.read(cx).value() == value.as_str() {
+            return;
+        }
+        self.syncing = true;
+        input.update(cx, |input, cx| input.set_value(value, window, cx));
+        self.syncing = false;
+    }
+
+    /// 欄か色見本で文字色を変える。読めない値は保存せず、その旨を出す。空と標準の色は、既定（空）として保存する
+    fn set_text_color(
+        &mut self,
+        theme: ColorTheme,
+        value: &str,
+        from_input: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = theme as usize;
+        let lang = lang(cx);
+        let color = if value.trim().is_empty() {
+            Some(String::new())
+        } else {
+            config::normalize_text_color(value)
+        };
+        let Some(color) = color else {
+            self.colors[index].error =
+                Some(Msg::SettingsDraftTextColorInvalid.fmt(lang, &[("value", &value.to_owned())]));
+            cx.notify();
+            return;
+        };
+        self.colors[index].error = None;
+        if !from_input {
+            self.set_input(&self.colors[index].input.clone(), color.clone(), window, cx);
+        } else if let Some(shown) = hex_color(if color.is_empty() {
+            theme.default_color()
+        } else {
+            &color
+        }) {
+            self.colors[index]
+                .picker
+                .update(cx, |picker, cx| picker.set_value(shown, window, cx));
+        }
+        let saved = if color == theme.default_color() {
+            String::new()
+        } else {
+            color
+        };
+        self.save(cx, move |config| match theme {
+            ColorTheme::Light => config.text_color_light = saved,
+            ColorTheme::Dark => config.text_color_dark = saved,
+        });
+    }
+
+    /// 入力欄の案内を既定に戻す
+    pub(crate) fn reset_guidance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 保存できなかったら、書き換えた案内のままにする（既定に戻すをもう一度押せる）
+        if self.save(cx, |config| config.input_guidance = None) {
+            self.guidance_value = None;
+            let text = guidance_text(None, cx);
+            self.set_textarea(&self.guidance.clone(), text, window, cx);
+        }
+    }
+
+    /// 一覧の行の欄を、行に合わせて作る・捨てる
+    pub(crate) fn sync_row_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys: HashSet<RowKey> = self.replacements.rows.iter().map(|row| row.key).collect();
+        self.replacement_inputs.retain(|key, _| keys.contains(key));
+        for row in self.replacements.rows.clone() {
+            if let Some(inputs) = self.replacement_inputs.get(&row.key) {
+                let (from, to) = (inputs.from.clone(), inputs.to.clone());
+                self.set_input(&from, row.item.from.clone(), window, cx);
+                self.set_input(&to, row.item.to.clone(), window, cx);
+                continue;
+            }
+            let key = row.key;
+            let from =
+                cx.new(|cx| InputState::new(window, cx).default_value(row.item.from.clone()));
+            let to = cx.new(|cx| InputState::new(window, cx).default_value(row.item.to.clone()));
+            let subscriptions = [(from.clone(), true), (to.clone(), false)]
+                .into_iter()
+                .map(|(input, is_from)| {
+                    cx.subscribe(&input, move |this, input, event, cx| {
+                        if !matches!(event, InputEvent::Change) || this.syncing {
+                            return;
+                        }
+                        let value = input.read(cx).value().to_string();
+                        if let Some(row) = this.replacements.rows.iter_mut().find(|r| r.key == key)
+                        {
+                            if is_from {
+                                row.item.from = value;
+                            } else {
+                                row.item.to = value;
+                            }
+                            this.save_replacements(cx);
+                        }
+                    })
+                })
+                .collect();
+            self.replacement_inputs.insert(
+                key,
+                ReplacementInputs {
+                    from,
+                    to,
+                    _subscriptions: subscriptions,
+                },
+            );
+        }
+        let keys: HashSet<RowKey> = self.snippets.rows.iter().map(|row| row.key).collect();
+        self.snippet_inputs.retain(|key, _| keys.contains(key));
+        self.expanded.retain(|key| keys.contains(key));
+        for row in self.snippets.rows.clone() {
+            if let Some(inputs) = self.snippet_inputs.get(&row.key) {
+                let (name, body) = (inputs.name.clone(), inputs.body.clone());
+                self.set_input(&name, row.item.name.clone(), window, cx);
+                self.set_textarea(&body, row.item.body.clone(), window, cx);
+                continue;
+            }
+            let key = row.key;
+            let name =
+                cx.new(|cx| InputState::new(window, cx).default_value(row.item.name.clone()));
+            let body = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .rows(4)
+                    .default_value(row.item.body.clone())
+            });
+            let subscriptions = vec![
+                cx.subscribe(&name, move |this, input, event, cx| {
+                    if !matches!(event, InputEvent::Change) || this.syncing {
+                        return;
+                    }
+                    let value = input.read(cx).value().to_string();
+                    if let Some(row) = this.snippets.rows.iter_mut().find(|r| r.key == key) {
+                        row.item.name = value;
+                        this.save_snippets(cx);
+                    }
+                }),
+                cx.subscribe(&body, move |this, input, event, cx| {
+                    if !matches!(event, InputEvent::Change) || this.syncing {
+                        return;
+                    }
+                    let value = input.read(cx).value().to_string();
+                    if let Some(row) = this.snippets.rows.iter_mut().find(|r| r.key == key) {
+                        row.item.body = value;
+                        this.save_snippets(cx);
+                    }
+                }),
+            ];
+            self.snippet_inputs.insert(
+                key,
+                SnippetInputs {
+                    name,
+                    body,
+                    _subscriptions: subscriptions,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn start_recording(&mut self, target: Recording, cx: &mut Context<Self>) {
+        self.hotkey_error = None;
+        self.key_error = None;
+        self.recording = Some(target);
+        // 押したキーでテキストウィンドウが出ないように、今のホットキーを止める。
+        // テキストウィンドウの操作の記録でも止め、ホットキーと同じキーを押したら重なりとして知らせる
+        if let Err(error) = crate::hotkey::pause(cx) {
+            log::warn!("couldn't pause the hotkey: {error}");
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        self.recording = None;
+        // 記録の途中に出した「使えません」は、やめた後には当たらない
+        self.hotkey_error = None;
+        self.key_error = None;
+        crate::hotkey::resume(cx);
+        cx.notify();
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let code = crate::platform::physical_code(&event.keystroke);
+        let composing = self.composing(window, cx);
+        let key = crate::keys::from_gpui(event, code, composing);
+        let platform = Platform::current();
+        if let Some(target) = self.recording {
+            // IME が処理したキー（変換中の Esc など）は、変換の操作なので記録にも中止にも使わない
+            if is_ime_key(&key) {
+                return;
+            }
+            // 記録中に出る「既定に戻す」「割り当てを解除」「キャンセル」へ、キーボードだけでも移れるようにする。
+            // 修飾キーなしの Tab は、記録できるキーではないので通す
+            if mawok_core::ui::keys::has_no_modifiers(&key) && key.key == "Tab" {
+                return;
+            }
+            cx.stop_propagation();
+            self.record_key(target, &key, platform, cx);
+            return;
+        }
+        // 確かめのダイアログ（保存先を替えるときの確かめ・バックアップから戻す・履歴の削除）や、メニュー（行の「…」・
+        // 消去までの時間）・色見本を出している間は、Esc で設定画面を閉じない。ダイアログ・メニュー・色見本が Esc を受け持つ
+        let picking = self
+            .colors
+            .iter()
+            .any(|color| color.picker.read(cx).is_open());
+        if window.has_active_dialog(cx) || self.menu_open || picking {
+            return;
+        }
+        if is_close_window_key(&key, platform) && !composing {
+            cx.stop_propagation();
+            // この窓を更新している最中なので、受け口から戻ってから閉じる
+            cx.defer(crate::windows::close_settings);
+        }
+    }
+
+    fn composing(&self, window: &Window, cx: &App) -> bool {
+        let textareas = std::iter::once(&self.guidance)
+            .chain(self.snippet_inputs.values().map(|inputs| &inputs.body))
+            .any(|input| {
+                let input = input.read(cx);
+                input.focus_handle(cx).is_focused(window) && input.is_composing()
+            });
+        if textareas {
+            return true;
+        }
+        let inputs = [
+            &self.history_size,
+            &self.font_family,
+            &self.font_size,
+            &self.replacement_filter,
+            &self.snippet_filter,
+            &self.colors[0].input,
+            &self.colors[1].input,
+        ];
+        inputs
+            .into_iter()
+            .chain(
+                self.replacement_inputs
+                    .values()
+                    .flat_map(|inputs| [&inputs.from, &inputs.to]),
+            )
+            .chain(self.snippet_inputs.values().map(|inputs| &inputs.name))
+            .any(|input| {
+                let input = input.read(cx);
+                input.focus_handle(cx).is_focused(window) && input.is_composing()
+            })
+    }
+
+    fn record_key(
+        &mut self,
+        target: Recording,
+        key: &mawok_core::ui::keys::KeyEvent,
+        platform: Platform,
+        cx: &mut Context<Self>,
+    ) {
+        use mawok_core::ui::keys::{is_unsupported_key, to_accelerator, to_draft_key};
+        let lang = lang(cx);
+        if key.key == "Escape" {
+            self.stop_recording(cx);
+            return;
+        }
+        let accelerator = match target {
+            Recording::Hotkey => to_accelerator(key, platform),
+            Recording::Action(_) => to_draft_key(key, platform),
+        };
+        // 修飾キーだけのときや、登録できないキーのときは、次のキーを待つ。登録できないキーは、そう知らせる
+        let Some(accelerator) = accelerator else {
+            if is_unsupported_key(key) {
+                let message = Msg::SettingsKeyUnsupported.text(lang).to_owned();
+                match target {
+                    Recording::Hotkey => self.hotkey_error = Some(message),
+                    Recording::Action(action) => self.key_error = Some((action, message)),
+                }
+                cx.notify();
+            }
+            return;
+        };
+        self.recording = None;
+        match target {
+            Recording::Hotkey => self.set_hotkey(&accelerator, cx),
+            Recording::Action(action) => {
+                self.key_error = None;
+                let result = actions::set_draft_key(cx, action, &accelerator);
+                crate::hotkey::resume(cx);
+                if let Err(code) = result {
+                    self.key_error = Some((action, self.key_message(&code, &accelerator, cx)));
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// キーを割り当てられなかった理由の文
+    pub(crate) fn key_message(&self, code: &str, key: &str, cx: &App) -> String {
+        let lang = lang(cx);
+        let platform = Platform::current();
+        if mawok_core::ui::keys::is_key_rejection(code) {
+            mawok_core::ui::keys::key_rejection_message(code, key, platform, lang)
+        } else {
+            mawok_core::ui::errors::settings_failure(code, lang)
+        }
+    }
+
+    /// ホットキーを変える。空文字で外す
+    pub(crate) fn set_hotkey(&mut self, accelerator: &str, cx: &mut Context<Self>) {
+        use mawok_core::ui::keys::{format_keys, is_key_rejection};
+        self.hotkey_error = None;
+        self.recording = None;
+        let lang = lang(cx);
+        let platform = Platform::current();
+        if let Err(code) = actions::set_hotkey(cx, accelerator) {
+            // テキストウィンドウの操作と重なって断られたときと、保存先の都合のときは、その理由を出す
+            if is_key_rejection(&code)
+                || mawok_core::ui::errors::settings_save_problem(&code, lang).is_some()
+            {
+                self.hotkey_error = Some(self.key_message(&code, accelerator, cx));
+            } else {
+                // それ以外は OS に登録できなかった。OS の文は画面に出さずにログに残す
+                log::warn!("couldn't set the hotkey: {code}");
+                let current = &cx.global::<Settings>().config.hotkey;
+                let current = if current.is_empty() {
+                    Msg::SettingsKeyNone.text(lang).to_owned()
+                } else {
+                    format_keys(current, platform)
+                };
+                self.hotkey_error = Some(Msg::SettingsHotkeyUnavailable.fmt(
+                    lang,
+                    &[
+                        ("keys", &format_keys(accelerator, platform)),
+                        ("current", &current),
+                    ],
+                ));
+            }
+        }
+        cx.notify();
+    }
+}
+
+/// 入力欄の案内の欄に出す文。既定のときは、テキストウィンドウに出るのと同じ既定の案内を、今の言語とホットキーで作って見せる
+pub(crate) fn guidance_text(setting: Option<&str>, cx: &App) -> String {
+    let settings = cx.global::<Settings>();
+    let config = &settings.config;
+    let (by_desktop, desktop_keys) = (
+        cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
+        None,
+    );
+    mawok_core::ui::guidance::view_guidance(
+        setting,
+        &config.hotkey,
+        by_desktop,
+        desktop_keys,
+        &config.text_window_keys,
+        Platform::current(),
+        settings.problems.hotkey,
+        lang(cx),
+    )
+}
+
+/// 節。見出しと、区切り線で分けた行のカード
+pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let last = rows.len().saturating_sub(1);
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .when_some(title, |this, title| {
+            this.child(
+                div()
+                    .px_1()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.muted_foreground)
+                    .child(text(title)),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .children(rows.into_iter().enumerate().map(|(index, row)| {
+                    div()
+                        .when(index != last, |this| {
+                            this.border_b_1().border_color(theme.border)
+                        })
+                        .child(row)
+                })),
+        )
+}
+
+/// 設定の1行。既定から変えた設定には、左端に印を付ける（読み上げは「変更済み」）
+pub(crate) fn row(
+    id: impl Into<ElementId>,
+    modified: bool,
+    cx: &App,
+) -> ObservedElement<Stateful<Div>> {
+    let theme = cx.theme();
+    let lang = lang(cx);
+    div()
+        .id(id)
+        .test_support()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .px_4()
+        .py_3()
+        .when(modified, |this| {
+            this.child(
+                div()
+                    .id("modified")
+                    .test_support()
+                    .aria_label(Msg::SettingsModified.text(lang))
+                    .absolute()
+                    .top_2()
+                    .bottom_2()
+                    .left_0()
+                    .w(px(2.))
+                    .bg(theme.primary),
+            )
+        })
+}
+
+/// 行の題と、右に寄せた操作
+pub(crate) fn field(label: impl Into<SharedString>, control: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .min_h_8()
+        .child(div().flex_1().text_sm().child(text(label)))
+        .child(control)
+}
+
+/// 行の下の説明（状態と事実だけ）
+pub(crate) fn description(value: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text(value))
+}
+
+/// 行の下の、入れた値を受け付けられなかった理由
+pub(crate) fn field_error(
+    id: impl Into<ElementId>,
+    value: impl Into<SharedString>,
+    cx: &App,
+) -> ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .test_support()
+        .text_xs()
+        .text_color(cx.theme().danger)
+        .child(text(value))
+}
+
+/// 今の問題の知らせ（トレイの ⚠ の項目から開いて読む）
+pub(crate) fn problem_alert(
+    id: impl Into<ElementId>,
+    value: impl Into<SharedString>,
+) -> ObservedElement<Stateful<Div>> {
+    let value: SharedString = value.into();
+    div()
+        .id(id)
+        .test_support()
+        .child(Alert::error("alert", value.clone()).test_text(value))
+}
+
+pub(crate) fn outline_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id).outline().small().child(text(label))
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(focus) = self.focus_next.take() {
+            window.focus(&focus, cx);
+        }
+        let lang = lang(cx);
+        let theme = cx.theme().clone();
+        let content: AnyElement = match self.category {
+            Category::General => self.render_general(window, cx).into_any_element(),
+            Category::Keys => self.render_keys(window, cx).into_any_element(),
+            Category::Text => self.render_text(window, cx).into_any_element(),
+            Category::Copy => self.render_copy(window, cx).into_any_element(),
+            Category::Snippets => self.render_snippets(window, cx).into_any_element(),
+            Category::About => self.render_about(window, cx).into_any_element(),
+        };
+        let current = self.category;
+        div()
+            .id("settings")
+            .size_full()
+            .flex()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(
+                div()
+                    .id("categories")
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .w(px(192.))
+                    .flex_none()
+                    .p_2()
+                    .border_r_1()
+                    .border_color(theme.sidebar_border)
+                    .bg(theme.sidebar)
+                    .children(Category::ALL.into_iter().map(|category| {
+                        let active = category == current;
+                        // 選んだ状態は外側の行に持たせ、押す所は Tab で移れて Enter・Space で押せるボタンにする
+                        div()
+                            .id(category.id())
+                            .test_support()
+                            .aria_label(category.label().text(lang))
+                            .aria_selected(active)
+                            .when(category == Category::About, |this| this.mt_auto())
+                            .child(
+                                Button::new(SharedString::from(format!(
+                                    "category-{}",
+                                    category.id()
+                                )))
+                                .ghost()
+                                .w_full()
+                                .h_8()
+                                .px_2()
+                                .rounded_md()
+                                .text_sm()
+                                .font_weight(FontWeight::NORMAL)
+                                .when(active, |this| {
+                                    this.bg(theme.sidebar_accent)
+                                        .text_color(theme.sidebar_accent_foreground)
+                                })
+                                // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(category.icon().size_4())
+                                        .child(text(category.label().text(lang))),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, event: &ClickEvent, window, cx| {
+                                        // マウスで押してもボタンはフォーカスを取らない。前の分類の入力欄にフォーカスが残ると、
+                                        // 消えた欄にキーが届き、Tab も見えている項目へ移らないので、外す
+                                        if !event.is_keyboard() {
+                                            window.blur(cx);
+                                        }
+                                        this.show_category(category, cx)
+                                    },
+                                )),
+                            )
+                    })),
+            )
+            .child(
+                // 入りきらない分は、ウィンドウを伸ばさずにこの区画の中でスクロールする
+                div()
+                    .id("content")
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id("content-scroll")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .gap_5()
+                            .p_6()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                div()
+                                    .id("category-title")
+                                    .test_support()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(text(current.label().text(lang))),
+                            )
+                            .child(content),
+                    )
+                    .vertical_scrollbar(&self.scroll)
+                    // 長い一覧の下でも見えるよう、知らせは画面の下に留める
+                    .when_some(self.error.clone(), |this, error| {
+                        this.child(
+                            div()
+                                .id("settings-error")
+                                .test_support()
+                                .px_6()
+                                .pb_4()
+                                .child(
+                                    Alert::error("settings-error-alert", error.clone())
+                                        .test_text(error),
+                                ),
+                        )
+                    }),
+            )
+    }
+}

@@ -7,6 +7,34 @@ use gpui_kit::{
 };
 use mawok_core::test_support::TempDir;
 
+/// Tab を押してフォーカスを進め、id の部品に届いたら true を返す。キーボードだけで届くかを見る
+pub(super) fn tab_to(
+    cx: &mut TestAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    id: impl Into<gpui_kit::ElementId>,
+) -> bool {
+    let id = id.into();
+    for _ in 0..200 {
+        let focused = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window
+                    .try_find(id.clone())
+                    .and_then(|found| found.focused())
+            })
+            .unwrap();
+        if focused == Some(true) {
+            return true;
+        }
+        cx.update_window(handle, |_, window, cx| window.press("tab", cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    false
+}
+
+mod info;
+mod settings;
 mod text_window;
 
 use crate::{
@@ -89,6 +117,13 @@ impl OsHooks for Fake {
     }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         self.0.borrow_mut().effects.push(format!("url:{url}"));
+        Ok(())
+    }
+    fn reveal(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .effects
+            .push(format!("reveal:{}", path.display()));
         Ok(())
     }
 }
