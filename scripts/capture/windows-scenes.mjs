@@ -451,32 +451,14 @@ const STORE = {
 };
 
 /**
- * 設定の保存先にする、ユーザー名の入らないクラウドストレージ風のフォルダー (D:\OneDrive\Mawok)。
- * VM に D: が無ければ subst で作る。作れなければ C:\OneDrive\Mawok にする
+ * 設定の保存先にする、ユーザー名の入らないクラウドストレージ風のフォルダー。OneDrive の既定の置き場は
+ * C:\Users\<ユーザー名>\OneDrive で、パスにユーザー名が出るため。VM の D: は DVD のドライブなので C: に置く
  */
-async function storeSettingsDir() {
-	const wanted = 'D:\\OneDrive\\Mawok';
-	if (!fs.existsSync('D:\\')) {
-		const backing = 'C:\\vm-captures-d';
-		fs.mkdirSync(backing, { recursive: true });
-		await runPowerShell(
-			`& subst.exe D: $args[0]; if ($LASTEXITCODE) { throw "subst: $LASTEXITCODE" }`,
-			[backing]
-		).catch((error) => console.warn(`D: を作れません: ${error.message}`));
-	}
-	try {
-		fs.mkdirSync(wanted, { recursive: true });
-		return wanted;
-	} catch (error) {
-		console.warn(`${wanted} を作れないので C:\\OneDrive\\Mawok にします: ${error.message}`);
-		fs.mkdirSync('C:\\OneDrive\\Mawok', { recursive: true });
-		return 'C:\\OneDrive\\Mawok';
-	}
-}
+const STORE_SETTINGS_DIR = 'C:\\OneDrive\\Mawok';
 
 async function store(pkg) {
-	const dir = await storeSettingsDir();
-	console.log(`settings folder ${dir}`);
+	const dir = STORE_SETTINGS_DIR;
+	fs.mkdirSync(dir, { recursive: true });
 	await stopMawok();
 	const local = dataDirs(pkg).local;
 	fs.mkdirSync(local, { recursive: true });
@@ -545,7 +527,7 @@ async function store(pkg) {
 		await closeWindow(settings);
 
 		// 次の言語の前に、テキストを消す
-		await showDraft('テキストを消す');
+		if (!(await isDraftWindowVisible())) await showDraft('テキストを消す');
 		await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
 		await sendKeySequence([[VK.ESCAPE]]);
 		await waitDraftHidden('テキストを消して隠す');
