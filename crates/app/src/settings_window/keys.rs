@@ -125,8 +125,51 @@ impl SettingsView {
         let hotkey_unavailable = settings.problems.hotkey;
         let by_desktop = cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop();
 
-        let hotkey_row = if by_desktop {
-            // portal でホットキーを付けるデスクトップでは、Mawok からは変えられない。割り当てるコマンドを出す
+        let desktop_hotkey = cx.global::<crate::hooks::Hooks>().0.desktop_hotkey();
+        let hotkey_row = if let (true, Some(hotkey)) = (by_desktop, desktop_hotkey) {
+            let keys = match hotkey.keys {
+                Some(keys) => key_caps(&keys, lang, cx).into_any_element(),
+                None => div()
+                    .text_sm()
+                    .child(text(hotkey.trigger))
+                    .into_any_element(),
+            };
+            row("hotkey", false, cx)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .min_h_8()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child(text(Msg::SettingsHotkey.text(lang))),
+                        )
+                        .child(div().ml_auto().child(keys))
+                        .when(hotkey.configurable, |this| {
+                            this.child(
+                                Button::new("hotkey-configure-desktop")
+                                    .outline()
+                                    .small()
+                                    .child(text(Msg::SettingsHotkeyConfigureDesktop.text(lang)))
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.global_mut::<crate::hooks::Hooks>()
+                                            .0
+                                            .configure_desktop_hotkey();
+                                    })),
+                            )
+                        }),
+                )
+                .when(!hotkey.configurable, |this| {
+                    this.child(description(
+                        Msg::SettingsHotkeyChangeInDesktop.text(lang),
+                        cx,
+                    ))
+                })
+        } else if by_desktop {
             row("hotkey", false, cx)
                 .child(div().text_sm().child(text(Msg::SettingsHotkey.text(lang))))
                 .child(description(Msg::SettingsHotkeyByDesktop.text(lang), cx))

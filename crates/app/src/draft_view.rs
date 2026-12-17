@@ -4,7 +4,7 @@ use std::{ops::Range, time::Duration};
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
-    base::TestSupportExt as _,
+    base::{TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
         alert::Alert,
@@ -955,13 +955,16 @@ impl Render for DraftView {
         let guidance_color: Hsla = if dark { rgb(0x6f9e89) } else { rgb(0x517f6b) }.into();
         let (by_desktop, desktop_keys) = (
             cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
-            None,
+            cx.global::<crate::hooks::Hooks>()
+                .0
+                .desktop_hotkey()
+                .and_then(|d| d.keys),
         );
         let guidance = view_guidance(
             config.input_guidance.as_deref(),
             &config.hotkey,
             by_desktop,
-            desktop_keys,
+            desktop_keys.as_deref(),
             &keys,
             platform,
             settings.problems.hotkey,
@@ -1208,7 +1211,8 @@ impl Render for DraftView {
                         .line_height(line_height(cx))
                         .italic()
                         .text_color(guidance_color)
-                        .child(guidance),
+                        .child(guidance.clone())
+                        .test_text(guidance),
                 )
             })
             .children(font_size_buttons);

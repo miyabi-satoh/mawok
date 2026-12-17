@@ -1043,13 +1043,16 @@ pub(crate) fn guidance_text(setting: Option<&str>, cx: &App) -> String {
     let config = &settings.config;
     let (by_desktop, desktop_keys) = (
         cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
-        None,
+        cx.global::<crate::hooks::Hooks>()
+            .0
+            .desktop_hotkey()
+            .and_then(|d| d.keys),
     );
     mawok_core::ui::guidance::view_guidance(
         setting,
         &config.hotkey,
         by_desktop,
-        desktop_keys,
+        desktop_keys.as_deref(),
         &config.text_window_keys,
         Platform::current(),
         settings.problems.hotkey,

@@ -13,6 +13,7 @@ use mawok_core::{
 };
 
 use super::setup;
+use crate::hooks::DesktopHotkey;
 use crate::{
     draft::{self, DraftState},
     paths::Paths,
@@ -1262,6 +1263,77 @@ fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_�
             .contains(Msg::SettingsKeyNone.text(lang))
     );
     assert!(texts(cx, handle).iter().any(|t| t == "Enter" || t == "↩"));
+}
+
+#[gpui_kit::test]
+fn デスクトップのキーがないときはコマンドを案内する(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-desktop-hotkey-none");
+    let calls = setup(cx, &dir);
+    calls.borrow_mut().hotkey_by_desktop = true;
+    let handle = open(cx);
+    category(cx, handle, "keys");
+    assert!(exists(cx, handle, "hotkey-command"));
+    assert!(!exists(cx, handle, "hotkey-button"));
+}
+
+#[gpui_kit::test]
+fn デスクトップのキーを表示し変更画面を開く(cx: &mut TestAppContext) {
+    let dir = TempDir::new("gpui-desktop-hotkey-configure");
+    let calls = setup(cx, &dir);
+    {
+        let mut calls = calls.borrow_mut();
+        calls.hotkey_by_desktop = true;
+        calls.desktop_hotkey = Some(DesktopHotkey {
+            trigger: "Ctrl+Shift+Space".into(),
+            keys: Some("CommandOrControl+Shift+Space".into()),
+            configurable: true,
+        });
+    }
+    let handle = open(cx);
+    category(cx, handle, "keys");
+    let labels = mawok_core::ui::keys::key_labels(
+        "CommandOrControl+Shift+Space",
+        mawok_core::draft_keys::Platform::current(),
+    );
+    let shown = texts(cx, handle);
+    for label in labels {
+        assert!(shown.iter().any(|text| text == &label));
+    }
+    assert!(!exists(cx, handle, "hotkey-command"));
+    assert!(!exists(cx, handle, "hotkey-button"));
+    assert!(exists(cx, handle, "hotkey-configure-desktop"));
+    click(cx, handle, "hotkey-configure-desktop");
+    assert_eq!(calls.borrow().configure_desktop_hotkey, 1);
+}
+
+#[gpui_kit::test]
+fn デスクトップの変更画面を開けないときは設定で変えると案内する(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("gpui-desktop-hotkey-fixed");
+    let calls = setup(cx, &dir);
+    {
+        let mut calls = calls.borrow_mut();
+        calls.hotkey_by_desktop = true;
+        calls.desktop_hotkey = Some(DesktopHotkey {
+            trigger: "未知のキー".into(),
+            keys: None,
+            configurable: false,
+        });
+    }
+    let handle = open(cx);
+    category(cx, handle, "keys");
+    let lang = lang(cx);
+    assert!(shows(cx, handle, "未知のキー"));
+    assert!(shows(
+        cx,
+        handle,
+        Msg::SettingsHotkeyChangeInDesktop.text(lang)
+    ));
+    assert!(!exists(cx, handle, "hotkey-configure-desktop"));
+    assert!(!exists(cx, handle, "hotkey-command"));
 }
 
 #[gpui_kit::test]

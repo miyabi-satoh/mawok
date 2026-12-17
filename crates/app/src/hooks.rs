@@ -1,6 +1,13 @@
 //! UI テストが利用者の OS 状態を変えないよう、副作用をまとめる。
 use gpui_kit::Global;
 
+#[derive(Clone)]
+pub struct DesktopHotkey {
+    pub trigger: String,
+    pub keys: Option<String>,
+    pub configurable: bool,
+}
+
 pub trait OsHooks {
     fn use_native_window(&self) -> bool {
         true
@@ -30,6 +37,10 @@ pub trait OsHooks {
     fn hotkey_by_desktop(&self) -> bool {
         false
     }
+    fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
+        None
+    }
+    fn configure_desktop_hotkey(&mut self) {}
     fn update_tray(&mut self) {}
     fn open_url(&mut self, _url: &str) -> Result<(), String> {
         Err("opening URLs is not implemented".into())
@@ -162,6 +173,18 @@ impl RealOs {
 }
 
 impl OsHooks for RealOs {
+    #[cfg(target_os = "linux")]
+    fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
+        crate::hotkey::uses_portal()
+            .then(crate::portal::desktop_hotkey)
+            .flatten()
+    }
+    #[cfg(target_os = "linux")]
+    fn configure_desktop_hotkey(&mut self) {
+        if crate::hotkey::uses_portal() {
+            crate::portal::configure();
+        }
+    }
     fn hotkey_by_desktop(&self) -> bool {
         #[cfg(target_os = "linux")]
         return crate::hotkey::uses_portal();
