@@ -1,4 +1,4 @@
-//! 設定の「定型文」（settings-snippets.svelte・reorderable-rows.svelte・row-menu.svelte）。
+//! 設定の「定型文」。
 //! ふだんは1件1行（grip・名前と本文の頭・スイッチ・「…」メニュー）で見せ、行を押すと開いて名前と本文を編集する。
 //! grip でドラッグ、「…」メニューの移動でも並べ替えられる。絞り込んでいる間は、並びの一部しか見えないので、並べ替えの操作を出さない
 use gpui_kit::assets::IconName as Lucide;
@@ -129,7 +129,7 @@ impl SettingsView {
             }
             line = line
                 .child(
-                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする（Tauri 版の Collapsible と同じ操作）
+                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする
                     Button::new(("snippet-toggle", key))
                         .ghost()
                         .aria_expanded(open)

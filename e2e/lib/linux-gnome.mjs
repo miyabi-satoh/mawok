@@ -1,5 +1,5 @@
 // linux.mjs の、GNOME (Wayland) での窓・フォーカス・ホットキーの割り当ての扱い。
-// GNOME には hyprctl のような口が無く、GNOME Shell の Eval も閉じているので、窓とフォーカスはアクセシビリティ (AT-SPI。atspi.py) で読む。
+// 窓とフォーカスは vm-checks の GNOME 拡張から読む。
 // portal のホットキーは、GNOME 48 以降が確かめの画面を出して自分でキーを付ける。`mawok --toggle` は、GNOME の
 // キーボードのカスタムショートカット (gsettings) に割り当てて確かめる
 import { execFile, spawn } from 'node:child_process';
@@ -10,10 +10,8 @@ import { waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
+// GNOME の確かめの画面 (portal のホットキーの「Add」) は、アクセシビリティ (AT-SPI。atspi.py) で押す
 const ATSPI = path.join(import.meta.dirname, 'atspi.py');
-// GPUI 版の窓はアクセシビリティ (AT-SPI) に出ないので、窓とフォーカスは vm-checks の GNOME の拡張
-// (org.yorozuya.VmChecks。GNOME Shell の中から窓を読んで D-Bus で返す) で読む。入れるのは scripts/gpui-linux-vm-check.sh
-const GPUI = process.env.MAWOK_E2E_APP === 'gpui';
 const OTHER_APP = 'gnome-text-editor';
 const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
 const CUSTOM_PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/mawok-e2e/';
@@ -42,6 +40,7 @@ async function shellWindows() {
 		return {
 			app: /text-?editor/.test(wmClass) ? OTHER_APP : wmClass,
 			title: w.title,
+			frame: w.frame,
 			showing: !w.minimized && w.onActiveWorkspace,
 			active: w.focus
 		};
@@ -64,7 +63,7 @@ export async function detect(runtime) {
 		() => false
 	);
 	if (!running) return false;
-	// Xorg のセッション (GPUI 版の X11 の確認) では Wayland につながない
+	// Xorg のセッション (X11 の確認) では Wayland につながない
 	if (process.env.XDG_SESSION_TYPE !== 'x11') process.env.WAYLAND_DISPLAY ??= 'wayland-0';
 	process.env.DBUS_SESSION_BUS_ADDRESS ??= `unix:path=${runtime}/bus`;
 	return true;
@@ -78,29 +77,33 @@ export const tools = [
 ];
 
 export async function preflight() {
-	if (GPUI) {
-		await shellWindows().catch((error) => {
-			throw new Error(`vm-checks の GNOME の拡張で窓を読めません: ${error.message}`);
-		});
-		return;
-	}
-	await atspi('windows').catch((error) => {
-		throw new Error(
-			`アクセシビリティ (AT-SPI) で窓を読めません。sudo apt install python3-gi gir1.2-atspi-2.0: ${error.message}`
-		);
+	await shellWindows().catch((error) => {
+		throw new Error(`vm-checks の GNOME の拡張で窓を読めません: ${error.message}`);
 	});
 }
 
 /** 見えている窓。`app` は AT-SPI のアプリ名 (隠した窓は一覧から消える) */
 export async function windows() {
-	return (GPUI ? await shellWindows() : JSON.parse(await atspi('windows')))
+	return (await shellWindows())
 		.filter((w) => w.showing)
-		.map((w) => ({ app: w.app, title: w.title, active: w.active }));
+		.map((w) => ({ app: w.app, title: w.title, active: w.active, frame: w.frame }));
 }
 
 export async function activeWindow() {
 	const active = (await windows()).find((w) => w.active);
 	return active ? { app: active.app, title: active.title } : null;
+}
+
+/**
+ * ydotool の `mousemove --absolute` は、左上へ寄せてから相対で動かすので、GNOME の既定のポインターの加速 (adaptive) が
+ * 掛かると行き過ぎる (ubuntu-2604 で画面の中ほどを狙うと右端へ行った。ydotool の `mousemove --help` も加速を切るよう書いている)。
+ * 加速を外して、相対の移動を座標のとおりにする。
+ * VM の使い捨てのセッションでだけ流すので、戻さない
+ */
+export async function preparePointer() {
+	await gsettings('set', 'org.gnome.desktop.peripherals.mouse', 'accel-profile', 'flat');
+	// 左上へ寄せるときに、左上の隅のホットコーナーでアクティビティの画面が開き、窓からフォーカスが外れる
+	await gsettings('set', 'org.gnome.desktop.interface', 'enable-hot-corners', 'false');
 }
 
 /** GNOME の登録の一覧は外から読めないので、確かめない (null) */
@@ -226,5 +229,5 @@ export async function screenshot() {
 }
 
 export async function state() {
-	return { windows: GPUI ? await shellWindows() : JSON.parse(await atspi('windows')) };
+	return { windows: await shellWindows() };
 }

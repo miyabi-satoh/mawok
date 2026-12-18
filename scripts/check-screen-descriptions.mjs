@@ -22,32 +22,9 @@ const allowed = {
 
 // 説明文として出る所: 部品の Description の中、description に渡す値、設定の行の部品 (switchRow) の6つ目の引数、
 // `_description` で終わる名前の文言
-const block = /<(\w+\.)?Description\b[^>]*>([\s\S]*?)<\/(\w+\.)?Description>/g;
-const prop = /description[=:]\s*\{?\s*m\.(\w+)\(/g;
-const switchRow = /switchRow\((?:[^,()]|\([^()]*\))*(?:,(?:[^,()]|\([^()]*\))*){4},\s*m\.(\w+)\(/g;
-const named = /m\.(\w+_description)\(/g;
-const call = /m\.(\w+)\(/g;
-
-const files = readdirSync(path.join(root, 'src'), { recursive: true })
-	.map((entry) => `src/${entry.split(path.sep).join('/')}`)
-	.filter((file) => file.endsWith('.svelte') && !file.startsWith('src/lib/components/ui/'));
-
 const violations = [];
-for (const file of files) {
-	const text = readFileSync(path.join(root, file), 'utf8');
-	const keys = new Set();
-	for (const [, , inner] of text.matchAll(block)) {
-		for (const [, key] of inner.matchAll(call)) keys.add(key);
-	}
-	for (const pattern of [prop, switchRow, named]) {
-		for (const [, key] of text.matchAll(pattern)) keys.add(key);
-	}
-	for (const key of keys) {
-		if (!(key in allowed)) violations.push(`${file}: ${key}`);
-	}
-}
 
-// GPUI 版の画面（crates/app）。description に渡す文言と、Description で終わる名前の文言。
+// 画面（crates/app）。description に渡す文言と、Description で終わる名前の文言。
 // 名前（Msg の CamelCase）は、crates/core/src/messages.rs の表で文言の ID に読み替える
 const ids = new Map(
 	[

@@ -1,6 +1,9 @@
 {
 	"targets": [
-		{ "files": ["messages/ja.json"], "context": "ui" },
-		{ "files": ["docs/manual/ja.md"], "context": "prose", "disable": ["no-ai-list-formatting"] }
+		{
+			"files": ["docs/manual/ja.md"],
+			"context": "prose",
+			"disable": ["no-ai-list-formatting"]
+		}
 	]
 }

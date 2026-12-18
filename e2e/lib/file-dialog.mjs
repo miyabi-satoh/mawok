@@ -1,9 +1,8 @@
 import { runPowerShell } from './os.mjs';
-import { readVisibleFrame, WINDOW_TYPE } from './window.mjs';
 import { waitFor } from './wait.mjs';
 
 // テキストウィンドウの「開く」「保存」が出す、OS のファイルの窓 (コモンダイアログ。クラスは #32770) を読む・操作する。
-// 窓は WebView の外にあるので、Win32 と UI Automation で扱う
+// Win32 と UI Automation で扱う
 const FILE_DIALOG_TYPE = `
 if (-not ([System.Management.Automation.PSTypeName]'E2EFileDialog').Type) {
 Add-Type @"
@@ -98,31 +97,6 @@ for ($i = 0; $i -lt 50; $i++) {
 throw 'ファイルの窓で、フォーカスのある入力欄が見つかりません'
 `,
 		[String(BigInt(hwnd)), filePath]
-	);
-}
-
-/**
- * `hwnds` の窓がすべて入る、画面の範囲 (影を除いた見えている枠の和) を撮って `file` (PNG) に書く。
- * 重なり順は画面に出ているまま写るので、ファイルの窓がテキストウィンドウより前に出ているかを人が目で見るのに使う
- */
-export async function captureWindowsOnScreen(hwnds, file) {
-	const frames = await Promise.all(hwnds.map((hwnd) => readVisibleFrame(hwnd)));
-	// 窓の周りも少し写し、どれが手前かを縁で見分けられるようにする
-	const margin = 24;
-	const left = Math.min(...frames.map((f) => f.x)) - margin;
-	const top = Math.min(...frames.map((f) => f.y)) - margin;
-	const right = Math.max(...frames.map((f) => f.x + f.width)) + margin;
-	const bottom = Math.max(...frames.map((f) => f.y + f.height)) + margin;
-	await runPowerShell(
-		`${WINDOW_TYPE}
-Add-Type -AssemblyName System.Drawing
-$bitmap = New-Object System.Drawing.Bitmap ([int]$args[3]), ([int]$args[4])
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.CopyFromScreen([int]$args[1], [int]$args[2], 0, 0, $bitmap.Size)
-$bitmap.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
-$graphics.Dispose(); $bitmap.Dispose()
-`,
-		[file, left, top, right - left, bottom - top]
 	);
 }
 

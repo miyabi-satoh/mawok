@@ -21,7 +21,7 @@ pub fn activation_token(args: &[String]) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
-/// 単一起動のプラグインが、動いている Mawok に引数を渡すときの D-Bus の名前とパス（tauri-plugin-single-instance の linux.rs と同じ作り方）
+/// 動いている Mawok に引数を渡すときの D-Bus の名前とパス。旧版からの起動要求と互換にする
 fn single_instance_address(identifier: &str) -> (String, String) {
     let name = format!("{identifier}.SingleInstance");
     let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
@@ -29,7 +29,7 @@ fn single_instance_address(identifier: &str) -> (String, String) {
 }
 
 /// `--toggle` で起動されたとき、動いている Mawok に知らせる。知らせたら true を返し、呼んだ側はそのまま終わる。
-/// 単一起動のプラグインに任せると、GTK と WebView の準備を待ってから知らせるので、キーを押してから窓が出るまでが遅れる
+/// 画面の準備より先に知らせて終わるので、キーを押してから窓が出るまでが遅れない
 pub fn forward_to_running(identifier: &str) -> bool {
     let mut args: Vec<String> = std::env::args().collect();
     if !requested(&args) {

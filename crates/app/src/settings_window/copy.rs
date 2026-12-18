@@ -71,7 +71,7 @@ fn width_line(label: &str, group: impl IntoElement) -> Div {
         .child(group)
 }
 
-/// 絞り込みの欄（src/lib/components/list-filter.svelte）。欄の意味は名前と虫眼鏡で示す
+/// 絞り込みの欄。欄の意味は名前と虫眼鏡で示す
 pub(crate) fn list_filter(
     id: &'static str,
     input: &Entity<gpui_kit::component::input::InputState>,

@@ -6,8 +6,6 @@ edition = "2021"
 publish = false
 
 [features]
-# 画面 (TS) に渡す型に ts_rs::TS を付ける。src-tauri のテストが、ここの型を含む型を書き出すのに使う
-ts = ["dep:ts-rs"]
 # テストで共通に使うもの（test_support.rs）を、ほかのクレートのテストにも出す
 test-support = []
 
@@ -24,30 +22,23 @@ unicode-segmentation = "1.13.3"
 toml_edit = "0.25.15"
 # 設定の置き場のファイルが、ほかのデバイスやエディターで変わったのを知る（settings_watch.rs）
 notify = "9.0.0"
-# ホットキーの別名を、OS に登録するのと同じ読み方で揃える（draft_keys.rs の hotkey_alias）。
-# Tauri 版のホットキーを登録する tauri-plugin-global-shortcut が使うのと同じ版にする（scripts/check-pinned-deps.mjs が見る）
+# ホットキーの別名を、OS に登録するのと同じ読み方で揃える（draft_keys.rs の hotkey_alias）。crates/app がホットキーを登録するのと同じ版にする
 global-hotkey = "0.8.0"
-ts-rs = { version = "12", optional = true }
 
-# サンドボックスでフォルダーを読む許可をブックマークに残すため（folder_access.rs）。src-tauri と同じ版に揃える
+# サンドボックスでフォルダーを読む許可をブックマークに残すため（folder_access.rs）
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.4"
 objc2-foundation = { version = "0.3.2", features = ["NSData", "NSError", "NSString", "NSURL"] }
 
 [target."cfg(windows)".dependencies]
-# MSIX 版かの見分けと、Windows Update の後の起動し直しの登録（package.rs）、キー配列でのホットキーの読み替え（hotkey.rs）。
-# src-tauri と同じ版に揃える
+# MSIX 版かの見分けと、Windows Update の後の起動し直しの登録（package.rs）、キー配列でのホットキーの読み替え（hotkey.rs）
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Recovery", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# `mawok --toggle` を、動いている Mawok に単一起動のプラグインと同じ D-Bus の呼び出しで渡す（toggle.rs）。src-tauri と同じ版
+# `mawok --toggle` を、動いている Mawok にD-Bus の呼び出しで渡す（toggle.rs）
 zbus = "5.19.0"
 # Wayland のホットキーを、デスクトップの GlobalShortcuts portal に登録する（portal_hotkey.rs）。ashpd の zbus は、Tokio の機能でなく zbus 自身の実行環境（ashpd の async-io）で動かす
 ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-util = "0.3.34"
 # Linux の portal のホットキーを、アプリの Tokio の実行環境で待つ（portal_hotkey.rs）。ほかの OS では使わない
 tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
-
-[dev-dependencies]
-# 画面 (TS) に渡す型を書き出す。cargo test で src/lib/bindings/ に出力する
-ts-rs = "12"

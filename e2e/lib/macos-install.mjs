@@ -1,39 +1,23 @@
-// `just macos-check` (macos-run.mjs) が、今のビルドを /Applications/Mawok.app に入れ、入っている版が今のツリーのビルドかを確かめる。
+// `just macos-check-vm` (macos-run.mjs) が、今のビルドを /Applications/Mawok.app に入れ、入っている版が今のツリーのビルドかを確かめる。
 // 依存 (smol-toml) を読む macos.mjs は読み込まない (macos.mjs がここの INSTALLED_APP を読む)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { APP_IDENTIFIER, GPUI } from './app-conf.mjs';
+import { APP_IDENTIFIER } from './app-conf.mjs';
 import { staleBuildMessage } from './build-freshness.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
-// GPUI 版は scripts/bundle-macos-gpui.sh local (just gpui-bundle) が作るユニバーサル・サンドボックスの版
-export const BUILT_APP = path.join(
-	repoRoot,
-	GPUI
-		? 'src-tauri/target/gpui-bundle/local/Mawok.app'
-		: 'src-tauri/target/release/bundle/macos/Mawok.app'
-);
+// scripts/bundle-macos.sh local (just bundle) が作るユニバーサル・サンドボックスの版
+const BUILT_APP = path.join(repoRoot, 'target/bundle/local/Mawok.app');
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
 const WORK_DIR = path.join(repoRoot, 'e2e/.macos-install');
 const STAGED_APP = path.join(WORK_DIR, 'new/Mawok.app');
 const OLD_APP = path.join(WORK_DIR, 'old/Mawok.app');
-
-/** ほかの .app を指す環境変数が付いていれば投げる */
-export function assertNoTestTargetOverride() {
-	for (const name of ['MAWOK_APP', 'MAWOK_REGULAR_APP']) {
-		if (process.env[name] !== undefined) {
-			throw new Error(
-				`${name} が付いています。Dock とログイン項目からの起動は /Applications に入れた版を開くので、just macos-check は今のビルドを /Applications/Mawok.app に入れて確かめ、ほかの .app は指せません。${name} を外して回してください`
-			);
-		}
-	}
-}
 
 /** /Applications にある、Mawok.app のほかの同じ識別子のアプリ (TestFlight から入れた「Mawok 2.app」など) */
 async function findOtherCopies() {
@@ -83,7 +67,7 @@ async function identical() {
 
 /**
  * 手元のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
- * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
+ * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさはファイルの更新時刻で見る
  */
 export async function assertBuildIsCurrent() {
 	const message = await staleBuildMessage(repoRoot, {
@@ -91,12 +75,16 @@ export async function assertBuildIsCurrent() {
 		shownAs: BUILT_APP,
 		buildHint: '--no-build を外して回してください',
 		rebuildHint: '--no-build を外して回してください',
-		// GPUI 版の束に入るもの (crates・Cargo の設定と、束を作るスクリプトと権限・マニュアル・文言)
-		isSource: GPUI
-			? (file) =>
-					/^(crates|packaging\/macos|docs\/manual|messages|\.cargo)\//.test(file) ||
-					['Cargo.toml', 'Cargo.lock', 'scripts/bundle-macos-gpui.sh'].includes(file)
-			: undefined
+		// アプリのソースと、束を作るスクリプト・権限・マニュアルを見る
+		isSource: (file) =>
+			/^(crates|packaging\/macos|docs\/manual|\.cargo)\//.test(file) ||
+			[
+				'Cargo.toml',
+				'Cargo.lock',
+				'scripts/bundle-macos.sh',
+				'scripts/generate-rust-licenses.mjs',
+				'scripts/license-display.mjs'
+			].includes(file)
 	});
 	if (message) throw new Error(message);
 }

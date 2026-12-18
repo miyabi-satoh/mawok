@@ -1,10 +1,7 @@
 //! 画面の文言の表。日本語と英語を1つのキーに並べ、表示言語（`i18n::Lang`）で引く（rencon の `messages!` の形）。
 //!
-//! ADR: 切り替えまでは、Tauri 版の画面が読む `messages/*.json`（Paraglide JS）が正本で、この表はその写し。
-//! 表と JSON の食い違いはテスト（`matches_the_paraglide_messages`）が止める。文言を変えるときは JSON と表を同じ変更で直す。
 //! 言語が欠けると、マクロの形が合わずにビルドが落ちる。
-//!
-//! 文言の差し込みは JSON と同じく名前で書く（`{copy}`）。`Msg::fmt` が名前で埋める。
+//! 文言の差し込みは名前で書く（`{copy}`）。`Msg::fmt` が名前で埋める。
 
 use std::fmt::Display;
 
@@ -17,10 +14,10 @@ macro_rules! messages {
         pub enum Msg { $($key),* }
 
         impl Msg {
-            /// すべてのキー。`messages/*.json` と同じ並び
+            /// すべてのキー
             pub const ALL: &'static [Msg] = &[$(Msg::$key),*];
 
-            /// `messages/*.json` でのキー
+            /// 文言の ID
             pub fn id(self) -> &'static str {
                 match self { $(Msg::$key => $id),* }
             }
@@ -330,42 +327,6 @@ messages! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-
-    const JA: &str = include_str!("../../../messages/ja.json");
-    const EN: &str = include_str!("../../../messages/en.json");
-
-    fn read(json: &str) -> BTreeMap<String, String> {
-        let mut messages: BTreeMap<String, String> =
-            serde_json::from_str(json).expect("messages/*.json is a flat object of strings");
-        messages.remove("$schema");
-        messages
-    }
-
-    /// 切り替えまでは messages/*.json が正本。表のキーと文言が JSON とずれていたら、どこがずれたかを並べて落とす
-    #[test]
-    fn matches_the_paraglide_messages() {
-        let mut problems = Vec::new();
-        for (lang, json) in [(Lang::Ja, JA), (Lang::En, EN)] {
-            let mut json = read(json);
-            for msg in Msg::ALL {
-                match json.remove(msg.id()) {
-                    None => problems.push(format!("{lang:?}: {} is not in the JSON", msg.id())),
-                    Some(text) if text != msg.text(lang) => problems.push(format!(
-                        "{lang:?}: {} differs: table {:?}, JSON {text:?}",
-                        msg.id(),
-                        msg.text(lang)
-                    )),
-                    Some(_) => {}
-                }
-            }
-            for id in json.keys() {
-                problems.push(format!("{lang:?}: {id} is not in the table"));
-            }
-        }
-        assert!(problems.is_empty(), "{}", problems.join("\n"));
-    }
-
     #[test]
     fn fills_the_named_holes() {
         assert_eq!(
@@ -386,7 +347,7 @@ mod tests {
     }
 
     /// 数字と単位の間は、そこで折り返さないようノーブレークスペースにする。
-    /// 見る形は i18n.rs の no_breakable_space_between_number_and_unit と同じ（GPUI 版の画面の文言を見る）
+    /// 見る形は i18n.rs の no_breakable_space_between_number_and_unit と同じ
     #[test]
     fn no_breakable_space_between_number_and_unit() {
         const UNITS: [&str; 17] = [

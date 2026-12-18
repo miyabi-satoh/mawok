@@ -113,7 +113,7 @@ test.describe('macOS: メニューバー', () => {
 	test('メニューを開いている間に押したホットキーは、閉じた後に届かない', async () => {
 		// 開いたメニューでホットキーを押すと、同じキーを添えた「テキストウィンドウを表示／非表示」が選ばれて、下書きウィンドウが出る。
 		// 開いている間もホットキーが登録されたままだと、キーがメニューに届かずに溜まり、メニューは閉じない
-		// (src-tauri/src/menu_tracking.rs)
+		// (crates/app/src/menu_tracking.rs)
 		assert.equal(await isDraftVisible(), false, '始める前は、下書きウィンドウが隠れている');
 		await openTrayMenu();
 		await waitFor(isTrayMenuOpen, Boolean, { label: 'メニューが開く' });

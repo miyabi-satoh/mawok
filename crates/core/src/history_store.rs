@@ -28,8 +28,6 @@ pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as u
 
 /// 前に保存してから画面で行った履歴の操作。画面は一覧でなく操作を送り、Rust 側が今の履歴に順に当てる
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HistoryOp {
     Record {

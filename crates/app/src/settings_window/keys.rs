@@ -22,7 +22,7 @@ use super::{
 };
 use crate::settings::Settings;
 
-/// キーの表示。キーキャップを並べる（src/lib/components/key-caps.svelte）。割り当てが無ければ「なし」
+/// キーの表示。キーキャップを並べる。割り当てが無ければ「なし」
 pub(crate) fn key_caps(key: &str, lang: mawok_core::i18n::Lang, cx: &App) -> Div {
     let platform = Platform::current();
     if key.is_empty() {

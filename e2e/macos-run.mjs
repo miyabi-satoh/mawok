@@ -1,14 +1,12 @@
-// `just macos-check` の入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
+// `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
 //
-// Terminal.app から回す。e2e/ とリポジトリ直下の依存を入れ、今のツリーをビルドして /Applications/Mawok.app を差し替えてから回す
-// (常用の Mawok がこのビルドになる。動いていれば終了し、終わっても起動し直さない)。差し替えと新しさの確かめは lib/macos-install.mjs。
+// VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
 // ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
 // 利用者がたどる道を確かめられないため。
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
 // 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`。
-// `--restore` は、中断して残った控えから、設定・履歴・クリップボードなどを戻すだけ。
-// `just gpui-macos-check-vm` は、VM の中で MAWOK_E2E_GPUI=1 を付けて呼ぶ。手元で作った GPUI 版 (scripts/bundle-macos-gpui.sh local が作る
-// ユニバーサル・サンドボックスの版) を入れ、macos-gpui/*.test.mjs を回す (e2e/README.md「GPUI 版の macOS の確認」)
+// `just macos-check-vm` は、VM の中で呼ぶ。手元で作った版 (scripts/bundle-macos.sh local が作る
+// ユニバーサル・サンドボックスの版) を入れ、macos/*.test.mjs を回す (e2e/README.md「macOS の確認」)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,11 +15,9 @@ import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import {
 	assertBuildIsCurrent,
 	assertInstalledIsBuild,
-	assertNoTestTargetOverride,
 	installBuild
 } from './lib/macos-install.mjs';
-import { GPUI } from './lib/app-conf.mjs';
-import { parseArgs, run, runPnpm, runTests, testFiles } from './lib/runner.mjs';
+import { parseArgs, run, runTests, testFiles } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -33,7 +29,7 @@ const repoRoot = path.resolve(e2eDir, '..');
 const IN_VM = Boolean(process.env[DEPS_COPIED_ENV]);
 let options;
 try {
-	options = parseArgs(process.argv.slice(2), ['--restore', '--no-build']);
+	options = parseArgs(process.argv.slice(2), ['--no-build']);
 } catch (error) {
 	console.error(`[macos-check] ${error.message}`);
 	process.exit(2);
@@ -59,30 +55,17 @@ const {
 try {
 	await assertGuiSession();
 	await assertScreenUnlocked();
-	// 戻すときも、ログイン項目を戻すために Mawok を一度起動し、メニューバーのアイコンをアクセシビリティで待つ
-	await assertPermissions({ screenCapture: !options.flags.has('--restore') });
+	await assertPermissions();
 } catch (error) {
 	console.error(`[macos-check] ${error.message}`);
 	process.exit(1);
 }
 
-// 中断して控えが残ったときに、テストを回さずに戻す (Ctrl+C では後始末が走らない)
-if (options.flags.has('--restore')) {
-	const restored = await restoreUserState();
-	console.log(restored ? '[macos-check] 控えから戻しました' : '[macos-check] 戻す控えはありません');
-	process.exit(0);
-}
-
 try {
-	assertNoTestTargetOverride();
 	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
 		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
-		const code = GPUI
-			? await run('bash', ['scripts/bundle-macos-gpui.sh', 'local'], repoRoot)
-			: await runPnpm(['tauri', 'build', '--bundles', 'app'], repoRoot, {
-					CI: 'true'
-				});
+		const code = await run('bash', ['scripts/bundle-macos.sh', 'local'], repoRoot);
 		if (code !== 0) {
 			console.error('[macos-check] ビルドに失敗しました');
 			process.exit(code);
@@ -128,7 +111,7 @@ const stopWatching = watchSystemDialogs((windows) => {
 });
 try {
 	process.exitCode = await runTests(
-		testFiles(GPUI ? 'macos-gpui' : 'macos', options.tests, e2eDir),
+		testFiles('macos', options.tests, e2eDir),
 		e2eDir,
 		FAILURE_CAPTURE_ARGS
 	);

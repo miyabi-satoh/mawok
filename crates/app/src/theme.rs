@@ -40,6 +40,10 @@ pub fn apply(window: &mut Window, cx: &mut App) {
             colors.input = colors.border;
             colors.ring = rgb(0xa1a1a1).into();
         }
+        if cfg!(target_os = "linux") {
+            colors.title_bar = colors.background;
+            colors.title_bar_border = colors.border;
+        }
         colors.caret = colors.foreground;
     });
 }

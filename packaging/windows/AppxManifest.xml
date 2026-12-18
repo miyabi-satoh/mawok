@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  GPUI 版の Mawok の MSIX のマニフェスト (→ docs/platform.md「GPUI 版の Windows」)。識別子は Tauri 版 (src-tauri/msix) と同じ。
-  `just gpui-msix` (scripts/msix-gpui.ps1) が {{NAME}}・{{PUBLISHER}}・{{PUBLISHER_DISPLAY_NAME}}・{{VERSION}} を埋め、
+  Mawok の MSIX のマニフェスト (→ docs/platform.md「Windows」)。識別子は旧版と互換。
+  `just msix` (scripts/msix.ps1) が {{NAME}}・{{PUBLISHER}}・{{PUBLISHER_DISPLAY_NAME}}・{{VERSION}} を埋め、
   exe とロゴを並べて makeappx に渡す。
 -->
 <Package

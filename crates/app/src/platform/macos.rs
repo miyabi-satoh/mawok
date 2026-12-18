@@ -49,7 +49,7 @@ pub fn return_focus(_: isize) {
 
 /// テキストウィンドウからファイルの窓を出す前に、アプリを前面にする。テキストウィンドウはアプリを前面にしないパネルで、
 /// GPUI はファイルの窓をシートでなく別の窓で出す (`beginWithCompletionHandler`) ので、そのままでは窓が前に出ず、キーも
-/// 前のアプリに届く (GPUI 版の macOS の確かめ、e2e/macos/file-dialog.test.mjs で見つけた)
+/// 前のアプリに届く (macOS の確かめ、e2e/macos/file-dialog.test.mjs で見つけた)
 ///
 /// 「常に最前面に表示」のテキストウィンドウは、ファイルの窓より上の層にあって覆うので、出している間はふつうの層に下ろす
 /// (閉じたら `after_dialog` で戻す)
@@ -123,14 +123,14 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
         return;
     };
     // FIX: GPUI の PopUp は CanJoinAllSpaces を付けるが、MoveToActiveSpace と同時に付けると AppKit が
-    // NSInternalInconsistencyException を投げて落ちるので外す。Tauri 版のパネルと同じ組み合わせにする（docs/platform.md「パネル」）
+    // NSInternalInconsistencyException を投げて落ちるので外す。パネルに必要な組み合わせにする（docs/platform.md「パネル」）
     window.setCollectionBehavior(
         (window.collectionBehavior() & !NSWindowCollectionBehavior::CanJoinAllSpaces)
             | NSWindowCollectionBehavior::MoveToActiveSpace
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
     window.setLevel(if topmost { 3 } else { 0 });
-    // 拡大のボタンは押せなくする (Tauri 版と同じ。spec/01-text-window.md)。GPUI の PopUp は最小化だけを外す
+    // 拡大のボタンは押せなくする。GPUI の PopUp は最小化だけを外す
     if let Some(zoom) = window.standardWindowButton(NSWindowButton::ZoomButton) {
         zoom.setEnabled(false);
     }
@@ -181,7 +181,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
     }
 }
 
-/// 設定・使い方・第三者のソフトウェアの窓。前回の位置と大きさを AppKit の記録（Tauri 版と同じ名前）で戻して追い、
+/// 設定・使い方・第三者のソフトウェアの窓。前回の位置と大きさを AppKit の記録で戻して追い、
 /// 画面の外なら画面の中へ寄せる。拡大のボタンは押せなくする（spec/07-settings.md「設定画面」）
 pub fn prepare_window(window: &Window, name: &str, _: &mut App) {
     let Ok(handle) = HasWindowHandle::window_handle(window) else {

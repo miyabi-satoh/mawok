@@ -1,4 +1,3 @@
-//! src/lib/keys.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! キー入力と画面に出すキーの表記を扱う。
 
 use super::font::FontSizeChange;
@@ -43,7 +42,7 @@ pub fn is_dismiss_key(event: &KeyEvent) -> bool {
     event.key == "Escape" && !is_ime_key(event)
 }
 
-/// 下書きの入力欄でタブ文字を入れるキーか（修飾キーの無い Tab）。WebView の既定ではフォーカスが入力欄の外へ移り、ボタンは Tab の順から外してあるので、戻る先が無く打てなくなる。
+/// 下書きの入力欄でタブ文字を入れるキーか（修飾キーの無い Tab）。フォーカスの移動に使わせると、ボタンは Tab の順から外してあるので、戻る先が無く打てなくなる。
 pub fn is_tab_key(event: &KeyEvent) -> bool {
     event.key == "Tab" && has_no_modifiers(event) && !is_ime_key(event)
 }

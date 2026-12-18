@@ -1,6 +1,4 @@
-//! テキストの履歴をディスクと読み書きする（docs/config.md「履歴」）。Tauri 版の `load_draft_history`・`save_draft_history`・
-//! `merge_history_from_other_devices`（src-tauri/src/lib.rs）と同じ形にする。
-//! GPUI 版は画面とディスクを1つのプロセスで持つので、画面の側で読み込みや保存の順番を待たせる作り（src/lib/history-sync.ts）は要らない。
+//! テキストの履歴をディスクと読み書きする（docs/config.md「履歴」）。
 use std::{path::PathBuf, time::SystemTime};
 
 use gpui_kit::{App, Global};

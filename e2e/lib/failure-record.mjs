@@ -8,7 +8,7 @@ import path from 'node:path';
  * `dir` を作り、落ちたテスト `name` の記録のパスの元 (拡張子の前まで) を返す。作れなければログに出して null。
  * `tag` はログの頭の印 (`e2e`・`macos-check` など)
  */
-export async function failureBase(dir, name, tag) {
+async function failureBase(dir, name, tag) {
 	try {
 		await fs.mkdir(dir, { recursive: true });
 	} catch (error) {
@@ -20,7 +20,7 @@ export async function failureBase(dir, name, tag) {
 }
 
 /** 窓の一覧などの様子を `<base>.json` に書き、書いた先を返す */
-export async function writeFailureState(base, state) {
+async function writeFailureState(base, state) {
 	await fs.writeFile(`${base}.json`, `${JSON.stringify(state, null, '\t')}\n`);
 	return `${base}.json`;
 }

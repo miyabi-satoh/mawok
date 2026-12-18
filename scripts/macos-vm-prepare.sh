@@ -1,18 +1,18 @@
 # shellcheck shell=bash
-# macOS の VM で流すスクリプト (gpui-macos-vm-check.sh・capture-macos-vm.sh) が読み込む、共通の手順。
+# macOS の VM で流すスクリプト (macos-vm-check.sh・capture-macos-vm.sh) が読み込む、共通の手順。
 # VM には Node も依存も無いので、ビルドと必要なファイルを手元で用意して送る
 
 # VM を起こす前に呼ぶ。ビルドと、ビルドがソースより新しいことの確かめ (git を使う) を、手元で済ませる (VM とビルドを同時に動かさない)
 prepare_macos_vm() {
 	cd "$ROOT"
 	pnpm -C e2e install --frozen-lockfile --silent
-	if [[ "$NO_BUILD" != 1 ]]; then bash scripts/bundle-macos-gpui.sh local; fi
-	MAWOK_E2E_GPUI=1 node --input-type=module -e "import { assertBuildIsCurrent } from './e2e/lib/macos-install.mjs'; try { await assertBuildIsCurrent(); } catch (e) { console.error(e.message); process.exit(1); }"
+	if [[ "$NO_BUILD" != 1 ]]; then bash scripts/bundle-macos.sh local; fi
+	node --input-type=module -e "import { assertBuildIsCurrent } from './e2e/lib/macos-install.mjs'; try { await assertBuildIsCurrent(); } catch (e) { console.error(e.message); process.exit(1); }"
 	mkdir -p "$OUT"
 	ARCHIVE="$OUT/mawok-files.tar"
 	APP_ARCHIVE="$OUT/mawok-app.tar"
-	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e src-tauri/tauri.conf.json scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs
-	COPYFILE_DISABLE=1 tar -cf "$APP_ARCHIVE" -C src-tauri/target/gpui-bundle/local Mawok.app
+	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs
+	COPYFILE_DISABLE=1 tar -cf "$APP_ARCHIVE" -C target/bundle/local Mawok.app
 }
 
 # 用意したものを VM に送って展開する

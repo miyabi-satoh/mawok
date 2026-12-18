@@ -20,9 +20,9 @@ import { waitFor } from '../lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-// テキストウィンドウの文字の大きさのキーを、本物のキー入力で押して見る。画面は event.key（打った文字）で判定するので、
-// WKWebView が Cmd を押したまま打った文字を、修飾キーを外した文字（⌘⇧= なら「+」）で渡すかを、この OS で確かめる。
-// 配列は、この Mac の入力ソース（ABC。US 配列）で打つ。ほかの判定と表示は画面のテスト（src/routes/page.svelte.test.ts）が見る
+// テキストウィンドウの文字の大きさのキーを、本物のキー入力で押して見る。画面は打った文字で判定するので、
+// Cmd を押したまま打った文字が、修飾キーを外した文字（⌘⇧= なら「+」）で届くかを、この OS で確かめる。
+// 配列は、この Mac の入力ソース（ABC。US 配列）で打つ。ほかの判定と表示は UI テスト（crates/app/src/ui_tests）が見る
 
 /** US 配列の仮想キーコード */
 const KEY = { equal: 24, minus: 27, zero: 29 };

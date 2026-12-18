@@ -1,5 +1,5 @@
 // 抽出したライセンスの情報を、画面に出す形に整える (→ docs/third-party-licenses.md「第三者のソフトウェア」)。
-// Rust の分 (scripts/generate-rust-licenses.mjs) と npm の分 (scripts/third-party-licenses.ts) が共通で使う。
+// scripts/generate-rust-licenses.mjs が使う。
 //
 // 抽出の結果は元データで、そのままは見せない。ここで次のように整える。
 // - 1パッケージ1件にする。同じ名前の違う版は1件にまとめ、版を並べる。
@@ -43,7 +43,7 @@
 const PLACEHOLDER = /<year>|<owner>|<copyright holders>/;
 
 // 本文に紛れ込んだソースコードの印。ライセンスの注釈を頭に持つソースファイルを、抽出の道具が
-// 丸ごと本文として拾うことがある (GPUI 版の encoding_rs など)。条文の文章に出てこない、コードに特有の形だけを見る。
+// 丸ごと本文として拾うことがある (encoding_rs など)。条文の文章に出てこない、コードに特有の形だけを見る。
 const CODE_LINE =
 	/^\s*(#include\b|#define\b|#ifndef\b|#!\[|\/\/!|\/\/\/|use [a-z_]+(::|;)|pub(\([a-z]+\))? (fn|mod|struct|enum|use|const|static) |static [A-Z_]+:|fn [a-z_]+\(|typedef |extern crate )/m;
 

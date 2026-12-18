@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { runPowerShell } from './os.mjs';
 
-// ウィンドウの位置・大きさ・スタイル・重なり順を Win32 で読む・変える。WebDriver からはネイティブウィンドウの
-// 枠やスタイルが見えないので、人が目で見るもの (最小の大きさ、最小化・最大化のボタン、最前面、
-// タスクバーに出るか) はこちらで見る。座標は物理ピクセル (Per-Monitor V2) で扱う
+// ウィンドウの位置・大きさ・スタイル・重なり順を Win32 で読み、変える。座標は物理ピクセル (Per-Monitor V2) で扱う
 export const WINDOW_TYPE = `
 Add-Type @"
 using System;
@@ -120,15 +118,6 @@ export async function raiseWindow(hwnd) {
 	]);
 }
 
-/** `upper` のウィンドウが `lower` より重なり順で上にあるか */
-export async function isWindowAbove(upper, lower) {
-	const stdout = await runPowerShell(
-		`${WINDOW_TYPE}\n[E2EWindow]::IsAbove([IntPtr][long]$args[0], [IntPtr][long]$args[1])`,
-		[String(BigInt(upper)), String(BigInt(lower))]
-	);
-	return stdout.trim() === 'True';
-}
-
 const MONITOR_TYPE = `
 Add-Type @"
 using System;
@@ -177,29 +166,6 @@ const rectOf = ([left, top, right, bottom]) => ({
 	height: bottom - top
 });
 
-/**
- * つながっているディスプレイの一覧 (物理ピクセル)。メインのディスプレイを先頭にする
- *
- * @returns {Promise<Array<{ bounds: { x: number, y: number, width: number, height: number }, workArea: { x: number, y: number, width: number, height: number }, scale: number, primary: boolean }>>}
- */
-export async function listMonitors() {
-	const stdout = await runPowerShell(`${WINDOW_TYPE}${MONITOR_TYPE}\n[E2EMonitor]::List()`);
-	return stdout
-		.trim()
-		.split(';')
-		.filter(Boolean)
-		.map((row) => {
-			const values = row.split(',').map(Number);
-			return {
-				bounds: rectOf(values.slice(0, 4)),
-				workArea: rectOf(values.slice(4, 8)),
-				scale: values[8] / 96,
-				primary: values[9] === 1
-			};
-		})
-		.sort((a, b) => Number(b.primary) - Number(a.primary));
-}
-
 /** 影を除いた、見えている枠 (物理ピクセル)。アプリが画面に収めるときに使う枠と同じ (lib.rs の fit_to_screen) */
 export async function readVisibleFrame(hwnd) {
 	const stdout = await runPowerShell(
@@ -207,31 +173,6 @@ export async function readVisibleFrame(hwnd) {
 		[String(BigInt(hwnd))]
 	);
 	return rectOf(stdout.trim().split(',').map(Number));
-}
-
-/** マウスポインターを画面の座標 (物理ピクセル) へ動かす。クリックはしないので、前面もフォーカスも変えない */
-export async function setCursorPosition(x, y) {
-	await runPowerShell(
-		`${WINDOW_TYPE}${MONITOR_TYPE}\n[void][E2EMonitor]::SetCursorPos([int]$args[0], [int]$args[1])`,
-		[Math.round(x), Math.round(y)]
-	);
-}
-
-/**
- * ウィンドウの中に、名前が `name` の要素があるかを UI Automation で見る。WebView2 の画面の中も見える。
- * 描画プロセスが落ちた後の窓は WebDriver から読めなくなる ("tab crashed" のまま) ので、そのときの描き直しを見るのに使う
- */
-export async function hasUiaElementNamed(hwnd, name) {
-	const stdout = await runPowerShell(
-		`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
-$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $args[1])
-$null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
-`,
-		[String(BigInt(hwnd)), name]
-	);
-	return stdout.trim() === 'True';
 }
 
 /**
@@ -253,9 +194,4 @@ ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Window
 })
 `);
 	return JSON.parse(stdout.trim() || '[]');
-}
-
-/** タスクバーのボタンの名前の一覧 */
-export async function listTaskbarButtonNames() {
-	return (await readTaskbarButtons()).map((button) => button.name);
 }

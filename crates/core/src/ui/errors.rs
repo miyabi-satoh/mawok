@@ -1,4 +1,3 @@
-//! src/lib/errors.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! 失敗の符号を画面に出す文にする。
 
 use crate::{error_codes as codes, i18n::Lang, messages::Msg};
@@ -6,8 +5,6 @@ use serde::Serialize;
 
 /// 設定画面の「設定の保存先」に出す、設定の保存先の問題（ConfigProblem）
 #[derive(Clone, Serialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SettingsProblem {
     /// 読めなかった設定のファイルの名前

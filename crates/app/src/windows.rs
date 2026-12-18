@@ -24,8 +24,20 @@ pub struct Windows {
     pub settings_opening: bool,
     pub manual: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
     pub licenses: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
+    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
+    pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
+
+/// 常駐のアプリに戻した後、OS の非アクティブの知らせが届きうる間
+const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 常駐のアプリに戻した直後か
+pub fn just_settled(cx: &App) -> bool {
+    cx.try_global::<Windows>()
+        .and_then(|windows| windows.settled_at)
+        .is_some_and(|at| at.elapsed() < SETTLE_GRACE)
+}
 
 /// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ（spec/07-settings.md「設定画面」）
 const SETTINGS_SIZE: (f32, f32) = (720., 520.);
@@ -116,6 +128,10 @@ fn settle_activation_policy(cx: &mut App) {
         let windows = cx.global::<Windows>();
         let open =
             windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
+        // テキストウィンドウが出ているときだけ、直後の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
+        if !open && cx.global::<DraftState>().window.is_some() {
+            cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
+        }
         cx.set_activation_policy(if open {
             ActivationPolicy::Regular
         } else {
@@ -168,8 +184,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     );
     let result = gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
-            settings_closing(window, cx);
-            remove_later(window.window_handle(), cx);
+            close_settings_requested(window, cx);
             false
         });
         let view = cx.new(|cx| SettingsView::new(window, cx));
@@ -241,6 +256,16 @@ fn remove_later(handle: AnyWindowHandle, cx: &mut App) {
     cx.spawn(async move |cx| remove(handle, cx).await).detach();
 }
 
+pub(crate) fn close_settings_requested(window: &mut Window, cx: &mut App) {
+    settings_closing(window, cx);
+    remove_later(window.window_handle(), cx);
+}
+
+pub(crate) fn close_info_requested(kind: InfoKind, window: &mut Window, cx: &mut App) {
+    info_closing(kind, window, cx);
+    remove_later(window.window_handle(), cx);
+}
+
 /// 窓を消す。Windows では先に隠し、前面から外れた知らせを受け終えてから消す（platform::hide_before_close）
 pub(crate) async fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     #[cfg(windows)]
@@ -276,7 +301,7 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
 
 /// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、隠したテキストウィンドウを出し直し、アプリごと前面にする。
 /// FIX: 常駐のアプリに戻す操作は、窓の無いアプリを非アクティブにする。テキストウィンドウを先に出すと、その後で非アクティブになって
-/// 「ほかのアプリに移ったら非表示にする」が働き、すぐ隠れる（Tauri 版の設定の Destroyed と同じ順）
+/// 「ほかのアプリに移ったら非表示にする」が働き、すぐ隠れる
 fn settings_closed(cx: &mut App) {
     // 消えるまでの間に開き直したら、そちらに任せる
     let reopened = cx
@@ -290,6 +315,11 @@ fn settings_closed(cx: &mut App) {
         draft::show_again(cx);
     }
     // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
+    refocus_draft(cx);
+}
+
+/// 出ているテキストウィンドウを、アプリごと前面にしてフォーカスを戻す
+pub(crate) fn refocus_draft(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
@@ -366,8 +396,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     );
     let result = gpui_kit::open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
-            info_closing(kind, window, cx);
-            remove_later(window.window_handle(), cx);
+            close_info_requested(kind, window, cx);
             false
         });
         cx.new(|cx| InfoView::new(kind, window, cx))

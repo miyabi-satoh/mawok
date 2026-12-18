@@ -1,4 +1,3 @@
-//! src/lib/replacement-preview.svelte.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! 置き換わる範囲を表示用の区間に分ける。
 
 use crate::text::ReplacementMatch;

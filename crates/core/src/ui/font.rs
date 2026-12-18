@@ -1,4 +1,3 @@
-//! src/lib/font.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! テキストのフォントと文字の大きさを扱う。
 
 use crate::config::{DEFAULT_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE};

@@ -5,32 +5,16 @@ version: 2
 # まとめるのは minor / patch のみ。major は破壊的変更を含みうるので、個別の PR のままにする。
 # security update は groups の対象外 (applies-to の既定値が version-updates のため) で、
 # advisory を起点に依存ごとに PR が作られる。
-# 届いた PR は全部を1本のブランチにまとめて取り込む。Tauri の minor が上がると、npm と cargo の PR が片側ずつ上げて
-# どちらも scripts/check-tauri-versions.mjs で落ちるが、まとめれば両側が揃う。
 updates:
   - package-ecosystem: 'cargo'
-    # workspace (src-tauri・crates/core) の Cargo.lock は直下にある
+    # workspace の Cargo.lock は直下にある
     directory: '/'
     schedule:
       interval: 'monthly'
-    # Tauri（wry・tao・tray-icon・tauri-plugin-single-instance・tauri-plugin-global-shortcut）が使うのと同じ版に揃えている crate。
-    # Tauri より先に上げると型が合わなくなるか、2版入るので、Tauri が上がって scripts/check-pinned-deps.mjs が落ちたときに手で上げる。
-    # scripts/check-pinned-deps.mjs の PINNED にある crate がここに無いと、その検査が落ちる。
-    # 0.x の 0.38 → 0.39 は minor として扱われ、semver-major の指定では止まらないので、版を問わず外す
+    # haruka・rencon と同じ版に固定し、一緒に上げる。
     ignore:
-      - dependency-name: 'webview2-com'
-      - dependency-name: 'windows'
-      - dependency-name: 'windows-core'
-      - dependency-name: 'webkit2gtk'
-      - dependency-name: 'gtk'
-      - dependency-name: 'zbus'
-      - dependency-name: 'global-hotkey'
-      - dependency-name: 'block2'
-      - dependency-name: 'objc2'
-      - dependency-name: 'objc2-foundation'
-      - dependency-name: 'objc2-app-kit'
-      # gtk が使う glib と同じ系列に揃える（src-tauri/Cargo.toml のコメント）。gtk が上がるときに手で上げる
-      - dependency-name: 'glib-unix'
+      - dependency-name: 'gpui-kit'
+      - dependency-name: 'gpui-fast'
     groups:
       cargo-minor-patch:
         patterns: ['*']
@@ -40,10 +24,6 @@ updates:
     directory: '/'
     schedule:
       interval: 'monthly'
-    # 型を、使っている Node の版に揃える
-    ignore:
-      - dependency-name: '@types/node'
-        update-types: ['version-update:semver-major']
     groups:
       npm-minor-patch:
         patterns: ['*']

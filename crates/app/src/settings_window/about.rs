@@ -1,4 +1,4 @@
-//! 設定の「このアプリについて」。アプリの名前・版・規約のリンク・使い方・ログ・バックアップ（backup-dialog.svelte）・第三者のソフトウェア
+//! 設定の「このアプリについて」。アプリの名前・版・規約のリンク・使い方・ログ・バックアップ・第三者のソフトウェア
 use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
@@ -83,7 +83,7 @@ impl BackupDialog {
     }
 }
 
-/// 「このアプリについて」の頭に出すアプリのアイコン（Tauri 版の static/icon.png と同じ図柄）
+/// 「このアプリについて」の頭に出すアプリのアイコン
 fn app_icon() -> std::sync::Arc<Image> {
     static ICON: std::sync::OnceLock<std::sync::Arc<Image>> = std::sync::OnceLock::new();
     ICON.get_or_init(|| {
@@ -131,7 +131,7 @@ fn link(
     url: &'static str,
     cx: &mut Context<SettingsView>,
 ) -> impl IntoElement {
-    // ADR: Tab で移れ、Enter で開けるよう、ボタンのリンクの形にする（Tauri 版の <a> と同じ操作）
+    // ADR: Tab で移れ、Enter で開けるよう、ボタンのリンクの形にする
     Button::new(id)
         .link()
         .text_sm()
@@ -340,7 +340,7 @@ impl SettingsView {
                 let checked = selected.as_deref() == Some(backup.name.as_str());
                 let name = backup.name.clone();
                 let pick = state.clone();
-                // ADR: 選択肢は Radio にする。Tab で移れ、Space で選べる（Tauri 版のラジオボタンと同じ操作）
+                // ADR: 選択肢は Radio にする。Tab で移れ、Space で選べる
                 list = list.child(
                     Radio::new(("backup", index))
                         .checked(checked)

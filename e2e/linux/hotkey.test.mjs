@@ -12,7 +12,6 @@ import {
 	launchOtherWindow,
 	portalShortcutRegistered,
 	pressHotkey,
-	startDriver,
 	unbindHotkey,
 	waitDraftVisible,
 	waitLog
@@ -24,21 +23,18 @@ import { waitFor } from '../lib/wait.mjs';
 // ydotool で本物のキーを押して見る
 
 test.describe('Linux: ホットキー', () => {
-	let driver;
 	let app;
 	let other;
 
 	test.before(async () => {
 		await ensureSessionEnv();
-		driver = await startDriver();
 		other = await launchOtherWindow();
-		app = await launchApp(driver);
+		app = await launchApp();
 	});
 
 	test.after(async () => {
-		await closeApp(app?.client);
+		await closeApp();
 		await other?.close();
-		await driver?.stop();
 		await unbindHotkey().catch(() => {});
 	});
 
@@ -51,7 +47,7 @@ test.describe('Linux: ホットキー', () => {
 		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
 			label: `${label}で出した下書きの窓にフォーカスが移る`
 		});
-		await waitFor(() => draftFocused(app.client), Boolean, {
+		await waitFor(() => draftFocused(), Boolean, {
 			label: `${label}で出した下書きの入力欄にフォーカスが入る`
 		});
 		await pressHotkey();

@@ -37,18 +37,21 @@ pub struct BlurCheck {
     pub settings_opening: bool,
     /// 「開く」「保存」のファイルの窓を出しているか
     pub file_dialog_open: bool,
+    /// アプリのタイトルバーで窓を動かしている途中か。デスクトップが窓を動かす間はフォーカスを外すことがある（GNOME の Wayland）
+    pub moving_window: bool,
 }
 
-/// 出ていて、フォーカスが外れたままで、それが設定ウィンドウやファイルの窓のためではない
+/// 出ていて、フォーカスが外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではない
 pub fn left_for_elsewhere(check: BlurCheck) -> bool {
     check.visible
         && !check.focused
         && !check.settings_focused
         && !check.settings_opening
         && !check.file_dialog_open
+        && !check.moving_window
 }
 
-/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓のためではないときだけ
+/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではないときだけ
 pub fn should_hide_on_blur(check: BlurCheck) -> bool {
     check.enabled && check.focused_since_shown && left_for_elsewhere(check)
 }
@@ -72,6 +75,7 @@ mod tests {
             settings_focused: false,
             settings_opening: false,
             file_dialog_open: false,
+            moving_window: false,
         }
     }
 
@@ -136,6 +140,14 @@ mod tests {
     }
 
     #[test]
+    fn keeps_draft_while_moving_the_window_by_the_title_bar() {
+        assert!(!should_hide_on_blur(BlurCheck {
+            moving_window: true,
+            ..blurred()
+        }));
+    }
+
+    #[test]
     fn counts_a_kept_draft_as_elsewhere_only_when_the_setting_is_off_and_focus_moved_away() {
         let kept = BlurCheck {
             enabled: false,
@@ -167,6 +179,10 @@ mod tests {
             },
             BlurCheck {
                 file_dialog_open: true,
+                ..kept
+            },
+            BlurCheck {
+                moving_window: true,
                 ..kept
             },
         ] {

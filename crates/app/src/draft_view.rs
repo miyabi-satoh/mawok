@@ -1,4 +1,4 @@
-//! テキストウィンドウの画面。src/routes/+page.svelte と同じ動きにする（仕様の「テキストウィンドウ」〜「定型文」）。
+//! テキストウィンドウの画面。
 //! 窓は隠すたびに作り直すので、窓より長く生きる状態は draft.rs の DraftState に持つ。
 use std::{ops::Range, time::Duration};
 
@@ -43,9 +43,9 @@ use crate::{
 
 /// 文字の大きさのボタンを、マウスを止めてから消すまで
 const FONT_BUTTONS_MS: u64 = 2000;
-/// 「定型文」のボタンをアイコンだけにする窓の幅（Tauri 版の列の @max-[30rem] に、窓の余白を足した値）
+/// 「定型文」のボタンをアイコンだけにする窓の幅
 const NARROW_WIDTH: f32 = 497.;
-/// 入力欄の文字の行の高さ（文字の大きさに対する比）。Tauri 版の入力欄と同じ
+/// 入力欄の文字の行の高さ（文字の大きさに対する比）
 const LINE_HEIGHT: f32 = 1.5;
 /// 入力欄の枠の内側の余白。gpui-kit の入力欄（Medium）の余白に枠の 1px を足した値で、案内を入力欄の文字の位置に重ねるのに使う
 const INPUT_PADDING_X: f32 = 11.;
@@ -845,7 +845,7 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
 }
 
 /// テキストのフォントの設定を、GPUI の書体にする。先頭から入っている書体を使い、総称は OS 標準の書体に読み替え、
-/// 後ろに OS 標準の受け皿を付ける（knowledge の gpui-migration.md「仕様の扱い」）
+/// 後ろに OS 標準の受け皿を付ける（knowledge の mawok の decisions.md）
 fn draft_font(setting: &str, installed: &[String]) -> Font {
     let system = ".SystemUIFont".to_string();
     let monospace = if cfg!(target_os = "macos") {
@@ -1325,7 +1325,7 @@ impl Render for DraftView {
                     )
             });
 
-        div()
+        let content = div()
             .id("draft-root")
             .relative()
             .size_full()
@@ -1376,7 +1376,14 @@ impl Render for DraftView {
                 }
             }))
             .children(self.palette.clone())
-            .children(tooltip)
+            .children(tooltip);
+        crate::title_bar::wrap(
+            content.into_any_element(),
+            "Mawok",
+            window,
+            crate::draft::close_requested,
+            Some(crate::draft::title_bar_pressed),
+        )
     }
 }
 

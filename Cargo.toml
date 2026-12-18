@@ -1,15 +1,13 @@
-# Tauri 版（src-tauri）と、GPUI 版と共有するロジック（crates/core）の workspace。
-# 移行の間は両方をここに置き、切り替えで src-tauri を消す
+# アプリ（crates/app）と、窓や画面の枠組みに触れないロジック（crates/core）の workspace
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/core", "crates/app"]
+members = ["crates/core", "crates/app"]
 
 # デバッグ情報を行番号だけにして、target の肥大を抑える。
 # バックトレースのファイル名と行番号は残るので、ログから追う分には困らない
 [profile.dev]
 debug = "line-tables-only"
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true

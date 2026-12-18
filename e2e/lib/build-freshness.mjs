@@ -11,9 +11,7 @@ const execFileAsync = promisify(execFile);
  */
 function notBuilt(file) {
 	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
-	// cargo test (just ci) が中身を変えずに書き出し直し、更新時刻だけが進む。中身は src-tauri のソースから作られ、そちらの変更で見る
-	if (file.startsWith('src/lib/bindings/')) return true;
-	if (file === 'justfile' || file === 'lefthook.yml' || file.endsWith('.test.ts')) return true;
+	if (file === 'justfile' || file === 'lefthook.yml') return true;
 	return file.endsWith('.md') && !file.startsWith('docs/manual/');
 }
 
@@ -42,7 +40,7 @@ async function changedSinceBuild(repoRoot, builtAt, isSource) {
 /**
  * `binary` のビルドが無いか、そのビルドの後にアプリのソースが変わっていれば、そのことを伝える文を返す。どちらでもなければ null。
  * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`buildHint`・`rebuildHint` は
- * 無いとき・古いときに添える直し方。`isSource` を渡すと、それが true を返すファイルだけを見る (GPUI 版は src-tauri と画面を読まない)
+ * 無いとき・古いときに添える直し方。`isSource` を渡すと、それが true を返すファイルだけを見る
  */
 export async function staleBuildMessage(
 	repoRoot,

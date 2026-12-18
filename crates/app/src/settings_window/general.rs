@@ -1,4 +1,4 @@
-//! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先（settings-folder.svelte）
+//! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先
 use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{

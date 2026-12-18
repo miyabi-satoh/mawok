@@ -13,7 +13,7 @@ use mawok_core::{
 use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
 
 /// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
-/// （knowledge の gpui-migration.md「試作で決まった作り」）
+/// （knowledge の mawok の decisions.md）
 #[derive(Default)]
 pub struct DraftState {
     pub window: Option<AnyWindowHandle>,
@@ -35,6 +35,10 @@ pub struct DraftState {
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
     focused_once: bool,
+    /// アプリのタイトルバーで左ボタンを押してから、動かす間に外れたフォーカスが戻るか、ボタンを離すまで。窓を動かしている途中とみる
+    moving_by_title_bar: bool,
+    /// 動かしている途中に、窓からフォーカスが外れたか
+    blurred_while_moving: bool,
     #[cfg(target_os = "linux")]
     last_size: Option<Size<Pixels>>,
 }
@@ -93,6 +97,14 @@ pub fn clear_notice(cx: &mut App) {
     state.notice_generation += 1;
 }
 
+/// 閉じる要求でテキストウィンドウを隠す。
+pub(crate) fn close_requested(window: &mut Window, cx: &mut App) {
+    if let Some(input) = cx.global::<DraftState>().input.clone() {
+        log::info!("dismiss");
+        hide(false, true, input, window, cx);
+    }
+}
+
 /// エラーの帯を出す。説明が空なら見出しだけ
 pub fn show_error(title: Msg, description: String, cx: &mut App) {
     let lang = crate::settings::lang(cx);
@@ -116,6 +128,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             }
             let settings_focused = crate::windows::settings_focused(cx);
             let settings_opening = crate::windows::settings_opening(cx);
+            let just_settled = crate::windows::just_settled(cx);
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {
@@ -126,7 +139,16 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     settings_focused,
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
+                    moving_window: state.moving_by_title_bar,
                 };
+                // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
+                // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする。
+                // 閉じてから SETTLE_GRACE の間に本当にほかのアプリへ移ったときも前面に戻るが、見分ける手段がない
+                if just_settled && draft_window::should_hide_on_blur(check) {
+                    log::info!("refocus after settling");
+                    cx.defer(crate::windows::refocus_draft);
+                    return;
+                }
                 if draft_window::should_hide_on_blur(check)
                     && let Some(input) = cx.global::<DraftState>().input.clone()
                 {
@@ -264,14 +286,38 @@ fn is_front(window: &Window) -> bool {
     window.is_window_active() || crate::platform::holds_input_focus(window)
 }
 
+/// アプリのタイトルバーで左ボタンを押した（`true`）・離した（`false`）。
+/// ADR: デスクトップが窓を動かす間（GNOME の Wayland の interactive move）はフォーカスが外れるので、その間は隠さない。
+/// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は動かす間に外れたフォーカスが戻ったときにも下ろす。
+/// 前面でない窓のタイトルバーを押したときは、押したことで前面になる知らせが動かす前に届くので、それでは下ろさない
+/// 動かす間にフォーカスを外さないデスクトップでは、どちらも届かないので、動かし終えて届く、ボタンを押していないポインターの動きでも下ろす（title_bar.rs）
+pub(crate) fn title_bar_pressed(pressed: bool, cx: &mut App) {
+    // ボタンを押さないポインターの動きのたびに呼ばれるので、変わらないときは状態に触れない
+    if !pressed && !cx.global::<DraftState>().moving_by_title_bar {
+        return;
+    }
+    let state = cx.global_mut::<DraftState>();
+    if state.moving_by_title_bar != pressed {
+        log::info!("title bar {}", if pressed { "pressed" } else { "released" });
+    }
+    state.moving_by_title_bar = pressed;
+    state.blurred_while_moving = false;
+}
+
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
 pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     if cx.global::<DraftState>().window != Some(window.window_handle()) {
         return;
     }
+    let state = cx.global_mut::<DraftState>();
     if window.is_window_active() {
-        cx.global_mut::<DraftState>().focused_once = true;
+        state.focused_once = true;
+        // 動かし終えて、デスクトップがフォーカスを戻した
+        if std::mem::take(&mut state.blurred_while_moving) {
+            state.moving_by_title_bar = false;
+        }
     } else {
+        state.blurred_while_moving = state.moving_by_title_bar;
         schedule_blur(cx);
     }
 }
@@ -376,7 +422,10 @@ fn open(cx: &mut App, capture: bool) {
         // 自分で出したものは、設定を閉じたときに出し直す対象ではない
         cx.global_mut::<DraftState>().hidden_for_settings = false;
     }
-    cx.global_mut::<DraftState>().focused_once = false;
+    let state = cx.global_mut::<DraftState>();
+    state.focused_once = false;
+    state.moving_by_title_bar = false;
+    state.blurred_while_moving = false;
     #[cfg(target_os = "linux")]
     let initial_size = cx
         .global::<DraftState>()
@@ -412,10 +461,7 @@ fn open(cx: &mut App, capture: bool) {
     };
     match gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
-            if let Some(input) = cx.global::<DraftState>().input.clone() {
-                log::info!("dismiss");
-                hide(false, true, input, window, cx);
-            }
+            close_requested(window, cx);
             false
         });
         cx.new(|cx| DraftView::new(window, cx))

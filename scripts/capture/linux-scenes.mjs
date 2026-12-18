@@ -4,7 +4,7 @@
 // 撮り終えた知らせ (標準入力の1行) を待つ。引数は場面の名前 (intro・store。省くと両方)。
 // 窓の大きさは外から決められない (GNOME の Wayland) ので、アプリの既定の大きさのまま撮る。日本語の文字は ydotool で
 // 打てない (us の配列) ので、クリップボードに置いて Ctrl+V で貼る。
-// 窓の操作と入力は、GPUI 版の Linux の確認 (e2e/linux-gpui) の補助を使い回す。
+// 窓の操作と入力は、Linux の確認 (e2e/linux) の補助を使い回す。
 
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';

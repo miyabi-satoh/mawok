@@ -1,5 +1,4 @@
-//! Mawok の、窓や画面の枠組みに触れないロジック。Tauri 版（src-tauri）と GPUI 版が同じものを使う
-//! （移行の間も Tauri 版を出せ、ロジックの直しが二重にならないため）。
+//! Mawok の、窓や画面の枠組みに触れないロジック。
 
 pub mod atomic_file;
 pub mod backup;

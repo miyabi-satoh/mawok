@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { globSync } from 'node:fs';
 
-// 入口 (run.mjs・msix-run.mjs・macos-run.mjs・linux-run.mjs・linux-vm-run.mjs) で共通の、引数の読み方と子プロセスの動かし方。OS によらない
+// 入口 (macos-run.mjs・linux-run.mjs) で共通の、引数の読み方と子プロセスの動かし方。OS によらない
 
 /**
  * 引数を、フラグとテストファイルに分ける。`flags` に無いフラグは落とす。`--nobuild` のような打ち間違いを

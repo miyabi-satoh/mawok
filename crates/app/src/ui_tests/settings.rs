@@ -1,5 +1,4 @@
-//! 設定の窓の画面のテスト。src/routes/settings/page*.svelte.test.ts と Windows の E2E（e2e/tests/settings-*・hotkey-change）のうち、
-//! OS によらないものを移した。OS の画面・IME・ファイルの窓・レジストリの実物で決まるものは、実機の確認に残す（knowledge の todo 202612161346）。
+//! 設定の窓の画面のテスト。
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, TestAppContext, Window,
     test::TestWindowExt,
@@ -230,7 +229,7 @@ fn replacement(from: &str, to: &str) -> Replacement {
 fn 開くと一般を選んだ状態で_その分類の項目だけを出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-open");
+    let dir = TempDir::new("mawok-settings-open");
     setup(cx, &dir);
     let handle = open(cx);
     let lang = lang(cx);
@@ -243,7 +242,7 @@ fn 開くと一般を選んだ状態で_その分類の項目だけを出す(
 
 #[gpui_kit::test]
 fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-category");
+    let dir = TempDir::new("mawok-settings-category");
     setup(cx, &dir);
     let handle = open(cx);
     let lang = lang(cx);
@@ -266,7 +265,7 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
 fn トレイの知らせから分類を頼まれたら_その分類に切り替える(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-requested");
+    let dir = TempDir::new("mawok-settings-requested");
     setup(cx, &dir);
     let handle = open(cx);
     cx.update(|cx| windows::open_settings(cx, Some(windows::SettingsCategory::Keys)));
@@ -278,7 +277,7 @@ fn トレイの知らせから分類を頼まれたら_その分類に切り替�
 
 #[gpui_kit::test]
 fn 記録中でないときの_esc_は設定の窓を閉じる(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-escape");
+    let dir = TempDir::new("mawok-settings-escape");
     setup(cx, &dir);
     let handle = open(cx);
     press(cx, handle, "escape");
@@ -291,7 +290,7 @@ fn 記録中でないときの_esc_は設定の窓を閉じる(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn 表示言語を切り替えると_その場で文言が変わる(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-language");
+    let dir = TempDir::new("mawok-settings-language");
     setup(cx, &dir);
     configure(cx, |c| c.language = mawok_core::config::Language::Ja);
     let handle = open(cx);
@@ -308,7 +307,7 @@ fn 表示言語を切り替えると_その場で文言が変わる(cx: &mut Tes
 
 #[gpui_kit::test]
 fn 変更した行にだけ印を出す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-modified");
+    let dir = TempDir::new("mawok-settings-modified");
     setup(cx, &dir);
     let handle = open(cx);
     assert!(modified_rows(cx, handle).is_empty());
@@ -332,7 +331,7 @@ fn 変更した行にだけ印を出す(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-switches");
+    let dir = TempDir::new("mawok-settings-switches");
     setup(cx, &dir);
     let handle = open(cx);
     type Get = fn(&Config) -> bool;
@@ -374,7 +373,7 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
 fn ログイン時に起動を切り替えると_osに頼んで保存する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-autostart");
+    let dir = TempDir::new("mawok-settings-autostart");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     let before = config(cx, |c| c.autostart);
@@ -392,7 +391,7 @@ fn ログイン時に起動を切り替えると_osに頼んで保存する(
 #[gpui_kit::test]
 #[cfg(not(target_os = "linux"))]
 fn 表示するディスプレイを選ぶと_その値を保存する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-display");
+    let dir = TempDir::new("mawok-settings-display");
     setup(cx, &dir);
     let handle = open(cx);
     click(cx, handle, ("draft-display-choices", 1usize));
@@ -411,7 +410,7 @@ fn 表示するディスプレイを選ぶと_その値を保存する(cx: &mut 
 #[gpui_kit::test]
 #[cfg(target_os = "linux")]
 fn linux_では表示するディスプレイを選べない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-display-linux");
+    let dir = TempDir::new("mawok-settings-display-linux");
     setup(cx, &dir);
     let handle = open(cx);
     assert!(!exists(cx, handle, "draft-display"));
@@ -433,7 +432,7 @@ fn history_size_value(cx: &mut TestAppContext) -> String {
 fn 履歴の件数は打っている途中では保存せず_欄から離れたときに保存する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-history-size");
+    let dir = TempDir::new("mawok-settings-history-size");
     setup(cx, &dir);
     let handle = open(cx);
     let before = config(cx, |c| c.text_history_size);
@@ -459,7 +458,7 @@ fn 履歴の件数は打っている途中では保存せず_欄から離れた�
 
 #[gpui_kit::test]
 fn 打った件数を_欄から離れずに窓を閉じても保存する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-history-size-close");
+    let dir = TempDir::new("mawok-settings-history-size-close");
     setup(cx, &dir);
     let handle = open(cx);
     clear(cx, handle, |v| Field::Line(v.history_size.clone()));
@@ -473,7 +472,7 @@ fn 打った件数を_欄から離れずに窓を閉じても保存する(cx: &m
 fn ピン留めの件数より小さければ欄に理由を出して値を戻す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-history-pinned");
+    let dir = TempDir::new("mawok-settings-history-pinned");
     setup(cx, &dir);
     // 履歴のファイルに、3件をピン留めしておく
     cx.update(|cx| {
@@ -508,7 +507,7 @@ fn ピン留めの件数より小さければ欄に理由を出して値を戻�
 fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-clear-history");
+    let dir = TempDir::new("mawok-settings-clear-history");
     setup(cx, &dir);
     cx.update(|cx| {
         cx.global_mut::<DraftState>().history.record("keep me");
@@ -557,7 +556,7 @@ fn font_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
 fn フォント名と大きさを保存し_大きさは確定したときに範囲へ収める(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-font");
+    let dir = TempDir::new("mawok-settings-font");
     setup(cx, &dir);
     configure(cx, |c| {
         c.text_font_family = "Osaka".into();
@@ -605,7 +604,7 @@ fn フォント名と大きさを保存し_大きさは確定したときに範�
 fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せずその旨を出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-color");
+    let dir = TempDir::new("mawok-settings-color");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "draft");
@@ -639,7 +638,7 @@ fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せ
 fn 入力欄の案内は書き換えると保存し_空なら出さない設定_既定に戻すと既定にする(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-guidance");
+    let dir = TempDir::new("mawok-settings-guidance");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "draft");
@@ -671,7 +670,7 @@ fn 入力欄の案内は書き換えると保存し_空なら出さない設定_
 fn 句読点と全角半角は選ぶと保存し_カタカナには半角を出さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-widths");
+    let dir = TempDir::new("mawok-settings-widths");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "copy");
@@ -714,7 +713,7 @@ fn replacement_rows(cx: &mut TestAppContext) -> Vec<(String, String)> {
 fn 置き換え辞書は保存されている行を出し_追加_入力_無効_削除をそのつど保存する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-replacements");
+    let dir = TempDir::new("mawok-settings-replacements");
     setup(cx, &dir);
     configure(cx, |c| {
         c.replacements = vec![replacement("よろ", "よろしくお願いします")]
@@ -804,7 +803,7 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
 fn 置き換え辞書は6件から絞り込みを出し_当たる行がなければその旨を出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-replacements-filter");
+    let dir = TempDir::new("mawok-settings-replacements-filter");
     setup(cx, &dir);
     configure(cx, |c| {
         c.replacements = (0..5).map(|i| replacement(&format!("k{i}"), "v")).collect()
@@ -856,7 +855,7 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
 
 #[gpui_kit::test]
 fn 辞書が空のときは行を出さない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-replacements-empty");
+    let dir = TempDir::new("mawok-settings-replacements-empty");
     setup(cx, &dir);
     configure(cx, |c| c.replacements.clear());
     let handle = open(cx);
@@ -921,7 +920,7 @@ fn saved_names(dir: &TempDir) -> Vec<String> {
 fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文の欄を出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets");
+    let dir = TempDir::new("mawok-settings-snippets");
     setup(cx, &dir);
     configure(cx, |c| {
         c.snippets = vec![
@@ -967,7 +966,7 @@ fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文�
 fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォーカスを移し_打つとそのつど保存する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-add");
+    let dir = TempDir::new("mawok-settings-snippets-add");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
@@ -1002,7 +1001,7 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
 fn スイッチを切ると_消さずに使わない定型文として保存する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-enabled");
+    let dir = TempDir::new("mawok-settings-snippets-enabled");
     setup(cx, &dir);
     configure(cx, |c| {
         c.snippets = vec![snippet("a", "1"), snippet("b", "2")]
@@ -1021,7 +1020,7 @@ fn スイッチを切ると_消さずに使わない定型文として保存す�
 fn メニューの移動で並べ替えて保存し_端の行では押せなくする(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-move");
+    let dir = TempDir::new("mawok-settings-snippets-move");
     setup(cx, &dir);
     configure(cx, |c| {
         c.snippets = vec![snippet("a", "1"), snippet("b", "2"), snippet("c", "3")]
@@ -1066,7 +1065,7 @@ fn メニューの移動で並べ替えて保存し_端の行では押せなく�
 fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニューにフォーカスを移す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-remove");
+    let dir = TempDir::new("mawok-settings-snippets-remove");
     setup(cx, &dir);
     configure(cx, |c| {
         c.snippets = vec![snippet("a", "1"), snippet("b", "2"), snippet("c", "3")]
@@ -1105,7 +1104,7 @@ fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニ�
 fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定の窓を閉じる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-menu-escape");
+    let dir = TempDir::new("mawok-settings-snippets-menu-escape");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
@@ -1124,7 +1123,7 @@ fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定
 fn 消去までの時間のメニューの中の_esc_はメニューだけを閉じ_項目を選んだ後の_esc_は設定の窓を閉じる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-clear-after-menu-escape");
+    let dir = TempDir::new("mawok-settings-clear-after-menu-escape");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "general");
@@ -1152,7 +1151,7 @@ fn 消去までの時間のメニューの中の_esc_はメニューだけを閉
 fn 既定の入力欄の案内は_開いたままホットキーや表示言語を変えると作り直し_書き換えた案内は変えない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-guidance-follow");
+    let dir = TempDir::new("mawok-settings-guidance-follow");
     setup(cx, &dir);
     configure(cx, |c| c.language = mawok_core::config::Language::Ja);
     let handle = open(cx);
@@ -1179,7 +1178,7 @@ fn 既定の入力欄の案内は_開いたままホットキーや表示言語�
 fn テキストウィンドウから足した定型文とファイルの変更を_開いている並びに出し_その後の保存に含める(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-external");
+    let dir = TempDir::new("mawok-settings-snippets-external");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
@@ -1199,7 +1198,7 @@ fn テキストウィンドウから足した定型文とファイルの変更�
 fn 定型文は6件から絞り込みを出し_絞り込んでいる間は並べ替えを出さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-snippets-filter");
+    let dir = TempDir::new("mawok-settings-snippets-filter");
     setup(cx, &dir);
     configure(cx, |c| {
         c.snippets = (0..6)
@@ -1241,7 +1240,7 @@ fn 定型文は6件から絞り込みを出し_絞り込んでいる間は並べ
 fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_と出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-keys");
+    let dir = TempDir::new("mawok-settings-keys");
     setup(cx, &dir);
     configure(cx, |c| {
         *c.text_window_keys.get_mut(DraftAction::New) = String::new();
@@ -1269,7 +1268,7 @@ fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_�
 fn デスクトップのキーがないときはコマンドを案内する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-desktop-hotkey-none");
+    let dir = TempDir::new("mawok-desktop-hotkey-none");
     let calls = setup(cx, &dir);
     calls.borrow_mut().hotkey_by_desktop = true;
     let handle = open(cx);
@@ -1280,7 +1279,7 @@ fn デスクトップのキーがないときはコマンドを案内する(
 
 #[gpui_kit::test]
 fn デスクトップのキーを表示し変更画面を開く(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-desktop-hotkey-configure");
+    let dir = TempDir::new("mawok-desktop-hotkey-configure");
     let calls = setup(cx, &dir);
     {
         let mut calls = calls.borrow_mut();
@@ -1312,7 +1311,7 @@ fn デスクトップのキーを表示し変更画面を開く(cx: &mut TestApp
 fn デスクトップの変更画面を開けないときは設定で変えると案内する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-desktop-hotkey-fixed");
+    let dir = TempDir::new("mawok-desktop-hotkey-fixed");
     let calls = setup(cx, &dir);
     {
         let mut calls = calls.borrow_mut();
@@ -1340,7 +1339,7 @@ fn デスクトップの変更画面を開けないときは設定で変える�
 fn ホットキーの記録は修飾キーと組み合わせたキーで登録し_esc_では記録をやめるだけで窓を閉じない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-hotkey-record");
+    let dir = TempDir::new("mawok-settings-hotkey-record");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
@@ -1370,7 +1369,7 @@ fn ホットキーの記録は修飾キーと組み合わせたキーで登録�
 fn ホットキーを登録できなければ_押したキーと今のホットキーを添えてその旨を出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-hotkey-taken");
+    let dir = TempDir::new("mawok-settings-hotkey-taken");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
@@ -1392,7 +1391,7 @@ fn ホットキーを登録できなければ_押したキーと今のホット�
 fn ホットキーの記録中に分類を切り替えたり窓を離れたら_記録をやめてホットキーを戻す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-hotkey-leave");
+    let dir = TempDir::new("mawok-settings-hotkey-leave");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
@@ -1413,7 +1412,7 @@ fn ホットキーの記録中に分類を切り替えたり窓を離れたら_�
 fn 操作のキーを割り当て_重なりを断ったら使っている操作をその行に出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-draft-keys");
+    let dir = TempDir::new("mawok-settings-draft-keys");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
@@ -1466,7 +1465,7 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
 fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-draft-key-escape");
+    let dir = TempDir::new("mawok-settings-draft-key-escape");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "keys");
@@ -1482,7 +1481,7 @@ fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(
 fn ホットキーを外していたら_なし_と出し_外すは押せない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-hotkey-none");
+    let dir = TempDir::new("mawok-settings-hotkey-none");
     setup(cx, &dir);
     configure(cx, |c| c.hotkey = String::new());
     let handle = open(cx);
@@ -1504,7 +1503,7 @@ fn ホットキーを外していたら_なし_と出し_外すは押せない(
 fn このアプリについては名前_版_リンクを出し_押すとブラウザーで開く(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-about");
+    let dir = TempDir::new("mawok-settings-about");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "about");
@@ -1537,7 +1536,7 @@ fn このアプリについては名前_版_リンクを出し_押すとブラ�
 fn 今すぐバックアップすると_書いたか_もう書いてあったかを出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-backup-now");
+    let dir = TempDir::new("mawok-settings-backup-now");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_800_000_000_000;
     configure(cx, |c| {
@@ -1558,7 +1557,7 @@ fn 今すぐバックアップすると_書いたか_もう書いてあったか
 fn 選んだバックアップに戻せる_今と同じバックアップは選べない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-restore");
+    let dir = TempDir::new("mawok-settings-restore");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_800_000_000_000;
     configure(cx, |c| c.replacements = vec![replacement("old", "x")]);
@@ -1598,7 +1597,7 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
 
 #[gpui_kit::test]
 fn バックアップが無ければ_無いことを出す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-restore-empty");
+    let dir = TempDir::new("mawok-settings-restore-empty");
     setup(cx, &dir);
     let handle = open(cx);
     remove_backups(cx);
@@ -1620,7 +1619,7 @@ fn remove_backups(cx: &mut TestAppContext) {
 fn 今の保存先を出し_既定のままなら既定に戻すを出さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-folder");
+    let dir = TempDir::new("mawok-settings-folder");
     setup(cx, &dir);
     let handle = open(cx);
     let path = dir.join("config");
@@ -1632,7 +1631,7 @@ fn 今の保存先を出し_既定のままなら既定に戻すを出さない(
 fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの設定で替え_あるフォルダーでは聞く(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-folder-change");
+    let dir = TempDir::new("mawok-settings-folder-change");
     setup(cx, &dir);
     configure(cx, |c| c.replacements = vec![replacement("mine", "x")]);
     let handle = open(cx);
@@ -1686,7 +1685,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
 fn 書きかけのテキストウィンドウで設定のキーを押すと_設定が開いてテキストウィンドウが隠れ_閉じると書きかけのまま出し直す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-from-text-window");
+    let dir = TempDir::new("mawok-settings-from-text-window");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     cx.run_until_parked();
@@ -1721,7 +1720,7 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_設�
 fn テキストウィンドウを隠した状態でトレイから開くと_閉じてもテキストウィンドウは出さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-from-tray");
+    let dir = TempDir::new("mawok-settings-from-tray");
     setup(cx, &dir);
     let handle = open(cx);
     press(cx, handle, "escape");
@@ -1732,7 +1731,7 @@ fn テキストウィンドウを隠した状態でトレイから開くと_閉�
 fn 設定を開いた後にホットキーで出したテキストウィンドウは_設定を閉じても出たまま_隠せば出し直さない(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-hotkey-after");
+    let dir = TempDir::new("mawok-settings-hotkey-after");
     setup(cx, &dir);
     let handle = open(cx);
     cx.update(draft::toggle);
@@ -1760,7 +1759,7 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
 fn 設定を開いたままテキストウィンドウで設定のキーを押すと_設定が閉じる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-toggle");
+    let dir = TempDir::new("mawok-settings-toggle");
     setup(cx, &dir);
     open(cx);
     cx.update(draft::toggle);
@@ -1777,7 +1776,7 @@ fn 設定を開いたままテキストウィンドウで設定のキーを押�
 fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も閉じる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-licenses-close");
+    let dir = TempDir::new("mawok-settings-licenses-close");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "about");
@@ -1787,11 +1786,11 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
     assert!(cx.update(|cx| cx.global::<windows::Windows>().licenses.is_none()));
 }
 
-// --- キーボードだけでの操作（Tauri 版のボタン・リンク・ラジオボタンと同じく、Tab で移れて Enter・Space で押せる） ---
+// --- キーボードだけでの操作 ---
 
 #[gpui_kit::test]
 fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-keyboard-category");
+    let dir = TempDir::new("mawok-settings-keyboard-category");
     setup(cx, &dir);
     let handle = open(cx);
     assert!(super::tab_to(cx, handle, "category-keys"));
@@ -1804,7 +1803,7 @@ fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
 fn 入力欄にいる間に分類をマウスで切り替えると_欄からフォーカスを外し_tabで見えている項目へ移る(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-mouse-category");
+    let dir = TempDir::new("mawok-settings-mouse-category");
     setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "draft");
@@ -1824,7 +1823,7 @@ fn 入力欄にいる間に分類をマウスで切り替えると_欄からフ�
 fn このアプリについてのリンクはtabで移り_enterでブラウザーで開く(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-keyboard-link");
+    let dir = TempDir::new("mawok-settings-keyboard-link");
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "about");
@@ -1843,7 +1842,7 @@ fn このアプリについてのリンクはtabで移り_enterでブラウザ�
 fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-settings-keyboard-snippet");
+    let dir = TempDir::new("mawok-settings-keyboard-snippet");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("挨拶", "こんにちは")]);
     let handle = open(cx);
@@ -1864,7 +1863,7 @@ fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出�
 
 #[gpui_kit::test]
 fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-settings-keyboard-backup");
+    let dir = TempDir::new("mawok-settings-keyboard-backup");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_800_000_000_000;
     configure(cx, |c| c.replacements = vec![replacement("old", "x")]);

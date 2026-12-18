@@ -1,4 +1,4 @@
-//! 画面の状態を PNG に撮る（`just gpui-shots`。src-tauri/target/gpui-shots）。見た目の直しを、窓を出さずに確かめるため。
+//! 画面の状態を PNG に撮る（`just shots`。target/shots）。見た目の直しを、窓を出さずに確かめるため。
 //! GPUI の画面の外の描画（Linux は wgpu）で撮り、OS の窓・トレイ・クリップボードは使わない。
 //! ADR: Linux でだけ撮る。macOS の描画の層は main のスレッドで作る必要があり（haruka の tests/shots.rs）、
 //! Windows には画面の外の描画が無いため。ふだんのテストでは流さない（#[ignore]）。
@@ -22,7 +22,7 @@ use crate::{
 };
 
 fn output() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/target/gpui-shots");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/shots");
     std::fs::create_dir_all(&dir).expect("shots directory");
     dir
 }
@@ -150,10 +150,10 @@ impl gpui_kit::Render for ChoicesOnly {
 }
 
 #[test]
-#[ignore = "just gpui-shots で撮る"]
+#[ignore = "just shots で撮る"]
 fn 一般の分類と_選択肢のフォーカス() {
     for (mode, theme) in MODES {
-        let dir = TempDir::new("gpui-shots-general");
+        let dir = TempDir::new("mawok-shots-general");
         let mut cx = app(&dir, mode, Language::Ja);
         let handle = settings_window(&mut cx, Some(SettingsCategory::General));
         save(&mut cx, handle, &format!("settings-general-{theme}"));
@@ -177,10 +177,10 @@ fn 一般の分類と_選択肢のフォーカス() {
 }
 
 #[test]
-#[ignore = "just gpui-shots で撮る"]
+#[ignore = "just shots で撮る"]
 fn 設定のあるフォルダーを選んだときのダイアログ() {
     for (language, name) in [(Language::Ja, "ja"), (Language::En, "en")] {
-        let dir = TempDir::new("gpui-shots-folder");
+        let dir = TempDir::new("mawok-shots-folder");
         let mut cx = app(&dir, ThemeMode::Light, language);
         let handle = settings_window(&mut cx, None);
         let other = dir.join("other");
@@ -202,10 +202,10 @@ fn 設定のあるフォルダーを選んだときのダイアログ() {
 }
 
 #[test]
-#[ignore = "just gpui-shots で撮る"]
+#[ignore = "just shots で撮る"]
 fn バックアップに戻すダイアログの選択肢のフォーカス() {
     for (mode, theme) in MODES {
-        let dir = TempDir::new("gpui-shots-restore");
+        let dir = TempDir::new("mawok-shots-restore");
         let mut cx = app(&dir, mode, Language::Ja);
         cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
         cx.update(|cx| {
@@ -224,13 +224,13 @@ fn バックアップに戻すダイアログの選択肢のフォーカス() {
 }
 
 #[test]
-#[ignore = "just gpui-shots で撮る"]
+#[ignore = "just shots で撮る"]
 fn 第三者のソフトウェアの行を開いたところ() {
     const LICENSES: &str = r#"{
   "texts": [{ "id": "MIT", "name": "MIT License", "text": "Permission is hereby granted, free of charge." }],
   "packages": [{ "name": "example", "versions": ["1.0.0"], "license": "MIT", "repository": "https://github.com/example/example", "texts": [0] }]
 }"#;
-    let dir = TempDir::new("gpui-shots-licenses");
+    let dir = TempDir::new("mawok-shots-licenses");
     let mut cx = app(&dir, ThemeMode::Light, Language::Ja);
     cx.update(|cx| {
         cx.set_global(LicenseData(Some(LICENSES.into())));

@@ -4,7 +4,7 @@ import { expectStays, sleep, waitFor } from './wait.mjs';
 
 // システムトレイ (Windows 10 では通知領域) のアイコンとメニューを操作する。
 //
-// アイコンは UI Automation で押す (`Invoke`)。Tauri は show_menu_on_left_click(true) なので、
+// アイコンは UI Automation で押す (`Invoke`)。
 // 左クリックでメニューが出る。アイコンをタスクバーに常設で出すかどうかは実行ファイルごとの設定なので、
 // 常設で出ていることも、「非表示のアイコン」の中に入っていることもある。後者は、
 // 「非表示のアイコンを表示する」を押してフライアウトを開くまで UI Automation の木にも出てこないので、
@@ -504,7 +504,7 @@ async function setTrayOverflowOpen(wanted) {
  * その間にフライアウトが自分で閉じると、押した結果また開く。抜けた後に、閉じたままであることを
  * 確かめて塞ぐ (ここを見ないと、落ちたうえにフライアウトを開いたまま残すことになる)
  */
-export async function closeTrayOverflow() {
+async function closeTrayOverflow() {
 	await setTrayOverflowOpen(false);
 	try {
 		await expectStays(isTrayOverflowOpen, false, {

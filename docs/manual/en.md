@@ -123,6 +123,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 - **⚠ appears in the {macos:menu bar}{windows:system tray}{linux:system tray} menu**: Select that item to open Settings. The reason appears on the row with the problem.
 - **The hotkey does not work**: {macos:Another}{windows:Another}{linux:If you set it in Mawok's Settings, another} app uses the same key.{macos:}{windows: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.}{linux: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.} Choose a different key under “Keyboard shortcuts” in Settings.
 ::: linux
+- **Mawok does not start**: A graphics driver that supports Vulkan is required.
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
 - **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar).
@@ -163,7 +164,7 @@ sudo apt install mawok
 :::
 
 ::: windows
-1. Uninstall Mawok from “Apps” in Windows “Settings”. Settings and history are removed too.
+1. Uninstall Mawok from “Apps” in Windows “Settings”. Settings and history are removed too. On Windows 10, `%LOCALAPPDATA%\com.amiiby.mawok` remains and can be deleted by hand.
 2. If you changed the settings folder, the settings files and the `history` folder there are kept. Delete them if you don't need them.
 :::
 

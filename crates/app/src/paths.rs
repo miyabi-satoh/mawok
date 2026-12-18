@@ -1,7 +1,7 @@
 //! 設定とログの OS ごとの置き場所。
 use std::path::PathBuf;
 
-/// Tauri 版と同じ識別子の下に、デバイス固有のファイルとログを置く。
+/// 旧版と互換の識別子の下に、デバイス固有のファイルとログを置く。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     pub config: PathBuf,
