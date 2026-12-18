@@ -216,8 +216,12 @@ export function unbindHotkey() {
 
 // ── ydotool ──
 
+/** 画面の座標 (GNOME は拡張の返す frame と同じ論理の座標) を左クリックする */
 export async function clickPosition(x, y) {
+	await desktop.preparePointer?.();
 	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
+	// 動かした直後に押すと、GNOME のタイトルバーの閉じるボタンが押しを取らなかった (ubuntu-2604。間を置くと閉じる)
+	await sleep(500);
 	await ydotool(['click', '0xC0']);
 }
 

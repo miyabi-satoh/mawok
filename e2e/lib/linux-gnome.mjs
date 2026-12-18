@@ -86,12 +86,22 @@ export async function preflight() {
 export async function windows() {
 	return (await shellWindows())
 		.filter((w) => w.showing)
-		.map((w) => ({ app: w.app, title: w.title, active: w.active }));
+		.map((w) => ({ app: w.app, title: w.title, active: w.active, frame: w.frame }));
 }
 
 export async function activeWindow() {
 	const active = (await windows()).find((w) => w.active);
 	return active ? { app: active.app, title: active.title } : null;
+}
+
+/**
+ * ydotool の `mousemove --absolute` は、左上へ寄せてから相対で動かすので、GNOME の既定のポインターの加速 (adaptive) が
+ * 掛かると行き過ぎる (ubuntu-2604 で画面の中ほどを狙うと右端へ行った。ydotool の `mousemove --help` も加速を切るよう書いている)。
+ * 加速を外して、相対の移動を座標のとおりにする。
+ * VM の使い捨てのセッションでだけ流すので、戻さない
+ */
+export async function preparePointer() {
+	await gsettings('set', 'org.gnome.desktop.peripherals.mouse', 'accel-profile', 'flat');
 }
 
 /** GNOME の登録の一覧は外から読めないので、確かめない (null) */
