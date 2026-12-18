@@ -33,7 +33,7 @@ assets = [
 
 [dependencies]
 mawok-core = { path = "../core" }
-# haruka・rencon と同じ版に固定し、揃えて上げる（knowledge の gpui-migration.md「構成」）。
+# haruka・rencon と同じ版に固定し、揃えて上げる。
 # FIX: 既定の feature（gpui-pre）は外さない。Windows の実行ファイルのマニフェスト（Common-Controls v6・DPI）は gpui-pre が埋め込む（haruka の crates/app/Cargo.toml）
 gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }
 # macOS・Windows・X11 のホットキー。crates/core と同じ版
@@ -95,7 +95,7 @@ ashpd = { version = "0.14.0", default-features = false, features = ["async-io", 
 # ログアウトで受ける SIGTERM・SIGINT を、ふつうの終了の処理に渡す
 signal-hook = "0.3.18"
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
-# Wayland で、キーの物理的な位置を配列（wl_keyboard の keymap）から逆に引く（GPUI のキーは位置を持たない。knowledge の gpui-migration.md「キー」）。
+# Wayland で、キーの物理的な位置を配列（wl_keyboard の keymap）から逆に引く（GPUI のキーは位置を持たない）。
 # X11 は同じ逆引きを X11 の keymap で行う
 wayland-client = "0.31"
 xkbcommon = { version = "0.8", features = ["wayland", "x11"] }

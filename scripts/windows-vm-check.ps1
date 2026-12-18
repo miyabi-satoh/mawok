@@ -35,17 +35,15 @@ if (-not $cert) { throw "試しの署名の証明書がありません ($publish
 $version = (Select-String -Path crates/app/Cargo.toml -Pattern '^version\s*=\s*"(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
 $msix = "target/msix/Mawok_${version}_x64.msix"
 
-# VM へ写すものを、リポジトリと同じ並び (e2e・crates/app/Cargo.toml) で置く。VM の中の確認は、自分の上のフォルダーをリポジトリとみなして読む。
+# VM へ写すものを、リポジトリと同じ並び (e2e) で置く。VM の中の確認は、自分の上のフォルダーをリポジトリとみなして読む。
 # ADR: 確認は Node で書き、e2e/lib の補助 (SendInput・トレイ・ウィンドウ・クリップボード) を使い回す。
 # VM には Node が無いので、手元の node.exe を写す (1つの実行ファイルで動く)
 $stage = Join-Path $PWD 'target/vm-checks/stage-windows'
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-New-Item -ItemType Directory -Force (Join-Path $stage 'e2e/lib'), (Join-Path $stage 'e2e/windows'), (Join-Path $stage 'crates/app') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $stage 'e2e/lib'), (Join-Path $stage 'e2e/windows') | Out-Null
 Copy-Item -LiteralPath e2e/package.json -Destination (Join-Path $stage 'e2e')
 Copy-Item -Path e2e/lib/*.mjs -Destination (Join-Path $stage 'e2e/lib')
 Copy-Item -Path "$suite/*" -Destination (Join-Path $stage 'e2e/windows') -Exclude 'vm-guest.ps1', 'vm-trust-cert.ps1'
-# e2e/lib/app-conf.mjs が窓の題名と最小の大きさを読む
-Copy-Item -LiteralPath crates/app/Cargo.toml -Destination (Join-Path $stage 'crates/app')
 Copy-Item -LiteralPath $msix -Destination (Join-Path $stage 'Mawok.msix')
 $node = (Get-Command node -ErrorAction Stop).Source
 $node = & $node -e 'process.stdout.write(process.execPath)'

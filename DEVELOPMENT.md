@@ -20,7 +20,7 @@ Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint 
 
 ## 開発
 
-`just dev` で開発版を起動する。`just fmt` で整形し、`just ci` で整形・lint・テストを実行する。`just test` は Rust の単体テスト、画面のヘッドレステスト、E2E の共通コードのテストを実行する。開発版の設定と履歴は常用版と分かれる（[プロファイル](docs/platform.md)）。
+`just dev` で開発版を起動する。`just fmt` で整形し、`just ci` で整形・lint・テストを実行する。`just test` は Rust の単体テストと、画面のヘッドレステストを実行する。開発版の設定と履歴は常用版と分かれる（[プロファイル](docs/platform.md)）。
 
 ## テスト
 

@@ -138,7 +138,7 @@ OUT="$ROOT/target/vm-checks/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
 mkdir -p "$OUT"
 ARCHIVE="$OUT/mawok-checks.tar"
 tar -c -f "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.*backup*' \
-	e2e crates/app/Cargo.toml packaging/linux/com.amiiby.mawok.desktop packaging/aur/PKGBUILD.in \
+	e2e packaging/linux/com.amiiby.mawok.desktop packaging/aur/PKGBUILD.in \
 	-C "$(dirname "$RUNNER")" gnome-extension
 echo "== $DEB を $NAME で確かめます (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --minutes 45 --out "$OUT" -- bash "$ROOT/scripts/linux-vm-check.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

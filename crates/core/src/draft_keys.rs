@@ -214,7 +214,7 @@ impl Rejection {
 }
 
 /// 記録できるキーの名前（KeyboardEvent.code）。global-hotkey（0.8.0 の parse_key）が受け付ける名前のうち、
-/// KeyboardEvent.code と同じ名前のもの。ホットキーと下書きの操作のキーで共通。画面へは bindings.rs が書き出す
+/// KeyboardEvent.code と同じ名前のもの。ホットキーと下書きの操作のキーで共通
 pub const SUPPORTED_CODES: &[&str] = &[
     "Digit0",
     "Digit1",

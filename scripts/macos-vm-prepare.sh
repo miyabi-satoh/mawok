@@ -11,7 +11,7 @@ prepare_macos_vm() {
 	mkdir -p "$OUT"
 	ARCHIVE="$OUT/mawok-files.tar"
 	APP_ARCHIVE="$OUT/mawok-app.tar"
-	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e crates/app/Cargo.toml scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs
+	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs
 	COPYFILE_DISABLE=1 tar -cf "$APP_ARCHIVE" -C target/bundle/local Mawok.app
 }
 

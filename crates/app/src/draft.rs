@@ -13,7 +13,7 @@ use mawok_core::{
 use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
 
 /// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
-/// （knowledge の gpui-migration.md「試作で決まった作り」）
+/// （knowledge の mawok の decisions.md）
 #[derive(Default)]
 pub struct DraftState {
     pub window: Option<AnyWindowHandle>,

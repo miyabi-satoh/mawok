@@ -104,6 +104,6 @@ mkdir -p "$OUT"
 ARCHIVE="$OUT/mawok-capture.tar"
 tar -c -f "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.*backup*' \
 	e2e scripts/capture/linux-scenes.mjs scripts/capture/scene-data.mjs \
-	crates/app/Cargo.toml packaging/linux/com.amiiby.mawok.desktop
+	packaging/linux/com.amiiby.mawok.desktop
 echo "== $NAME の撮影の状態で撮ります (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --staging --minutes 30 --out "$OUT" -- bash "$ROOT/scripts/capture-linux-vm.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

@@ -39,11 +39,10 @@ $msix = "target/msix/Mawok_${version}_x64.msix"
 # VM へ写すものを、リポジトリと同じ並びで置く (場面のスクリプトが e2e/lib と e2e/windows/lib.mjs を読む)
 $stage = Join-Path $PWD 'target/vm-captures/stage-windows'
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-New-Item -ItemType Directory -Force (Join-Path $stage 'e2e/lib'), (Join-Path $stage 'e2e/windows'), (Join-Path $stage 'crates/app'), (Join-Path $stage 'scripts/capture') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $stage 'e2e/lib'), (Join-Path $stage 'e2e/windows'), (Join-Path $stage 'scripts/capture') | Out-Null
 Copy-Item -LiteralPath e2e/package.json -Destination (Join-Path $stage 'e2e')
 Copy-Item -Path e2e/lib/*.mjs -Destination (Join-Path $stage 'e2e/lib')
 Copy-Item -LiteralPath e2e/windows/lib.mjs -Destination (Join-Path $stage 'e2e/windows')
-Copy-Item -LiteralPath crates/app/Cargo.toml -Destination (Join-Path $stage 'crates/app')
 Copy-Item -LiteralPath scripts/capture/windows-scenes.mjs, scripts/capture/scene-data.mjs, scripts/capture/chat.html -Destination (Join-Path $stage 'scripts/capture')
 Copy-Item -LiteralPath $msix -Destination (Join-Path $stage 'Mawok.msix')
 Copy-Item -LiteralPath $ffmpeg -Destination (Join-Path $stage 'ffmpeg.exe')

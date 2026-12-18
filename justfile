@@ -41,7 +41,7 @@ lint:
     node scripts/check-long-vowel.mjs
     node scripts/check-screen-descriptions.mjs
 
-[doc('テストを流す (cargo test・node)')]
+[doc('テストを実行する (cargo test)')]
 [group('検査')]
 test:
     cargo test --workspace
@@ -53,7 +53,7 @@ check:
 
 # 配る形を macOS の使い捨て VM に入れ、手元の画面と入力を使わずに確認する。
 # --no-build はビルドを飛ばす。例: just macos-check-vm macos-27 draft
-[doc(' macOS の確認を VM の中で流す')]
+[doc('macOS の確認を VM の中で流す')]
 [group('実機の確認')]
 [macos]
 macos-check-vm vm *args:
@@ -62,8 +62,8 @@ macos-check-vm vm *args:
 # 配る形の MSIX (just msix) を vm-checks の VM (win10-22h2 など) に入れ、e2e/windows のテストを VM の中の画面で流す。
 # 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、前に作った実行ファイルを固め直す。
 # 引数でテストファイルを選べる (例: just windows-check-vm win10-22h2 draft ime)。
-# 記録は target/vm-checks/<VM>/<日時>-windows に残る。詳細は e2e/README.md の「 Windows の確認」
-[doc(' Windows の確認を VM の中で流す (MSIX を入れて動かす)')]
+# 記録は target/vm-checks/<VM>/<日時>-windows に残る。詳細は e2e/README.md の「Windows の確認」
+[doc('Windows の確認を VM の中で流す (MSIX を入れて動かす)')]
 [group('実機の確認')]
 [windows]
 windows-check-vm vm *args:
@@ -96,8 +96,8 @@ capture-macos-vm vm *args:
     bash scripts/capture-macos-vm.sh {{ vm }} {{ args }}
 
 # 配る形 (.deb) を VM に入れて、e2e/linux/*.test.mjs を流す。先に just deb で .deb を作る。
-# 例: just linux-check-vm arch-hyprland window。詳細は e2e/README.md の「 Linux の確認」
-[doc(' Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
+# 例: just linux-check-vm arch-hyprland window。詳細は e2e/README.md の「Linux の確認」
+[doc('Linux の自動の確認を VM の中で流す (arch-hyprland・ubuntu-2404・ubuntu-2604)')]
 [group('実機の確認')]
 [linux]
 linux-check-vm vm *tests:
@@ -112,7 +112,7 @@ build:
 # 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は target/deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)。
 # 支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、置き場を分ける (scripts/zig-cc-glibc.sh)。
 # CI の Ubuntu 24.04 ではそのまま組む (docs/platform.md「Linux の配布」)
-[doc(' .deb を作る')]
+[doc('.deb を作る')]
 [group('ビルド')]
 [linux]
 deb:
@@ -132,16 +132,16 @@ deb:
 
 # 出力は target/msix/Mawok_<版>_x64.msix、要: Windows SDK。識別子は旧版の MSIX と互換。
 # ライセンスの一覧を作り、リリースでビルドしてから固め、試しの証明書 (packaging/windows/new-test-cert.ps1) で署名する。
-# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「 Windows」)
-[doc(' MSIX を作る')]
+# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「Windows」)
+[doc('MSIX を作る')]
 [group('ビルド')]
 [windows]
 msix *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\msix.ps1 {{ args }}
 
 # 出力は target/bundle/local/Mawok.app。ユニバーサルにし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
-# Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「 macOS」)
-[doc(' Mawok.app を作る (ユニバーサル・サンドボックス)')]
+# Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「macOS」)
+[doc('Mawok.app を作る (ユニバーサル・サンドボックス)')]
 [group('ビルド')]
 [macos]
 bundle:
@@ -155,16 +155,16 @@ mac-credentials:
     bash scripts/release-mac.sh store-credentials
 
 #  Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。--no-upload で上げずに pkg までにする。
-# 出力は target/release-mas/<版>/。必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「 macOS」)
-[doc(' Mac App Store に出す版を作って上げる')]
+# 出力は target/release-mas/<版>/。必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「macOS」)
+[doc('Mac App Store に出す版を作って上げる')]
 [group('ビルド')]
 [macos]
 release-mas *args:
     bash scripts/release-mac.sh mas {{ args }}
 
 #  Developer ID で署名・公証し、DMG を target/release-mac/<版>/ に置く。--no-notarize で公証を飛ばす。
-# 必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「 macOS」)
-[doc(' Store の外で配る Mac 版の DMG を作る')]
+# 必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「macOS」)
+[doc('Store の外で配る Mac 版の DMG を作る')]
 [group('ビルド')]
 [macos]
 release-mac *args:
@@ -211,8 +211,6 @@ icons:
     open(out, "wb").write(head + body)
     PY
 
-# 要: cargo-about。配る形を作るレシピ (bundle・msix・deb) が先に流すので、ふだんは手で流さなくてよい。
-# 結果は target/third-party-licenses/app.json で、crates/app/build.rs がアプリに埋め込む。開発版で「第三者のソフトウェア」を見る前にも流す。
 # 窓を出さずに描いて撮る（crates/app/src/ui_tests/shots.rs）。macOS と Windows では撮れない（同じファイルの先頭）
 [doc('画面の状態を PNG に撮る（target/shots）')]
 [group('検査')]
@@ -220,6 +218,8 @@ icons:
 shots *filter:
     cargo test -p mawok-app --lib ui_tests::shots -- --ignored --nocapture --test-threads=1 {{filter}}
 
+# 要: cargo-about。配る形を作るレシピ (bundle・msix・deb) が先に流すので、ふだんは手で流さなくてよい。
+# 結果は target/third-party-licenses/app.json で、crates/app/build.rs がアプリに埋め込む。開発版で「第三者のソフトウェア」を見る前にも流す。
 # 条文の無い依存・ひな形のままの条文・許していないライセンスがあると止まる。→ docs/third-party-licenses.md
 [doc('配布物に入る Rust の依存のライセンス表示を作る')]
 [group('生成')]

@@ -845,7 +845,7 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
 }
 
 /// テキストのフォントの設定を、GPUI の書体にする。先頭から入っている書体を使い、総称は OS 標準の書体に読み替え、
-/// 後ろに OS 標準の受け皿を付ける（knowledge の gpui-migration.md「仕様の扱い」）
+/// 後ろに OS 標準の受け皿を付ける（knowledge の mawok の decisions.md）
 fn draft_font(setting: &str, installed: &[String]) -> Font {
     let system = ".SystemUIFont".to_string();
     let monospace = if cfg!(target_os = "macos") {

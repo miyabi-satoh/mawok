@@ -5,6 +5,3 @@ target/
 .env.*
 !.env.example
 *.local.*
-
-/build/
-/project.inlang/cache/
