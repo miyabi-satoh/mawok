@@ -225,6 +225,22 @@ export async function clickPosition(x, y) {
 	await ydotool(['click', '0xC0']);
 }
 
+/** 左ボタンを押したまま、(x, y) から (dx, dy) だけ少しずつ動かして離す (窓のタイトルバーのドラッグ) */
+export async function dragPosition(x, y, dx, dy) {
+	await desktop.preparePointer?.();
+	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
+	await sleep(500);
+	await ydotool(['click', '0x40']);
+	await sleep(300);
+	const steps = 10;
+	for (let i = 0; i < steps; i++) {
+		await ydotool(['mousemove', '-x', String(dx / steps), '-y', String(dy / steps)]);
+		await sleep(50);
+	}
+	await sleep(300);
+	await ydotool(['click', '0x80']);
+}
+
 function ydotool(args) {
 	return execFileAsync('ydotool', args, { env: { ...process.env, YDOTOOL_SOCKET } });
 }

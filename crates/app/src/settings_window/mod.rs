@@ -1312,6 +1312,7 @@ impl Render for SettingsView {
             lang.settings_title(),
             window,
             crate::windows::close_settings_requested,
+            None,
         )
     }
 }

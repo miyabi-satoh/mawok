@@ -1032,6 +1032,7 @@ impl Render for InfoView {
             title,
             window,
             move |window, cx| crate::windows::close_info_requested(kind, window, cx),
+            None,
         )
     }
 }

@@ -35,6 +35,8 @@ pub struct DraftState {
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
     focused_once: bool,
+    /// アプリのタイトルバーで左ボタンを押してから、窓がもう一度前面になるか、ボタンを離すまで。窓を動かしている途中とみる
+    moving_by_title_bar: bool,
     #[cfg(target_os = "linux")]
     last_size: Option<Size<Pixels>>,
 }
@@ -135,6 +137,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     settings_focused,
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
+                    moving_window: state.moving_by_title_bar,
                 };
                 // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
                 // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする。
@@ -281,13 +284,27 @@ fn is_front(window: &Window) -> bool {
     window.is_window_active() || crate::platform::holds_input_focus(window)
 }
 
+/// アプリのタイトルバーで左ボタンを押した（`true`）・離した（`false`）。
+/// ADR: デスクトップが窓を動かす間（GNOME の Wayland の interactive move）はフォーカスが外れるので、その間は隠さない。
+/// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は窓がもう一度前面になったときにも下ろす
+pub(crate) fn title_bar_pressed(pressed: bool, cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    if state.moving_by_title_bar != pressed {
+        log::info!("title bar {}", if pressed { "pressed" } else { "released" });
+    }
+    state.moving_by_title_bar = pressed;
+}
+
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
 pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     if cx.global::<DraftState>().window != Some(window.window_handle()) {
         return;
     }
     if window.is_window_active() {
-        cx.global_mut::<DraftState>().focused_once = true;
+        let state = cx.global_mut::<DraftState>();
+        state.focused_once = true;
+        // 動かし終えて、デスクトップがフォーカスを戻した
+        state.moving_by_title_bar = false;
     } else {
         schedule_blur(cx);
     }
@@ -393,7 +410,9 @@ fn open(cx: &mut App, capture: bool) {
         // 自分で出したものは、設定を閉じたときに出し直す対象ではない
         cx.global_mut::<DraftState>().hidden_for_settings = false;
     }
-    cx.global_mut::<DraftState>().focused_once = false;
+    let state = cx.global_mut::<DraftState>();
+    state.focused_once = false;
+    state.moving_by_title_bar = false;
     #[cfg(target_os = "linux")]
     let initial_size = cx
         .global::<DraftState>()

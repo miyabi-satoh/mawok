@@ -4,9 +4,11 @@ use crate::{
     windows::{self, Windows},
 };
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Decorations, TestAppContext, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, Decorations, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, point, px, test::TestWindowExt as _,
 };
 use mawok_core::test_support::TempDir;
+use std::time::Duration;
 
 #[gpui_kit::test]
 fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mut TestAppContext) {
@@ -106,4 +108,49 @@ fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mu
     .unwrap();
     cx.run_until_parked();
     assert!(cx.update(|cx| windows::settings_window(cx).is_none()));
+}
+
+#[gpui_kit::test]
+fn タイトルバーで動かしている間はフォーカスが外れても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("title-bar-move");
+    setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.simulate_window_decorations_change(
+        handle,
+        Decorations::Client {
+            tiling: Default::default(),
+        },
+    );
+    let bar = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            // 題の文字の上（窓の操作のボタンから離れた所）
+            let bounds = window.find("title-bar").bounds();
+            point(bounds.origin.x + px(60.), bounds.center().y)
+        })
+        .unwrap();
+    // 押して動かすと、TitleBar がデスクトップに窓の移動を頼み、動かす間、デスクトップはボタンを離した知らせを届けない。
+    // テストの窓は移動を頼まれると止まるので、押したところまでを見る
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
+    visual.deactivate_window();
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+
+    // 動かし終えてフォーカスが戻った後に、ほかへ移ったら隠す
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    visual.deactivate_window();
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
 }

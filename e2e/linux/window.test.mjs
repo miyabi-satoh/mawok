@@ -10,6 +10,7 @@ import {
 	activeWindow,
 	clickPosition,
 	desktopName,
+	dragPosition,
 	mawokWindows,
 	pressTrayItem,
 	clipboardText,
@@ -150,6 +151,39 @@ test.describe('Linux: テキストウィンドウ', () => {
 		);
 		await close(draft[0]);
 		await waitDraftVisible(false, 'タイトルバーで隠れる');
+	});
+
+	test('GNOME Wayland でテキストウィンドウをタイトルバーで動かしても隠れず、続けて書ける', async (t) => {
+		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
+			t.skip('GNOME Wayland のクライアント装飾を確認する');
+			return;
+		}
+		await launchApp();
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true);
+		const [before] = await waitFor(
+			() => mawokWindows('Mawok'),
+			(w) => w.length === 1,
+			{ label: 'テキストウィンドウ' }
+		);
+		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
+			label: 'テキストウィンドウにフォーカス'
+		});
+		await typeText('moved');
+		const [x, y] = before.frame;
+		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)
+		await dragPosition(x + 80, y + 17, 120, 60);
+		await waitFor(
+			() => mawokWindows('Mawok'),
+			(w) => w.length === 1 && (w[0].frame[0] !== x || w[0].frame[1] !== y),
+			{ label: '窓が動く' }
+		);
+		await expectStays(isDraftVisible, true, { label: '動かした後も出ている', duration: 1500 });
+		await waitFor(activeWindow, (w) => w?.app === 'mawok', { label: '動かした後のフォーカス' });
+		await typeText('Z');
+		await pressKeys(KEY.ctrl, KEY.enter);
+		await waitDraftVisible(false, 'コピーして隠れる');
+		await waitFor(clipboardText, (text) => text === 'movedZ', { label: '入力欄の中身' });
 	});
 
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {
