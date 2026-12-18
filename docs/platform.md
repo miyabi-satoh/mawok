@@ -133,16 +133,20 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 
 ## Windows の MSIX 版
 
-`just msix` は `scripts/msix.ps1` で MSIX を作る。パッケージ識別子と StartupTask は旧版と互換。StartupTask はログイン時の起動に使う。Windows の設定で無効にされた場合は、アプリから有効に戻せない。Windows 10 では `%LOCALAPPDATA%\com.amiiby.mawok` がアンインストール後も残る。Windows 10 では `%APPDATA%` の設定はリダイレクトされる。Windows 11 では両方がリダイレクトされる。エクスプローラーで表示するときは、リダイレクトされた実物があればそのパスを渡す（`crates/core/src/package.rs`）。
+- Microsoft Store 向け。`just msix`（`scripts/msix.ps1`）が、`cargo build --release -p mawok-app` の `mawok.exe` とロゴを、`packaging/windows/AppxManifest.xml` と、makepri で作成する `resources.pri` と一緒に makeappx で固める。依存のライセンス表示（`just licenses`）はビルドの前に作り直す。出力は `target/msix/Mawok_<版>_x64.msix`。
+- 識別子・StartupTask・最低の Windows の版は 1.0.2 以前の MSIX と互換で、Store では同じ製品の次の版として出す。識別子（Name・Publisher・PublisherDisplayName）は、Partner Center で予約した製品の「Product identity」の値を `scripts/msix.ps1` に書いてある。
+- 試しに入れるには、先に管理者の PowerShell で `packaging/windows/new-test-cert.ps1` を1回実行し、自己署名の証明書を作成して信頼させておく。`just msix` はその証明書で署名する。証明書の Subject は Publisher と揃える。Store に上げるビルドは `just msix -Unsigned` で署名せずに作成する（Store が署名する）。
+- ログイン時の起動は、マニフェストの StartupTask（既定は無効）で行う。MSIX の中から HKCU の Run に書いても、パッケージごとの場所にリダイレクトされて効かないため。アプリは「常駐」のルールで、`RequestEnableAsync` で有効にし、`Disable` で外す。タスクマネージャーや Windows の設定の「スタートアップ アプリ」で切られていると（`DisabledByUser`）アプリからは戻せないので、設定でオンにしたときは Windows の設定の「スタートアップ アプリ」を開き、戻せなかったことを伝える。
+- 設定・履歴・ログの置き場所: AppData の下に新しく作成するファイルは、パッケージごとの場所（`%LOCALAPPDATA%\Packages\<パッケージ ファミリー名>\LocalCache\{Roaming,Local}\com.amiiby.mawok`）にリダイレクトされ、アンインストールで消える（Microsoft の文書「Understanding how packaged desktop apps run on Windows」）。
+  - Windows 11 では `%APPDATA%`（既定の設定の保存先）も `%LOCALAPPDATA%`（ログ・デバイスの設定・設定の控え）も回される。Windows 10（22H2 の VM で見た）では `%APPDATA%` だけが回され、`%LOCALAPPDATA%\com.amiiby.mawok` は実際の場所にできて、アンインストールの後も残る。
+  - 実際の AppData にすでにファイルがある環境では、その場所をそのまま読み書きする。
+  - リダイレクトされた先はパッケージの外のエクスプローラーからは元のパスで見えないので、エクスプローラーで表示するときは、リダイレクトされた先にあればそのパスを渡す（`crates/core/src/package.rs` の `path_for_explorer`）。
+- タスクバーに出すアイコンは、下地なし（`Square44x44Logo.targetsize-<大きさ>` の既定・`altform-unplated`・`altform-lightunplated` の3つ）で入れ、`resources.pri` に載せる。ないと、Windows はアクセントカラーの四角い下地に載せて出す。アイコンは自前の暗い下地を持つので、3つとも同じ画像にしている。ロゴは `crates/app/assets/icon.ico` の各大きさから作る。
 
 ## Windows
 
-- MSIX は `just msix`（`scripts/msix.ps1`）が作る。識別子・StartupTask・最低の Windows の版は 1.0.2 以前の MSIX と互換（`packaging/windows/AppxManifest.xml`。Store では同じ製品の次の版として出す）。中身は `cargo build --release -p mawok-app` の `mawok.exe` を `mawok.exe` の名前で入れたものと、`crates/app/assets/icon.ico` の各大きさから作るロゴ（タスクバーの下地なしの3つを含む。理由は「Windows の MSIX 版」）と、makepri の `resources.pri`。依存のライセンス表示（`just licenses`）はビルドの前に作り直す。出力は `target/msix/Mawok_<版>_x64.msix`。試しの署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）で署名し、`-Unsigned` で Store に上げる署名なしの版を作る。
 - リリースビルドの `mawok.exe` は、ソースの木なしで動く。シェーダーは gpui-fast-windows がリリースビルドに埋め込み、窓とタスクバーのアイコンは `crates/app/build.rs` が埋め込むリソース ID 1 の `icon.ico` を読む。入れた MSIX を VM で動かして見ている（`e2e/README.md`「Windows の確認」の `entry`）。
 - MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
-- Windows 10（22H2 の VM で見た）では、パッケージのアプリが `%LOCALAPPDATA%` の下に新しく作るフォルダーは LocalCache に回されず、実際の `%LOCALAPPDATA%\com.amiiby.mawok`（ログ・デバイスの設定・設定の控え）にでき、アンインストールの後も残る。`%APPDATA%` の設定は回される。Windows 11 では両方が回される（上の「Windows の MSIX 版」）。
 - テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す。
 - 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
 - サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。
-
-MSIX のマニフェストは `packaging/windows/AppxManifest.xml`。試用時は `packaging/windows/new-test-cert.ps1` の証明書で署名し、Store 向けには `-Unsigned` を使う。ウィンドウの状態は 1.0.2 以前から引き継がない。MSIX は `mawok.exe` とアイコンから作るロゴ、`resources.pri` を含む。VC ランタイムは実行ファイルに静的リンクする。テキストウィンドウの最大化を無効にし、ウィンドウを破棄するときは先に隠してから閉じる（`crates/app/src/platform/windows.rs`）。
