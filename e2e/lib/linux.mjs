@@ -77,7 +77,7 @@ let desktop;
  * 回しているデスクトップを見分け、その扱いを選ぶ。エージェントや ssh から回すと、Wayland などの環境変数が無いことがあるので、
  * ログインした画面のものを足す。どちらでもなければ投げる
  */
-async function ensureSessionEnv() {
+export async function ensureSessionEnv() {
 	if (desktop) return desktop;
 	const runtime = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`;
 	process.env.XDG_RUNTIME_DIR = runtime;

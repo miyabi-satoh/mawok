@@ -136,7 +136,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
                 };
-                // FIX: macOS は、設定を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
+                // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
                 // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする。
                 // 閉じてから SETTLE_GRACE の間に本当にほかのアプリへ移ったときも前面に戻るが、見分ける手段がない
                 if just_settled && draft_window::should_hide_on_blur(check) {

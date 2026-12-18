@@ -24,7 +24,7 @@ pub struct Windows {
     pub settings_opening: bool,
     pub manual: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
     pub licenses: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
-    /// 設定を閉じて常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
+    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
     pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
@@ -128,6 +128,10 @@ fn settle_activation_policy(cx: &mut App) {
         let windows = cx.global::<Windows>();
         let open =
             windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
+        // テキストウィンドウが出ているときだけ、直後の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
+        if !open && cx.global::<DraftState>().window.is_some() {
+            cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
+        }
         cx.set_activation_policy(if open {
             ActivationPolicy::Regular
         } else {
@@ -307,11 +311,6 @@ fn settings_closed(cx: &mut App) {
         return;
     }
     settle_activation_policy(cx);
-    // 下でテキストウィンドウを前面にするときだけ、直後の非アクティブの知らせを見分ける
-    #[cfg(target_os = "macos")]
-    if cx.global::<Windows>().manual.is_none() {
-        cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
-    }
     if cx.global::<DraftState>().hidden_for_settings {
         draft::show_again(cx);
     }
