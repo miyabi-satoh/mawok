@@ -114,13 +114,13 @@ msix-check *args:
 macos-check *tests:
     cd e2e && node macos-run.mjs {{ tests }}
 
-# GPUI 版を just gpui-bundle と同じく作って /Applications/Mawok.app と入れ替え (常用版がこのビルドになる)、e2e/macos-gpui を流す。
-# 引数・控えと戻し方・Terminal.app から回すことは macos-check と同じ。詳細は e2e/README.md の「GPUI 版の macOS の確認」を参照
-[doc('GPUI 版の macOS の自動の確認を流す (ユニバーサル・サンドボックスの版を /Applications に入れて動かす)')]
+# 配る形を macOS の使い捨て VM に入れ、手元の画面と入力を使わずに確認する。
+# --no-build はビルドを飛ばす。例: just gpui-macos-check-vm macos-27 draft
+[doc('GPUI 版の macOS の確認を VM の中で流す')]
 [group('実機の確認')]
 [macos]
-gpui-macos-check *tests:
-    cd e2e && MAWOK_E2E_GPUI=1 node macos-run.mjs {{ tests }}
+gpui-macos-check-vm vm *args:
+    bash scripts/gpui-macos-vm-check.sh {{ vm }} {{ args }}
 
 # 引数でテストファイルを選べる (例: just linux-check tray)。キーボードとフォーカスを使い、ログイン時の起動・
 # クリップボード・ホットキーの割り当てを控えて戻す。常用の Mawok は始めに終了し、終わっても起動し直さない。詳細は e2e/README.md の「Linux の確認」を参照
@@ -167,6 +167,13 @@ capture-windows-vm vm *args:
 [linux]
 capture-linux-vm vm *args:
     bash scripts/capture-linux-vm.sh {{ vm }} {{ args }}
+
+# 撮影用の macOS VM で紹介とストアの画面を撮る。場面は intro・store (省くと両方)。
+[doc('紹介とストアの画面を VM の中で撮る (macOS)')]
+[group('撮影')]
+[macos]
+capture-macos-vm vm *args:
+    bash scripts/capture-macos-vm.sh {{ vm }} {{ args }}
 
 # 配る形 (.deb) を VM に入れて、e2e/linux-gpui/*.test.mjs を流す。先に just gpui-deb で .deb を作る。
 # 例: just gpui-linux-check-vm arch-hyprland window。詳細は e2e/README.md の「GPUI 版の Linux の確認」

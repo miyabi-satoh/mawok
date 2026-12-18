@@ -2,7 +2,7 @@
 # GPUI 版 (crates/app) の Mawok.app を作って署名する (docs/platform.md「GPUI 版の macOS」)。haruka の bundle-macos.sh を写したもの。
 # どの版もユニバーサル (arm64 と x86_64 を lipo で束ねる) にし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) と
 # hardened runtime を付ける。出力は src-tauri/target/gpui-bundle/<版の種類>/Mawok.app。
-#   local:        手元で動かす版 (just gpui-bundle・just gpui-macos-check)。Apple Development の証明書で署名する (無ければ ad-hoc)。
+#   local:        手元で動かす版 (just gpui-bundle・just gpui-macos-check-vm)。Apple Development の証明書で署名する (無ければ ad-hoc)。
 #                 署名が同じなら、入れ直してもコンテナとフォルダーの許可 (ブックマーク) が続くため
 #   mas:          Mac App Store に出す版 (just gpui-release-mas)。Apple Distribution で署名し、プロファイルを埋め込む
 #   developer-id: Store の外で配る版 (just gpui-release-mac)。Developer ID Application で署名する

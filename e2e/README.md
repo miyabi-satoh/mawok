@@ -245,15 +245,17 @@ just macos-check --restore   # 中断して残った控えから戻すだけ
 ## GPUI 版の macOS の確認
 
 ```
-just gpui-macos-check             # ユニバーサル版を作って入れ、macos-gpui/*.test.mjs を全部
-just gpui-macos-check draft ime   # 選んだファイルだけ
-just gpui-macos-check --no-build  # ビルドを飛ばす
-just gpui-macos-check --restore   # 中断して残った控えから戻すだけ
+just gpui-macos-check-vm macos-27             # ユニバーサル版を作り、macOS 27 の VM で macos-gpui/*.test.mjs を全部
+just gpui-macos-check-vm macos-26 draft ime   # 選んだファイルだけ
+just gpui-macos-check-vm macos-27 --no-build  # ビルドを飛ばす
 ```
 
-GPUI 版（`crates/app`）の macOS の確認。見る項目と動かし方は上の「macOS の確認」と同じで、`MAWOK_E2E_GPUI=1` で `macos-run.mjs` と `lib/macos.mjs` を GPUI 版に合わせて動かす。切り替えたら、上の Tauri 版の節と入れ替える。
+GPUI 版（`crates/app`）の macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で流すので、手元の画面・キーボード・常用の Mawok には触れない。見る項目と動かし方は上の「macOS の確認」と同じで、`MAWOK_E2E_GPUI=1` で `macos-run.mjs` と `lib/macos.mjs` を GPUI 版に合わせて動かす。切り替えたら、上の Tauri 版の節と入れ替える。
 
-- **入れる版**: `scripts/bundle-macos-gpui.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`src-tauri/target/gpui-bundle/local/Mawok.app`）を `/Applications/Mawok.app` に入れる。常用の Mawok もこの版に置き換わる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`messages/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **流れ**: `scripts/gpui-macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと15分ほどかかる。結果・落ちたときの記録・アプリのログは `src-tauri/target/vm-checks/<VM>/<日時>-gpui-macos/` に残る。
+- **VM の前提**: vm-checks の `vm.sh setup` で、ゲストエージェントに画面収録・アクセシビリティ・オートメーションに加えて、フルディスクアクセスを与えておく。サンドボックスのコンテナの設定・履歴を読み書きするため（無いと `EPERM` になり、macOS 27 ではダイアログも出ない）。
+- **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
+- **入れる版**: `scripts/bundle-macos-gpui.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`src-tauri/target/gpui-bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`messages/`・`docs/manual/` など）があれば、`--no-build` は止まる。
 - **ファイル**: `e2e/macos-gpui/` のほとんどは、`e2e/macos/` の同じ名前のファイルを読み込むだけで、Tauri 版と同じ確かめを流す。GPUI 版で違うのは次のとおり。
   - `licenses.test.mjs` は GPUI 版だけのもの。一覧の行がアクセシビリティに出ないので、中身は `crates/app/src/ui_tests/` に任せ、窓の出し方・閉じるキー・Dock だけを見る。
   - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
