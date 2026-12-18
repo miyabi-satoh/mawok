@@ -140,7 +140,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - 設定・履歴・ログの置き場所: AppData の下に新しく作成するファイルは、パッケージごとの場所（`%LOCALAPPDATA%\Packages\<パッケージ ファミリー名>\LocalCache\{Roaming,Local}\com.amiiby.mawok`）にリダイレクトされ、アンインストールで消える（Microsoft の文書「Understanding how packaged desktop apps run on Windows」）。
   - Windows 11 では `%APPDATA%`（既定の設定の保存先）も `%LOCALAPPDATA%`（ログ・デバイスの設定・設定の控え）も回される。Windows 10（22H2 の VM で見た）では `%APPDATA%` だけが回され、`%LOCALAPPDATA%\com.amiiby.mawok` は実際の場所にできて、アンインストールの後も残る。
   - 実際の AppData にすでにファイルがある環境では、その場所をそのまま読み書きする。
-  - リダイレクトされた先はパッケージの外のエクスプローラーからは元のパスで見えないので、エクスプローラーで表示するときは、リダイレクトされた先にあればそのパスを渡す（`crates/core/src/package.rs` の `path_for_explorer`）。
+  - リダイレクトされた先のファイルは、パッケージの外のエクスプローラーで元のパス（`%APPDATA%\\com.amiiby.mawok` など）を開いても見えない。エクスプローラーで表示するときは、リダイレクトされた先にあればそのパスを渡す（`crates/core/src/package.rs` の `path_for_explorer`）。
 - タスクバーに出すアイコンは、下地なし（`Square44x44Logo.targetsize-<大きさ>` の既定・`altform-unplated`・`altform-lightunplated` の3つ）で入れ、`resources.pri` に載せる。ないと、Windows はアクセントカラーの四角い下地に載せて出す。アイコンは自前の暗い下地を持つので、3つとも同じ画像にしている。ロゴは `crates/app/assets/icon.ico` の各大きさから作る。
 
 ## Windows
