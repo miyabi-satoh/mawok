@@ -119,20 +119,21 @@ just gpui-release-mac  # macOS で、Developer ID の DMG を作って公証す�
 テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
 
 - Linux: `just gpui-linux-check-vm <VM> [テスト]` が、`just gpui-deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux-gpui/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Linux の確認」にあります。
-- macOS: `just gpui-macos-check [テスト]` が、`just gpui-bundle` で作ったサンドボックスのユニバーサル版を `/Applications/Mawok.app` に入れ（常用版も置き換わる）、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。Tauri 版の `just macos-check` と同じく手元の画面と入力を使うので、Terminal.app の新しい窓で流します。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の macOS の確認」にあります。
+- macOS: `just gpui-macos-check-vm <VM> [テスト]` が、`just gpui-bundle` と同じサンドボックスのユニバーサル版を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の macOS の確認」にあります。
 - Windows: `just gpui-windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just gpui-msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・IME・窓の形・トレイ・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「GPUI 版の Windows の確認」にあります。
 
 Linux 版の配布は、`.github/workflows/release-linux-gpui.yml` が PR で .deb を作り、使い捨ての apt リポジトリと Arch の `makepkg` で入れて確かめます。公開（GitHub Releases・apt・AUR）は、切り替えるときに Tauri 版の workflow と入れ替えます。
 
 ## 紹介とストアの画面を撮る
 
-紹介のページの画像とストアの画面写真は、GPUI 版を vm-checks の撮影用の状態の VM（3840×2160 を 200% で描く）の中で撮ります。手元の画面と入力は使いません。場面のテキスト・設定・置き換え辞書・定型文・履歴は、どの OS も `scripts/capture/scene-data.mjs` から使います。macOS の画面は VM が無いので、実機で撮ります。
+紹介のページの画像とストアの画面写真は、GPUI 版を vm-checks の撮影用の状態の VM（Windows と Linux は 3840×2160 を 200%、macOS は 2880×1800 を2倍で描く）の中で撮ります。手元の画面と入力は使いません。場面のテキスト・設定・置き換え辞書・定型文・履歴は、どの OS も `scripts/capture/scene-data.mjs` から使います。
 
 - Windows: `just capture-windows-vm win11-26h2 [-NoBuild] [場面]` が、配る形の MSIX（`just gpui-msix` と同じ）を撮影の状態の VM に入れ、`scripts/capture/windows-scenes.mjs` の場面を動かして、vm-checks の `capture.ps1` で撮ります。紹介のページとストアには今の Windows の見た目を載せるので、Windows 11 の VM で撮ります。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-windows/out/shots/` に残ります。
   - `intro`: `draft.png`（1114×710）・`settings-keys.png`（1714×1120）は、窓の題の帯を含めた見えている枠で切り抜きます。`flow.mp4`・`cleanup.mp4` は、チャット風の画面（`scripts/capture/chat.html`）を開いた Edge の窓の範囲の録画で、切り抜く範囲を同じ名前の `.json` に書きます（VM の中の ffmpeg で、実際は 20 コマ/秒ほど）。
   - `store`: `store-<ja|en>-<1〜5>-*.png`。テキストウィンドウは 1520×920、設定は 2732×1536（前の 1366×768 の2倍）で撮ります。設定の保存先は `C:\OneDrive\Mawok` です。
   - 仕上げ: `pwsh scripts/capture/finish-windows.ps1 <shots> <書き出す先>` が、動画を題の帯の下の 1492×720 に切り抜き、テキストウィンドウが出る時刻で切り出して 30 fps の H.264 に圧縮し、ストアの画面写真を 2732×1536 に組みます（テキストウィンドウはグラデーションの余白の中央に置きます）。使う絵だけを amiiby-site と knowledge の `store-assets` へ写します。
 - Linux: `just capture-linux-vm <VM> [場面]` が、`just gpui-deb` で作った .deb を撮影の状態の Ubuntu の VM（`ubuntu-2604`・`ubuntu-2404`。先に vm-checks の `vm.sh stage` で作る）に入れ、`scripts/capture/linux-scenes.mjs` の場面を動かして、窓だけを撮ります。場面は `intro`（`draft.png`・`settings-keys.png`）と `store`（`store-<ja|en>-<1〜5>-*.png`）で、省くと両方です。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-linux/shots/` に残ります。窓の大きさは外から決められない（GNOME の Wayland）ので、アプリの既定の大きさで撮ります。設定の保存先は `~/OneDrive/Mawok`（VM の確認用のユーザー `e2e` の下）です。録画はしません。
+- macOS: `just capture-macos-vm <VM> [--no-build] [場面]` が、`just gpui-bundle` と同じ版を作り、撮影の状態の macOS の VM（`macos-27`・`macos-26`。先に vm-checks の `vm.sh stage` で作る）に入れ、`scripts/capture/macos-scenes.mjs` の場面を動かして、窓だけを撮ります（窓の影は入れず、角は透過）。場面は `intro`（`draft.png`・`settings-keys.png`）と `store`（`store-<ja|en>-<1〜4>-*.png`。Mac App Store に載せる4枚）で、省くと両方です。撮ったものは `src-tauri/target/vm-captures/<VM>/<日時>-macos/shots/` に残ります。設定のウィンドウに出る保存先は撮りません（サンドボックスの版の既定のパスが出るため）。録画はしません。
 
 ## 設定とデータの置き場所
 

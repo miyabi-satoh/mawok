@@ -1,5 +1,5 @@
-// 紹介とストアの画面の場面で使う設定とテキスト (DEVELOPMENT.md「紹介とストアの画面を撮る」)。Windows (windows-scenes.mjs) と
-// Linux の場面が同じものを使う。テキスト・定型文・履歴は、どれもテスト用の文 (実在の人や組織・個人の情報を入れない)
+// 紹介とストアの画面の場面で使う設定とテキスト (DEVELOPMENT.md「紹介とストアの画面を撮る」)。Windows・Linux・macOS の
+// 場面 (<OS>-scenes.mjs) が同じものを使う。テキスト・定型文・履歴は、どれもテスト用の文 (実在の人や組織・個人の情報を入れない)
 
 /** 紹介のページ (amiiby-site) の画像と動画 */
 export const INTRO = {

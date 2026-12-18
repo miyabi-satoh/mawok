@@ -7,13 +7,13 @@
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
 // 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`。
 // `--restore` は、中断して残った控えから、設定・履歴・クリップボードなどを戻すだけ。
-// `just gpui-macos-check` は MAWOK_E2E_GPUI=1 を付けて呼ぶ。GPUI 版 (scripts/bundle-macos-gpui.sh local が作るユニバーサル・サンドボックスの版) を
-// 作って入れ、macos-gpui/*.test.mjs を回す (e2e/README.md「GPUI 版の macOS の確認」)
+// `just gpui-macos-check-vm` は、VM の中で MAWOK_E2E_GPUI=1 を付けて呼ぶ。手元で作った GPUI 版 (scripts/bundle-macos-gpui.sh local が作る
+// ユニバーサル・サンドボックスの版) を入れ、macos-gpui/*.test.mjs を回す (e2e/README.md「GPUI 版の macOS の確認」)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installDeps } from './lib/deps.mjs';
+import { DEPS_COPIED_ENV, installDeps } from './lib/deps.mjs';
 import {
 	assertBuildIsCurrent,
 	assertInstalledIsBuild,
@@ -30,6 +30,7 @@ if (process.platform !== 'darwin') {
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(e2eDir, '..');
+const IN_VM = Boolean(process.env[DEPS_COPIED_ENV]);
 let options;
 try {
 	options = parseArgs(process.argv.slice(2), ['--restore', '--no-build']);
@@ -74,7 +75,7 @@ if (options.flags.has('--restore')) {
 
 try {
 	assertNoTestTargetOverride();
-	if (!options.flags.has('--no-build')) {
+	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
 		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
 		const code = GPUI
@@ -87,7 +88,7 @@ try {
 			process.exit(code);
 		}
 	}
-	await assertBuildIsCurrent();
+	if (!IN_VM) await assertBuildIsCurrent();
 	// 前の回が中断して控えが残っていれば、差し替える前に戻す
 	if (await restoreUserState()) console.log('[macos-check] 前の回の控えから戻しました');
 	await installBuild({ quitMawok });

@@ -292,8 +292,12 @@ const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 	const menuOpen = () => screenWindows().some((w) => w.kCGWindowLayer === 101);
 	const openMenu = () => {
 		const icon = trayIcon();
-		icon.actions.byName('AXPress').perform();
-		for (let i = 0; i < 50 && !menuOpen(); i++) delay(0.1);
+		// 窓を隠して前のアプリへ戻る途中に押すと、メニューは開いてすぐ閉じる (遅い VM では、戻り終えるのが hideDraft の待ちに
+		// 間に合わないことがある)。開いていなければ押し直す
+		for (let press = 0; press < 3 && !menuOpen(); press++) {
+			icon.actions.byName('AXPress').perform();
+			for (let i = 0; i < 25 && !menuOpen(); i++) delay(0.1);
+		}
 		if (!menuOpen()) throw new Error('メニューバーのアイコンのメニューが開きません');
 		return icon;
 	};
@@ -932,6 +936,8 @@ const SYSTEM_SETTINGS = 'System Settings';
  * 開いていたシステム設定では読み込み直されるか分からないので、開いていれば始めずに落とし、開いたものは読んだら終了する
  */
 export async function loginItemsAtLogin() {
+	// 画面は、節の見出しを出した後で項目を並べることがある。続けて同じに読めるまで待つ
+	let previous = null;
 	if ((await processPids(SYSTEM_SETTINGS)).length > 0) {
 		throw new Error(
 			'システム設定が開いています。ログイン項目を読み直すのに使うので、終了してから回してください'
@@ -942,8 +948,8 @@ export async function loginItemsAtLogin() {
 	]);
 	try {
 		return await waitFor(
-			() =>
-				jxa(
+			async () => {
+				const texts = await jxa(
 					`
 	const p = se.processes.byName(args.app);
 	if (!p.exists() || p.windows().length === 0) return null;
@@ -954,13 +960,19 @@ export async function loginItemsAtLogin() {
 	// 節の説明の文と、次の節 (バックグラウンドでの実行) の説明の文のあいだが、ログイン時に開く項目。
 	// 次の節まで出ていなければ、まだ並べ終えていない
 	const start = texts.findIndex((t) => t.startsWith('以下の項目がログイン時に自動的に開きます'));
-	const end = texts.findIndex((t) => t.startsWith('アプリは閉じたあともバックグラウンドで動作し'));
+	// 説明の文は、前のものが macOS 26 まで、後のものが 27 から
+	const next = ['アプリは閉じたあともバックグラウンドで動作し', 'これらのアプリは、データの同期'];
+	const end = texts.findIndex((t) => next.some((head) => t.startsWith(head)));
 	return start < 0 || end < start ? null : texts.slice(start + 1, end);
 `,
 					{ app: SYSTEM_SETTINGS }
-				),
+				);
+				const settled = texts !== null && JSON.stringify(texts) === JSON.stringify(previous);
+				previous = texts;
+				return settled ? texts : null;
+			},
 			(texts) => texts !== null,
-			{ timeout: 15_000, interval: 500, label: 'システム設定のログイン項目' }
+			{ timeout: 30_000, interval: 1000, label: 'システム設定のログイン項目' }
 		);
 	} finally {
 		await execFileAsync('osascript', ['-e', `tell application "${SYSTEM_SETTINGS}" to quit`]);
@@ -1217,8 +1229,8 @@ export function readConfig() {
  * ほかのアプリを前面にしないことがある (2026-12-09。同じ回の主のディスプレイでは効いた)。TextEdit と計算機は前に開いた窓の
  * 位置を覚えていて、主でないディスプレイに開くことがある
  */
-function moveWindowToMainDisplay(name) {
-	return jxa('se.processes.byName(args.name).windows[0].position = [160, 160];', { name });
+function moveWindowToMainDisplay(name, x = 160) {
+	return jxa('se.processes.byName(args.name).windows[0].position = [args.x, 160];', { name, x });
 }
 
 /** 名前のアプリのウィンドウが出るまで待つ */
@@ -1403,7 +1415,8 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 	let fullDiskAccess = true;
 	try {
 		const handle = await fs.open(
-			path.join(os.homedir(), 'Library/Application Support/com.apple.TCC/TCC.db'),
+			// 利用者ごとの TCC.db は、許可を一度も尋ねていない環境 (作ったばかりの VM) には無いので、システムのほうを見る
+			'/Library/Application Support/com.apple.TCC/TCC.db',
 			'r'
 		);
 		await handle.close();
@@ -1522,7 +1535,8 @@ async function readDraftFrame() {
 		const { stdout } = await execFileAsync('defaults', ['read', APP_IDENTIFIER, DRAFT_FRAME_KEY]);
 		return stdout.replace(/\n$/, '');
 	} catch (error) {
-		if (error.stderr?.includes('does not exist')) return null;
+		// 記録が無いと 1 で終わる。無いことの文は macOS の版で変わる (26 は does not exist、27 は not found・Could not find key)
+		if (error.code === 1) return null;
 		throw error;
 	}
 }
@@ -1730,7 +1744,7 @@ export async function launchPasteTarget() {
 		// -F: 前に開いていたウィンドウを復元しない
 		await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file]);
 		await waitAppWindow(PASTE_TARGET);
-		await moveWindowToMainDisplay(PASTE_TARGET);
+		await moveWindowToMainDisplay(PASTE_TARGET, 10);
 		await activateApp(PASTE_TARGET);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
@@ -1748,14 +1762,17 @@ export function pasteTargetText() {
 	);
 }
 
-/** 貼り付け先の本文の真ん中 (画面の座標) */
+/**
+ * 貼り付け先の本文の左の端の近く (画面の座標)。狭い画面 (VM は 1024x768) では、画面の中央に出る下書きが本文の真ん中に重なり、
+ * クリックが下書きに落ちるので、左の端に寄せた窓 (launchPasteTarget) の、下書きの届かない所を返す
+ */
 export function pasteTargetPoint() {
 	return jxa(
 		`
 	const area = se.processes.byName(args.name).windows[0].scrollAreas[0];
 	const [x, y] = area.position();
-	const [w, h] = area.size();
-	return { x: x + w / 2, y: y + h / 2 };
+	const [, h] = area.size();
+	return { x: x + 20, y: y + h / 2 };
 `,
 		{ name: PASTE_TARGET }
 	);

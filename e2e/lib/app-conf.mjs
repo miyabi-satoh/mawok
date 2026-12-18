@@ -12,7 +12,7 @@ const tauriConf = JSON.parse(
 const draftWindow = tauriConf.app.windows.find((w) => w.label === 'main');
 
 /**
- * GPUI 版 (crates/app) を確かめているか。`just gpui-macos-check` (macos-run.mjs に MAWOK_E2E_GPUI=1) が付ける。
+ * GPUI 版 (crates/app) を確かめているか。`just gpui-macos-check-vm` (VM の中の macos-run.mjs に MAWOK_E2E_GPUI=1) が付ける。
  * 識別子・窓のタイトル・最小の大きさ・メニューの文言は Tauri 版と同じなので、ここの値は両方に使う
  */
 export const GPUI = process.env.MAWOK_E2E_GPUI === '1';
