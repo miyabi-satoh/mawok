@@ -169,7 +169,7 @@ export async function expectPasted(pasteTarget, expected) {
 /**
  * 貼り付けが合わなかったとき、クリップボードがそもそも `expected` でなければ、そう伝えて落とす。
  * リモートデスクトップでつないでいる間は、つないでいる側でコピーした中身がクリップボードの共有で入り、
- * 貼り付け先の中身を見るだけでは原因が分からないため (リモートデスクトップでつないでいる側のコピーが、クリップボードの共有で入ることがある)
+ * 貼り付け先の中身を見るだけでは原因が分からないため
  */
 async function failIfClipboardDiffers(expected, cause) {
 	const clipboard = await getClipboard().catch(() => null);

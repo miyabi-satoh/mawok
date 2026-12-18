@@ -173,7 +173,7 @@ jobs:
           dpkg-query --show mawok
           if ldd /usr/bin/mawok | grep 'not found'; then exit 1; fi
           for lib in libvulkan.so.1 libwayland-client.so.0 libwayland-egl.so.1 libEGL.so.1; do
-            ldconfig -p | grep -q "$lib" || { echo "::error::$lib is not installed by the depends"; exit 1; }
+            ldconfig -p | grep "$lib" >/dev/null || { echo "::error::$lib is not installed by the depends"; exit 1; }
           done
 
       - uses: actions/upload-pages-artifact@v5
