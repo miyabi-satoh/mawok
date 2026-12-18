@@ -1325,7 +1325,7 @@ impl Render for DraftView {
                     )
             });
 
-        div()
+        let content = div()
             .id("draft-root")
             .relative()
             .size_full()
@@ -1376,7 +1376,13 @@ impl Render for DraftView {
                 }
             }))
             .children(self.palette.clone())
-            .children(tooltip)
+            .children(tooltip);
+        crate::title_bar::wrap(
+            content.into_any_element(),
+            "Mawok",
+            window,
+            crate::draft::close_requested,
+        )
     }
 }
 

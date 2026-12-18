@@ -42,6 +42,7 @@ async function shellWindows() {
 		return {
 			app: /text-?editor/.test(wmClass) ? OTHER_APP : wmClass,
 			title: w.title,
+			frame: w.frame,
 			showing: !w.minimized && w.onActiveWorkspace,
 			active: w.focus
 		};

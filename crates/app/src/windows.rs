@@ -168,8 +168,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     );
     let result = gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
-            settings_closing(window, cx);
-            remove_later(window.window_handle(), cx);
+            close_settings_requested(window, cx);
             false
         });
         let view = cx.new(|cx| SettingsView::new(window, cx));
@@ -239,6 +238,16 @@ pub fn close_settings(cx: &mut App) {
 /// OS の閉じるボタンも GPUI に消させず（on_window_should_close で false を返す）、ここを通して Windows で先に隠す
 fn remove_later(handle: AnyWindowHandle, cx: &mut App) {
     cx.spawn(async move |cx| remove(handle, cx).await).detach();
+}
+
+pub(crate) fn close_settings_requested(window: &mut Window, cx: &mut App) {
+    settings_closing(window, cx);
+    remove_later(window.window_handle(), cx);
+}
+
+pub(crate) fn close_info_requested(kind: InfoKind, window: &mut Window, cx: &mut App) {
+    info_closing(kind, window, cx);
+    remove_later(window.window_handle(), cx);
 }
 
 /// 窓を消す。Windows では先に隠し、前面から外れた知らせを受け終えてから消す（platform::hide_before_close）
@@ -366,8 +375,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     );
     let result = gpui_kit::open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
-            info_closing(kind, window, cx);
-            remove_later(window.window_handle(), cx);
+            close_info_requested(kind, window, cx);
             false
         });
         cx.new(|cx| InfoView::new(kind, window, cx))

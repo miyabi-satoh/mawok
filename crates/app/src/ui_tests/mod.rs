@@ -38,6 +38,7 @@ mod settings;
 #[cfg(target_os = "linux")]
 mod shots;
 mod text_window;
+mod title_bar;
 
 use crate::{
     draft::{self, DraftState},

@@ -4,9 +4,14 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { markLog } from '../lib/files.mjs';
 import {
 	activeWindow,
+	clickPosition,
+	desktopName,
+	mawokWindows,
+	pressTrayItem,
 	clipboardText,
 	CONFIG_DIR,
 	ensureSessionEnv,
@@ -112,6 +117,28 @@ test.describe('Linux (GPUI): テキストウィンドウ', () => {
 		});
 		await pressKeys(KEY.esc);
 		await waitDraftVisible(false);
+	});
+
+	test('GNOME Wayland のタイトルバーで設定とテキストウィンドウを閉じる', async (t) => {
+		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
+			t.skip('GNOME Wayland のクライアント装飾を確認する');
+			return;
+		}
+		await launchApp(null);
+		await pressTrayItem(TRAY_MENU_JA.settings);
+		const settings = await waitFor(() => mawokWindows(SETTINGS_TITLE), (w) => w.length === 1, { label: '設定の窓' });
+		// GNOME の frame はクライアント側の影を除いた矩形。Ubuntu の閉じるボタンは右端の幅 34px。
+		const close = async (w) => {
+			const [x, y, width] = w.frame;
+			await clickPosition(x + width - 17, y + 17);
+		};
+		await close(settings[0]);
+		await waitFor(() => mawokWindows(SETTINGS_TITLE), (w) => w.length === 0, { label: '設定が閉じる' });
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true);
+		const draft = await waitFor(() => mawokWindows('Mawok'), (w) => w.length === 1, { label: 'テキストウィンドウ' });
+		await close(draft[0]);
+		await waitDraftVisible(false, 'タイトルバーで隠れる');
 	});
 
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {

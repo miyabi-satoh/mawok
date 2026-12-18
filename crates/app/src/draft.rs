@@ -93,6 +93,14 @@ pub fn clear_notice(cx: &mut App) {
     state.notice_generation += 1;
 }
 
+/// 閉じる要求でテキストウィンドウを隠す。
+pub(crate) fn close_requested(window: &mut Window, cx: &mut App) {
+    if let Some(input) = cx.global::<DraftState>().input.clone() {
+        log::info!("dismiss");
+        hide(false, true, input, window, cx);
+    }
+}
+
 /// エラーの帯を出す。説明が空なら見出しだけ
 pub fn show_error(title: Msg, description: String, cx: &mut App) {
     let lang = crate::settings::lang(cx);
@@ -412,10 +420,7 @@ fn open(cx: &mut App, capture: bool) {
     };
     match gpui_kit::open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
-            if let Some(input) = cx.global::<DraftState>().input.clone() {
-                log::info!("dismiss");
-                hide(false, true, input, window, cx);
-            }
+            close_requested(window, cx);
             false
         });
         cx.new(|cx| DraftView::new(window, cx))

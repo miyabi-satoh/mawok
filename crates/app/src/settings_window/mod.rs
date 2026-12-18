@@ -1196,7 +1196,7 @@ impl Render for SettingsView {
             Category::About => self.render_about(window, cx).into_any_element(),
         };
         let current = self.category;
-        div()
+        let content = div()
             .id("settings")
             .size_full()
             .flex()
@@ -1307,6 +1307,12 @@ impl Render for SettingsView {
                                 ),
                         )
                     }),
-            )
+            );
+        crate::title_bar::wrap(
+            content.into_any_element(),
+            lang.settings_title(),
+            window,
+            crate::windows::close_settings_requested,
+        )
     }
 }

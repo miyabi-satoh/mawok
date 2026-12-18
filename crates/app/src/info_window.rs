@@ -1010,17 +1010,28 @@ impl InfoView {
 }
 
 impl Render for InfoView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let content = match self.kind {
             InfoKind::Manual => self.render_manual(cx),
             InfoKind::Licenses => self.render_licenses(cx),
         };
-        div()
+        let content = div()
             .track_focus(&self.focus)
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(content)
+            .child(content);
+        let kind = self.kind;
+        let title = match kind {
+            InfoKind::Manual => self.lang.manual(),
+            InfoKind::Licenses => self.lang.licenses_title(),
+        };
+        crate::title_bar::wrap(
+            content.into_any_element(),
+            title,
+            window,
+            move |window, cx| crate::windows::close_info_requested(kind, window, cx),
+        )
     }
 }

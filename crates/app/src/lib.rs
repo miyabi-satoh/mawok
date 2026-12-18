@@ -28,6 +28,7 @@ mod single_macos;
 #[cfg(windows)]
 mod single_windows;
 pub mod theme;
+mod title_bar;
 pub mod tray;
 #[cfg(target_os = "linux")]
 mod tray_linux;

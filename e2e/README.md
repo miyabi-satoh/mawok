@@ -316,6 +316,7 @@ just gpui-linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続
 - **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。`e2e/vm/` の VM は使わない。
 - **配る形で見る**: `scripts/gpui-linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD-gpui.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`MAWOK_E2E_APP=gpui` で `e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動するのは Tauri 版と同じ。
 - **テスト**は `e2e/linux-gpui/`。トレイ・ホットキー・起動と終了の入口は、Tauri 版の `linux/*.test.mjs` をそのまま読み込む（WebDriver を使う所は、`lib/linux.mjs` が `MAWOK_E2E_APP=gpui` のときにログと窓の一覧で見る形に替える）。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で書き直した。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形にした（GPUI 版は、起動したときに設定と登録をそろえる）。
+- **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
 - **窓とフォーカス**: Hyprland は hyprctl。GPUI 版の窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
 - **X11**: `ubuntu-2404` では、Wayland の後に Xorg のセッションに替えて同じテストを流し直し、`xprop` で WM_CLASS と「常に最前面に表示」（`_NET_WM_STATE_ABOVE`）を見る。

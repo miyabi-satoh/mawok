@@ -230,6 +230,11 @@ export function unbindHotkey() {
 
 // ── ydotool ──
 
+export async function clickPosition(x, y) {
+	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
+	await ydotool(['click', '0xC0']);
+}
+
 function ydotool(args) {
 	return execFileAsync('ydotool', args, { env: { ...process.env, YDOTOOL_SOCKET } });
 }
