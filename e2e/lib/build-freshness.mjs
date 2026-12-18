@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
  */
 function notBuilt(file) {
 	if (/^(e2e|\.github|\.claude)\//.test(file)) return true;
-	if (file === 'justfile' || file === 'lefthook.yml' || file.endsWith('.test.ts')) return true;
+	if (file === 'justfile' || file === 'lefthook.yml') return true;
 	return file.endsWith('.md') && !file.startsWith('docs/manual/');
 }
 

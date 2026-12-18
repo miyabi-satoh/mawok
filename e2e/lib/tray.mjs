@@ -504,7 +504,7 @@ async function setTrayOverflowOpen(wanted) {
  * その間にフライアウトが自分で閉じると、押した結果また開く。抜けた後に、閉じたままであることを
  * 確かめて塞ぐ (ここを見ないと、落ちたうえにフライアウトを開いたまま残すことになる)
  */
-export async function closeTrayOverflow() {
+async function closeTrayOverflow() {
 	await setTrayOverflowOpen(false);
 	try {
 		await expectStays(isTrayOverflowOpen, false, {

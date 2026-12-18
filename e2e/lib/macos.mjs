@@ -551,7 +551,7 @@ export function elementFrames(title, role, prefix) {
 }
 
 /** 位置と大きさ (`elementFrames` の1つ) の真ん中 */
-export function frameCenter({ x, y, width, height }) {
+function frameCenter({ x, y, width, height }) {
 	return { x: x + width / 2, y: y + height / 2 };
 }
 

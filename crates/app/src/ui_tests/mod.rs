@@ -642,6 +642,29 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
 }
 
 #[gpui_kit::test]
+fn 設定を閉じた直後の通知では隠さない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-blur-after-settling");
+    let calls = setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        cx.set_global(crate::windows::Windows {
+            settled_at: Some(std::time::Instant::now()),
+            ..Default::default()
+        });
+    });
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert_eq!(calls.borrow().returns, 0);
+}
+
+#[gpui_kit::test]
 fn 最初のフォーカスが入る前の通知では隠さない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-before-focus");
     let calls = setup(cx, &dir);

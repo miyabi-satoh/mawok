@@ -124,18 +124,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             }
             let settings_focused = crate::windows::settings_focused(cx);
             let settings_opening = crate::windows::settings_opening(cx);
-            // FIX: macOS は、常駐のアプリに戻す操作の非アクティブの知らせを、戻した後に前面にした後で届けることがある。
-            // ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする
-            if crate::windows::just_settled(cx) {
-                let front = handle
-                    .update(cx, |_, window, _| is_front(window))
-                    .unwrap_or(true);
-                if !front {
-                    log::info!("refocus after settling");
-                    crate::windows::refocus_draft(cx);
-                }
-                return;
-            }
+            let just_settled = crate::windows::just_settled(cx);
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {
@@ -147,6 +136,14 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     settings_opening,
                     file_dialog_open: state.file_dialog_open,
                 };
+                // FIX: macOS は、設定を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
+                // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする。
+                // 閉じてから SETTLE_GRACE の間に本当にほかのアプリへ移ったときも前面に戻るが、見分ける手段がない
+                if just_settled && draft_window::should_hide_on_blur(check) {
+                    log::info!("refocus after settling");
+                    cx.defer(crate::windows::refocus_draft);
+                    return;
+                }
                 if draft_window::should_hide_on_blur(check)
                     && let Some(input) = cx.global::<DraftState>().input.clone()
                 {

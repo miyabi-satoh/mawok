@@ -60,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.run == 'true'
         with:
-          # workspace は直下、ビルドの置き場は target（.cargo/config.toml）
+          # workspace は直下、ビルドの置き場は cargo の既定の target/
           workspaces: '. -> target'
 
       - uses: extractions/setup-just@v4

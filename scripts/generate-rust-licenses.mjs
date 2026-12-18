@@ -23,7 +23,7 @@ import { buildLicenseDisplay } from './license-display.mjs';
 // どこから呼んでも、パスはリポジトリの直下から数える。
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..'));
 
-// ワークスペースの target-dir は target (.cargo/config.toml)
+// ビルドの置き場は cargo の既定の target/
 const OUTPUT = 'target/third-party-licenses/app.json';
 const TEXTS_DIR = 'crates/app/license-texts';
 const MANIFEST = 'crates/app/Cargo.toml';

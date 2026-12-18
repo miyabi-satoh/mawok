@@ -19,7 +19,7 @@ import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-/** 回す Mawok。ビルドはせず、入れてある常用の版で回す (ほかの場所のビルドを指せない理由は linux-run.mjs) */
+/** 回す Mawok。ビルドはせず、入れてある版で回す */
 export const APP_PATH = '/usr/bin/mawok';
 const CONFIG_HOME = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config');
 const DATA_HOME = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share');
@@ -77,7 +77,7 @@ let desktop;
  * 回しているデスクトップを見分け、その扱いを選ぶ。エージェントや ssh から回すと、Wayland などの環境変数が無いことがあるので、
  * ログインした画面のものを足す。どちらでもなければ投げる
  */
-export async function ensureSessionEnv() {
+async function ensureSessionEnv() {
 	if (desktop) return desktop;
 	const runtime = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`;
 	process.env.XDG_RUNTIME_DIR = runtime;

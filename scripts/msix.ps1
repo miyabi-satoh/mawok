@@ -16,7 +16,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 
 # Store での識別子。Partner Center の製品の「Product identity」に出る値 
 $identity = @{ Name = 'amiiby.Mawok'; Publisher = 'CN=BA27F417-AAC4-43D9-9E55-3320F7F52C6F'; PublisherDisplayName = 'amiiby' }
-# ワークスペースの target-dir は target (.cargo/config.toml)
+# ビルドの置き場は cargo の既定の target/
 $target = Join-Path $PWD 'target'
 $exe = Join-Path $target 'release/mawok.exe'
 

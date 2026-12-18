@@ -1,10 +1,10 @@
-// 確かめの入口 (run.mjs・msix-run.mjs・macos-run.mjs・linux-run.mjs・linux-vm-run.mjs) が、回す前に依存を入れる。
+// 確かめの入口 (macos-run.mjs・linux-run.mjs) が、回す前に依存を入れる。
 // 依存を読み込む前に動くので、node の組み込みと runner.mjs だけを使う
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runPnpm } from './runner.mjs';
 
-/** linux-vm-run.mjs が、手元で入れた e2e/node_modules を写した VM の中で回すときに付ける (VM には pnpm が無い) */
+/** VM の確認が、手元で入れた e2e/node_modules を写した VM の中で回すときに付ける (VM には pnpm が無い) */
 export const DEPS_COPIED_ENV = 'MAWOK_E2E_DEPS_COPIED';
 
 /**

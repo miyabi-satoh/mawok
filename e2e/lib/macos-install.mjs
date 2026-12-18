@@ -12,23 +12,12 @@ const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
 // scripts/bundle-macos.sh local (just bundle) が作るユニバーサル・サンドボックスの版
-export const BUILT_APP = path.join(repoRoot, 'target/bundle/local/Mawok.app');
+const BUILT_APP = path.join(repoRoot, 'target/bundle/local/Mawok.app');
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
 const WORK_DIR = path.join(repoRoot, 'e2e/.macos-install');
 const STAGED_APP = path.join(WORK_DIR, 'new/Mawok.app');
 const OLD_APP = path.join(WORK_DIR, 'old/Mawok.app');
-
-/** ほかの .app を指す環境変数が付いていれば投げる */
-export function assertNoTestTargetOverride() {
-	for (const name of ['MAWOK_APP', 'MAWOK_REGULAR_APP']) {
-		if (process.env[name] !== undefined) {
-			throw new Error(
-				`${name} が付いています。Dock とログイン項目からの起動は /Applications に入れた版を開くので、自動の確認は今のビルドを /Applications/Mawok.app に入れて確かめ、ほかの .app は指せません。${name} を外して回してください`
-			);
-		}
-	}
-}
 
 /** /Applications にある、Mawok.app のほかの同じ識別子のアプリ (TestFlight から入れた「Mawok 2.app」など) */
 async function findOtherCopies() {
@@ -78,7 +67,7 @@ async function identical() {
 
 /**
  * 手元のビルドがあり、そのビルドの後にアプリのソースが変わっていないことを確かめる (違えば投げる)。
- * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさは linux-vm-run.mjs と同じく、ファイルの更新時刻で見る
+ * 古いビルドを常用版に入れないよう、入れる前に見る。ソースの新しさはファイルの更新時刻で見る
  */
 export async function assertBuildIsCurrent() {
 	const message = await staleBuildMessage(repoRoot, {
