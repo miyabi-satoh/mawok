@@ -1,4 +1,4 @@
-// `just macos-check` の入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
+// `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
 //
 // Terminal.app から回す。e2e/ とリポジトリ直下の依存を入れ、今のツリーをビルドして /Applications/Mawok.app を差し替えてから回す
 // (常用の Mawok がこのビルドになる。動いていれば終了し、終わっても起動し直さない)。差し替えと新しさの確かめは lib/macos-install.mjs。

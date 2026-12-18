@@ -23,7 +23,7 @@ fmt:
     pnpm run format
 
 # CI (.github/workflows/ci.yml) が PR ごとに macOS・Windows・Linux で流す
-[doc('CI と同じ検査をまとめて流す (整形・lint・型検査・生成物・テスト)')]
+[doc('CI と同じ検査をまとめて流す (整形・lint・テスト)')]
 [group('検査')]
 ci: fmt-check lint test
 

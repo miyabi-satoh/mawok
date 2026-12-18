@@ -9,7 +9,10 @@ on:
     paths:
       - .github/workflows/release-linux.yml
       - packaging/**
+      - Cargo.toml
+      - Cargo.lock
       - crates/app/Cargo.toml
+      - crates/app/build.rs
       - crates/app/about.toml
       - scripts/generate-rust-licenses.mjs
       - scripts/license-display.mjs

@@ -1,4 +1,4 @@
-// `just linux-check` の入口。Linux の自動の確認 (`linux/*.test.mjs`) を、Hyprland か GNOME の上で回す。
+// `just linux-check-vm` が VM の中で実行する入口。Linux の自動の確認 (`linux/*.test.mjs`) を、Hyprland か GNOME の上で回す。
 // VM の中で回すときは linux-vm-run.mjs がこれを VM の中で動かす。
 //
 // ビルドはしない。e2e/ の依存を入れ、入れてある /usr/bin/mawok で回す。CI では回さない
@@ -80,7 +80,7 @@ try {
 		await restoreUserState();
 	} catch (error) {
 		console.warn(
-			`[linux-check] 利用者の状態を戻せませんでした (just linux-check --restore で戻せます): ${error.message}`
+			`[linux-check] 利用者の状態を戻せませんでした (node e2e/linux-run.mjs --restore で戻せます): ${error.message}`
 		);
 	}
 }

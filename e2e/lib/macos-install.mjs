@@ -1,4 +1,4 @@
-// `just macos-check` (macos-run.mjs) が、今のビルドを /Applications/Mawok.app に入れ、入っている版が今のツリーのビルドかを確かめる。
+// `just macos-check-vm` (macos-run.mjs) が、今のビルドを /Applications/Mawok.app に入れ、入っている版が今のツリーのビルドかを確かめる。
 // 依存 (smol-toml) を読む macos.mjs は読み込まない (macos.mjs がここの INSTALLED_APP を読む)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -24,7 +24,7 @@ export function assertNoTestTargetOverride() {
 	for (const name of ['MAWOK_APP', 'MAWOK_REGULAR_APP']) {
 		if (process.env[name] !== undefined) {
 			throw new Error(
-				`${name} が付いています。Dock とログイン項目からの起動は /Applications に入れた版を開くので、just macos-check は今のビルドを /Applications/Mawok.app に入れて確かめ、ほかの .app は指せません。${name} を外して回してください`
+				`${name} が付いています。Dock とログイン項目からの起動は /Applications に入れた版を開くので、自動の確認は今のビルドを /Applications/Mawok.app に入れて確かめ、ほかの .app は指せません。${name} を外して回してください`
 			);
 		}
 	}

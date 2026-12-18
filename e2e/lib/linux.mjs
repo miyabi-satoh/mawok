@@ -1,4 +1,4 @@
-// Linux の確認 (`just linux-check`) で使う、Hyprland・GNOME の上で Mawok を動かして読む道具。
+// Linux の確認 (`just linux-check-vm`) で使う、Hyprland・GNOME の上で Mawok を動かして読む道具。
 //
 // キーは ydotool (uinput)、トレイは D-Bus (dbusmenu)、
 // クリップボードは wl-clipboard で扱う。窓とフォーカス・ホットキーの割り当てはデスクトップごとに違うので、

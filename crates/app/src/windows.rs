@@ -24,8 +24,20 @@ pub struct Windows {
     pub settings_opening: bool,
     pub manual: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
     pub licenses: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
+    /// 常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
+    pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
+
+/// 常駐のアプリに戻した後、OS の非アクティブの知らせが届きうる間
+const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 常駐のアプリに戻した直後か
+pub fn just_settled(cx: &App) -> bool {
+    cx.try_global::<Windows>()
+        .and_then(|windows| windows.settled_at)
+        .is_some_and(|at| at.elapsed() < SETTLE_GRACE)
+}
 
 /// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ（spec/07-settings.md「設定画面」）
 const SETTINGS_SIZE: (f32, f32) = (720., 520.);
@@ -116,6 +128,9 @@ fn settle_activation_policy(cx: &mut App) {
         let windows = cx.global::<Windows>();
         let open =
             windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
+        if !open {
+            cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
+        }
         cx.set_activation_policy(if open {
             ActivationPolicy::Regular
         } else {
@@ -299,6 +314,11 @@ fn settings_closed(cx: &mut App) {
         draft::show_again(cx);
     }
     // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
+    refocus_draft(cx);
+}
+
+/// 出ているテキストウィンドウを、アプリごと前面にしてフォーカスを戻す
+pub(crate) fn refocus_draft(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if cx.global::<crate::hooks::Hooks>().0.use_native_window() {

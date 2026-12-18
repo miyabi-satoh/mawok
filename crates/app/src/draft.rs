@@ -124,6 +124,18 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             }
             let settings_focused = crate::windows::settings_focused(cx);
             let settings_opening = crate::windows::settings_opening(cx);
+            // FIX: macOS は、常駐のアプリに戻す操作の非アクティブの知らせを、戻した後に前面にした後で届けることがある。
+            // ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする
+            if crate::windows::just_settled(cx) {
+                let front = handle
+                    .update(cx, |_, window, _| is_front(window))
+                    .unwrap_or(true);
+                if !front {
+                    log::info!("refocus after settling");
+                    crate::windows::refocus_draft(cx);
+                }
+                return;
+            }
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {

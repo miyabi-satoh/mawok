@@ -1,4 +1,4 @@
-// macOS の自動の確認 (`just macos-check`) の土台。
+// macOS の自動の確認 (`just macos-check-vm`) の土台。
 // `osascript` の JXA で動かして読む。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API
 // (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
