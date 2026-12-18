@@ -166,12 +166,9 @@ test.describe('Linux: テキストウィンドウ', () => {
 			(w) => w.length === 1,
 			{ label: 'テキストウィンドウ' }
 		);
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'テキストウィンドウにフォーカス'
-		});
-		await typeText('moved');
 		const [x, y] = before.frame;
-		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)
+		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)。
+		// GNOME 46 は直前のクリックの後に出た窓にフォーカスを渡さないことがあり、そのときは押したことで前面になってから動く
 		await dragPosition(x + 80, y + 17, 120, 60);
 		await waitFor(
 			() => mawokWindows('Mawok'),
@@ -180,10 +177,11 @@ test.describe('Linux: テキストウィンドウ', () => {
 		);
 		await expectStays(isDraftVisible, true, { label: '動かした後も出ている', duration: 1500 });
 		await waitFor(activeWindow, (w) => w?.app === 'mawok', { label: '動かした後のフォーカス' });
-		await typeText('Z');
+		await pressKeys(KEY.ctrl, KEY.a);
+		await typeText('moved');
 		await pressKeys(KEY.ctrl, KEY.enter);
 		await waitDraftVisible(false, 'コピーして隠れる');
-		await waitFor(clipboardText, (text) => text === 'movedZ', { label: '入力欄の中身' });
+		await waitFor(clipboardText, (text) => text === 'moved', { label: '入力欄の中身' });
 	});
 
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {

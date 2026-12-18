@@ -102,6 +102,8 @@ export async function activeWindow() {
  */
 export async function preparePointer() {
 	await gsettings('set', 'org.gnome.desktop.peripherals.mouse', 'accel-profile', 'flat');
+	// 左上へ寄せるときに、左上の隅のホットコーナーでアクティビティの画面が開き、窓からフォーカスが外れる
+	await gsettings('set', 'org.gnome.desktop.interface', 'enable-hot-corners', 'false');
 }
 
 /** GNOME の登録の一覧は外から読めないので、確かめない (null) */

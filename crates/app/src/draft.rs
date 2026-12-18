@@ -35,8 +35,10 @@ pub struct DraftState {
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
     focused_once: bool,
-    /// アプリのタイトルバーで左ボタンを押してから、窓がもう一度前面になるか、ボタンを離すまで。窓を動かしている途中とみる
+    /// アプリのタイトルバーで左ボタンを押してから、動かす間に外れたフォーカスが戻るか、ボタンを離すまで。窓を動かしている途中とみる
     moving_by_title_bar: bool,
+    /// 動かしている途中に、窓からフォーカスが外れたか
+    blurred_while_moving: bool,
     #[cfg(target_os = "linux")]
     last_size: Option<Size<Pixels>>,
 }
@@ -286,13 +288,15 @@ fn is_front(window: &Window) -> bool {
 
 /// アプリのタイトルバーで左ボタンを押した（`true`）・離した（`false`）。
 /// ADR: デスクトップが窓を動かす間（GNOME の Wayland の interactive move）はフォーカスが外れるので、その間は隠さない。
-/// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は窓がもう一度前面になったときにも下ろす
+/// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は動かす間に外れたフォーカスが戻ったときにも下ろす。
+/// 前面でない窓のタイトルバーを押したときは、押したことで前面になる知らせが動かす前に届くので、それでは下ろさない
 pub(crate) fn title_bar_pressed(pressed: bool, cx: &mut App) {
     let state = cx.global_mut::<DraftState>();
     if state.moving_by_title_bar != pressed {
         log::info!("title bar {}", if pressed { "pressed" } else { "released" });
     }
     state.moving_by_title_bar = pressed;
+    state.blurred_while_moving = false;
 }
 
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
@@ -300,12 +304,15 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     if cx.global::<DraftState>().window != Some(window.window_handle()) {
         return;
     }
+    let state = cx.global_mut::<DraftState>();
     if window.is_window_active() {
-        let state = cx.global_mut::<DraftState>();
         state.focused_once = true;
         // 動かし終えて、デスクトップがフォーカスを戻した
-        state.moving_by_title_bar = false;
+        if std::mem::take(&mut state.blurred_while_moving) {
+            state.moving_by_title_bar = false;
+        }
     } else {
+        state.blurred_while_moving = state.moving_by_title_bar;
         schedule_blur(cx);
     }
 }
@@ -413,6 +420,7 @@ fn open(cx: &mut App, capture: bool) {
     let state = cx.global_mut::<DraftState>();
     state.focused_once = false;
     state.moving_by_title_bar = false;
+    state.blurred_while_moving = false;
     #[cfg(target_os = "linux")]
     let initial_size = cx
         .global::<DraftState>()

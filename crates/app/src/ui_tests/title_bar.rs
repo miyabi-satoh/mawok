@@ -118,9 +118,6 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     setup(cx, &dir);
     cx.update(draft::toggle);
     let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    cx.update_window(handle, |_, window, _| window.activate_window())
-        .unwrap();
-    cx.run_until_parked();
     cx.simulate_window_decorations_change(
         handle,
         Decorations::Client {
@@ -136,9 +133,14 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
         })
         .unwrap();
     // 押して動かすと、TitleBar がデスクトップに窓の移動を頼み、動かす間、デスクトップはボタンを離した知らせを届けない。
-    // テストの窓は移動を頼まれると止まるので、押したところまでを見る
+    // テストの窓は移動を頼まれると止まるので、押したところまでを見る。前面でない窓（GNOME 46 が出した窓にフォーカスを
+    // 渡さなかったとき）を押すと、押したことで前面になってから、動かす間にフォーカスが外れる
     let mut visual = VisualTestContext::from_window(handle, cx);
     visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(handle, cx);
     visual.deactivate_window();
     cx.executor().advance_clock(Duration::from_millis(150));
     cx.run_until_parked();
