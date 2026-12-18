@@ -233,8 +233,11 @@ export async function dragPosition(x, y, dx, dy) {
 	await ydotool(['click', '0x40']);
 	await sleep(300);
 	const steps = 10;
-	for (let i = 0; i < steps; i++) {
-		await ydotool(['mousemove', '-x', String(dx / steps), '-y', String(dy / steps)]);
+	// ydotool は整数しか受けないので、端数は次の歩に回す
+	for (let i = 1; i <= steps; i++) {
+		const stepX = Math.round((dx * i) / steps) - Math.round((dx * (i - 1)) / steps);
+		const stepY = Math.round((dy * i) / steps) - Math.round((dy * (i - 1)) / steps);
+		await ydotool(['mousemove', '-x', String(stepX), '-y', String(stepY)]);
 		await sleep(50);
 	}
 	await sleep(300);

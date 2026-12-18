@@ -290,7 +290,12 @@ fn is_front(window: &Window) -> bool {
 /// ADR: デスクトップが窓を動かす間（GNOME の Wayland の interactive move）はフォーカスが外れるので、その間は隠さない。
 /// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は動かす間に外れたフォーカスが戻ったときにも下ろす。
 /// 前面でない窓のタイトルバーを押したときは、押したことで前面になる知らせが動かす前に届くので、それでは下ろさない
+/// 動かす間にフォーカスを外さないデスクトップでは、どちらも届かないので、動かし終えて届く、ボタンを押していないポインターの動きでも下ろす（title_bar.rs）
 pub(crate) fn title_bar_pressed(pressed: bool, cx: &mut App) {
+    // ボタンを押さないポインターの動きのたびに呼ばれるので、変わらないときは状態に触れない
+    if !pressed && !cx.global::<DraftState>().moving_by_title_bar {
+        return;
+    }
     let state = cx.global_mut::<DraftState>();
     if state.moving_by_title_bar != pressed {
         log::info!("title bar {}", if pressed { "pressed" } else { "released" });

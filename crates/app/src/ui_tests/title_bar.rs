@@ -156,3 +156,36 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     cx.run_until_parked();
     assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
 }
+
+#[gpui_kit::test]
+fn 動かし終えた後のポインターの動きで動かしている途中の扱いをやめる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("title-bar-move-end");
+    setup(cx, &dir);
+    cx.update(draft::toggle);
+    let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    cx.simulate_window_decorations_change(
+        handle,
+        Decorations::Client {
+            tiling: Default::default(),
+        },
+    );
+    let bar = cx
+        .update_window(handle, |_, window, cx| {
+            window.activate_window();
+            window.render_frame(cx);
+            let bounds = window.find("title-bar").bounds();
+            point(bounds.origin.x + px(60.), bounds.center().y)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // 動かす間にフォーカスを外さないデスクトップでは、離した知らせも、フォーカスが戻る知らせも届かない
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
+    visual.simulate_mouse_move(bar, None, Modifiers::default());
+    visual.deactivate_window();
+    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+}

@@ -20,6 +20,14 @@ pub fn wrap(
         .size_full()
         .flex()
         .flex_col()
+        // 窓を動かしている間は、デスクトップがポインターを掴む。ボタンを押していない動きが届いたら、動かし終えている
+        .when_some(pressed, |this, pressed| {
+            this.on_mouse_move(move |event, _, cx| {
+                if event.pressed_button.is_none() {
+                    pressed(false, cx);
+                }
+            })
+        })
         .child(
             div()
                 .flex_shrink_0()
