@@ -1,5 +1,4 @@
-//! 設定画面の操作のうち、画面に触れないもの（キー・履歴・バックアップ・保存先）。Tauri 版のコマンド（src-tauri/src/lib.rs の
-//! `set_hotkey`・`set_draft_history_size`・`restore_settings_backup`・`set_settings_dir` など）と同じ形にする。
+//! 設定画面の操作のうち、画面に触れないもの。
 use std::{
     path::{Path, PathBuf},
     time::{Duration, UNIX_EPOCH},
@@ -180,7 +179,7 @@ pub fn restore_backup(cx: &mut App, name: &str) -> Result<(), String> {
 }
 
 /// 戻す設定・替えた保存先から読んだ設定を入れる。OS に断られて入れられなかった項目（最前面・ホットキー）は今の値のままにし、
-/// その項目名を返す。`write` なら、入れた設定をすべて保存先に書く（Tauri 版の `adopt_config`）
+/// その項目名を返す。`write` なら、入れた設定をすべて保存先に書く
 pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static str>, String> {
     let current = cx.global::<Settings>().config.clone();
     let mut rejected = Vec::new();

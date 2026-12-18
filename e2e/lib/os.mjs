@@ -140,30 +140,6 @@ export function runPowerShell(script, args = []) {
 	return result;
 }
 
-/**
- * 立ち上げたままの PowerShell を手放し、次の `runPowerShell` で立ち上げ直させる (終わるのは待たない)。
- * Ctrl+C は同じコンソールの PowerShell にも届き、中断の書き戻しを始めた時点では、まだ終わりきっていないことがある。
- * そのまま使うと、書き戻しの途中で標準出力が閉じて失敗するので、書き戻しの前に呼ぶ
- */
-export function discardPowerShell() {
-	const current = host;
-	host = null;
-	current?.child.stdin.end();
-}
-
-/** 立ち上げたままの PowerShell を終わらせ、終わるまで待つ (テストファイルの後始末で呼ぶ。呼ばなくても、テストのプロセスが終われば終わる) */
-export async function stopPowerShell() {
-	const current = host;
-	if (!current) return;
-	host = null;
-	const { child } = current;
-	if (child.exitCode !== null || child.signalCode !== null) return;
-	const exited = new Promise((resolve) => child.once('exit', resolve));
-	child.ref();
-	child.stdin.end();
-	await exited;
-}
-
 /** OS のグローバルホットキーとして Ctrl+Shift+Space を送る (SendKeys 経由。RegisterHotKey はフォーカスに関係なく反応する) */
 export async function sendGlobalHotkey() {
 	await runPowerShell(
@@ -220,23 +196,7 @@ export async function stopRunningMawok() {
 	});
 }
 
-/**
- * mawok.exe が動いていないことを確認する。前のテストのアプリの終了が一瞬遅れることがあるので、
- * 少し待ってから、まだ動いていれば (利用者が常用版を起動した場合など) 終了する
- */
-export async function ensureMawokNotRunning() {
-	await waitFor(isMawokRunning, (running) => !running, {
-		timeout: 3000,
-		interval: 150,
-		onTimeout: async () => {
-			await stopRunningMawok();
-		}
-	});
-}
-
 // EnumWindows で mawok.exe の各ウィンドウの実際の表示状態 (IsWindowVisible) を見る。
-// WebDriver はウィンドウが非表示でも DOM を操作できてしまうため、ネイティブウィンドウが
-// 本当に表示・非表示になったかは Win32 API で別途確認する必要がある
 const WIN32_HELPER_TYPE = `
 if (-not ([System.Management.Automation.PSTypeName]'E2EWin32').Type) {
 Add-Type @"
@@ -260,7 +220,7 @@ public class E2EWin32 {
 /**
  * mawok.exe が持つトップレベルウィンドウそれぞれの { hwnd, title, visible, isForeground } を返す
  * (hwnd は 10 進の文字列)。
- * 下書きウィンドウは常に title === DRAFT_TITLE (tauri.conf.json の既定) で、設定ウィンドウは
+ * 下書きウィンドウは常に title === DRAFT_TITLE で、設定ウィンドウは
  * 表示言語に応じた文言 ("設定" / "Settings") になる (crates/core/src/i18n.rs の settings_title)
  */
 async function getMawokWindowStates() {
@@ -306,59 +266,6 @@ export async function getForegroundWindowHandle() {
 export async function isDraftWindowVisible() {
 	const windows = await getMawokWindowStates();
 	return windows.some((w) => w.title === DRAFT_TITLE && w.visible);
-}
-
-/**
- * mawok.exe と、その子孫のプロセス (WebView2 の msedgewebview2.exe など) が持つ、表示中のトップレベルウィンドウの
- * タイトルの一覧。キーで WebView2 の別の画面 (検索や印刷など) が開いていないかを見るのに使う。
- * `includeChildren` を付けると、表示中の子ウィンドウも「クラス名:タイトル」で並べる (WebView2 の中に出る
- * ダウンロードの一覧のような、トップレベルのウィンドウを作らない画面も拾うため)
- */
-export async function listVisibleMawokTreeWindows({ includeChildren = false } = {}) {
-	const stdout = await runPowerShell(
-		`${WIN32_HELPER_TYPE}
-$processes = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
-$tree = New-Object System.Collections.Generic.HashSet[uint32]
-Get-Process -Name mawok -ErrorAction SilentlyContinue | ForEach-Object { [void]$tree.Add([uint32]$_.Id) }
-do {
-    $added = $false
-    foreach ($p in $processes) {
-        if ($tree.Contains([uint32]$p.ParentProcessId) -and $tree.Add([uint32]$p.ProcessId)) { $added = $true }
-    }
-} while ($added)
-$titles = New-Object System.Collections.Generic.List[string]
-$callback = {
-    param($hWnd, $lParam)
-    $procId = 0
-    [E2EWin32]::GetWindowThreadProcessId($hWnd, [ref]$procId) | Out-Null
-    if ($tree.Contains([uint32]$procId) -and [E2EWin32]::IsWindowVisible($hWnd)) {
-        $sb = New-Object System.Text.StringBuilder 256
-        [E2EWin32]::GetWindowText($hWnd, $sb, 256) | Out-Null
-        $titles.Add($sb.ToString())
-        if ($includeChildren) {
-            [E2EWin32]::EnumChildWindows($hWnd, $childCallback, [IntPtr]::Zero) | Out-Null
-        }
-    }
-    return $true
-}
-$includeChildren = $args[0] -eq 'children'
-$childCallback = {
-    param($hWnd, $lParam)
-    if ([E2EWin32]::IsWindowVisible($hWnd)) {
-        $cls = New-Object System.Text.StringBuilder 256
-        [E2EWin32]::GetClassName($hWnd, $cls, 256) | Out-Null
-        $sb = New-Object System.Text.StringBuilder 256
-        [E2EWin32]::GetWindowText($hWnd, $sb, 256) | Out-Null
-        $titles.Add('  ' + $cls.ToString() + ':' + $sb.ToString())
-    }
-    return $true
-}
-[E2EWin32]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
-ConvertTo-Json -InputObject @($titles) -Compress
-`,
-		[includeChildren ? 'children' : 'top']
-	);
-	return JSON.parse(stdout);
 }
 
 // クリップボードに載っている形式の一覧を読む。履歴に残さない印は、本文とは別の「形式」として
@@ -412,30 +319,8 @@ try {
 	return JSON.parse(stdout.trim());
 }
 
-// Win+V のクリップボードの履歴は、WinRT の Clipboard.GetHistoryItemsAsync で読める。
-// Windows PowerShell では WinRT の非同期の結果を AsTask で Task にして待つ
-const CLIPBOARD_HISTORY_PRELUDE = `
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-[void][Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType = WindowsRuntime]
-$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
-function Wait-WinRt($operation, [Type]$type) {
-    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
-    [void]$task.Wait(10000)
-    $task.Result
-}
-function Get-HistoryItems {
-    $result = Wait-WinRt ([Windows.ApplicationModel.DataTransfer.Clipboard]::GetHistoryItemsAsync()) ([Windows.ApplicationModel.DataTransfer.ClipboardHistoryItemsResult])
-    if ([string]$result.Status -ne 'Success') { throw "クリップボードの履歴を読めませんでした: $($result.Status)" }
-    @($result.Items)
-}
-function Get-HistoryText($item) {
-    if (-not $item.Content.Contains('Text')) { return $null }
-    Wait-WinRt ($item.Content.GetTextAsync()) ([string])
-}
-`;
-
 // Windows の外観 (「設定 → 個人用設定 → 色」のアプリのモード)。1 がライト、0 がダーク。
-// 書き換えたら WM_SETTINGCHANGE ("ImmersiveColorSet") を全体に送ると、WebView2 の prefers-color-scheme も変わる
+// 書き換えたら WM_SETTINGCHANGE ("ImmersiveColorSet") を全体に送ると、動いているアプリの外観も変わる
 const PERSONALIZE_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
 // 控えた外観。中断されても次の実行が書き戻せるよう、ログイン時の起動の登録と同じくテストのプロセスの外に置く
 const APPS_THEME_BACKUP_PATH = recordPath('.apps-theme-backup.json');
@@ -466,32 +351,6 @@ else { Set-ItemProperty -Path $args[0] -Name AppsUseLightTheme -Value ([int]$arg
 	);
 }
 
-/**
- * Windows の外観 (アプリのモード) を控え、`set(light)` で切り替えられるようにする。返ってきた `restore` で元に戻す。
- * 控えはファイルにも残し、中断されたときは `recoverStaleAppsThemeIfAny` が書き戻す
- *
- * @returns {Promise<{ set: (light: boolean) => Promise<void>, restore: () => Promise<void> }>}
- */
-export async function snapshotAppsTheme() {
-	const stdout = await runPowerShell(
-		`$value = (Get-ItemProperty -Path $args[0] -ErrorAction SilentlyContinue).AppsUseLightTheme
-if ($null -eq $value) { 'null' } else { [string]$value }`,
-		[PERSONALIZE_KEY]
-	);
-	const original = stdout.trim() === 'null' ? null : Number(stdout.trim());
-	await writeJsonAtomic(APPS_THEME_BACKUP_PATH, {
-		savedAt: new Date().toISOString(),
-		value: original
-	});
-	return {
-		set: (light) => writeAppsUseLightTheme(light ? 1 : 0),
-		async restore() {
-			await writeAppsUseLightTheme(original);
-			await fs.rm(APPS_THEME_BACKUP_PATH, { force: true });
-		}
-	};
-}
-
 /** 前回の実行が中断されて、Windows の外観の控えが残っていれば書き戻す */
 export async function recoverStaleAppsThemeIfAny() {
 	const record = await readBackupRecord(
@@ -510,50 +369,12 @@ function isValidAppsThemeRecord(record) {
 	return [null, 0, 1].includes(record?.value);
 }
 
-/** Win+V のクリップボードの履歴がオンか (「設定 → システム → クリップボード」) */
-export async function isClipboardHistoryEnabled() {
-	const stdout = await runPowerShell(
-		`[string](Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Clipboard' -ErrorAction SilentlyContinue).EnableClipboardHistory`
-	);
-	return stdout.trim() === '1';
-}
-
-/**
- * Win+V のクリップボードの履歴に、本文が `text` の項目があるか。新しいほうから `depth` 件だけ見る。
- * 利用者の履歴の中身は読むだけで、返すのはあるかどうかだけ
- */
-export async function isInClipboardHistory(text, depth = 10) {
-	const stdout = await runPowerShell(
-		`${CLIPBOARD_HISTORY_PRELUDE}
-$found = $false
-foreach ($item in @(Get-HistoryItems | Select-Object -First ([int]$args[1]))) {
-    if ((Get-HistoryText $item) -eq $args[0]) { $found = $true; break }
-}
-[string]$found
-`,
-		[text, String(depth)]
-	);
-	return stdout.trim() === 'True';
-}
-
-/** Win+V のクリップボードの履歴から、本文が `text` の項目を消す (テストがコピーした分の後始末) */
-export async function removeFromClipboardHistory(text) {
-	await runPowerShell(
-		`${CLIPBOARD_HISTORY_PRELUDE}
-foreach ($item in @(Get-HistoryItems)) {
-    if ((Get-HistoryText $item) -eq $args[0]) { [void][Windows.ApplicationModel.DataTransfer.Clipboard]::DeleteItemFromHistory($item) }
-}
-`,
-		[text]
-	);
-}
-
 const RUN_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-// タスクマネージャーの「スタートアップ アプリ」でのオン・オフ。登録するとき (auto-launch の enable) は、ここにもオンを書く
+// タスクマネージャーの「スタートアップ アプリ」でのオン・オフ。登録するときは、ここにもオンを書く
 const STARTUP_APPROVED_KEY =
 	'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
 
-// 控えたログイン時の起動の登録。設定の置き場の控え (config.mjs) と同じく、中断されても次の実行が書き戻せるよう、
+// 控えたログイン時の起動の登録。中断されても次の実行が書き戻せるよう、
 // テストのプロセスの外 (e2e/ 直下) に置く
 const AUTOSTART_BACKUP_PATH = recordPath('.autostart-backup.json');
 
@@ -645,19 +466,6 @@ export async function snapshotAutostartEntry(name = 'Mawok') {
 }
 
 /**
- * run.mjs が、テスト全体の前後で1度だけログイン時の起動の登録を控えて戻していることを、テストのプロセスに伝える環境変数。
- * テストファイルごとに控えて戻すと、常用版の登録を外す・書き戻すが1回の E2E で何十回も起き、
- * Windows Defender が Behavior:Win32/Persistence.A!ml と見て常用版を取り除く
- */
-export const AUTOSTART_HELD_ENV = 'MAWOK_E2E_AUTOSTART_HELD';
-
-/** ログイン時の起動の登録 (HKCU の Run の値と、タスクマネージャーでのオン・オフ) を外す。先に `snapshotAutostartEntry` で控えること */
-export async function clearAutostartEntry(name = 'Mawok') {
-	assertAutostartName(name);
-	await applyAutostartRecord({ name, run: null, approved: null });
-}
-
-/**
  * 今のログイン時の起動の登録を読む。`run` は HKCU の Run に書かれた値 (登録がなければ null)、
  * `approved` はタスクマネージャーの「スタートアップ アプリ」でのオン・オフの値を Base64 にしたもの
  * (値がなければ null)。控えと書き戻し (`snapshotAutostartEntry`) と同じ2か所を見る
@@ -668,19 +476,6 @@ export async function readAutostartEntry(name = 'Mawok') {
 	assertAutostartName(name);
 	const stdout = await runPowerShell(readAutostartScript(name));
 	return JSON.parse(stdout.trim());
-}
-
-/**
- * `readAutostartEntry` の `approved` が、タスクマネージャーの「スタートアップ アプリ」で
- * 有効を指しているか。auto-launch (tauri-plugin-autostart の中身) が書く 12 バイトのうち、
- * 後ろ8バイトが無効にした時刻で、すべて 0 なら有効。値がなければ、同じく有効とみなす
- * (auto-launch の `is_enabled` が `unwrap_or(true)` としているのに合わせる)
- */
-export function isAutostartApprovedEnabled(approved) {
-	if (approved === null) return true;
-	const bytes = Buffer.from(approved, 'base64');
-	if (bytes.length < 8) return true;
-	return bytes.subarray(bytes.length - 8).every((byte) => byte === 0);
 }
 
 /**
@@ -728,27 +523,6 @@ export async function getMawokProcessId() {
 }
 
 /**
- * mawok.exe の子孫の WebView2 の描画プロセス (`msedgewebview2.exe --type=renderer`) を、すべて強制終了する。
- * 描画プロセスが落ちたときの立て直しを見るのに使う。終了させた数を返す
- */
-export async function killMawokRenderers() {
-	const stdout = await runPowerShell(`
-$all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine)
-$tree = New-Object System.Collections.Generic.HashSet[uint32]
-Get-Process -Name mawok -ErrorAction SilentlyContinue | ForEach-Object { [void]$tree.Add([uint32]$_.Id) }
-do {
-    $added = $false
-    foreach ($p in $all) {
-        if ($tree.Contains([uint32]$p.ParentProcessId) -and $tree.Add([uint32]$p.ProcessId)) { $added = $true }
-    }
-} while ($added)
-$renderers = @($all | Where-Object { $tree.Contains([uint32]$_.ProcessId) -and $_.CommandLine -like '*--type=renderer*' })
-$renderers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-$renderers.Count`);
-	return Number(stdout.trim());
-}
-
-/**
  * 前面のウィンドウを、ハンドル・タイトル・プロセス名で言い表す (思わぬウィンドウが前面に出て落ちたときの手がかり)
  */
 export async function describeForegroundWindow() {
@@ -770,17 +544,6 @@ export const FAILURE_DIR = path.resolve(
 	'screenshots',
 	'windows-failures'
 );
-/**
- * 前の実行で落ちた時点の記録と混ざらないよう、回す前に `FAILURE_DIR` を空にする。
- * エクスプローラーで開いているなどで消せなくても、テストは止めずに警告だけ出す
- */
-export async function clearFailures() {
-	try {
-		await fs.rm(FAILURE_DIR, { recursive: true, force: true });
-	} catch (error) {
-		console.warn(`[e2e] 前の回の、落ちた時点の記録を消せませんでした: ${error.message}`);
-	}
-}
 /** 入口が各テストファイルの `node` に渡す引数。落ちたテストに captureFailure を掛けるフックを先に読み込む */
 export const FAILURE_CAPTURE_ARGS = ['--import', './lib/windows-failure-capture.mjs'];
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAFT_MIN_SIZE, DRAFT_TITLE, GPUI } from '../lib/app-conf.mjs';
+import { DRAFT_MIN_SIZE, DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	hideDraft,
 	holdUserState,
@@ -39,10 +39,10 @@ test.describe('macOS: 下書きウィンドウの位置と大きさ', () => {
 		await setWindowFrame(DRAFT_TITLE, { ...opened, width: 200, height: 150 });
 		const shrunk = await windowFrame(DRAFT_TITLE);
 		// タイトルバーを中身に重ねているので、枠の大きさが中身の最小の大きさと同じになる (実機で読んだ値)
-		// GPUI 版は中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分 (実機で 32) だけ高い
+		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分 (実機で 32) だけ高い
 		assert.deepEqual(
 			{ width: shrunk.width, height: shrunk.height },
-			GPUI ? { width: DRAFT_MIN_SIZE.width, height: DRAFT_MIN_SIZE.height + 32 } : DRAFT_MIN_SIZE
+			{ width: DRAFT_MIN_SIZE.width, height: DRAFT_MIN_SIZE.height + 32 }
 		);
 		await hideDraft();
 	});

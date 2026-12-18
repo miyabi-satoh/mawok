@@ -90,7 +90,7 @@ fn manual_source(lang: Lang) -> &'static str {
     }
 }
 
-/// 同梱のマニュアルから、開いた OS の分だけを読む（src/lib/manual.ts の renderManual）
+/// 同梱のマニュアルから、開いた OS の分だけを読む
 pub(crate) fn manual(lang: Lang, platform: Platform) -> Manual {
     let source =
         select_platform(manual_source(lang), platform).expect("the bundled manual is valid");
@@ -285,7 +285,7 @@ fn is_terminator(c: char) -> bool {
     matches!(c, '。' | '、' | '！' | '？' | '」' | '』' | '）')
 }
 
-/// 日本語の行送りが空白になって出るのを防ぐ（src/lib/manual.ts の collapseCjkLineBreaks）。
+/// 日本語の行送りが空白になって出るのを防ぐ。
 /// 詰めるのは、約物の直後の改行と、両側が日本語の文字の改行。ほかの改行は空白にする
 pub(crate) fn collapse_cjk_line_breaks(runs: Vec<Run>) -> Vec<Run> {
     let chars: Vec<char> = runs.iter().flat_map(|run| run.text.chars()).collect();
@@ -867,7 +867,7 @@ impl InfoView {
                     this.border_b_1().border_color(theme.border)
                 })
                 .child(
-                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする（Tauri 版の Collapsible と同じ操作）
+                    // 開閉は Tab で移れて Enter・Space で押せるボタンにする
                     Button::new(("license-toggle", index))
                         .ghost()
                         .accessibility_label(summary.clone())
@@ -934,7 +934,7 @@ impl InfoView {
                     .clone()
                     .filter(|url| url.starts_with("https://"))
                 {
-                    // 見出しの語は文として置き、置き場所の URL だけをリンクにする（Tauri 版の <a> と同じ）。
+                    // 見出しの語は文として置き、置き場所の URL だけをリンクにする。
                     // Tab で移れて Enter で開けるよう、ボタンのリンクの形にする
                     details = details.child(
                         div()

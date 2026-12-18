@@ -12,8 +12,8 @@ pub fn after_open(window: &gpui_kit::Window, topmost: bool, _: bool, cx: &mut gp
     set_topmost(window, topmost, cx);
 }
 
-/// 「常に最前面に表示」。X11 では窓に `_NET_WM_STATE_ABOVE` を付け外しする（EWMH。Tauri 版の GTK の keep_above と同じ指定）。
-/// FIX: Wayland では反映しない。窓を最前面に保つ口が Wayland に無く（Tauri 版でも効かない）、GPUI もこの指定を出さないため
+/// 「常に最前面に表示」。X11 では窓に `_NET_WM_STATE_ABOVE` を付け外しする（EWMH）。
+/// FIX: Wayland では反映しない。窓を最前面に保つ口が Wayland に無く、GPUI もこの指定を出さないため
 pub fn set_topmost(window: &gpui_kit::Window, enabled: bool, _: &mut gpui_kit::App) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(handle) = HasWindowHandle::window_handle(window) else {

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 紹介のページの画像とストア風の画面写真を、vm-checks の撮影の VM (vm.sh run --staging。Ubuntu の GNOME の Wayland) で撮る
-# (DEVELOPMENT.md「紹介とストアの画面を撮る」)。scripts/gpui-linux-vm-check.sh と同じく、配る形 (.deb) を VM に入れ、
+# (DEVELOPMENT.md「紹介とストアの画面を撮る」)。scripts/linux-vm-check.sh と同じく、配る形 (.deb) を VM に入れ、
 # 流し手が VM の鍵を取り、撮影の状態からディスクに書かずに起こして、この同じスクリプトを --in-vm で呼ぶ。手元の画面と入力は使わない。
 #   scripts/capture-linux-vm.sh <VM> [場面...]   VM は ubuntu-2404・ubuntu-2604、場面は intro・store (省くと両方)
-# 先に just gpui-deb で .deb を作る。撮ったものは src-tauri/target/vm-captures/<VM>/<日時>-linux/shots/ に置く。
+# 先に just deb で .deb を作る。撮ったものは target/vm-captures/<VM>/<日時>-linux/shots/ に置く。
 # 場面 (scripts/capture/linux-scenes.mjs) は VM の中で動き、撮るところで `shot <名前> <窓の題>` の行を出すので、
 # ここで vm.sh screenshot --window で窓だけを撮り、撮れたら `ok` を返す
 set -euo pipefail
@@ -27,7 +27,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./mawok.deb xclip >/dev/null
 		rm -rf ~/mawok && mkdir -p ~/mawok && tar -xf ~/mawok-capture.tar -C ~/mawok' </dev/null
 
-	# ssh にはデスクトップのセッションの環境が無いので、systemd に渡っているものを足す (gpui-linux-vm-check.sh と同じ)
+	# ssh にはデスクトップのセッションの環境が無いので、systemd に渡っているものを足す (linux-vm-check.sh と同じ)
 	SESSION_ENV='eval "$(systemctl --user show-environment | grep -E "^(WAYLAND_DISPLAY|DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|XAUTHORITY)=" | sed "s/^/export /")"; [[ -n "${XAUTHORITY:-}" ]] || export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* 2>/dev/null | head -1)'
 	# 撮影の VM には、窓を読む拡張が入っている。D-Bus に出るまで待つ
 	for _ in $(seq 1 60); do
@@ -38,7 +38,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 	SHOTS="$VM_OUT_DIR/shots"
 	mkdir -p "$SHOTS"
 	echo "== 場面を流す ($*)"
-	coproc SCENES { "${SSH[@]}" "$SESSION_ENV; cd ~/mawok && MAWOK_E2E_APP=gpui node scripts/capture/linux-scenes.mjs $*" 2>&1; }
+	coproc SCENES { "${SSH[@]}" "$SESSION_ENV; cd ~/mawok && node scripts/capture/linux-scenes.mjs $*" 2>&1; }
 	# FIX: bash は coproc が終わると SCENES と SCENES_PID を消すので、始めた直後に控える (残りの出力と終了コードを読むため)
 	scenes_pid=$SCENES_PID
 	exec {scenes_out}<&"${SCENES[0]}" {scenes_in}>&"${SCENES[1]}"
@@ -91,19 +91,19 @@ fi
 
 cd "$ROOT"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
-DEB="$ROOT/src-tauri/target/gpui-deb/Mawok_${VERSION}_amd64.deb"
+DEB="$ROOT/target/deb/Mawok_${VERSION}_amd64.deb"
 if [[ ! -f "$DEB" ]]; then
-	echo "$DEB がありません。just gpui-deb で作ってください" >&2
+	echo "$DEB がありません。just deb で作ってください" >&2
 	exit 1
 fi
 # VM の中には pnpm が無いので、手元で入れた e2e/node_modules を写す
 pnpm -C e2e install --frozen-lockfile --silent
 
-OUT="$ROOT/src-tauri/target/vm-captures/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
+OUT="$ROOT/target/vm-captures/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
 mkdir -p "$OUT"
 ARCHIVE="$OUT/mawok-capture.tar"
 tar -c -f "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.*backup*' \
 	e2e scripts/capture/linux-scenes.mjs scripts/capture/scene-data.mjs \
-	src-tauri/tauri.conf.json src-tauri/linux/com.amiiby.mawok.desktop
+	crates/app/Cargo.toml packaging/linux/com.amiiby.mawok.desktop
 echo "== $NAME の撮影の状態で撮ります (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --staging --minutes 30 --out "$OUT" -- bash "$ROOT/scripts/capture-linux-vm.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

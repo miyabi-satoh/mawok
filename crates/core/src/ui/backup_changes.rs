@@ -1,4 +1,3 @@
-//! src/lib/backup-changes.ts と src/lib/setting-options.ts に対応する。Tauri 版がある間は両方を一緒に変更する。
 //! バックアップから戻したときの変更を画面に出す文を作る。
 
 use super::snippets::snippet_label;

@@ -5,19 +5,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { APP_IDENTIFIER, GPUI } from './app-conf.mjs';
+import { APP_IDENTIFIER } from './app-conf.mjs';
 import { staleBuildMessage } from './build-freshness.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
-// GPUI 版は scripts/bundle-macos-gpui.sh local (just gpui-bundle) が作るユニバーサル・サンドボックスの版
-export const BUILT_APP = path.join(
-	repoRoot,
-	GPUI
-		? 'src-tauri/target/gpui-bundle/local/Mawok.app'
-		: 'src-tauri/target/release/bundle/macos/Mawok.app'
-);
+// scripts/bundle-macos.sh local (just bundle) が作るユニバーサル・サンドボックスの版
+export const BUILT_APP = path.join(repoRoot, 'target/bundle/local/Mawok.app');
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える
 const WORK_DIR = path.join(repoRoot, 'e2e/.macos-install');
@@ -91,12 +86,16 @@ export async function assertBuildIsCurrent() {
 		shownAs: BUILT_APP,
 		buildHint: '--no-build を外して回してください',
 		rebuildHint: '--no-build を外して回してください',
-		// GPUI 版の束に入るもの (crates・Cargo の設定と、束を作るスクリプトと権限・マニュアル・文言)
-		isSource: GPUI
-			? (file) =>
-					/^(crates|packaging\/macos|docs\/manual|messages|\.cargo)\//.test(file) ||
-					['Cargo.toml', 'Cargo.lock', 'scripts/bundle-macos-gpui.sh'].includes(file)
-			: undefined
+		// アプリのソースと、束を作るスクリプト・権限・マニュアルを見る
+		isSource: (file) =>
+			/^(crates|packaging\/macos|docs\/manual|\.cargo)\//.test(file) ||
+			[
+				'Cargo.toml',
+				'Cargo.lock',
+				'scripts/bundle-macos.sh',
+				'scripts/generate-rust-licenses.mjs',
+				'scripts/license-display.mjs'
+			].includes(file)
 	});
 	if (message) throw new Error(message);
 }

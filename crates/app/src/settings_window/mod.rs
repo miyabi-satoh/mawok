@@ -1,5 +1,4 @@
-//! 設定ウィンドウ。src/routes/settings/+page.svelte と、そこから使う部品（settings-folder・backup-dialog・
-//! settings-snippets・reorderable-rows・row-menu）と同じ画面にする（knowledge の spec/07-settings.md）。
+//! 設定ウィンドウ。
 //! 分類ごとの画面は general.rs・keys.rs・text.rs・copy.rs・snippets.rs・about.rs。窓の出し入れは windows.rs。
 mod about;
 pub mod actions;
@@ -186,7 +185,7 @@ pub struct SettingsView {
     pub(crate) replacement_filter: Entity<InputState>,
     /// 絞り込みに当たった行。None なら絞り込んでいない。
     /// ADR: 語を変えたときにだけ求め直す。行を書き換えるたびに求め直すと、当たらなくなった行が打っている途中で消える
-    /// （src/lib/list-filter.ts の matchedKeys）
+    ///
     pub(crate) replacement_matched: Option<HashSet<RowKey>>,
     pub(crate) snippets: RowList<Snippet>,
     pub(crate) snippet_inputs: HashMap<RowKey, SnippetInputs>,
@@ -236,7 +235,7 @@ pub(crate) fn lang(cx: &App) -> Lang {
     crate::settings::lang(cx)
 }
 
-/// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。空・数でない値なら None（呼ぶ側が今の値へ戻す）（src/lib/clamp.ts）
+/// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。空・数でない値なら None（呼ぶ側が今の値へ戻す）
 pub(crate) fn committed_integer(input: &str, min: u16, max: u16) -> Option<u16> {
     let value: f64 = input.trim().parse().ok()?;
     if !value.is_finite() {

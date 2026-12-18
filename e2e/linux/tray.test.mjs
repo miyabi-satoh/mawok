@@ -11,7 +11,6 @@ import {
 	mawokPids,
 	mawokWindows,
 	pressTrayItem,
-	startDriver,
 	trayMenu,
 	waitDraftVisible
 } from '../lib/linux.mjs';
@@ -22,21 +21,17 @@ import { waitFor } from '../lib/wait.mjs';
 // 項目の名前で押すので、日本語で起動する
 
 test.describe('Linux: トレイ', () => {
-	let driver;
-	let app;
 	let other;
 
 	test.before(async () => {
 		await ensureSessionEnv();
-		driver = await startDriver();
 		other = await launchOtherWindow();
-		app = await launchApp(driver);
+		await launchApp();
 	});
 
 	test.after(async () => {
-		await closeApp(app?.client);
+		await closeApp();
 		await other?.close();
-		await driver?.stop();
 	});
 
 	test('メニューの項目が、表示／非表示・設定…・使い方・区切り・終了の順に並ぶ', async () => {
@@ -67,7 +62,7 @@ test.describe('Linux: トレイ', () => {
 		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
 			label: 'トレイから出した下書きの窓にフォーカスが移る'
 		});
-		await waitFor(() => draftFocused(app.client), Boolean, {
+		await waitFor(() => draftFocused(), Boolean, {
 			label: 'トレイから出した下書きの入力欄にフォーカスが入る'
 		});
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);

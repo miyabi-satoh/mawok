@@ -1,4 +1,3 @@
-//! src/lib/guidance.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! テキストウィンドウの入力欄に出す案内を作る。
 
 use super::keys::format_keys;

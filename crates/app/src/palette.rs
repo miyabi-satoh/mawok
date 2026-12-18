@@ -1,5 +1,4 @@
-//! テキストウィンドウの上に浮かべて出す、名前と本文の組を選ぶ一覧（定型文の一覧と履歴の検索）。
-//! src/lib/components/text-palette.svelte・palette-frame.svelte と同じ動きにする（仕様の「定型文」の「一覧の出し方」）。
+//! テキストウィンドウの上に浮かべて出す、名前と本文の組を選ぶ一覧。
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,

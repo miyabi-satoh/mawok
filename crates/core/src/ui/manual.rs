@@ -1,4 +1,3 @@
-//! src/lib/manual.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! マニュアルの OS ごとの書き分けと目次を扱う。
 
 use crate::draft_keys::Platform;
@@ -228,6 +227,30 @@ pub fn manual_outline(markdown: &str) -> Result<ManualOutline, ManualError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn japanese_manual_keeps_numbers_and_units_together() {
+        let manual = include_str!("../../../../docs/manual/ja.md");
+        let units = [
+            "秒", "分", "時間", "日", "週", "か月", "年", "件", "回", "文字", "行", "個", "つ",
+            "KB", "MB", "GB", "TB",
+        ];
+        for (index, line) in manual.lines().enumerate() {
+            for (at, _) in line.match_indices(' ') {
+                let (before, after) = (&line[..at], &line[at + 1..]);
+                let unit = units.iter().any(|unit| after.starts_with(unit));
+                let japanese = after.starts_with(
+                    |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ'),
+                );
+                assert!(
+                    !(before.ends_with(|c: char| c.is_ascii_digit()) && (unit || japanese)
+                        || before.ends_with('}') && unit),
+                    "{}: {line}",
+                    index + 1
+                );
+            }
+        }
+    }
     #[test]
     fn makes_github_slugs() {
         for (text, slug) in [

@@ -52,7 +52,7 @@ function renameEntry(name, value, rename) {
 
 /**
  * device.json を置くフォルダー。アプリ設定フォルダー (`configDir`) と同じ識別子の、OS 標準のアプリのデータのフォルダー
- * (Tauri の app_local_data_dir。docs/config.md「デバイスごとに保存するもの」)。macOS は `configDir` と同じ
+ * (docs/config.md「デバイスごとに保存するもの」)。macOS は `configDir` と同じ
  */
 function deviceDirOf(configDir) {
 	const identifier = path.basename(configDir);
@@ -78,13 +78,6 @@ export function deviceFileOf(configDir) {
 async function readDevice(configDir) {
 	const text = await readTextIfExists(deviceFileOf(configDir));
 	return text === null ? null : JSON.parse(text);
-}
-
-/** このデバイスの履歴のファイル。デバイスの見分けがまだ無ければ (一度も起動していない) null */
-export async function historyFileOf(configDir) {
-	const device = await readDevice(configDir);
-	if (!device?.id) return null;
-	return path.join(device.settings_dir ?? configDir, HISTORY_DIR, `${device.id}.json`);
 }
 
 /**

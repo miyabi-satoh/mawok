@@ -1,4 +1,3 @@
-//! src/lib/history.svelte.ts と src/lib/history-search.ts に対応する。Tauri 版がある間は両方を一緒に変更する。
 //! テキストの履歴と検索の一覧を扱う。
 
 use super::{

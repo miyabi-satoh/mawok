@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { markLog } from '../lib/files.mjs';
+import {
+	activeWindow,
+	clickPosition,
+	desktopName,
+	mawokWindows,
+	pressTrayItem,
+	clipboardText,
+	CONFIG_DIR,
+	ensureSessionEnv,
+	isDraftVisible,
+	KEY,
+	launchApp,
+	launchDirect,
+	LOG_PATH,
+	mawokPids,
+	pressKeys,
+	quitMawok,
+	setClipboard,
+	trayItem,
+	typeText,
+	waitDraftVisible,
+	waitStarted
+} from '../lib/linux.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
+
+const execFileAsync = promisify(execFile);
+
+// テキストウィンドウの出し入れを、配る形 (.deb) で見る。初めての起動で出る・トレイ・コピーして隠れる・Esc で隠れてクリップボードを変えない・書きかけが残る・もう一度の起動で出ることと、X11 の「常に最前面に表示」を見る。
+// Wayland には窓を最前面に保つ口が無いので、「常に最前面に表示」は X11 のセッションでだけ見る (docs/platform.md)
+
+/** 初めての起動の扱いにするため、設定とデバイスのファイルを消す */
+async function clearProfile() {
+	await fs.rm(CONFIG_DIR, { recursive: true, force: true });
+	await fs.rm(path.dirname(path.dirname(LOG_PATH)), { recursive: true, force: true });
+}
+
+/** X11 の窓で、題が `Mawok` のものの _NET_WM_STATE */
+async function x11DraftState() {
+	const { stdout: list } = await execFileAsync('xprop', ['-root', '_NET_CLIENT_LIST']);
+	for (const id of list.match(/0x[0-9a-f]+/g) ?? []) {
+		const { stdout } = await execFileAsync('xprop', [
+			'-id',
+			id,
+			'WM_CLASS',
+			'_NET_WM_NAME',
+			'_NET_WM_STATE'
+		]);
+		if (/WM_CLASS.*"mawok"/.test(stdout) && /_NET_WM_NAME.*= "Mawok"/.test(stdout)) {
+			return stdout.match(/_NET_WM_STATE\(ATOM\) = (.*)/)?.[1] ?? '';
+		}
+	}
+	return null;
+}
+
+test.describe('Linux: テキストウィンドウ', () => {
+	test.before(async () => {
+		await ensureSessionEnv();
+		await quitMawok();
+	});
+
+	test.after(async () => {
+		await quitMawok();
+	});
+
+	test('初めての起動で、テキストウィンドウを出し、トレイに常駐する', async () => {
+		await clearProfile();
+		const mark = markLog(LOG_PATH);
+		launchDirect();
+		await waitStarted(mark);
+		await waitDraftVisible(true, '初めての起動でテキストウィンドウが出る');
+		assert.notEqual(await trayItem(), null, 'トレイにアイコンがある');
+	});
+
+	test('Esc で隠すとクリップボードを変えず、書きかけは次に出したときに残っている', async () => {
+		await launchApp();
+		await setClipboard('before');
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true, 'mawok --toggle で出る');
+		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
+			label: 'テキストウィンドウにフォーカス'
+		});
+		await typeText('keep me');
+		await pressKeys(KEY.esc);
+		await waitDraftVisible(false, 'Esc で隠れる');
+		await expectStays(clipboardText, 'before', {
+			label: 'Esc ではクリップボードを変えない',
+			duration: 1000
+		});
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true, 'もう一度出す');
+		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
+			label: 'テキストウィンドウにフォーカス'
+		});
+		await pressKeys(KEY.ctrl, KEY.enter);
+		await waitFor(clipboardText, (t) => t === 'keep me', {
+			label: '残っていた書きかけをコピーする'
+		});
+	});
+
+	test('動いているときにもう一度起動すると、2つ目は起動せず、テキストウィンドウを出す', async () => {
+		const [pid] = await mawokPids();
+		assert.equal(await isDraftVisible(), false);
+		launchDirect();
+		await waitDraftVisible(true, 'もう一度の起動でテキストウィンドウが出る');
+		await expectStays(async () => (await mawokPids()).join(','), String(pid), {
+			label: 'プロセスは1つのまま',
+			duration: 1000
+		});
+		await pressKeys(KEY.esc);
+		await waitDraftVisible(false);
+	});
+
+	test('GNOME Wayland のタイトルバーで設定とテキストウィンドウを閉じる', async (t) => {
+		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
+			t.skip('GNOME Wayland のクライアント装飾を確認する');
+			return;
+		}
+		await launchApp();
+		await pressTrayItem(TRAY_MENU_JA.settings);
+		const settings = await waitFor(
+			() => mawokWindows(SETTINGS_TITLE),
+			(w) => w.length === 1,
+			{ label: '設定の窓' }
+		);
+		// GNOME の frame はクライアント側の影を除いた矩形。Ubuntu の閉じるボタンは右端の幅 34px。
+		const close = async (w) => {
+			const [x, y, width] = w.frame;
+			await clickPosition(x + width - 17, y + 17);
+		};
+		await close(settings[0]);
+		await waitFor(
+			() => mawokWindows(SETTINGS_TITLE),
+			(w) => w.length === 0,
+			{ label: '設定が閉じる' }
+		);
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true);
+		const draft = await waitFor(
+			() => mawokWindows('Mawok'),
+			(w) => w.length === 1,
+			{ label: 'テキストウィンドウ' }
+		);
+		await close(draft[0]);
+		await waitDraftVisible(false, 'タイトルバーで隠れる');
+	});
+
+	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {
+		if (process.env.XDG_SESSION_TYPE !== 'x11') {
+			t.skip('Wayland には窓を最前面に保つ口が無い');
+			return;
+		}
+		await launchApp({ textWindowAlwaysOnTop: true });
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true);
+		await waitFor(x11DraftState, (s) => s?.includes('_NET_WM_STATE_ABOVE'), {
+			label: '出した窓に _NET_WM_STATE_ABOVE が付く'
+		});
+		// 動いている間に設定のファイルで切り替える (ほかのデバイスやエディターで変えたときと同じ道)
+		const file = path.join(CONFIG_DIR, 'settings.toml');
+		const text = await fs.readFile(file, 'utf8');
+		await fs.writeFile(
+			file,
+			text.replace(/text_window_always_on_top = true/, 'text_window_always_on_top = false')
+		);
+		await waitFor(x11DraftState, (s) => s !== null && !s.includes('_NET_WM_STATE_ABOVE'), {
+			label: 'オフにすると _NET_WM_STATE_ABOVE が外れる'
+		});
+	});
+});

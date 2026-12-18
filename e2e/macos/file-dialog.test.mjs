@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DRAFT_TITLE, GPUI } from '../lib/app-conf.mjs';
+import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	KEY,
 	draftState,
@@ -24,7 +24,7 @@ import {
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 // 「開く」「保存」のファイルの窓は、テキストウィンドウに結び付けて (macOS ではシートで) 出し、出ている間はフォーカスが
-// 外れてもテキストウィンドウを隠さない (src-tauri/src/lib.rs の draft_file_dialog と crates/core/src/draft_window.rs の BlurCheck.file_dialog_open)。
+// 外れてもテキストウィンドウを隠さない (crates/core/src/draft_window.rs の BlurCheck.file_dialog_open)。
 // 隠れないか・閉じた後に入力欄へフォーカスが戻るかは、OS の窓の扱いで決まるので macOS で見る。
 // 場所は「フォルダーへ移動」(Shift+Cmd+G) にパスを打って選ぶ。打つ文字は ASCII にする (System Events の keystroke のため)
 
@@ -46,12 +46,10 @@ test.describe('macOS: ファイルを開く・保存', () => {
 	/** ファイルの窓が出て、出ている間テキストウィンドウが隠れないのを確かめる */
 	async function expectDialogShown() {
 		await waitFor(isFileDialogOpen, Boolean, { timeout: 10_000, label: 'ファイルの窓が出る' });
-		// GPUI 版のファイルの窓はシートでなく別の窓なので、常に最前面のテキストウィンドウに覆われていないことも見る
-		if (GPUI) {
-			await waitFor(fileDialogAboveDraft, (above) => above === true, {
-				label: 'ファイルの窓がテキストウィンドウより手前に出る'
-			});
-		}
+		// ファイルの窓はシートでなく別の窓なので、常に最前面のテキストウィンドウに覆われていないことも見る
+		await waitFor(fileDialogAboveDraft, (above) => above === true, {
+			label: 'ファイルの窓がテキストウィンドウより手前に出る'
+		});
 		await expectStays(isDraftVisible, true, {
 			label: 'ファイルの窓が出ている間、テキストウィンドウが隠れない',
 			duration: 1500

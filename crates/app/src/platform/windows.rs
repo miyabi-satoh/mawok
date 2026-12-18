@@ -205,7 +205,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
     cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
         unsafe {
-            // 最大化させない（Tauri 版の maximizable: false と同じ）。ツールウィンドウは最大化のボタンを出さないが、
+            // 最大化させない。ツールウィンドウは最大化のボタンを出さないが、
             // スタイルが残るとタイトルのダブルクリックや Win+↑ で最大化する。下の SetWindowPos が枠を引き直す
             let style = GetWindowLongW(hwnd, GWL_STYLE);
             SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));

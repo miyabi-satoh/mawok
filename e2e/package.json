@@ -2,11 +2,10 @@
 	"name": "mawok-e2e",
 	"private": true,
 	"version": "0.0.0",
-	"description": "Mawok の E2E テスト (Windows・macOS・Linux)。just e2e・just msix-check・just macos-check・just linux-check・just linux-check-vm・just gpui-macos-check-vm から実行する。",
+	"description": "Mawok の Windows・macOS・Linux の E2E テスト。",
 	"type": "module",
 	"packageManager": "pnpm@12.10.1",
 	"devDependencies": {
-		"smol-toml": "^1.9.1",
-		"webdriverio": "^10.2.0"
+		"smol-toml": "^1.9.1"
 	}
 }

@@ -1,4 +1,3 @@
-//! src/lib/list-filter.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! 設定の一覧を語で絞り込む。
 
 use super::row_list::{Row, RowKey};

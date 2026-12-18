@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 古い glibc (Ubuntu 24.04 の 2.39) で動く GPUI 版の実行ファイルを、新しい glibc の機 (Arch) で組むためのリンカー (haruka の同名のスクリプトを写したもの)。
-# zig cc は、決めた版の glibc の記号に向けてリンクする。rustc が渡す引数のうち、zig cc が知らないものは落とす。just gpui-deb が使う
+# 古い glibc (Ubuntu 24.04 の 2.39) で動く 実行ファイルを、新しい glibc の機 (Arch) で組むためのリンカー (haruka の同名のスクリプトを写したもの)。
+# zig cc は、決めた版の glibc の記号に向けてリンクする。rustc が渡す引数のうち、zig cc が知らないものは落とす。just deb が使う
 args=()
 for arg in "$@"; do
 	case "$arg" in

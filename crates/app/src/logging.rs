@@ -1,4 +1,4 @@
-//! Tauri 版と同じログ名と上限で、診断に必要な動きを UTC で残す。
+//! 診断に必要な動きを UTC で残す。
 
 use std::{
     fs::{self, File, OpenOptions},

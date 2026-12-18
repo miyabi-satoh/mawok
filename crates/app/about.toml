@@ -1,5 +1,5 @@
-# GPUI 版 (crates/app) の配布物に入る Rust の依存のライセンス表示を作る cargo-about の設定 (→ docs/third-party-licenses.md「GPUI 版」)。haruka の about.toml を写したもの。
-# `just gpui-licenses` が流す scripts/generate-rust-licenses-gpui.mjs から使う。ここに無いライセンスの依存が入ると生成が止まるので、そのときは中身を確かめてから足す。
+# 配布物に入る Rust の依存のライセンス表示を作る cargo-about の設定 (→ docs/third-party-licenses.md)。
+# `just licenses` が流す scripts/generate-rust-licenses.mjs から使う。ここに無いライセンスの依存が入ると生成が止まるので、そのときは中身を確かめてから足す。
 accepted = [
     "0BSD",
     "Apache-2.0",

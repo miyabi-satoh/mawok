@@ -13,8 +13,8 @@ import {
 import { waitFor } from '../lib/wait.mjs';
 
 // 下書きの履歴を、折り返した文の ↑↓ で見る。カーソルが見た目の何行目にあるかは、入力欄の折り返しを
-// WebView の描き方で測るので (src/lib/caret-line.ts)、WKWebView でも測れるかを見る。
-// 改行の無い文の ↑↓ と、履歴の決まりの中身は Windows の E2E (tests/draft-history.test.mjs) に任せる
+// 画面の描き方で測るので、配る形の画面でも測れるかを見る。
+// 改行の無い文の ↑↓ と、履歴の決まりの中身は UI テスト (crates/app/src/ui_tests) に任せる
 
 // 改行せずに、下書きウィンドウの幅で折り返して見た目が数行になる長さ。打つと時間がかかるので貼り付ける
 const LONG = 'wrapped line '.repeat(40).trim();

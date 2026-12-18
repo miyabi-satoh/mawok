@@ -1,4 +1,2 @@
-allowBuilds:
-  esbuild: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExcludePrune: true

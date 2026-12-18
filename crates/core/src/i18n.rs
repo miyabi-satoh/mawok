@@ -1,4 +1,4 @@
-//! トレイメニューとエラーメッセージの言語。画面側の文言は Paraglide JS（messages/*.json）で翻訳する。
+//! トレイメニューとエラーメッセージの言語と文言。画面の文言は messages.rs。
 
 use crate::config::Language;
 
@@ -41,7 +41,7 @@ impl Lang {
         }
     }
 
-    /// 画面側（Paraglide JS）に渡す言語のコード
+    /// 言語のコード
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
@@ -193,7 +193,6 @@ mod tests {
     }
 
     /// 数字と単位の間は、そこで折り返さないようノーブレークスペースにする。
-    /// 見る形は src/lib/messages.test.ts の BREAKABLE_NUMBER_UNIT と同じ（単位の一覧は UNIT の写し）
     #[test]
     fn no_breakable_space_between_number_and_unit() {
         const UNITS: [&str; 17] = [

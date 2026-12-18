@@ -2,7 +2,7 @@
 // VM の中で、windows-guest.ps1 が入れた MSIX 版を動かし、vm-checks の capture.ps1 の関数で撮る。撮ったものは
 // $env:VM_CHECKS_OUT\shots に書く (流し手が手元へ持ち帰る)。引数は場面の名前 (intro・store。省くと両方)。
 // 撮影用の状態は 3840x2160 を 200% で描くので、大きさはすべて物理ピクセル (論理の2倍) で決める。
-// 窓の操作と入力は、GPUI 版の Windows の確認 (e2e/windows-gpui) の補助を使い回す。
+// 窓の操作と入力は、Windows の確認 (e2e/windows) の補助を使い回す。
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ import {
 	showDraft,
 	stopMawok,
 	waitDraftHidden
-} from '../../e2e/windows-gpui/lib.mjs';
+} from '../../e2e/windows/lib.mjs';
 
 const OUT = process.env.VM_CHECKS_OUT ?? path.resolve('out');
 const SHOTS = path.join(OUT, 'shots');

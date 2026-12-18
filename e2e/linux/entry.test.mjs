@@ -29,7 +29,7 @@ import {
 } from '../lib/linux.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
-// 利用者がたどる起動と終了の入口を、Linux で通す。ほかの確認は WebDriver (tauri-driver) が実行ファイルを直に起動するので、
+// 利用者がたどる起動と終了の入口を、Linux で通す。
 // ここで、アプリの一覧 (.desktop) からの起動・動いていないときの `mawok --toggle`・ログアウトでの終了を通す。
 // 代えている所と違いは、知識ベースの e2e-coverage.md「起動と終了の入口」に書く。
 // ADR: ログアウトは、GNOME (gnome-session) も uwsm (Omarchy の Hyprland) も、アプリの入った systemd の scope を止めて
@@ -117,7 +117,7 @@ test.describe('Linux: 起動と終了の入口', () => {
 			label: '起動して出した下書きの窓にフォーカスが移る'
 		});
 		await onlyPid();
-		// 入力欄にフォーカスがあることを、打った文字がコピーされることで見る (WebDriver の外で起動しているため)
+		// 入力欄にフォーカスがあることを、打った文字がコピーされることで見る
 		await typeText('cold toggle');
 		await pressKeys(KEY.ctrl, KEY.enter);
 		await waitDraftVisible(false, 'コピーして下書きの窓が隠れる');

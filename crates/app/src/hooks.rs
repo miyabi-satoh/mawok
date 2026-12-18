@@ -202,7 +202,7 @@ impl OsHooks for RealOs {
                 });
             })
             .map_err(|error| error.to_string());
-        // FIX: サンドボックスの版では、子の `open` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む (Tauri 版の opener と同じ)
+        // FIX: サンドボックスの版では、子の `open` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む
         #[cfg(target_os = "macos")]
         let result = {
             use objc2_app_kit::NSWorkspace;
@@ -369,7 +369,7 @@ fn spawn_detached(command: &mut std::process::Command) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// FIX: サンドボックスの版では、子の `open -R` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む (Tauri 版の opener と同じ)
+/// FIX: サンドボックスの版では、子の `open -R` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む
 #[cfg(target_os = "macos")]
 fn reveal(path: &std::path::Path) -> Result<(), String> {
     use objc2_app_kit::NSWorkspace;

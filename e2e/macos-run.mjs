@@ -7,8 +7,8 @@
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
 // 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`。
 // `--restore` は、中断して残った控えから、設定・履歴・クリップボードなどを戻すだけ。
-// `just gpui-macos-check-vm` は、VM の中で MAWOK_E2E_GPUI=1 を付けて呼ぶ。手元で作った GPUI 版 (scripts/bundle-macos-gpui.sh local が作る
-// ユニバーサル・サンドボックスの版) を入れ、macos-gpui/*.test.mjs を回す (e2e/README.md「GPUI 版の macOS の確認」)
+// `just macos-check-vm` は、VM の中で呼ぶ。手元で作った版 (scripts/bundle-macos.sh local が作る
+// ユニバーサル・サンドボックスの版) を入れ、macos/*.test.mjs を回す (e2e/README.md「macOS の確認」)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,8 +20,7 @@ import {
 	assertNoTestTargetOverride,
 	installBuild
 } from './lib/macos-install.mjs';
-import { GPUI } from './lib/app-conf.mjs';
-import { parseArgs, run, runPnpm, runTests, testFiles } from './lib/runner.mjs';
+import { parseArgs, run, runTests, testFiles } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -78,11 +77,7 @@ try {
 	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
 		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
-		const code = GPUI
-			? await run('bash', ['scripts/bundle-macos-gpui.sh', 'local'], repoRoot)
-			: await runPnpm(['tauri', 'build', '--bundles', 'app'], repoRoot, {
-					CI: 'true'
-				});
+		const code = await run('bash', ['scripts/bundle-macos.sh', 'local'], repoRoot);
 		if (code !== 0) {
 			console.error('[macos-check] ビルドに失敗しました');
 			process.exit(code);
@@ -128,7 +123,7 @@ const stopWatching = watchSystemDialogs((windows) => {
 });
 try {
 	process.exitCode = await runTests(
-		testFiles(GPUI ? 'macos-gpui' : 'macos', options.tests, e2eDir),
+		testFiles('macos', options.tests, e2eDir),
 		e2eDir,
 		FAILURE_CAPTURE_ARGS
 	);

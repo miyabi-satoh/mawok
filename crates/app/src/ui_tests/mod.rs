@@ -147,7 +147,7 @@ impl OsHooks for Fake {
 fn ホットキーが登録できないとトレイに知らせ変更後に消える(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-hotkey-error");
+    let dir = TempDir::new("mawok-hotkey-error");
     let calls = setup(cx, &dir);
     let original = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
     {
@@ -175,7 +175,7 @@ fn ホットキーが登録できないとトレイに知らせ変更後に消�
 fn ログイン時の起動は初回と以後でosの状態に合わせる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-autostart");
+    let dir = TempDir::new("mawok-autostart");
     let calls = setup(cx, &dir);
     for (configured, registered, first, expected_write, expected_setting) in [
         (true, false, true, Some(true), true),
@@ -215,7 +215,7 @@ fn ログイン時の起動は初回と以後でosの状態に合わせる(
 
 #[gpui_kit::test]
 fn 別の起動からの要求は表示と切り替えを区別する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-second-instance");
+    let dir = TempDir::new("mawok-second-instance");
     let calls = setup(cx, &dir);
     let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
     sender.send_blocking(crate::Command::Show).unwrap();
@@ -239,7 +239,7 @@ fn 別の起動からの要求は表示と切り替えを区別する(cx: &mut T
 
 #[gpui_kit::test]
 fn トレイの画像を読み込める(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-tray-icon");
+    let dir = TempDir::new("mawok-tray-icon");
     setup(cx, &dir);
     let (pixels, width, height) = cx.update(|cx| crate::tray::icon(cx).unwrap());
     assert_eq!(pixels.len(), width as usize * height as usize * 4);
@@ -250,7 +250,7 @@ fn トレイの画像を読み込める(cx: &mut TestAppContext) {
 fn ファイルで別のキーに変えると登録失敗の知らせが消える(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-reload-hotkey-error");
+    let dir = TempDir::new("mawok-reload-hotkey-error");
     let calls = setup(cx, &dir);
     let old = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
     {
@@ -281,7 +281,7 @@ fn ファイルで別のキーに変えると登録失敗の知らせが消え�
 fn 外部の設定変更を画面とトレイとホットキーへ反映する(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-reload");
+    let dir = TempDir::new("mawok-reload");
     let calls = setup(cx, &dir);
     cx.update(crate::draft::toggle);
     let settings_file = dir.join("config/settings.toml");
@@ -308,7 +308,7 @@ fn 外部の設定変更を画面とトレイとホットキーへ反映する(
 
 #[gpui_kit::test]
 fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-resume");
+    let dir = TempDir::new("mawok-resume");
     setup(cx, &dir);
     let chosen = dir.join("missing");
     cx.update(|cx| {
@@ -335,7 +335,7 @@ fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn バックアップは一日経ってから変更を残す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-daily-backup");
+    let dir = TempDir::new("mawok-daily-backup");
     let calls = setup(cx, &dir);
     calls.borrow_mut().now = 1_700_000_000_000;
     cx.run_until_parked();
@@ -362,7 +362,7 @@ fn バックアップは一日経ってから変更を残す(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn システムの明暗が変わると窓の配色も変わる(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-system-theme");
+    let dir = TempDir::new("mawok-system-theme");
     setup(cx, &dir);
     cx.update(crate::draft::toggle);
     cx.update(|cx| crate::theme::system_changed(Some(true), cx));
@@ -387,7 +387,7 @@ fn システムの明暗が変わると窓の配色も変わる(cx: &mut TestApp
 
 #[test]
 fn 初回起動と次の起動をデバイス設定で見分ける() {
-    let dir = TempDir::new("gpui-first-launch");
+    let dir = TempDir::new("mawok-first-launch");
     let paths = Paths {
         config: dir.join("config"),
         local_data: dir.join("local"),
@@ -433,7 +433,7 @@ fn tauri_の設定フォルダーを読む() {
 #[gpui_kit::test]
 fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestAppContext) {
     for conceal in [false, true] {
-        let dir = TempDir::new("gpui-copy");
+        let dir = TempDir::new("mawok-copy");
         let calls = setup(cx, &dir);
         cx.update(|cx| {
             let config = &mut cx.global_mut::<Settings>().config;
@@ -479,7 +479,7 @@ fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-clear-after");
+    let dir = TempDir::new("mawok-clear-after");
     let calls = setup(cx, &dir);
     cx.update(|cx| {
         cx.global_mut::<Settings>().config.clear_text_after =
@@ -526,7 +526,7 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
 
 #[gpui_kit::test]
 fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-composing");
+    let dir = TempDir::new("mawok-composing");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
@@ -561,7 +561,7 @@ fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppCon
 fn 変換中のホットキーは未確定の文字も含めてコピーする(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-composing-hotkey");
+    let dir = TempDir::new("mawok-composing-hotkey");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
@@ -583,7 +583,7 @@ fn 変換中のホットキーは未確定の文字も含めてコピーする(
 
 #[gpui_kit::test]
 fn 閉じるボタンは入力を残して隠す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-close");
+    let dir = TempDir::new("mawok-close");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
@@ -614,7 +614,7 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
     cx: &mut TestAppContext,
 ) {
     for enabled in [true, false] {
-        let dir = TempDir::new("gpui-blur");
+        let dir = TempDir::new("mawok-blur");
         let calls = setup(cx, &dir);
         cx.update(|cx| {
             cx.global_mut::<Settings>().config.hide_text_window_on_blur = enabled;
@@ -643,7 +643,7 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
 
 #[gpui_kit::test]
 fn 最初のフォーカスが入る前の通知では隠さない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-before-focus");
+    let dir = TempDir::new("mawok-before-focus");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
@@ -662,7 +662,7 @@ fn 最初のフォーカスが入る前の通知では隠さない(cx: &mut Test
 
 #[gpui_kit::test]
 fn 前面にない窓を呼ぶとコピーせず戻り先を取り直す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-inactive-toggle");
+    let dir = TempDir::new("mawok-inactive-toggle");
     let calls = setup(cx, &dir);
     cx.update(|cx| {
         cx.global_mut::<Settings>().config.hide_text_window_on_blur = false;
@@ -695,7 +695,7 @@ fn 前面にない窓を呼ぶとコピーせず戻り先を取り直す(cx: &mu
 
 #[gpui_kit::test]
 fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-active-toggle");
+    let dir = TempDir::new("mawok-active-toggle");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
@@ -728,7 +728,7 @@ fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
 
 #[gpui_kit::test]
 fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-launch-ui");
+    let dir = TempDir::new("mawok-launch-ui");
     let paths = Paths {
         config: dir.join("config"),
         local_data: dir.join("local"),
@@ -752,7 +752,7 @@ fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn esc_で隠した入力と取り消しを次の窓に残す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-escape");
+    let dir = TempDir::new("mawok-escape");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());

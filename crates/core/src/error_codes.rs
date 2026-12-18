@@ -1,4 +1,4 @@
-//! 画面に返すエラーの符号。画面は `cargo test` が書き出す `ERROR_CODES`（src/lib/bindings/constants.ts）から引く。
+//! 画面に返すエラーの符号。
 
 /// 一部の設定をバックアップから戻せなかった（OS がホットキーを登録できない など）
 pub const BACKUP_RESTORE_PARTIAL: &str = "backup.restore_partial";

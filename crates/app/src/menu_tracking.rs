@@ -2,8 +2,7 @@
 //!
 //! メニューを開いている間、AppKit はメニューの操作だけを待つので、グローバルホットキー（Carbon の
 //! RegisterEventHotKey）のイベントは配られずに溜まり、メニューが閉じた直後に届く。項目を選んだ操作と
-//! 続けて効いてしまうので、開いている間はホットキーの登録を外す。Tauri にはメニューの開閉を知らせる API が
-//! ないため（tauri#9138）、AppKit の NSMenuDidBeginTracking / NSMenuDidEndTracking の通知を受ける。
+//! 続けて効いてしまうので、開いている間はホットキーの登録を外す。AppKit の NSMenuDidBeginTracking / NSMenuDidEndTracking の通知を受ける。
 //! 同じ現象を KeyboardShortcuts（sindresorhus/KeyboardShortcuts#1）も、この通知で開いている間だけ
 //! ホットキーを外して避けている
 

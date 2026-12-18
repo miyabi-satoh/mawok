@@ -1,4 +1,3 @@
-//! src/lib/snippets.ts と対応する。Tauri 版がある間は両方を一緒に変更する。
 //! 定型文の一覧に出す名前と本文を扱う。
 
 use super::list_filter::matches_filter;

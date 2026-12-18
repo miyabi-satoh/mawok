@@ -1,4 +1,4 @@
-//! GPUI 版の Mawok。常駐してトレイとホットキーを持ち、テキストウィンドウを出し入れする（knowledge の gpui-migration.md）。
+//! 常駐してトレイとホットキーを持ち、テキストウィンドウを出し入れする。
 //! 窓に触れないロジックは crates/core にある。
 
 mod assets;
@@ -45,7 +45,7 @@ pub mod windows;
 mod ui_tests;
 
 /// Linux の窓の app_id（Wayland）と WM_CLASS（X11）。.deb の .desktop の `StartupWMClass` と同じにし、
-/// デスクトップが窓をアプリの .desktop（名前・アイコン）に結び付けられるようにする（Tauri 版と同じ値）。ほかの OS では使われない
+/// デスクトップが窓をアプリの .desktop（名前・アイコン）に結び付けられるようにする。ほかの OS では使われない
 pub const WINDOW_APP_ID: &str = "mawok";
 
 use gpui_kit::*;
@@ -115,7 +115,7 @@ pub fn run() {
         Ok(Some(lock)) => Some(lock),
         Ok(None) => {
             // 動いている Mawok は、LaunchServices が開き直し (reopen) で前に出す。終わったことを同じログに残す
-            // (Tauri 版と同じ行。macOS の確かめ (e2e/macos/launch.test.mjs) が読む)
+            // (macOS の確かめ (e2e/macos/launch.test.mjs) が読む)
             if logging::init(&paths.logs).is_ok() {
                 log::info!("another instance is running; exiting");
             }

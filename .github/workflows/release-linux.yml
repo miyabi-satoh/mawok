@@ -32,17 +32,17 @@ jobs:
       - name: Read the version
         id: version
         run: |
-          version=$(jq -r .version src-tauri/tauri.conf.json)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::The tag $GITHUB_REF_NAME does not match the version $version in tauri.conf.json"
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version $version in crates/app/Cargo.toml"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "deb=src-tauri/target/release/bundle/deb/Mawok_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+          echo "deb=target/deb/Mawok_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
 
       # 審査で断られた版を直す release/<版> のブランチからは、main の新しい版より後にタグを打つことがある。
       # 配っている版より古い版は、apt・AUR・Releases の最新を古い版に戻すので出さない (docs/platform.md「Linux の配布」)。
-      # 配っている版は、公開するときにだけ作る GitHub Releases から読む (Pages はキャッシュで古い版が返ることがある)。版は x.y.z の形に限る (scripts/msix.mjs も同じ)。
+      # 配っている版は、公開するときにだけ作る GitHub Releases から読む (Pages はキャッシュで古い版が返ることがある)。版は x.y.z の形に限る。
       - name: Decide whether to publish
         id: publish
         env:
@@ -70,25 +70,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # 画面のビルド (pnpm build) の始めに、Rust の依存のライセンス表示を作るのに使う。版は DEVELOPMENT.md のセットアップと揃える。
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-about@0.9.3
-
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: package.json
+          tool: cargo-about@0.9.3,cargo-deb@3.8.0,just
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
-      - run: pnpm install --frozen-lockfile
-
-      # 配る版は、キャッシュを使わずに作り直す (前のビルドの残りが紛れ込まないように)
-      - run: pnpm tauri build --bundles deb
+      - run: just deb
 
       - name: Show the package
         env:
@@ -173,6 +163,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mawok
           dpkg-query --show mawok
+          if ldd /usr/bin/mawok | grep 'not found'; then exit 1; fi
+          for lib in libvulkan.so.1 libwayland-client.so.0 libwayland-egl.so.1 libEGL.so.1; do
+            ldconfig -p | grep -q "$lib" || { echo "::error::$lib is not installed by the depends"; exit 1; }
+          done
 
       - uses: actions/upload-pages-artifact@v5
         if: env.PUBLISH == 'true'
@@ -230,6 +224,7 @@ jobs:
           su builder -c 'cd aur && makepkg --printsrcinfo > .SRCINFO && makepkg --force --nodeps'
           pacman -U --noconfirm aur/mawok-bin-*.pkg.tar.zst
           pacman -Qi mawok-bin
+          if ldd /usr/bin/mawok | grep 'not found'; then exit 1; fi
 
       - name: Push to the AUR
         if: env.PUBLISH == 'true'

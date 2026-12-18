@@ -1,5 +1,4 @@
-//! 使い方と第三者のソフトウェアの窓のテスト。src/routes/manual・licenses の page.svelte.test.ts と、
-//! Windows の E2E（e2e/tests/settings-licenses）のうち、OS によらないものを移した
+//! 使い方と第三者のソフトウェアの窓のテスト。
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, TestAppContext, Window, test::TestWindowExt,
 };
@@ -132,7 +131,7 @@ fn 開いた_os_の書き分けだけを出す() {
 fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-manual");
+    let dir = TempDir::new("mawok-manual");
     setup(cx, &dir);
     let handle = open(cx, InfoKind::Manual);
     let lang = cx.update(|cx| settings::lang(cx));
@@ -173,7 +172,7 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
 fn 開いたまま表示言語を変えると_本文と目次がその言語に替わる(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-manual-language");
+    let dir = TempDir::new("mawok-manual-language");
     setup(cx, &dir);
     cx.update(|cx| {
         settings::update(cx, |c| c.language = mawok_core::config::Language::Ja).unwrap()
@@ -214,7 +213,7 @@ fn open_licenses(cx: &mut TestAppContext, data: &str) -> AnyWindowHandle {
 fn パッケージごとに1行で名前_版_ライセンスの式を出し_本文は閉じてある(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-licenses");
+    let dir = TempDir::new("mawok-licenses");
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     let shown = texts(cx, handle);
@@ -241,7 +240,7 @@ fn パッケージごとに1行で名前_版_ライセンスの式を出し_本�
 fn 行を開くと条文を見出し付きで全部出し_ソースの置き場所を押すとブラウザーで開く(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-licenses-open");
+    let dir = TempDir::new("mawok-licenses-open");
     let calls = setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     on(cx, handle, |window, cx| {
@@ -278,7 +277,7 @@ fn 行を開くと条文を見出し付きで全部出し_ソースの置き場�
 
 #[gpui_kit::test]
 fn 一覧を読み込めなければ_その旨だけを出す(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-licenses-missing");
+    let dir = TempDir::new("mawok-licenses-missing");
     setup(cx, &dir);
     let handle = open_licenses(cx, "");
     let lang = cx.update(|cx| settings::lang(cx));
@@ -289,7 +288,7 @@ fn 一覧を読み込めなければ_その旨だけを出す(cx: &mut TestAppCo
 fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一度開くと前面に出す(
     cx: &mut TestAppContext,
 ) {
-    let dir = TempDir::new("gpui-licenses-close");
+    let dir = TempDir::new("mawok-licenses-close");
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     assert_eq!(open(cx, InfoKind::Licenses), handle);
@@ -300,11 +299,11 @@ fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一�
     assert!(window(cx, InfoKind::Licenses).is_none());
 }
 
-// --- キーボードだけでの操作（Tauri 版のボタン・リンクと同じく、Tab で移れて Enter で押せる） ---
+// --- キーボードだけでの操作 ---
 
 #[gpui_kit::test]
 fn 目次はtabで移り_enterでその節へ移る(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-manual-keyboard");
+    let dir = TempDir::new("mawok-manual-keyboard");
     setup(cx, &dir);
     let handle = open(cx, InfoKind::Manual);
     assert!(super::tab_to(cx, handle, ("manual-toc-link", 2usize)));
@@ -318,7 +317,7 @@ fn 目次はtabで移り_enterでその節へ移る(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn ライセンスの行と置き場所はtabで移り_enterで開く(cx: &mut TestAppContext) {
-    let dir = TempDir::new("gpui-licenses-keyboard");
+    let dir = TempDir::new("mawok-licenses-keyboard");
     let calls = setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     assert!(super::tab_to(cx, handle, ("license-toggle", 0usize)));

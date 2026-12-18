@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAFT_TITLE, GPUI } from '../lib/app-conf.mjs';
+import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	KEY,
 	click,
@@ -205,11 +205,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 
 	test('1. の 13.: 設定の置き場が無い初めての起動で出てフォーカスが入り、2回目は出ない', async () => {
 		await relaunchWithConfig(null);
-		const shown = await waitDraftFocused(
-			'初めての起動で、下書きウィンドウが出て入力欄にフォーカスが入る'
-		);
-		// GPUI 版は案内をアクセシビリティに出さない (案内の出し入れは crates/app/src/ui_tests が見る)
-		if (!GPUI) assert.ok(shown.placeholder, '入力欄の案内がある');
+		await waitDraftFocused('初めての起動で、下書きウィンドウが出て入力欄にフォーカスが入る');
 		// 起動した設定の置き場のまま、もう一度起動する
 		await relaunchWithConfig();
 		await expectStays(isDraftVisible, false, { label: '2回目の起動', duration: 3000 });

@@ -1,15 +1,13 @@
 //! 下書きウィンドウのキー操作。
-//! どの操作をどのキーで呼ぶかを決め、キーの重なりを見る。押したキーとの照らし合わせは画面側（src/lib/keys.ts）で行う
+//! どの操作をどのキーで呼ぶかを決め、キーの重なりを見る。押したキーとの照らし合わせは画面側で行う
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{config, error_codes};
 
-/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは画面側の src/lib/keys.ts と、それを写した crates/core/src/ui/keys.rs が持つ）
+/// キーで呼べる操作。設定でキーが重なったときは、並びの先の操作にキーを残す（設定画面の並びは crates/core/src/ui/keys.rs が持つ）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub enum DraftAction {
     Copy,
@@ -86,8 +84,6 @@ impl DraftAction {
 
 /// 操作ごとのキー。ホットキーと同じ書き方（`CommandOrControl+Enter`）で、空文字は割り当てなし
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DraftKeys {
     pub copy: String,
@@ -166,8 +162,6 @@ impl DraftKeys {
 /// 画面が OS ごとにキーの表記や閉じるキーを変えるときも、この名前（`macos`・`windows`・`linux`）で渡す。
 /// Linux のキーの扱いは Windows と同じ（Ctrl を軸にし、Super はデスクトップが使う）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
-#[cfg_attr(any(test, feature = "ts"), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     MacOs,
@@ -187,7 +181,7 @@ impl Platform {
     }
 }
 
-/// キーを記録できない理由。画面側には `code` の符号で返し、何が重なっているかの案内にする（src/lib/keys.ts）
+/// キーを記録できない理由。画面側には `code` の符号で返し、何が重なっているかの案内にする
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {
     /// 書き方が読めない、修飾キーがない
@@ -439,7 +433,7 @@ fn is_editing_key(key: &str, platform: Platform) -> bool {
     keys.iter().any(|editing| editing == key)
 }
 
-/// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0。画面側の src/lib/keys.ts の fontSizeKeyFor）に当たるキー。
+/// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0）に当たるキー。
 /// 画面側は打った文字で見るので、JIS 配列と US 配列でその文字を出す位置と Shift の組み合わせを断る
 /// （US: - は Minus、= は Equal、+ は Shift+Equal。JIS: - は Minus、= は Shift+Minus、+ は Shift+Semicolon。0 は Digit0）。
 /// 配列はアプリから分からないので、2つの配列の分を合わせて断る（JIS の Ctrl+Equal（^）や US の Ctrl+Shift+Minus（_）も断ることになる）。
