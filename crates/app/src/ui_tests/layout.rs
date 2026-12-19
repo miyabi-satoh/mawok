@@ -97,6 +97,18 @@ struct Expect {
     buttons: Option<bool>,
     /// 一覧を開いているか
     palette: bool,
+    /// 出ているはずの部品の ID。その画面の内容が描かれていなければ、枠だけを見ていることになる
+    needs: &'static [&'static str],
+}
+
+/// path に、その名前の ID（連番つきも）があるか
+fn named(path: &[gpui_kit::ElementId], id: &str) -> bool {
+    path.iter().any(|part| match part {
+        gpui_kit::ElementId::Name(name) | gpui_kit::ElementId::NamedInteger(name, _) => {
+            name.as_ref() == id
+        }
+        _ => false,
+    })
 }
 
 fn collect(
@@ -159,6 +171,12 @@ fn collect(
                     "{state}: {id} の表示が見込みと違う"
                 );
             }
+        }
+        for id in expect.needs {
+            assert!(
+                parts.iter().any(|p| named(&p.path, id)),
+                "{state}: {id} が出ていない"
+            );
         }
         // 一覧を開いた状態は、行が出ていなければ下の画面を見ているだけになる
         if expect.palette {
@@ -227,6 +245,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: Some(false),
                         palette: false,
+                        needs: &[],
                     },
                 ));
                 cx.update(|cx| {
@@ -240,6 +259,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: Some(true),
                         palette: false,
+                        needs: &[],
                     },
                 ));
                 cx.update_window(handle, |_, w, cx| w.input("example", cx))
@@ -252,6 +272,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: Some(true),
                         palette: false,
+                        needs: &[],
                     },
                 ));
                 let modifier = if cfg!(target_os = "macos") {
@@ -270,6 +291,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                             size,
                             buttons: None,
                             palette: true,
+                            needs: &[],
                         },
                     ));
                     cx.update_window(handle, |_, w, cx| w.press("escape", cx))
@@ -316,6 +338,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: None,
                         palette: false,
+                        needs: &[],
                     },
                 ));
             }
@@ -360,8 +383,31 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: None,
                         palette: false,
+                        needs: if manual {
+                            &["manual-toc-link"]
+                        } else {
+                            &["license-toggle"]
+                        },
                     },
                 ));
+                if !manual {
+                    // 行を開くと、出どころのリンクとライセンスの本文が出る
+                    cx.update_window(handle, |_, w, cx| w.click(("license-toggle", 0usize), cx))
+                        .unwrap();
+                    found.extend(collect(
+                        cx,
+                        handle,
+                        &format!("info licenses expanded {language:?} {size_name}"),
+                        Expect {
+                            size,
+                            buttons: None,
+                            palette: false,
+                            needs: &["license-toggle", "license-source"],
+                        },
+                    ));
+                    cx.update_window(handle, |_, w, cx| w.click(("license-toggle", 0usize), cx))
+                        .unwrap();
+                }
             }
             cx.update_window(handle, |_, w, cx| w.press("escape", cx))
                 .unwrap();
