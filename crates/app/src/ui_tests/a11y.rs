@@ -124,6 +124,10 @@ fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut T
         check(cx, settings, category.id());
     }
     cx.update(|cx| {
+        // 一覧は配る形のビルドにだけ入る
+        cx.set_global(crate::info_window::LicenseData(Some(
+            super::info::LICENSES.into(),
+        )));
         windows::open_manual(cx);
         windows::open_licenses(cx);
     });
@@ -230,7 +234,12 @@ fn tab_で移った先は見える所へスクロールする(cx: &mut TestAppCo
         cx.run_until_parked();
         assert_tab_reveals(cx, handle, 25, "tab");
     }
-    cx.update(windows::open_licenses);
+    cx.update(|cx| {
+        cx.set_global(crate::info_window::LicenseData(Some(
+            super::info::LICENSES.into(),
+        )));
+        windows::open_licenses(cx);
+    });
     cx.run_until_parked();
     let licenses = cx.update(|cx| cx.global::<Windows>().licenses.as_ref().unwrap().0);
     // 行が多く、1回描くのに時間がかかる。最後の行へ回り込む所と、端から続けて移る所を見る

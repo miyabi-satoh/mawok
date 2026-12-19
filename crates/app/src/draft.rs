@@ -461,9 +461,7 @@ fn open(cx: &mut App, capture: bool) {
         },
         is_minimizable: false,
         app_id: Some(crate::WINDOW_APP_ID.into()),
-        // FIX: macOS の GPUI は、窓を作る途中でキーウィンドウにすると、後から作る読み上げの木にフォーカスを伝えない。
-        // 出してからキーウィンドウにする（下の bring_to_front）
-        focus: !cfg!(target_os = "macos"),
+        focus: crate::windows::focus_on_open(cx),
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, |window, cx| {

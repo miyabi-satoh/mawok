@@ -114,7 +114,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
 - アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。木は初めて聞かれてから作り始めるので、最初の1回は中身が空のことがある。
   - フォーカスのある要素は中身のビューが答えるが、GPUI の窓はそこへ取り次がず、窓そのものを返す。取り次ぎは、起動のときに窓のクラスに入れる（`crates/app/src/platform/macos.rs` の `forward_accessibility_focus`）。
-  - 窓を作る途中でキーウィンドウになると、その後に作られる読み上げの木にフォーカスが伝わらない。テキストウィンドウは、出してからキーウィンドウにする（`crates/app/src/draft.rs`）。
+  - 窓を作る途中でキーウィンドウになると、その後に作られる読み上げの木にフォーカスが伝わらない。どの窓も、作った後にキーウィンドウにする（`crates/app/src/windows.rs` の `focus_on_open`）。
   - 見出しは `Heading` の役割だと macOS に無い名前で出るので、`AXHeading` になる `DocSubtitle` で出す（`crates/app/src/info_window.rs` の `HEADING`）。
   - テキストウィンドウの入力欄の案内は自前で描くので、`AXPlaceholderValue` でなく文（`AXStaticText`）で出す。
   - スクロールで見えていない要素は、`AXPress` を受けない。フォーカスを移すと見える所へスクロールし（`crates/app/src/reveal.rs`）、押せるようになる。

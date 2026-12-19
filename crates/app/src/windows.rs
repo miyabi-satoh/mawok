@@ -87,6 +87,13 @@ fn state_path(name: &str, cx: &App) -> std::path::PathBuf {
         .with_file_name(format!("{name}-window-state.json"))
 }
 
+/// 窓を作る途中でキーウィンドウにするか。
+/// FIX: macOS の GPUI は、作る途中でキーウィンドウにすると、後から作る読み上げの木にフォーカスを伝えない。
+/// macOS では、作った後に `bring_to_front` でキーウィンドウにする
+pub(crate) fn focus_on_open(cx: &App) -> bool {
+    !(cfg!(target_os = "macos") && cx.global::<crate::hooks::Hooks>().0.use_native_window())
+}
+
 fn options(
     name: &str,
     title: &str,
@@ -109,6 +116,7 @@ fn options(
         }),
         is_minimizable: false,
         app_id: Some(crate::WINDOW_APP_ID.into()),
+        focus: focus_on_open(cx),
         ..Default::default()
     }
 }
@@ -199,7 +207,9 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
             cx.global_mut::<Windows>().settings = Some((handle, view.downgrade()));
             if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
                 let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::prepare_window(window, "settings", cx)
+                    crate::platform::prepare_window(window, "settings", cx);
+                    #[cfg(target_os = "macos")]
+                    crate::platform::bring_to_front(window, cx);
                 });
             }
             settle_activation_policy(cx);
@@ -406,7 +416,9 @@ fn open_info(kind: InfoKind, cx: &mut App) {
             *info_slot(kind, cx.global_mut::<Windows>()) = Some((handle, view.downgrade()));
             if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
                 let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::prepare_window(window, info_name(kind), cx)
+                    crate::platform::prepare_window(window, info_name(kind), cx);
+                    #[cfg(target_os = "macos")]
+                    crate::platform::bring_to_front(window, cx);
                 });
             }
             settle_activation_policy(cx);
