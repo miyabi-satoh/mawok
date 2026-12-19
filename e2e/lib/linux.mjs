@@ -230,18 +230,32 @@ export function setKeyboardLayout(layout) {
 
 /** 画面の座標 (GNOME は拡張の返す frame と同じ論理の座標) を左クリックする */
 export async function clickPosition(x, y) {
-	await desktop.preparePointer?.();
-	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-	// 動かした直後に押すと、GNOME のタイトルバーの閉じるボタンが押しを取らなかった (ubuntu-2604。間を置くと閉じる)
-	await sleep(500);
+	await movePointer(x, y);
 	await ydotool(['click', '0xC0']);
+}
+
+/**
+ * ポインターを画面の座標へ動かし、押せる状態になるまで待つ。ydotool の絶対の移動は左上の隅を通るので、GNOME のホットコーナーが
+ * 効いていると、アクティビティの画面が開いてクリックを吸う (ubuntu-2604。ホットコーナーを切った直後でも、反映の前だと開く)。
+ * 開いていたら閉じて、動かし直す
+ */
+async function movePointer(x, y) {
+	await desktop.preparePointer?.();
+	for (let attempt = 1; ; attempt++) {
+		await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
+		// 動かした直後に押すと、GNOME のタイトルバーの閉じるボタンが押しを取らなかった (ubuntu-2604。間を置くと閉じる)
+		await sleep(500);
+		if (!(await desktop.closeOverview?.())) return;
+		console.warn(
+			`[linux-check] ポインターを (${x}, ${y}) へ動かすと、アクティビティの画面が開いていたので閉じました`
+		);
+		if (attempt === 3) throw new Error('ポインターを動かすたびに、アクティビティの画面が開きます');
+	}
 }
 
 /** 左ボタンを押したまま、(x, y) から (dx, dy) だけ少しずつ動かして離す (窓のタイトルバーのドラッグ) */
 export async function dragPosition(x, y, dx, dy) {
-	await desktop.preparePointer?.();
-	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-	await sleep(500);
+	await movePointer(x, y);
 	await ydotool(['click', '0x40']);
 	await sleep(300);
 	const steps = 10;

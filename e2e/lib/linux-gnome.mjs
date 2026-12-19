@@ -73,6 +73,7 @@ export const name = 'gnome';
 export const tools = [
 	['python3', 'sudo apt install python3-gi gir1.2-atspi-2.0'],
 	['gsettings', 'sudo apt install libglib2.0-bin'],
+	['gdbus', 'sudo apt install libglib2.0-bin'],
 	['systemd-run', 'systemd に含まれる']
 ];
 
@@ -80,6 +81,38 @@ export async function preflight() {
 	await shellWindows().catch((error) => {
 		throw new Error(`vm-checks の GNOME の拡張で窓を読めません: ${error.message}`);
 	});
+	// ログインの後にアクティビティの画面が開いたままだと、どの窓にもフォーカスが入らない (GNOME 46 の Xorg)。
+	// ホットコーナーも先に切り、テストが始まるまでに反映させておく
+	await preparePointer();
+}
+
+/** GNOME Shell のプロパティ (org.gnome.Shell の D-Bus。GNOME 46・50 で読み書きできる) */
+async function shellProperty(method, ...args) {
+	const { stdout } = await execFileAsync('gdbus', [
+		'call',
+		'--session',
+		'--dest',
+		'org.gnome.Shell',
+		'--object-path',
+		'/org/gnome/Shell',
+		'--method',
+		`org.freedesktop.DBus.Properties.${method}`,
+		'org.gnome.Shell',
+		...args
+	]);
+	return stdout.trim();
+}
+
+async function overviewActive() {
+	return (await shellProperty('Get', 'OverviewActive')) === '(<true>,)';
+}
+
+/** アクティビティの画面が開いていれば閉じ、閉じたことを読んで確かめる。閉じたら true */
+export async function closeOverview() {
+	if (!(await overviewActive())) return false;
+	await shellProperty('Set', 'OverviewActive', '<false>');
+	await waitFor(overviewActive, (active) => !active, { label: 'アクティビティの画面が閉じる' });
+	return true;
 }
 
 /** 見えている窓。`app` は AT-SPI のアプリ名 (隠した窓は一覧から消える) */
@@ -104,6 +137,7 @@ export async function preparePointer() {
 	await gsettings('set', 'org.gnome.desktop.peripherals.mouse', 'accel-profile', 'flat');
 	// 左上へ寄せるときに、左上の隅のホットコーナーでアクティビティの画面が開き、窓からフォーカスが外れる
 	await gsettings('set', 'org.gnome.desktop.interface', 'enable-hot-corners', 'false');
+	await closeOverview();
 }
 
 /** GNOME の登録の一覧は外から読めないので、確かめない (null) */
@@ -245,5 +279,8 @@ export async function screenshot() {
 }
 
 export async function state() {
-	return { windows: await shellWindows() };
+	return {
+		overviewActive: await overviewActive().catch(() => null),
+		windows: await shellWindows()
+	};
 }
