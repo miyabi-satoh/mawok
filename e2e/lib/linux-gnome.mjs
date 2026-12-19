@@ -164,9 +164,24 @@ function formatList(list) {
 	return `[${list.map((p) => `'${p}'`).join(', ')}]`;
 }
 
-/** カスタムショートカットの一覧を控える */
+const INPUT_SOURCES = 'org.gnome.desktop.input-sources';
+
+/**
+ * キーボードの配列を替え、戻す関数を返す。GNOME (Wayland は mutter、Xorg は gnome-settings-daemon) が入力ソースの一覧の
+ * 先頭を使う。替わったことは外から読めないので、使う側が打った文字で確かめる
+ */
+export async function setKeyboardLayout(layout) {
+	const before = await gsettings('get', INPUT_SOURCES, 'sources');
+	await gsettings('set', INPUT_SOURCES, 'sources', `[('xkb', '${layout}')]`);
+	return () => gsettings('set', INPUT_SOURCES, 'sources', before);
+}
+
+/** カスタムショートカットの一覧と入力ソースの一覧を控える */
 export async function hold() {
-	return { customKeybindings: await gsettings('get', MEDIA_KEYS, 'custom-keybindings') };
+	return {
+		customKeybindings: await gsettings('get', MEDIA_KEYS, 'custom-keybindings'),
+		inputSources: await gsettings('get', INPUT_SOURCES, 'sources')
+	};
 }
 
 export async function restore(held) {
@@ -174,6 +189,7 @@ export async function restore(held) {
 	if (held?.customKeybindings) {
 		await gsettings('set', MEDIA_KEYS, 'custom-keybindings', held.customKeybindings);
 	}
+	if (held?.inputSources) await gsettings('set', INPUT_SOURCES, 'sources', held.inputSources);
 }
 
 let launches = 0;

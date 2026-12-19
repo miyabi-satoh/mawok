@@ -65,6 +65,8 @@ export const KEY = {
 	m: 50,
 	o: 24,
 	s: 31,
+	semicolon: 39,
+	digit0: 11,
 	end: 107
 };
 
@@ -212,6 +214,16 @@ export async function bindHotkey(mode) {
 
 export function unbindHotkey() {
 	return desktop.unbindHotkey();
+}
+
+// ── キーボードの配列 ──
+
+/**
+ * キーボードの配列を替え (`jp` など。xkb の配列の名前。ydotool の仮想の装置にも効く)、戻す関数を返す。
+ * 中断されても、restoreUserState がデスクトップの控えから戻す
+ */
+export function setKeyboardLayout(layout) {
+	return desktop.setKeyboardLayout(layout);
 }
 
 // ── ydotool ──

@@ -144,12 +144,30 @@ export async function unbindHotkey() {
 	await hyprEval(`hl.unbind("${HOTKEY}")`);
 }
 
-/** 控えるもの。Hyprland の割り当ては設定を読み直せば戻るので、控えは要らない */
+/** xkb の配列の名前と、`hyprctl devices` の `active_keymap` が返す説明 */
+const KEYMAP_DESCRIPTIONS = { jp: 'Japanese', us: 'English (US)' };
+
+/**
+ * キーボードの配列を替え、すべてのキーボード (ydotool の仮想の装置も) の配列が替わるまで待つ。戻す関数を返す
+ * (設定を読み直すと、テストが替えた値は消えて利用者の設定に戻る)
+ */
+export async function setKeyboardLayout(layout) {
+	await hyprEval(`hl.config({ input = { kb_layout = "${layout}", kb_variant = "" } })`);
+	const keymaps = async () => (await hyprctlJson('devices')).keyboards.map((k) => k.active_keymap);
+	await waitFor(
+		keymaps,
+		(now) => now.length > 0 && now.every((k) => k === KEYMAP_DESCRIPTIONS[layout]),
+		{ label: `キーボードの配列が ${layout} に替わる` }
+	);
+	return () => hyprctl(['reload']);
+}
+
+/** 控えるもの。Hyprland の割り当てと配列は設定を読み直せば戻るので、控えは要らない */
 export async function hold() {
 	return null;
 }
 
-/** 割り当てを利用者の設定に戻す */
+/** 割り当てと配列を利用者の設定に戻す */
 export async function restore() {
 	await hyprctl(['reload']);
 }

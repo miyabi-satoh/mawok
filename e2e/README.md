@@ -105,7 +105,8 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `clipboard`: コピーした内容が窓を隠した後も読めることと、履歴に残さない印を見る。
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
-  - `tray`: メニューからの表示・設定・使い方・終了を見る。
+  - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
+  - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
 - **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
 - **窓とフォーカス**: Hyprland は hyprctl。アプリの窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
