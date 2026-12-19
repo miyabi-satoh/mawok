@@ -43,8 +43,8 @@ describe('設定の保存先の復帰', () => {
 	after(async () => {
 		await stopMawok();
 		// before が途中で失敗したときは、戻すものが無い
-		if (device && original === null) fs.rmSync(device, { force: true });
-		else if (device) fs.writeFileSync(device, original);
+		if (original === null) fs.rmSync(device, { force: true });
+		else if (original !== undefined) fs.writeFileSync(device, original);
 		if (root) fs.rmSync(root, { recursive: true, force: true });
 	});
 	test('設定の保存先のフォルダーが無いまま起動するとトレイに知らせ、フォルダーが戻ると知らせが消えて設定を読み直す', async (t) => {
