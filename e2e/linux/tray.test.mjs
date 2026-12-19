@@ -6,10 +6,12 @@ import {
 	closeApp,
 	draftFocused,
 	ensureSessionEnv,
+	KEY,
 	launchApp,
 	launchOtherWindow,
 	mawokPids,
 	mawokWindows,
+	pressKeys,
 	pressTrayItem,
 	trayMenu,
 	waitDraftVisible
@@ -69,6 +71,23 @@ test.describe('Linux: トレイ', () => {
 		await waitDraftVisible(false, 'トレイからもう一度押して下書きの窓が隠れる');
 		await waitFor(activeWindow, (w) => w?.app === other.app, {
 			label: 'トレイから隠した後、前の窓にフォーカスが戻る'
+		});
+	});
+
+	// 隠した後にどの窓へ戻すかはデスクトップが決める (docs/platform.md「Linux のホットキー」)。Esc で隠したときも、
+	// トレイから出す前に前面にあったアプリへ戻ることを見る
+	test('ほかのアプリの上でトレイから出して Esc で隠すと、そのアプリへ戻る', async () => {
+		await other.focus();
+		await waitFor(activeWindow, (w) => w?.app === other.app, { label: 'ほかの窓にフォーカス' });
+		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
+		await waitDraftVisible(true, 'トレイから出した下書きの窓');
+		await waitFor(() => draftFocused(), Boolean, {
+			label: 'トレイから出した下書きの入力欄にフォーカスが入る'
+		});
+		await pressKeys(KEY.esc);
+		await waitDraftVisible(false, 'Esc で隠れる');
+		await waitFor(activeWindow, (w) => w?.app === other.app, {
+			label: 'Esc で隠した後、ほかのアプリにフォーカスが戻る'
 		});
 	});
 

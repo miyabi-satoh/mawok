@@ -73,6 +73,7 @@ export const name = 'gnome';
 export const tools = [
 	['python3', 'sudo apt install python3-gi gir1.2-atspi-2.0'],
 	['gsettings', 'sudo apt install libglib2.0-bin'],
+	['gdbus', 'sudo apt install libglib2.0-bin'],
 	['systemd-run', 'systemd に含まれる']
 ];
 
@@ -80,6 +81,41 @@ export async function preflight() {
 	await shellWindows().catch((error) => {
 		throw new Error(`vm-checks の GNOME の拡張で窓を読めません: ${error.message}`);
 	});
+	// ログインの後にアクティビティの画面が開いたままだと、どの窓にもフォーカスが入らない (GNOME 46 の Xorg)。
+	// ホットコーナーも先に切り、テストが始まるまでに反映させておく
+	await preparePointer();
+}
+
+/** GNOME Shell のプロパティ (org.gnome.Shell の D-Bus。GNOME 46・50 で読み書きできる) */
+async function shellProperty(method, ...args) {
+	const { stdout } = await execFileAsync('gdbus', [
+		'call',
+		'--session',
+		'--dest',
+		'org.gnome.Shell',
+		'--object-path',
+		'/org/gnome/Shell',
+		'--method',
+		`org.freedesktop.DBus.Properties.${method}`,
+		'org.gnome.Shell',
+		...args
+	]);
+	return stdout.trim();
+}
+
+async function overviewActive() {
+	return (await shellProperty('Get', 'OverviewActive')) === '(<true>,)';
+}
+
+/**
+ * アクティビティの画面が開いていれば閉じ、閉じたことを読んで確かめる。閉じたら true。
+ * OverviewActive の書き込みで閉じることは、GNOME 46 (Wayland・Xorg) と 50 で、開いた画面 (書き込み・Super キー) を閉じて確かめた
+ */
+export async function closeOverview() {
+	if (!(await overviewActive())) return false;
+	await shellProperty('Set', 'OverviewActive', '<false>');
+	await waitFor(overviewActive, (active) => !active, { label: 'アクティビティの画面が閉じる' });
+	return true;
 }
 
 /** 見えている窓。`app` は AT-SPI のアプリ名 (隠した窓は一覧から消える) */
@@ -104,6 +140,7 @@ export async function preparePointer() {
 	await gsettings('set', 'org.gnome.desktop.peripherals.mouse', 'accel-profile', 'flat');
 	// 左上へ寄せるときに、左上の隅のホットコーナーでアクティビティの画面が開き、窓からフォーカスが外れる
 	await gsettings('set', 'org.gnome.desktop.interface', 'enable-hot-corners', 'false');
+	await closeOverview();
 }
 
 /** GNOME の登録の一覧は外から読めないので、確かめない (null) */
@@ -164,9 +201,24 @@ function formatList(list) {
 	return `[${list.map((p) => `'${p}'`).join(', ')}]`;
 }
 
-/** カスタムショートカットの一覧を控える */
+const INPUT_SOURCES = 'org.gnome.desktop.input-sources';
+
+/**
+ * キーボードの配列を替え、戻す関数を返す。GNOME (Wayland は mutter、Xorg は gnome-settings-daemon) が入力ソースの一覧の
+ * 先頭を使う。替わったことは外から読めないので、使う側が打った文字で確かめる
+ */
+export async function setKeyboardLayout(layout) {
+	const before = await gsettings('get', INPUT_SOURCES, 'sources');
+	await gsettings('set', INPUT_SOURCES, 'sources', `[('xkb', '${layout}')]`);
+	return () => gsettings('set', INPUT_SOURCES, 'sources', before);
+}
+
+/** カスタムショートカットの一覧と入力ソースの一覧を控える */
 export async function hold() {
-	return { customKeybindings: await gsettings('get', MEDIA_KEYS, 'custom-keybindings') };
+	return {
+		customKeybindings: await gsettings('get', MEDIA_KEYS, 'custom-keybindings'),
+		inputSources: await gsettings('get', INPUT_SOURCES, 'sources')
+	};
 }
 
 export async function restore(held) {
@@ -174,6 +226,7 @@ export async function restore(held) {
 	if (held?.customKeybindings) {
 		await gsettings('set', MEDIA_KEYS, 'custom-keybindings', held.customKeybindings);
 	}
+	if (held?.inputSources) await gsettings('set', INPUT_SOURCES, 'sources', held.inputSources);
 }
 
 let launches = 0;
@@ -229,5 +282,8 @@ export async function screenshot() {
 }
 
 export async function state() {
-	return { windows: await shellWindows() };
+	return {
+		overviewActive: await overviewActive().catch(() => null),
+		windows: await shellWindows()
+	};
 }

@@ -66,9 +66,8 @@ if [[ "${1:-}" == --in-vm ]]; then
 		echo "== $VM_NAME ($label) で確認を流す"
 		# ログインし直した直後の Xorg は、ydotool の仮想のキーボードから届く最初のキーを落とす (GNOME 46 で、1つ目のテストの
 		# ホットキーが届かなかった)。害のない Shift を1回打っておく
-		# ログインし直した直後の GNOME は、アクティビティの画面を開いたまま残すことがあり (GNOME 46 の Xorg で、どの窓にもフォーカスが
-		# 入らなくなった)、Esc で閉じておく。窓が無いので、ほかには効かない
-		"${SSH[@]}" 'export YDOTOOL_SOCKET=/run/user/$(id -u)/.ydotool_socket; ydotool key 42:1 42:0; sleep 1; ydotool key 1:1 1:0; sleep 1' </dev/null || true
+		# ログインの後に開いたままのアクティビティの画面は、e2e/lib/linux-gnome.mjs の preflight が D-Bus で閉じる
+		"${SSH[@]}" 'export YDOTOOL_SOCKET=/run/user/$(id -u)/.ydotool_socket; ydotool key 42:1 42:0; sleep 1' </dev/null || true
 		"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 node linux-run.mjs ${TESTS[*]:-}" </dev/null || code=$?
 		mkdir -p "$VM_OUT_DIR/$label"
 		"${SSH[@]}" 'cd ~/mawok/e2e/screenshots/linux-failures 2>/dev/null && tar -c . || tar -c -T /dev/null' </dev/null | tar -x -C "$VM_OUT_DIR/$label"

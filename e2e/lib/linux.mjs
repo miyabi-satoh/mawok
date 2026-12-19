@@ -65,6 +65,8 @@ export const KEY = {
 	m: 50,
 	o: 24,
 	s: 31,
+	semicolon: 39,
+	digit0: 11,
 	end: 107
 };
 
@@ -214,22 +216,46 @@ export function unbindHotkey() {
 	return desktop.unbindHotkey();
 }
 
+// ── キーボードの配列 ──
+
+/**
+ * キーボードの配列を替え (`jp` など。xkb の配列の名前。ydotool の仮想の装置にも効く)、戻す関数を返す。
+ * 中断されても、restoreUserState がデスクトップの控えから戻す
+ */
+export function setKeyboardLayout(layout) {
+	return desktop.setKeyboardLayout(layout);
+}
+
 // ── ydotool ──
 
 /** 画面の座標 (GNOME は拡張の返す frame と同じ論理の座標) を左クリックする */
 export async function clickPosition(x, y) {
-	await desktop.preparePointer?.();
-	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-	// 動かした直後に押すと、GNOME のタイトルバーの閉じるボタンが押しを取らなかった (ubuntu-2604。間を置くと閉じる)
-	await sleep(500);
+	await movePointer(x, y);
 	await ydotool(['click', '0xC0']);
+}
+
+/**
+ * ポインターを画面の座標へ動かし、押せる状態になるまで待つ。ydotool の絶対の移動は左上の隅を通るので、GNOME のホットコーナーが
+ * 効いていると、アクティビティの画面が開いてクリックを吸う (ubuntu-2604。ホットコーナーを切った直後でも、反映の前だと開く)。
+ * 開いていたら閉じて、動かし直す
+ */
+async function movePointer(x, y) {
+	await desktop.preparePointer?.();
+	for (let attempt = 1; ; attempt++) {
+		await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
+		// 動かした直後に押すと、GNOME のタイトルバーの閉じるボタンが押しを取らなかった (ubuntu-2604。間を置くと閉じる)
+		await sleep(500);
+		if (!(await desktop.closeOverview?.())) return;
+		console.warn(
+			`[linux-check] ポインターを (${x}, ${y}) へ動かすと、アクティビティの画面が開いていたので閉じました`
+		);
+		if (attempt === 3) throw new Error('ポインターを動かすたびに、アクティビティの画面が開きます');
+	}
 }
 
 /** 左ボタンを押したまま、(x, y) から (dx, dy) だけ少しずつ動かして離す (窓のタイトルバーのドラッグ) */
 export async function dragPosition(x, y, dx, dy) {
-	await desktop.preparePointer?.();
-	await ydotool(['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-	await sleep(500);
+	await movePointer(x, y);
 	await ydotool(['click', '0x40']);
 	await sleep(300);
 	const steps = 10;
@@ -345,7 +371,9 @@ async function restoreClipboard(held) {
 	if (held === undefined) return;
 	if (held === null) {
 		if (onX11()) await setClipboard('');
-		else await execFileAsync('wl-copy', ['--clear']);
+		// data-control の無い GNOME では、wl-copy は窓を出してフォーカスを待つので、テストが落ちて画面が乱れていると戻らない
+		// (ubuntu-2604 で、linux-check-vm が VM の時間切れまで止まった)。待ちきれなければ諦める
+		else await execFileAsync('wl-copy', ['--clear'], { timeout: 10_000 });
 		return;
 	}
 	await setClipboard(Buffer.from(held.data, 'base64'), held.type);
