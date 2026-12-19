@@ -124,8 +124,15 @@ fn collect(
     }
     cx.update_window(handle, |_, window, _| {
         let size = window.viewport_size();
-        let parts: Vec<_> = window
-            .elements()
+        let elements = window.elements();
+        // スクロールして見えていない部品も、その画面が描かれた目印になる
+        for id in expect.needs {
+            assert!(
+                elements.iter().any(|e| named(e.path(), id)),
+                "{state}: {id} が出ていない"
+            );
+        }
+        let parts: Vec<_> = elements
             .into_iter()
             .filter(|e| e.visible() && (e.role().is_some_and(interactive) || row(e.path())))
             .map(|e| {
@@ -171,12 +178,6 @@ fn collect(
                     "{state}: {id} の表示が見込みと違う"
                 );
             }
-        }
-        for id in expect.needs {
-            assert!(
-                parts.iter().any(|p| named(&p.path, id)),
-                "{state}: {id} が出ていない"
-            );
         }
         // 一覧を開いた状態は、行が出ていなければ下の画面を見ているだけになる
         if expect.palette {
@@ -338,7 +339,15 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         buttons: None,
                         palette: false,
-                        needs: &[],
+                        // その分類にだけある部品
+                        needs: match category {
+                            Category::General => &["autostart"],
+                            Category::Keys => &["hotkey-button"],
+                            Category::Text => &["text-color"],
+                            Category::Copy => &["replacements-add"],
+                            Category::Snippets => &["snippets-add"],
+                            Category::About => &["terms"],
+                        },
                     },
                 ));
             }
