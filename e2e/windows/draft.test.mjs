@@ -1,6 +1,7 @@
 // テキストウィンドウの出し入れとコピー (e2e/README.md「Windows の確認」)。OS で結果が変わる所を、入れた MSIX 版で見る。
 // - ホットキーで出て、入力欄にフォーカスが入る (打てる)
 // - コピーのキーで、戻り先のアプリにフォーカスが戻り、貼り付け先に末尾の改行なしで届く
+// - 置き換え辞書とコピーのボタンが、本物の貼り付け先に届く
 // - クリップボードの履歴に残さない印 (ExcludeClipboardContentFromMonitorProcessing) が付き、設定がオフなら付かない
 // - Esc は書きかけを残して隠す
 // - ほかのアプリをクリックすると隠れる (設定がオフなら隠れない)
@@ -19,6 +20,9 @@ import {
 	assertNoErrorLog,
 	captureOnFailure,
 	changeSettings,
+	changeReplacements,
+	writeReplacements,
+	clickUia,
 	expectDraftStays,
 	imeOff,
 	launch,
@@ -43,6 +47,7 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 		pkg = await requirePackage();
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
+		writeReplacements(pkg, []);
 		mark = await launch(pkg);
 		target = await launchPasteTarget();
 	});
@@ -50,6 +55,7 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 	after(async () => {
 		await target?.close();
 		await stopMawok();
+		writeReplacements(pkg, []);
 	});
 
 	test('ホットキーで出て入力欄にフォーカスが入り、コピーのキーで戻り先へ戻って、貼り付け先に末尾の改行なしで届く', async (t) => {
@@ -142,6 +148,48 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 			await waitDraftHidden('Esc で隠れる');
 			await changeSettings(pkg, BASE_SETTINGS);
 		});
+	});
+
+	test('置き換え辞書で置き換えた文字列が、貼り付け先に届く', async (t) => {
+		await captureOnFailure(
+			t,
+			async () => {
+				await changeReplacements(pkg, [{ from: 'mae', to: 'あと' }]);
+				await target.activate();
+				await sendKeySequence([[VK.CONTROL, VK.A]]);
+				await showDraft();
+				await imeOff();
+				await typeText('mae desu');
+				await pressCopy();
+				await waitDraftHidden('コピーで隠れる');
+				await expectPasted(target, 'あと desu');
+			},
+			async () => {
+				await stopMawok();
+				writeReplacements(pkg, []);
+				await launch(pkg);
+			}
+		);
+	});
+
+	test('「コピー」を本物のクリックで押すと、隠れて戻り先へ戻り、貼り付け先に届く', async (t) => {
+		await captureOnFailure(
+			t,
+			async () => {
+				await target.activate();
+				await sendKeySequence([[VK.CONTROL, VK.A]]);
+				const hwnd = await showDraft();
+				await imeOff();
+				await typeText('clicked');
+				await clickUia(hwnd, 'Button', 'コピー');
+				await waitDraftHidden('クリックで隠れる');
+				await expectPasted(target, 'clicked');
+			},
+			async () => {
+				await stopMawok();
+				await launch(pkg);
+			}
+		);
 	});
 
 	test('隠す・出すのログに ERROR の行が無い', () => {

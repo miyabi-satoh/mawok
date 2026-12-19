@@ -33,6 +33,7 @@ import {
 	showDraft,
 	stopMawok,
 	typeText,
+	waitDraftForeground,
 	waitDraftHidden,
 	writeSettings,
 	countMawokTrayIcons,
@@ -144,6 +145,11 @@ describe('入れた MSIX 版の起動', () => {
 
 	test('トレイのメニューの項目と、表示／非表示・設定…・使い方', async (t) => {
 		await captureOnFailure(t, async () => {
+			// フォーカスが外れると隠れる設定のままだと、アイコンを押した時点で隠れ、項目では出し直すことになる。
+			// 動いている間に設定を替えると、読み直しでメニューが作り直され、開いたメニューが消えることがあるので、起動の前に書く
+			await stopMawok();
+			writeSettings(pkg, { ...BASE_SETTINGS, hide_text_window_on_blur: false });
+			await launch(pkg);
 			const pid = await mawokPid();
 			let { hwnd } = await openMawokTrayMenu(pid);
 			const read = await readTrayMenu(hwnd);
@@ -163,7 +169,7 @@ describe('入れた MSIX 版の起動', () => {
 			assert.match(toggle.accelerator, /Ctrl\+Shift\+Space/);
 
 			await clickTrayMenuItem(hwnd, TRAY_MENU_JA.toggleDraft);
-			await waitFor(isDraftWindowVisible, (visible) => visible, { label: 'トレイから出る' });
+			await waitDraftForeground('トレイから出る');
 			({ hwnd } = await openMawokTrayMenu(pid));
 			await clickTrayMenuItem(hwnd, TRAY_MENU_JA.toggleDraft);
 			await waitDraftHidden('トレイから隠れる');

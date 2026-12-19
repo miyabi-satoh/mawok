@@ -28,7 +28,7 @@ Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint 
 
 - Linux: `just linux-check-vm <VM> [テスト]` が、`just deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「Linux の確認」にあります。
 - macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスのユニバーサル版を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
-- Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・IME・窓の形・トレイ・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
+- Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
 
 ## ビルド
 

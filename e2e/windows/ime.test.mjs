@@ -3,17 +3,24 @@
 // - 変換候補の一覧を出しても隠れない
 // - 変換中のコピーのキー (Ctrl+Enter) は変換の操作になり、コピーしない
 // - 変換中にホットキーで隠すと、未確定の文字も含めてコピーし、隠した後に未確定の文字が入力欄へ戻らない
-// 何が入ったかは、IME をオフにしてからコピーした中身で見る (入力欄の中身は UI Automation で読めない)
+// テキストウィンドウに何が入ったかは、IME をオフにしてからコピーした中身で見る
+// - 設定の辞書欄では、変換中の Esc と Ctrl+, で窓を閉じない
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { markLog } from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
-import { getClipboard, setClipboard } from '../lib/os.mjs';
-import { sleep, waitFor } from '../lib/wait.mjs';
+import { findVisibleMawokWindow, getClipboard, setClipboard } from '../lib/os.mjs';
+import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
+import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
+	dataDirs,
+	logFile,
 	expectDraftStays,
 	imeOff,
 	launch,
@@ -25,11 +32,20 @@ import {
 	stopMawok,
 	typeText,
 	waitDraftHidden,
-	writeSettings
+	writeSettings,
+	writeReplacements,
+	openSettings,
+	closeSettings,
+	showSettingsCategory,
+	turnImeOn,
+	clickUia,
+	readUiaElements,
+	isDraftWindowVisible
 } from './lib.mjs';
 
 async function imeOn() {
 	await sendKeySequence([[VK.IME_ON]]);
+	// IME の切り替え完了は外から読めないので、キーの直後だけ待つ
 	await sleep(300);
 }
 
@@ -37,6 +53,7 @@ async function imeOn() {
 async function startComposing() {
 	await imeOn();
 	await typeText('nihon');
+	// IME がキー入力を処理し終えたかは外から読めない
 	await sleep(300);
 }
 
@@ -145,5 +162,79 @@ describe('Microsoft IME での変換', () => {
 
 	test('IME の操作のログに ERROR の行が無い', () => {
 		assertNoErrorLog(pkg, mark, 'IME の確認');
+	});
+});
+
+describe('設定の欄での Microsoft IME の変換', () => {
+	const FIELD = '置き換える前の文字列';
+	let pkg;
+	let mark;
+	let settings;
+
+	const readField = async () => (await readUiaElements(settings, FIELD))[0]?.value ?? '';
+	const isJapanese = (value) => /^base.*[ぁ-んァ-ン一-龯]/u.test(value);
+
+	before(async () => {
+		pkg = await requirePackage();
+		mark = markLog(logFile(pkg));
+	});
+
+	// 起動してから設定のファイルの見張りが始まるまでの間に書くと読み直されないので、辞書は起動の前に書く
+	beforeEach(async () => {
+		await stopMawok();
+		writeSettings(pkg, BASE_SETTINGS);
+		writeReplacements(pkg, [{ from: 'base', to: 'x' }]);
+		await launch(pkg);
+		settings = await openSettings();
+		await showSettingsCategory(settings, 'コピーの整え');
+		// 欄の真ん中は文字より右なので、カーソルは「base」の後ろに入る
+		await clickUia(settings, 'Edit', FIELD);
+		await waitFor(
+			async () => (await readUiaElements(settings, FIELD))[0]?.focused ?? false,
+			(focused) => focused,
+			{ label: '押した欄にフォーカスが入る' }
+		);
+		await turnImeOn();
+		await typeText('nihon');
+		await waitFor(readField, isJapanese, { label: '変換中の日本語が欄に出る' });
+	});
+
+	after(async () => {
+		await imeOff().catch(() => {});
+		await stopMawok();
+		writeReplacements(pkg, []);
+	});
+
+	const expectSettingsStays = (label) =>
+		expectStays(() => findVisibleMawokWindow(SETTINGS_TITLE), settings, { label });
+
+	test('変換中の Esc は変換を取り消すだけで設定は閉じず、変換していなければ閉じる', async (t) => {
+		await captureOnFailure(t, async () => {
+			await sendKeySequence([[VK.ESCAPE]]);
+			await waitFor(readField, (value) => value === 'base', { label: '打つ前の値に戻る' });
+			await expectSettingsStays('変換中の Esc');
+			await imeOff();
+			await closeSettings();
+		});
+	});
+
+	test('変換中の Ctrl+, では設定が閉じず、テキストウィンドウも出ず、続けて確定できる', async (t) => {
+		await captureOnFailure(t, async () => {
+			await sendKeySequence([[VK.CONTROL, VK.COMMA]]);
+			await expectSettingsStays('変換中の Ctrl+,');
+			assert.equal(await isDraftWindowVisible(), false, 'テキストウィンドウが出ない');
+			await sendKeySequence([[VK.ENTER]]);
+			await expectSettingsStays('変換中の Enter');
+			// 変換が続いていれば Esc は取り消しになって閉じないので、閉じて日本語が残ることで確定したと見る
+			await closeSettings();
+			assert.match(
+				fs.readFileSync(path.join(dataDirs(pkg).roaming, 'replacements.toml'), 'utf8'),
+				/from = "base[ぁ-んァ-ン一-龯]/u
+			);
+		});
+	});
+
+	test('設定の欄での IME の操作のログに ERROR の行が無い', () => {
+		assertNoErrorLog(pkg, mark, '設定の欄の IME');
 	});
 });
