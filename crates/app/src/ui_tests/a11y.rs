@@ -140,10 +140,14 @@ fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut T
         )
     });
     check(cx, manual, "使い方");
-    cx.update_window(licenses, |_, window, cx| {
-        window.click(("license-toggle", 0usize), cx)
-    })
-    .unwrap();
+    // 同じ条文を持つ2つを開く。ID が重なると、木を作るときに止まる
+    for index in 0..2usize {
+        cx.update_window(licenses, |_, window, cx| {
+            window.click(("license-toggle", index), cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
     cx.run_until_parked();
     check(cx, licenses, "第三者のソフトウェア");
 }

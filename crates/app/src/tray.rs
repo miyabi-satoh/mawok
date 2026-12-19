@@ -63,6 +63,7 @@ pub fn model(cx: &App) -> Model {
         shortcut,
     }
 }
+
 /// トレイを作るときの内容。以後の `refresh` は、これと比べる
 pub fn first(cx: &mut App) -> Model {
     let model = model(cx);
