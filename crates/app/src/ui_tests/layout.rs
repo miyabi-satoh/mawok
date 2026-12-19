@@ -328,6 +328,10 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 if manual {
                     windows::open_manual(cx)
                 } else {
+                    // 埋め込みの一覧は `just licenses` を実行した手元にしか無いので、テストのデータで開く
+                    cx.set_global(crate::info_window::LicenseData(Some(
+                        super::info::LICENSES.into(),
+                    )));
                     windows::open_licenses(cx)
                 }
             });
