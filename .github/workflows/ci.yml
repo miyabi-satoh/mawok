@@ -117,6 +117,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # FIX: objc2 は debug ビルドでだけ、呼び出しの型を OS の宣言と照合する。Intel では BOOL が signed char なので、
+      # 正しい呼び出し (NSURL のブックマークの bookmarkDataIsStale) も型が違うとして止まる。配る release ビルドは照合しない
+      - name: Turn off objc2 encoding checks
+        run: printf '[profile.dev.package.objc2]\ndebug-assertions = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
       - name: Run CI checks
         run: just ci
       # 配る形 (ユニバーサル・サンドボックス) を入れて、x86_64 の側で動かす。OS の日本語の画面や日本語入力を使うテストは VM で見る
