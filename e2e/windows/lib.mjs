@@ -319,10 +319,15 @@ export function errorLines(pkg, mark) {
 			errors.push(...pendingAfterExit(lines, line));
 			break;
 		}
-		if (line.includes('[ERROR]')) errors.push(line);
+		if (line.includes('[ERROR]') && !ACTIVATE_AFTER_CLOSE.test(line)) errors.push(line);
 	}
 	return errors;
 }
+
+// FIX: gpui-fast-windows の activate は、前面にする処理を後から実行する。その前に窓を隠す (窓を消す) と、消えた窓の配置を
+// 読もうとして「ウィンドウ ハンドルが無効です (0x80070578)」の ERROR を1行出す (VM で、出した直後に隠すテストで時々出た)。
+// 画面の動きには影響しないので、この行だけは数えない。上流が直ったら外す
+const ACTIVATE_AFTER_CLOSE = /\[ERROR\].*\(0x80070578\)/;
 
 /** 終了の記録の後の ERROR の行のうち、gpui-fast が終わる途中に出すもの以外 */
 function pendingAfterExit(lines, exitLine) {
