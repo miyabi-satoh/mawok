@@ -797,6 +797,9 @@ export async function openMawokTrayMenu(pid, name) {
 	// 「Windows セキュリティ」が開いた)。メニューが出なければ、位置を読み直して押し直す
 	let last;
 	for (let attempt = 0; attempt < 3; attempt++) {
+		// 前の回の待ちが切れた後でメニューが出ていたら、押し直すと閉じてしまう
+		const late = attempt > 0 ? await trayLib.listTrayMenuWindows(pid) : [];
+		if (late.length === 1) return { hwnd: late[0] };
 		const icons = await waitFor(
 			() => locateTrayIcons10(pid),
 			(list) => list.some((icon) => icon.visible),
