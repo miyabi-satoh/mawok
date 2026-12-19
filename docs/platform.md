@@ -63,6 +63,9 @@ Wayland では、窓を前に出すのに、呼んだ側（デスクトップ）
 - 「常に最前面に表示」: X11 では、窓を開いたときと設定を変えたときに、`_NET_WM_STATE_ABOVE` を窓に付け・外す（`crates/app/src/platform/linux.rs`）。GPUI は X11 の窓の状態を変える口を持たないので、窓のハンドル（`raw-window-handle` の XCB の窓）から、x11rb で別につないで送る。`_NET_WM_STATE` の属性を書き（ウィンドウマネージャーが管理する前の窓は、管理を始めるときに読む）、管理を始めた印（ICCCM の `WM_STATE`）が付くのを待ってから、同じ変更をクライアントメッセージでルートの窓へ送る（管理している窓は、EWMH の決まりでウィンドウマネージャーが受けて変える）。GPUI が窓を出すのとウィンドウマネージャーが管理を始めるのは非同期で、その間に送ったメッセージは捨てられ、書いた属性も上書きされることがあるため（GNOME 46 の Xorg で起きた）。Wayland には、アプリが窓を最前面に保つ仕組みがないので、反映しない。
 - X11 では、窓が前面にあるかを、GPUI のアクティブの印に加えて X の入力フォーカスでも見る（`crates/app/src/platform/linux.rs` の `holds_input_focus`）。GPUI はキーボードの掴み（grab）で届く FocusOut でも窓を非アクティブにするので、ホットキー（Mawok の登録もデスクトップのキー設定も、押している間はキーボードを掴む）で出ている窓を隠そうとすると、前面にないと見て出し直してしまうため。掴みの間も入力フォーカスは変わらない。
 - 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
+- 日本語入力: GPUI が、Wayland では text-input（v3）で、Xorg では XIM で日本語入力（IBus・fcitx5）とつなぐ。
+  - Xorg の XIM は、変換中の文字と確定した文字を COMPOUND_TEXT で受ける。GPUI の XIM（zed-xim 0.4.0-zed）が引く xim-ctext 0.3.0 は、半角カタカナ・ギリシャ文字・Latin-1 の文字などの符号を読めずに誤りを返し、zed-xim がそれで panic して Mawok が落ちる。復号を直した版に差し替えている（`vendor/xim-ctext/README.md`）。
+  - GNOME の Wayland では、IBus の Mozc を使っている間、デスクトップのキーの割り当てが効かない（Mawok のホットキーも、GNOME 自身の Super+A も。GNOME 50 の VM で確かめた。Red Hat Bugzilla 2259218）。その間はホットキーでテキストウィンドウを出し入れできない。デスクトップの側の不具合で、Mawok の側では直せない。
 - 描画は wgpu（Vulkan）。GPU のドライバーが無い環境でも、Mesa のソフトウェアの描画（lavapipe）で動く。
 - 配布は、amd64 の .deb と AUR。.deb は `cargo-deb` が作る（`crates/app/Cargo.toml` の `[package.metadata.deb]`。`just deb`）。依存（`Depends`）は、GPUI がつなぐライブラリ（xkbcommon・xcb・Wayland・EGL・Vulkan のローダー）と Vulkan のドライバーを手で書く。トレイのライブラリは要らない（トレイは ksni が D-Bus の StatusNotifierItem として出す）。
   - 支える中でいちばん古い Ubuntu（24.04）の glibc（2.39）で動くよう、ほかの Linux で作るときは zig でその版の glibc に向けてリンクする（`scripts/zig-cc-glibc.sh`）。CI の Ubuntu 24.04 では、そのまま作る。
