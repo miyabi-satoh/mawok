@@ -318,7 +318,7 @@ export async function endIme() {
 	startedFcitx = null;
 }
 
-/** Hyprland のキーの割り当ては、fcitx5 が入っていても効く */
-export function shortcutsWorkWithIme() {
+/** Hyprland のキーの割り当ては、fcitx5 の Mozc で変換している間も効く */
+export function hotkeyWorksWhileComposing() {
 	return true;
 }

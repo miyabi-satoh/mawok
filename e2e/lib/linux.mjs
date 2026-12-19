@@ -237,9 +237,9 @@ export function endIme() {
 	return desktop.endIme();
 }
 
-/** 日本語入力を入れている間に、デスクトップのキーの割り当て (ホットキー) が効くか */
-export function shortcutsWorkWithIme() {
-	return desktop.shortcutsWorkWithIme();
+/** 日本語入力で変換している間に、デスクトップのキーの割り当て (ホットキー) が効くか */
+export function hotkeyWorksWhileComposing() {
+	return desktop.hotkeyWorksWhileComposing();
 }
 
 // ── キーボードの配列 ──
