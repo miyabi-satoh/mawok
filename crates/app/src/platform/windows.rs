@@ -2,22 +2,28 @@
 use ::windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+        Dwm::{
+            DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DwmGetWindowAttribute, DwmSetWindowAttribute,
+        },
         Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
     },
     System::Threading::GetCurrentThreadId,
     UI::Input::Ime::{
         CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
     },
+    UI::Input::KeyboardAndMouse::GetActiveWindow,
     UI::WindowsAndMessaging::{
-        CallNextHookEx, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
-        GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
+        CallNextHookEx, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+        GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
         HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_HIDE, SW_SHOW,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         SetForegroundWindow, SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow,
-        WH_KEYBOARD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+        WH_KEYBOARD, WM_NCACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_MAXIMIZEBOX,
     },
 };
+use ::windows::core::BOOL;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -293,6 +299,45 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
             // FIX: gpui-fast の窓がホットキーから前面に出ないことがある。
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
+        }
+    })
+    .detach();
+}
+
+/// OS が描くタイトルバーの明暗を、アプリのテーマに揃える。
+/// FIX: gpui-fast-windows は OS のテーマだけで明暗を決めるので、設定の「テーマ」で OS と違うほうを選ぶと、中身とずれる
+pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let raw = handle.hwnd.get();
+    let value = BOOL::from(dark);
+    if let Err(error) = unsafe {
+        DwmSetWindowAttribute(
+            HWND(raw as *mut _),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const value).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    } {
+        log::warn!("couldn't set the title bar theme: {error}");
+        return;
+    }
+    // FIX: Windows 10 は、属性を変えただけではタイトルバーを描き直さない。前面かどうかの表示を一度逆にして戻し、描き直させる。
+    // 窓の手続きを通さず DefWindowProcW を呼ぶので、GPUI には届かない
+    cx.spawn(async move |_| {
+        let hwnd = HWND(raw as *mut _);
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return;
+            }
+            let active = GetActiveWindow() == hwnd;
+            for shown in [!active, active] {
+                DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(usize::from(shown)), LPARAM(0));
+            }
         }
     })
     .detach();

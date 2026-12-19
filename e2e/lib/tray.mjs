@@ -34,13 +34,20 @@ function Find-Window([string]$className) {
     $root.FindFirst($children, $cond)
 }
 
+# アイコンの名前が $name のものか。問題の ⚠ が後ろに付いていてもよい。
+# Windows 11 (VM の win11-26h2) では、動いている間にツールチップを「Mawok ⚠」に変えると、名前が「Mawok Mawok ⚠」になった
+# (画面に出るツールチップは「Mawok ⚠」のまま)。前にアプリの名前が付いた形も同じものとみなす
+function Test-IconName([string]$actual, [string]$name) {
+    $actual -eq $name -or $actual.StartsWith($name + ' ') -or $actual -eq ('${ICON_NAME} ' + $name)
+}
+
 # 通知領域のアイコンは AutomationId が NotifyItemIcon。名前はツールチップなので、
 # 問題があるときは「Mawok ⚠」になる
 function Find-Icon($window, [string]$name) {
     if ($null -eq $window) { return $null }
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
     @($window.FindAll($descendants, $cond)) |
-        Where-Object { $_.Current.Name -eq $name -or $_.Current.Name.StartsWith($name + ' ') } |
+        Where-Object { Test-IconName $_.Current.Name $name } |
         Select-Object -First 1
 }
 
@@ -210,6 +217,19 @@ return ''
 	return stdout.trim() || null;
 }
 
+/** タスクバーと、開いている「非表示のアイコン」の中にあるアイコンの名前 (見つからなかったときの手がかり) */
+async function readVisibleTrayIconNames() {
+	const stdout = await runPowerShell(`${UIA_PRELUDE}
+$cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'NotifyItemIcon')
+$names = foreach ($class in @('Shell_TrayWnd', ${OVERFLOW_CLASSES.map((c) => `'${c}'`).join(', ')})) {
+    $window = Find-Window $class
+    if ($null -ne $window) { $window.FindAll($descendants, $cond) | ForEach-Object { '「' + $_.Current.Name + '」' } }
+}
+@($names) -join ''
+`);
+	return stdout.trim() || 'なし';
+}
+
 /** タスクバーと、開いている「非表示のアイコン」の中にある、名前が `name` のアイコンの数 */
 async function countVisibleTrayIcons(name) {
 	const stdout = await runPowerShell(
@@ -220,7 +240,7 @@ $count = 0
 foreach ($class in @('Shell_TrayWnd', ${OVERFLOW_CLASSES.map((c) => `'${c}'`).join(', ')})) {
     $window = Find-Window $class
     if ($null -eq $window) { continue }
-    $count += @($window.FindAll($descendants, $cond) | Where-Object { $_.Current.Name -eq $name -or $_.Current.Name.StartsWith($name + ' ') }).Count
+    $count += @($window.FindAll($descendants, $cond) | Where-Object { Test-IconName $_.Current.Name $name }).Count
 }
 [string]$count
 `,
@@ -310,8 +330,9 @@ export async function openTrayMenu(pid, name = ICON_NAME) {
 			(open) => (open ? '開いていた' : '閉じていた'),
 			() => '読めなかった'
 		);
+		const names = await readVisibleTrayIconNames().catch(() => '読めなかった');
 		throw new Error(
-			`トレイのアイコン「${name}」が見つかりません (最後に見たとき、` +
+			`トレイのアイコン「${name}」が見つかりません (見えているアイコン: ${names}、最後に見たとき、` +
 				`「非表示のアイコンを表示する」は${chevron === undefined ? '見ていない' : chevron ? 'あった' : 'なかった'}、` +
 				`「非表示のアイコン」は${overflow}。例えば、まだ登録されていない、Shell_TrayWnd を` +
 				'読めていない、シェブロンの名前が日本語でも英語でもない、など)',

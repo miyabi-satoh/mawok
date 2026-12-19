@@ -271,7 +271,7 @@ fn initialize_with_channel(
                 Command::SettingsChanged => settings::reload(cx),
                 Command::DesktopHotkeyChanged => cx.refresh_windows(),
                 Command::HistoryChanged => history_file::merge_from_other_devices(cx),
-                Command::Quit => cx.quit(),
+                Command::Quit => windows::quit(cx),
             });
         }
     })

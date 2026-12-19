@@ -24,5 +24,5 @@ mod windows;
 pub use windows::{
     after_open, bring_to_front, capture_return_target, composition_canceller, hide_before_close,
     holds_input_focus, install_key_monitor, physical_code, prepare_window, return_focus,
-    set_topmost,
+    set_title_bar_dark, set_topmost,
 };

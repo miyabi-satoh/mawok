@@ -1369,11 +1369,20 @@ impl Render for DraftView {
             }))
             .children(bottom)
             .children(error.map(|(title, description)| {
-                if description.is_empty() {
-                    Alert::error("draft-error", title)
+                let (spoken, alert) = if description.is_empty() {
+                    (title.to_string(), Alert::error("draft-error", title))
                 } else {
-                    Alert::error("draft-error", description).title(title)
-                }
+                    (
+                        format!("{title} {description}"),
+                        Alert::error("draft-error", description).title(title),
+                    )
+                };
+                // Alert は読み上げに文を渡さない（settings_window の problem_alert と同じ）
+                div()
+                    .id("draft-error-text")
+                    .role(Role::Label)
+                    .aria_value(spoken)
+                    .child(alert)
             }))
             .children(self.palette.clone())
             .children(tooltip);
