@@ -115,7 +115,10 @@ export function writeSettings(pkg, values) {
 	fs.writeFileSync(path.join(dir, 'settings.toml'), `${lines.join('\n')}\n`);
 }
 
-/** `write` で設定のファイルを書き換え、動いている Mawok が読み直したログが出るまで待つ */
+/**
+ * `write` で設定のファイルを書き換え、動いている Mawok が読み直したログが出るまで待つ。
+ * アプリは中身が変わったときだけログを出すので、`write` は今の設定と違う中身を書くこと
+ */
 async function waitForReload(pkg, write) {
 	const log = logFile(pkg);
 	const mark = markLog(log);
@@ -300,7 +303,8 @@ export async function turnImeOn() {
 			return (await runPowerShell(IME_STATUS_TYPE)).trim() === 'True';
 		},
 		(open) => open,
-		{ label: 'IME がオンになる' }
+		// 1回の試しで PowerShell を2つ起動するので、既定の5秒では数回しか試せない
+		{ label: 'IME がオンになる', timeout: 15000 }
 	);
 }
 
