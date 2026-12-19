@@ -31,6 +31,15 @@ pub enum InfoKind {
     Licenses,
 }
 
+/// 使い方の見出しの役割。
+/// FIX: accesskit_macos は `Heading` を macOS に無い役割名で出し、VoiceOver が見出しとして扱わない。
+/// `AXHeading` になる役割で出す
+pub(crate) const HEADING: Role = if cfg!(target_os = "macos") {
+    Role::DocSubtitle
+} else {
+    Role::Heading
+};
+
 /// 見出しが本文の区画の上端からこの距離に入ったら、その節を読んでいるとみなす
 const READING_OFFSET: Pixels = px(24.);
 
@@ -633,7 +642,7 @@ impl InfoView {
         match block {
             Block::Section { index, title } => div()
                 .id(("manual-section", *index))
-                .role(Role::Heading)
+                .role(HEADING)
                 .aria_level(2)
                 .aria_label(title.clone())
                 .test_support()
@@ -646,7 +655,7 @@ impl InfoView {
                 .into_any_element(),
             Block::Heading(runs) => div()
                 .id(SharedString::from(format!("manual-heading-{id}")))
-                .role(Role::Heading)
+                .role(HEADING)
                 .aria_level(3)
                 .aria_label(plain(runs))
                 .mt_6()

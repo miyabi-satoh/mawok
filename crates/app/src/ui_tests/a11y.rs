@@ -70,6 +70,7 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
             "Dialog",
             "AlertDialog",
             "Heading",
+            "DocSubtitle",
         ]
         .contains(&node.role.as_str());
         let named = node.label.as_ref().is_some_and(|label| !label.is_empty())
@@ -152,7 +153,7 @@ fn 使い方の見出しは段の付いた見出しとして出る(cx: &mut Test
     let handle = cx.update(|cx| cx.global::<Windows>().manual.as_ref().unwrap().0);
     let headings = nodes(cx, handle)
         .into_iter()
-        .filter(|node| node.role == "Heading")
+        .filter(|node| node.role == format!("{:?}", crate::info_window::HEADING))
         .count();
     assert!(headings >= 10, "{headings}");
 }
