@@ -1,7 +1,4 @@
 //! テキストウィンドウの表示・非表示と、窓より長く生きる状態（入力欄・履歴・知らせ）。画面は draft_view.rs。
-pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
-pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
-
 use std::time::Duration;
 
 use gpui_kit::{component::input::TextareaState, *};
@@ -14,6 +11,10 @@ use mawok_core::{
 };
 
 use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
+
+/// テキストウィンドウの既定と最小の大きさ
+pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
+pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
 
 /// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
 /// （knowledge の mawok の decisions.md）

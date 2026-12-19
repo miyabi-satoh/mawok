@@ -38,7 +38,10 @@ fn problems(parts: &[Part], width: f32, height: f32) -> Vec<String> {
             result.push(format!("squashed: {} {a:?}", a.label));
         }
         for b in &parts[i + 1..] {
-            if a.path.starts_with(&b.path) || b.path.starts_with(&a.path) {
+            // 親子は重なって当然なので除く。同じ path の2つ（同じ ID で並べた部品）は見る
+            if a.path.len() != b.path.len()
+                && (a.path.starts_with(&b.path) || b.path.starts_with(&a.path))
+            {
                 continue;
             }
             // ADR: 一覧はテキストウィンドウの上に重ねて出す。
@@ -122,6 +125,15 @@ fn collect(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, state: &s
             "{state}: 操作できる部品が1つも描かれていない"
         );
         // 一覧を開いた状態は、一覧が出ていなければ下の画面を見ているだけになる
+        // ボタンを出す状態も、ボタンが出ていなければ入力欄を見ているだけになる
+        if state.contains("buttons") {
+            for id in ["draft-copy", "draft-settings", "draft-pin"] {
+                assert!(
+                    parts.iter().any(|p| p.path.contains(&id.into())),
+                    "{state}: {id} が出ていない"
+                );
+            }
+        }
         if state.contains("history") || state.contains("snippets") {
             assert!(
                 parts.iter().any(|p| p.path.contains(&"palette".into())),
@@ -155,11 +167,12 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 config.text_font_size = font;
                 config.show_text_window_buttons = true;
                 config.snippets = vec![Snippet {
-                    name: "example".into(),
+                    // 一覧の行を押し広げる長い名前
+                    name: "A long snippet name that does not fit in one row of the list / 一覧の一行に収まらない長い定型文の名前".into(),
                     body: "text".into(),
                     enabled: true,
                 }];
-                cx.global_mut::<DraftState>().history.record("history");
+                cx.global_mut::<DraftState>().history.record(&"A long history entry that does not fit in one row / 一行に収まらない長い履歴 ".repeat(4));
                 draft::toggle(cx);
             });
             cx.run_until_parked();
