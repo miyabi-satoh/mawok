@@ -162,10 +162,8 @@ fn collect(
         }
         // 一覧を開いた状態は、行が出ていなければ下の画面を見ているだけになる
         if expect.palette {
-            assert!(
-                parts.iter().any(|p| row(&p.path)),
-                "{state}: 一覧の行が出ていない"
-            );
+            let rows = parts.iter().filter(|p| row(&p.path)).count();
+            assert!(rows >= 3, "{state}: 一覧の行が出ていない（{rows} 行）");
         }
         problems(&parts, size.width.into(), size.height.into())
             .into_iter()
@@ -193,13 +191,20 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 config.language = language;
                 config.text_font_size = font;
                 config.show_text_window_buttons = true;
-                config.snippets = vec![Snippet {
-                    // 一覧の行を押し広げる長い名前
-                    name: "A long snippet name that does not fit in one row of the list / 一覧の一行に収まらない長い定型文の名前".into(),
-                    body: "text".into(),
-                    enabled: true,
-                }];
-                cx.global_mut::<DraftState>().history.record(&"A long history entry that does not fit in one row / 一行に収まらない長い履歴 ".repeat(4));
+                // 行どうしも比べられるよう、一覧の行を押し広げる長い名前を3つずつ入れる
+                config.snippets = (1..=3)
+                    .map(|n| Snippet {
+                        name: format!("{n} A long snippet name that does not fit in one row of the list / 一覧の一行に収まらない長い定型文の名前"),
+                        body: "text".into(),
+                        enabled: true,
+                    })
+                    .collect();
+                for n in 1..=3 {
+                    cx.global_mut::<DraftState>().history.record(&format!(
+                        "{n} {}",
+                        "A long history entry that does not fit in one row / 一行に収まらない長い履歴 ".repeat(4)
+                    ));
+                }
                 draft::toggle(cx);
             });
             cx.run_until_parked();
@@ -289,8 +294,20 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
             gpui_kit::VisualTestContext::from_window(handle, cx)
                 .simulate_resize(gpui_kit::size(gpui_kit::px(size.0), gpui_kit::px(size.1)));
             for category in Category::ALL {
-                cx.update_window(handle, |_, w, cx| w.click(category.id(), cx))
+                // 押した分類に替わっていなければ、同じページを見直しているだけになる
+                let selected = cx
+                    .update_window(handle, |_, w, cx| {
+                        w.click(category.id(), cx);
+                        w.render_frame(cx);
+                        // 定型文のページには、分類と同じ ID の部品がある
+                        w.within("categories").find(category.id()).selected()
+                    })
                     .unwrap();
+                assert_eq!(
+                    selected,
+                    Some(true),
+                    "settings {category:?}: 分類が替わっていない"
+                );
                 found.extend(collect(
                     cx,
                     handle,
