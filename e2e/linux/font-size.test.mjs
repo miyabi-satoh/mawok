@@ -58,8 +58,11 @@ test.describe('Linux: 文字の大きさのキー', () => {
 	});
 
 	test.after(async () => {
-		await quitMawok();
-		await restoreLayout?.();
+		try {
+			await quitMawok();
+		} finally {
+			await restoreLayout?.();
+		}
 	});
 
 	test('JIS 配列の Ctrl+Shift+; で文字が大きくなって保存され、Ctrl+0 で既定に戻る', async () => {

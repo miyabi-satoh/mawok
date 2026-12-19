@@ -107,7 +107,10 @@ async function overviewActive() {
 	return (await shellProperty('Get', 'OverviewActive')) === '(<true>,)';
 }
 
-/** アクティビティの画面が開いていれば閉じ、閉じたことを読んで確かめる。閉じたら true */
+/**
+ * アクティビティの画面が開いていれば閉じ、閉じたことを読んで確かめる。閉じたら true。
+ * OverviewActive の書き込みで閉じることは、GNOME 46 (Wayland・Xorg) と 50 で、開いた画面 (書き込み・Super キー) を閉じて確かめた
+ */
 export async function closeOverview() {
 	if (!(await overviewActive())) return false;
 	await shellProperty('Set', 'OverviewActive', '<false>');
