@@ -1181,8 +1181,7 @@ pub(crate) fn field_error(
         .child(text(value))
 }
 
-/// 今の問題の知らせ（トレイの ⚠ の項目から開いて読む）
-/// 行の下に出す問題の知らせ。
+/// 問題や失敗の知らせ。
 /// FIX: gpui-kit の Alert は、読み上げに出る要素（役割 Alert）に文を渡さず、名前が空になる。包む要素を、文を持つ Label にする
 pub(crate) fn problem_alert(
     id: impl Into<ElementId>,

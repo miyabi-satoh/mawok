@@ -5,7 +5,6 @@ use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Icon, IconName,
-        alert::Alert,
         button::{Button, ButtonVariants as _},
         scroll::ScrollableElement as _,
     },
@@ -23,7 +22,11 @@ use mawok_core::{
 };
 use serde::Deserialize;
 
-use crate::{reveal, settings_window::prose, windows::close_info};
+use crate::{
+    reveal,
+    settings_window::{problem_alert, prose},
+    windows::close_info,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InfoKind {
@@ -836,7 +839,7 @@ impl InfoView {
                     .child(prose(Msg::LicensesTitle.text(lang))),
             )
             .when(self.open_failed, |this| {
-                this.child(div().mt_2().child(Alert::error(
+                this.child(div().mt_2().child(problem_alert(
                     "licenses-open-failed",
                     Msg::LicensesOpenFailed.text(lang),
                 )))
