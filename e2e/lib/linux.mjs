@@ -357,7 +357,9 @@ async function restoreClipboard(held) {
 	if (held === undefined) return;
 	if (held === null) {
 		if (onX11()) await setClipboard('');
-		else await execFileAsync('wl-copy', ['--clear']);
+		// data-control の無い GNOME では、wl-copy は窓を出してフォーカスを待つので、テストが落ちて画面が乱れていると戻らない
+		// (ubuntu-2604 で、linux-check-vm が VM の時間切れまで止まった)。待ちきれなければ諦める
+		else await execFileAsync('wl-copy', ['--clear'], { timeout: 10_000 });
 		return;
 	}
 	await setClipboard(Buffer.from(held.data, 'base64'), held.type);
