@@ -793,22 +793,32 @@ export async function countMawokTrayIcons() {
 /** トレイのアイコンを押してメニューを出す。`{ hwnd }` (メニューの窓) を返す。`name` は Windows 11 で引くアイコンの名前 */
 export async function openMawokTrayMenu(pid, name) {
 	if (LOCAL_REDIRECTED) return trayLib.openTrayMenu(pid, name);
-	const icons = await waitFor(
-		() => locateTrayIcons10(pid),
-		(list) => list.some((icon) => icon.visible),
-		{ label: 'トレイのアイコンが通知領域に見える' }
-	);
-	const { rect } = icons.find((icon) => icon.visible);
-	await runPowerShell(`${TRAY10_TYPE}\n[GpuiTray10]::Click([int]$args[0], [int]$args[1])`, [
-		String(Math.round((rect.left + rect.right) / 2)),
-		String(Math.round((rect.top + rect.bottom) / 2))
-	]);
-	const hwnd = await waitFor(
-		() => trayLib.listTrayMenuWindows(pid),
-		(list) => list.length === 1,
-		{ label: 'トレイのメニューが出る' }
-	);
-	return { hwnd: hwnd[0] };
+	// 位置を読んでから押すまでの間に、通知領域のアイコンが増減して位置がずれることがある (VM で、隣のアイコンを押して
+	// 「Windows セキュリティ」が開いた)。メニューが出なければ、位置を読み直して押し直す
+	let last;
+	for (let attempt = 0; attempt < 3; attempt++) {
+		const icons = await waitFor(
+			() => locateTrayIcons10(pid),
+			(list) => list.some((icon) => icon.visible),
+			{ label: 'トレイのアイコンが通知領域に見える' }
+		);
+		const { rect } = icons.find((icon) => icon.visible);
+		await runPowerShell(`${TRAY10_TYPE}\n[GpuiTray10]::Click([int]$args[0], [int]$args[1])`, [
+			String(Math.round((rect.left + rect.right) / 2)),
+			String(Math.round((rect.top + rect.bottom) / 2))
+		]);
+		try {
+			const hwnd = await waitFor(
+				() => trayLib.listTrayMenuWindows(pid),
+				(list) => list.length === 1,
+				{ label: 'トレイのメニューが出る' }
+			);
+			return { hwnd: hwnd[0] };
+		} catch (error) {
+			last = error;
+		}
+	}
+	throw last;
 }
 
 /**
