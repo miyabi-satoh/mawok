@@ -195,6 +195,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
             close_settings_requested(window, cx);
             false
         });
+        follow_system_theme(window);
         let view = cx.new(|cx| SettingsView::new(window, cx));
         if let Some(category) = category {
             view.update(cx, |view, cx| view.show_requested(category, cx));
@@ -283,6 +284,36 @@ pub(crate) async fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     cx.update(|cx| {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     });
+}
+
+/// OS のテーマが変わったら、窓の配色とタイトルバーを当て直す。設定の「テーマ」を決めていても、OS の変更のたびに
+/// gpui-fast-windows がタイトルバーを OS の明暗に変えるので、当て直しがいる
+fn follow_system_theme(window: &Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            crate::theme::apply(window, cx);
+            window.refresh();
+        })
+        .detach();
+}
+
+/// アプリを終える。Windows では、出ている窓を消してから終える。
+/// FIX: gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に
+/// 届いた入力で「app was released」の ERROR をログに出す
+pub fn quit(cx: &mut App) {
+    #[cfg(windows)]
+    if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+        cx.spawn(async move |cx| {
+            for handle in cx.update(|cx| cx.windows()) {
+                remove(handle, cx).await;
+            }
+            // 窓を消す処理は、GPUI がこの前に積んでいる。終える処理はその後に動く
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+        return;
+    }
+    cx.quit();
 }
 
 /// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、隠したテキストウィンドウを出し直す
@@ -409,6 +440,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
             close_info_requested(kind, window, cx);
             false
         });
+        follow_system_theme(window);
         cx.new(|cx| InfoView::new(kind, window, cx))
     });
     match result {

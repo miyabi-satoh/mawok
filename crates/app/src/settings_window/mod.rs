@@ -1182,6 +1182,8 @@ pub(crate) fn field_error(
 }
 
 /// 今の問題の知らせ（トレイの ⚠ の項目から開いて読む）
+/// 行の下に出す問題の知らせ。
+/// FIX: gpui-kit の Alert は、読み上げに出る要素（役割 Alert）に文を渡さず、名前が空になる。包む要素を、文を持つ Label にする
 pub(crate) fn problem_alert(
     id: impl Into<ElementId>,
     value: impl Into<SharedString>,
@@ -1189,6 +1191,8 @@ pub(crate) fn problem_alert(
     let value: SharedString = value.into();
     div()
         .id(id)
+        .role(Role::Label)
+        .aria_value(value.clone())
         .test_support()
         .child(Alert::error("alert", value.clone()).test_text(value))
 }
@@ -1317,6 +1321,9 @@ impl Render for SettingsView {
                         this.child(
                             div()
                                 .id("settings-error")
+                                // 読み上げに文を渡す（problem_alert と同じ）
+                                .role(Role::Label)
+                                .aria_value(error.clone())
                                 .test_support()
                                 .px_6()
                                 .pb_4()

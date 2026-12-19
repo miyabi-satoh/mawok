@@ -16,6 +16,7 @@ const ORDER = [
 	'ime',
 	'font-size',
 	'window',
+	'title-bar',
 	'settings',
 	'config',
 	'tray',

@@ -399,6 +399,33 @@ fn ログイン時に起動を切り替えると_osに頼んで保存する(
 }
 
 #[gpui_kit::test]
+fn 行の問題と保存の失敗の知らせは_読み上げに文を渡す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-problem-spoken");
+    setup(cx, &dir);
+    let handle = open(cx);
+    let lang = lang(cx);
+    let failed = Msg::SettingsFailed.text(lang);
+    cx.update(|cx| cx.global_mut::<Settings>().problems.autostart = true);
+    view(cx).update(cx, |view, cx| view.show_error(failed.into(), cx));
+    let spoken = on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        ["autostart-problem", "settings-error"].map(|id| {
+            let found = window.find_all(id);
+            found[0].value().map(str::to_owned)
+        })
+    });
+    assert_eq!(
+        spoken,
+        [
+            Some(Msg::SettingsAutostartFailed.text(lang).to_owned()),
+            Some(failed.to_owned())
+        ]
+    );
+}
+
+#[gpui_kit::test]
 #[cfg(not(target_os = "linux"))]
 fn 表示するディスプレイを選ぶと_その値を保存する(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-display");

@@ -27,6 +27,7 @@ import {
 	logFile,
 	mawokPid,
 	readStartupTaskState,
+	readUiaElements,
 	requirePackage,
 	revealAndRead,
 	screenshotWindow,
@@ -38,6 +39,8 @@ import {
 } from './lib.mjs';
 
 const AUTOSTART = 'ログイン時に起動';
+/** crates/core/src/messages.rs の SettingsAutostartFailed */
+const AUTOSTART_PROBLEM = 'ログイン時の起動を設定できません。';
 
 describe('設定ウィンドウから OS に頼む所', () => {
 	let pkg;
@@ -110,7 +113,11 @@ describe('設定ウィンドウから OS に頼む所', () => {
 				{ label: 'Windows の設定が前面に開く', timeout: 15000 }
 			);
 			await closeSystemSettings();
-			// 知らせの文は UI Automation に名前が出ない (Text の名前が空。報告に残した) ので、画面を撮って人が見る
+			await waitFor(
+				() => readUiaElements(settings, AUTOSTART_PROBLEM),
+				(found) => found.length > 0,
+				{ label: '設定画面の知らせの文が UI Automation の名前に出る' }
+			);
 			await screenshotWindow(settings, 'settings-autostart-problem');
 			assert.equal(await readStartupTaskState(pkg), STARTUP_TASK_STATE.disabledByUser);
 			const pid = await mawokPid();

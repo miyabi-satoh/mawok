@@ -91,7 +91,7 @@ pub fn dispatch(id: &str, cx: &mut App) {
         "show" => crate::draft::tray_toggle(cx),
         "settings" => windows::open_settings(cx, None),
         "manual" => windows::open_manual(cx),
-        "quit" => cx.quit(),
+        "quit" => windows::quit(cx),
         "problem-hotkey" => windows::open_settings(cx, Some(SettingsCategory::Keys)),
         "problem-settings" | "problem-settings-unreadable" | "problem-autostart" => {
             windows::open_settings(cx, Some(SettingsCategory::General))

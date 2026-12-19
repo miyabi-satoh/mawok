@@ -310,18 +310,9 @@ export async function turnImeOn() {
 
 /** アプリのログの、`mark` より後の ERROR の行 */
 export function errorLines(pkg, mark) {
-	const lines = readLogSince(logFile(pkg), mark).split(/\r?\n/);
-	// 終了の記録 (exit) の後に出力する行は見ない。gpui-fast は終わる途中に届いた入力を
-	// 「dispatching input for window …: app was released」の ERROR として出すことがある (VM で、トレイの「終了」の直後に1回出た)
-	const errors = [];
-	for (const line of lines) {
-		if (/\[INFO\] (\[[^\]]*\] )?exit$/.test(line)) {
-			errors.push(...pendingAfterExit(lines, line));
-			break;
-		}
-		if (line.includes('[ERROR]') && !ACTIVATE_AFTER_CLOSE.test(line)) errors.push(line);
-	}
-	return errors;
+	return readLogSince(logFile(pkg), mark)
+		.split(/\r?\n/)
+		.filter((line) => line.includes('[ERROR]') && !ACTIVATE_AFTER_CLOSE.test(line));
 }
 
 // FIX: gpui-fast-windows の activate は、前面にする処理を後から実行する。その前に窓を隠す (窓を消す) と、消えた窓の配置を
@@ -329,18 +320,6 @@ export function errorLines(pkg, mark) {
 // 画面の動きには影響しないので、この行だけは数えない。上流が直ったら外す
 // ログの行には出どころ (モジュール名・ファイル) が無いので、メッセージが行の全体と一致するときだけ外す
 const ACTIVATE_AFTER_CLOSE = /^\S+ \[ERROR\] ウィンドウ ハンドルが無効です。 \(0x80070578\)$/;
-
-/** 終了の記録の後の ERROR の行のうち、gpui-fast が終わる途中に出すもの以外 */
-function pendingAfterExit(lines, exitLine) {
-	return lines
-		.slice(lines.indexOf(exitLine) + 1)
-		.filter(
-			(line) =>
-				line.includes('[ERROR]') &&
-				!line.includes('app was released') &&
-				!ACTIVATE_AFTER_CLOSE.test(line)
-		);
-}
 
 /** ログの ERROR の行が無いことを見る (窓を隠す・閉じるたびの ERROR を出さない) */
 export function assertNoErrorLog(pkg, mark, label) {

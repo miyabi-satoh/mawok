@@ -59,7 +59,7 @@ check:
 macos-check-vm vm *args:
     bash scripts/macos-vm-check.sh {{ vm }} {{ args }}
 
-# 配る形の MSIX (just msix) を vm-checks の VM (win10-22h2 など) に入れ、e2e/windows のテストを VM の中の画面で流す。
+# 配る形の MSIX (just msix) を vm-checks の VM (win11-26h2・win10-22h2) に入れ、e2e/windows のテストを VM の中の画面で流す。
 # 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、前に作った実行ファイルを固め直す。
 # 引数でテストファイルを選べる (例: just windows-check-vm win10-22h2 draft ime)。
 # 記録は target/vm-checks/<VM>/<日時>-windows に残る。詳細は e2e/README.md の「Windows の確認」

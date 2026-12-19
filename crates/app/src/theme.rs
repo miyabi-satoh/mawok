@@ -46,6 +46,10 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         }
         colors.caret = colors.foreground;
     });
+    #[cfg(windows)]
+    if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+        crate::platform::set_title_bar_dark(window, mode == ThemeMode::Dark, cx);
+    }
 }
 
 pub fn system_changed(dark: Option<bool>, cx: &mut App) {
