@@ -25,7 +25,7 @@ On GNOME:
 1. In “Settings”, open “Keyboard” and select “View and Customize Shortcuts”.
 2. Choose “Custom Shortcuts”, then select “Add Shortcut”.
 3. Enter `Mawok` for “Name” and `mawok --toggle` for “Command”.
-4. Select “Set Shortcut”, press the key you want, such as `Ctrl+Shift+Space`, then select “Add”.
+4. Select “Set Shortcut”, press the key you want, such as `Ctrl+Alt+Space`, then select “Add”.
 
 On Hyprland, add a key binding to your configuration file. In `hyprland.lua`, add this line:
 
@@ -125,6 +125,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 ::: linux
 - **Mawok does not start**: A graphics driver that supports Vulkan is required.
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.
+- **The hotkey doesn't work only while Japanese input is on**: On GNOME, the Mozc input method uses `Ctrl+Shift+Space` to enter a full-width space. Change the hotkey to another key, such as `Ctrl+Alt+Space`. While converting text, commit it first, then press the hotkey.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
 - **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar).
 :::
