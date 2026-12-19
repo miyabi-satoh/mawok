@@ -1,4 +1,7 @@
 //! テキストウィンドウの表示・非表示と、窓より長く生きる状態（入力欄・履歴・知らせ）。画面は draft_view.rs。
+pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
+pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
+
 use std::time::Duration;
 
 use gpui_kit::{component::input::TextareaState, *};
@@ -430,22 +433,22 @@ fn open(cx: &mut App, capture: bool) {
     let initial_size = cx
         .global::<DraftState>()
         .last_size
-        .unwrap_or(size(px(560.), px(360.)));
+        .unwrap_or(size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1)));
     #[cfg(not(target_os = "linux"))]
-    let initial_size = size(px(560.), px(360.));
+    let initial_size = size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1));
     let initial_bounds = Bounds::centered(None, initial_size, cx);
     #[cfg(windows)]
     let initial_bounds = crate::window_state::load(
         &cx.global::<Settings>()
             .device_path
             .with_file_name("window-state.json"),
-        size(px(480.), px(300.)),
+        size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1)),
     )
     .map(|bounds| crate::window_state::to_workspace(bounds, cx))
     .unwrap_or(initial_bounds);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
-        window_min_size: Some(size(px(480.), px(300.))),
+        window_min_size: Some(size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1))),
         titlebar: Some(TitlebarOptions {
             title: Some("Mawok".into()),
             ..Default::default()

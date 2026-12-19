@@ -40,11 +40,11 @@ pub fn just_settled(cx: &App) -> bool {
 }
 
 /// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ（spec/07-settings.md「設定画面」）
-const SETTINGS_SIZE: (f32, f32) = (720., 520.);
-const SETTINGS_MIN_SIZE: (f32, f32) = (560., 400.);
-const MANUAL_SIZE: (f32, f32) = (800., 640.);
-const LICENSES_SIZE: (f32, f32) = (640., 560.);
-const INFO_MIN_SIZE: (f32, f32) = (480., 320.);
+pub(crate) const SETTINGS_SIZE: (f32, f32) = (720., 520.);
+pub(crate) const SETTINGS_MIN_SIZE: (f32, f32) = (560., 400.);
+pub(crate) const MANUAL_SIZE: (f32, f32) = (800., 640.);
+pub(crate) const LICENSES_SIZE: (f32, f32) = (640., 560.);
+pub(crate) const INFO_MIN_SIZE: (f32, f32) = (480., 320.);
 
 fn lang(cx: &App) -> Lang {
     crate::settings::lang(cx)
