@@ -12,6 +12,10 @@ use mawok_core::{
 
 use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
 
+/// テキストウィンドウの既定と最小の大きさ
+pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
+pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
+
 /// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
 /// （knowledge の mawok の decisions.md）
 #[derive(Default)]
@@ -430,22 +434,22 @@ fn open(cx: &mut App, capture: bool) {
     let initial_size = cx
         .global::<DraftState>()
         .last_size
-        .unwrap_or(size(px(560.), px(360.)));
+        .unwrap_or(size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1)));
     #[cfg(not(target_os = "linux"))]
-    let initial_size = size(px(560.), px(360.));
+    let initial_size = size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1));
     let initial_bounds = Bounds::centered(None, initial_size, cx);
     #[cfg(windows)]
     let initial_bounds = crate::window_state::load(
         &cx.global::<Settings>()
             .device_path
             .with_file_name("window-state.json"),
-        size(px(480.), px(300.)),
+        size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1)),
     )
     .map(|bounds| crate::window_state::to_workspace(bounds, cx))
     .unwrap_or(initial_bounds);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
-        window_min_size: Some(size(px(480.), px(300.))),
+        window_min_size: Some(size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1))),
         titlebar: Some(TitlebarOptions {
             title: Some("Mawok".into()),
             ..Default::default()

@@ -192,7 +192,7 @@ fn 開いたまま表示言語を変えると_本文と目次がその言語に�
 
 // --- 第三者のソフトウェア ---
 
-const LICENSES: &str = r#"{
+pub(super) const LICENSES: &str = r#"{
   "texts": [
     { "id": "MIT", "name": "MIT License", "text": "Copyright (c) brotli authors\n\nPermission is hereby granted" },
     { "id": "BSD-3-Clause", "name": "BSD 3-Clause License", "text": "Redistribution and use" }

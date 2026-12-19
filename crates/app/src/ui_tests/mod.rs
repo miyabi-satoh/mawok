@@ -34,6 +34,7 @@ pub(super) fn tab_to(
 }
 
 mod info;
+mod layout;
 mod settings;
 #[cfg(target_os = "linux")]
 mod shots;
