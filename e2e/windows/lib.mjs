@@ -9,10 +9,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { markLog, readLogSince } from '../lib/files.mjs';
-import { sendKeySequence, VK } from '../lib/input.mjs';
+import { clickScreenPoint, sendKeySequence, VK } from '../lib/input.mjs';
+import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	getDraftWindowHandle,
 	getForegroundWindowHandle,
+	findVisibleMawokWindow,
 	isDraftWindowVisible,
 	isMawokRunning,
 	runPowerShell,
@@ -20,7 +22,7 @@ import {
 } from '../lib/os.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import * as trayLib from '../lib/tray.mjs';
-import { readTaskbarButtons, WINDOW_TYPE } from '../lib/window.mjs';
+import { raiseWindow, readTaskbarButtons, readWindow, WINDOW_TYPE } from '../lib/window.mjs';
 
 export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle, getForegroundWindowHandle };
 
@@ -113,16 +115,38 @@ export function writeSettings(pkg, values) {
 	fs.writeFileSync(path.join(dir, 'settings.toml'), `${lines.join('\n')}\n`);
 }
 
-/** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ */
-export async function changeSettings(pkg, values) {
+/** `write` で設定のファイルを書き換え、動いている Mawok が読み直したログが出るまで待つ */
+async function waitForReload(pkg, write) {
 	const log = logFile(pkg);
 	const mark = markLog(log);
-	writeSettings(pkg, values);
+	write();
 	await waitFor(
 		() => readLogSince(log, mark),
 		(text) => text.includes('reloaded the settings changed outside the app'),
 		{ label: '書き換えた設定を読み直す', timeout: 10000 }
 	);
+}
+
+/** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ */
+export async function changeSettings(pkg, values) {
+	await waitForReload(pkg, () => writeSettings(pkg, values));
+}
+
+/** 置き換え辞書を書く。空ならファイルを消す */
+export function writeReplacements(pkg, rows) {
+	const file = path.join(makeDataDirs(pkg).roaming, 'replacements.toml');
+	if (!rows.length) return fs.rmSync(file, { force: true });
+	// VM には e2e の依存 (smol-toml) を入れないので、行ごとに書く。文字列は JSON の形が TOML でもそのまま読める
+	const lines = rows.map(
+		({ from, to }) =>
+			`[[replacements]]\nfrom = ${JSON.stringify(from)}\nto = ${JSON.stringify(to)}\n`
+	);
+	fs.writeFileSync(file, lines.join('\n'));
+}
+
+/** 動いている Mawok の置き換え辞書を書き換え、読み直したログが出るまで待つ */
+export async function changeReplacements(pkg, rows) {
+	await waitForReload(pkg, () => writeReplacements(pkg, rows));
 }
 
 /** 確認で使う設定。言語を日本語に決め (トレイの項目を日本語で読む)、ほかは既定のまま */
@@ -189,6 +213,14 @@ if ($mawok.Count -ne 1) { throw "mawok.exe が $($mawok.Count) 個動いてい�
 /** ホットキーでテキストウィンドウを出し、前面になるまで待つ。ハンドルを返す */
 export async function showDraft(label = 'ホットキーでテキストウィンドウが出る') {
 	await sendGlobalHotkey();
+	return waitDraftForeground(label);
+}
+
+/**
+ * テキストウィンドウが出て前面になるまで待つ。ハンドルを返す。出ただけで Esc などを送ると、
+ * gpui-fast が後から前面にする処理が消えた窓に当たり、ログに ERROR (0x80070578) を出すことがある
+ */
+export async function waitDraftForeground(label) {
 	await waitFor(isDraftWindowVisible, (visible) => visible, { label });
 	const hwnd = await getDraftWindowHandle();
 	await waitFor(getForegroundWindowHandle, (handle) => handle === hwnd, {
@@ -224,6 +256,52 @@ export async function pressCopy() {
 export async function imeOff() {
 	await sendKeySequence([[VK.IME_OFF]]);
 	await sleep(200);
+}
+
+const IME_STATUS_TYPE = `
+if (-not ([System.Management.Automation.PSTypeName]'E2EImeStatus').Type) {
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class E2EImeStatus {
+    [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO {
+        public int cbSize; public int flags; public IntPtr hwndActive; public IntPtr hwndFocus;
+        public IntPtr hwndCapture; public IntPtr hwndMenuOwner; public IntPtr hwndMoveSize; public IntPtr hwndCaret;
+        public int left; public int top; public int right; public int bottom;
+    }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
+    [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr answer);
+    // 既定の IME の窓に WM_IME_CONTROL (0x0283) の IMC_GETOPENSTATUS (5) を送る。読めなければ false
+    public static bool IsOpen() {
+        var info = new GUITHREADINFO();
+        info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+        if (!GetGUIThreadInfo(0, ref info) || info.hwndFocus == IntPtr.Zero) return false;
+        IntPtr ime = ImmGetDefaultIMEWnd(info.hwndFocus);
+        UIntPtr answer;
+        if (ime == IntPtr.Zero) return false;
+        if (SendMessageTimeoutW(ime, 0x0283, new IntPtr(5), IntPtr.Zero, 0x0002, 500, out answer) == IntPtr.Zero) return false;
+        return answer != UIntPtr.Zero;
+    }
+}
+"@
+}
+[E2EImeStatus]::IsOpen()
+`;
+
+/**
+ * フォーカスのある欄の IME を、オンになるまで VK_IME_ON を送ってオンにする。
+ * 欄を押した直後は、IME を受け取れる状態になる前のキーが落ちることがある
+ */
+export async function turnImeOn() {
+	await waitFor(
+		async () => {
+			await sendKeySequence([[VK.IME_ON]]);
+			return (await runPowerShell(IME_STATUS_TYPE)).trim() === 'True';
+		},
+		(open) => open,
+		{ label: 'IME がオンになる' }
+	);
 }
 
 /** アプリのログの、`mark` より後の ERROR の行 */
@@ -307,8 +385,8 @@ $graphics.Dispose(); $bitmap.Dispose()
 	return file;
 }
 
-/** テストが落ちたら画面を撮る。`t` は node:test のテストの文脈 */
-export async function captureOnFailure(t, fn) {
+/** テストが落ちたら画面を撮る。`t` は node:test のテストの文脈。`cleanup` は、画面を撮った後に、成否によらず行う片付け */
+export async function captureOnFailure(t, fn, cleanup = async () => {}) {
 	try {
 		await fn();
 	} catch (error) {
@@ -316,6 +394,8 @@ export async function captureOnFailure(t, fn) {
 			() => {}
 		);
 		throw error;
+	} finally {
+		await cleanup();
 	}
 }
 
@@ -447,6 +527,83 @@ public static class GpuiCheckPost {
 }
 
 // --- UI Automation (窓は accesskit で UI Automation に出る) ---
+
+/** 窓の中の、名前が `name` の要素。`{ type, rect, value, focused }` の並び (値を持たなければ `value` は null) */
+export async function readUiaElements(hwnd, name) {
+	const stdout = await runPowerShell(
+		`
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
+$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $args[1])
+$elements = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named) | ForEach-Object {
+    $r = $_.Current.BoundingRectangle
+    $pattern = $null; $value = $null
+    if ($_.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { $value = $pattern.Current.Value }
+    @{ type = $_.Current.ControlType.ProgrammaticName.Replace('ControlType.', ''); rect = @{ x = $r.X; y = $r.Y; width = $r.Width; height = $r.Height }; value = $value; focused = $_.Current.HasKeyboardFocus }
+})
+ConvertTo-Json -InputObject $elements -Depth 4 -Compress
+`,
+		[String(BigInt(hwnd)), name]
+	);
+	return JSON.parse(stdout.trim());
+}
+
+/** 種類が `type` で名前が `name` の要素が出るまで待ち、その真ん中を本物のマウスで押す */
+export async function clickUia(hwnd, type, name) {
+	const element = await waitFor(
+		async () => (await readUiaElements(hwnd, name)).find((item) => item.type === type) ?? null,
+		(item) => item !== null && item.rect.width > 0 && item.rect.height > 0,
+		{ label: `「${name}」が出る` }
+	);
+	await clickScreenPoint(
+		Math.round(element.rect.x + element.rect.width / 2),
+		Math.round(element.rect.y + element.rect.height / 2)
+	);
+}
+
+/** 設定ウィンドウの分類 (「キー操作」など) を出す。開いた直後は UI Automation の木がまだ無いので、押せるまで待つ */
+export async function showSettingsCategory(hwnd, name) {
+	await waitFor(
+		() => invokeUia(hwnd, name),
+		(how) => how !== null && how !== 'none',
+		{ label: `設定の「${name}」を押せる` }
+	);
+}
+
+/** トレイの「設定…」で設定ウィンドウを開き、前面になるまで待つ。ハンドルを返す */
+export async function openSettings() {
+	const { hwnd } = await openMawokTrayMenu(await mawokPid());
+	await trayLib.clickTrayMenuItem(hwnd, TRAY_MENU_JA.settings);
+	const settings = await waitFor(
+		() => findVisibleMawokWindow(SETTINGS_TITLE),
+		(found) => found !== null,
+		{ label: '設定ウィンドウが出る' }
+	);
+	await waitFor(getForegroundWindowHandle, (found) => found === settings, {
+		label: '設定ウィンドウが前面になる'
+	});
+	return settings;
+}
+
+/** 設定ウィンドウを前面にして Esc で閉じ、消えるまで待つ。開いていなければ何もしない */
+export async function closeSettings() {
+	const settings = await findVisibleMawokWindow(SETTINGS_TITLE);
+	if (settings === null) return;
+	await raiseWindow(settings);
+	if ((await getForegroundWindowHandle()) !== settings) {
+		const { window } = await readWindow(settings);
+		await clickScreenPoint(Math.round(window.x + window.width / 2), Math.round(window.y + 12));
+	}
+	await waitFor(getForegroundWindowHandle, (found) => found === settings, {
+		label: '設定ウィンドウを前面にする'
+	});
+	await sendKeySequence([[VK.ESCAPE]]);
+	await waitFor(
+		() => findVisibleMawokWindow(SETTINGS_TITLE),
+		(found) => found === null,
+		{ label: '設定ウィンドウが閉じる' }
+	);
+}
 
 /** 窓の中の要素を、名前・種類・AutomationId で一覧にする (探す名前の見当を付けるための記録) */
 export async function dumpUia(hwnd) {

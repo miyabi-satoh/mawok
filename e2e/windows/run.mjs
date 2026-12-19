@@ -12,9 +12,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ORDER = [
 	'entry',
 	'draft',
+	'hotkey',
 	'ime',
+	'font-size',
 	'window',
 	'settings',
+	'config',
 	'tray',
 	'file-dialog',
 	'session-end',

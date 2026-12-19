@@ -7,9 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { findVisibleMawokWindow } from '../lib/os.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
 import { markLog, readLogSince } from '../lib/files.mjs';
@@ -35,7 +33,8 @@ import {
 	stopMawok,
 	writeSettings,
 	writeStartupTaskState,
-	openMawokTrayMenu
+	openMawokTrayMenu,
+	openSettings
 } from './lib.mjs';
 
 const AUTOSTART = 'ログイン時に起動';
@@ -62,13 +61,7 @@ describe('設定ウィンドウから OS に頼む所', () => {
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
 		mark = await launch(pkg);
-		const { hwnd } = await openMawokTrayMenu(await mawokPid());
-		await clickTrayMenuItem(hwnd, TRAY_MENU_JA.settings);
-		settings = await waitFor(
-			() => findVisibleMawokWindow(SETTINGS_TITLE),
-			(found) => found !== null,
-			{ label: '設定ウィンドウが出る' }
-		);
+		settings = await openSettings();
 	});
 
 	after(async () => {
