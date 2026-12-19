@@ -94,6 +94,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26-intel
     timeout-minutes: 120
+    env:
+      # フォルダーのブックマークを作る OS のサービスは、署名の無いプログラムを断る。Apple シリコンのリンカーは仮の署名を自動で
+      # 付けるが Intel では付けないので、テストの実行ファイルにも付けさせる (配る形は bundle-macos.sh が署名する)
+      CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -Clink-arg=-Wl,-adhoc_codesign
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -101,7 +105,9 @@ jobs:
           components: rustfmt, clippy
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - uses: extractions/setup-just@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3,just
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: package.json
