@@ -27,7 +27,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `config`: 設定のファイルを読めないときの警告と、設定とログの Finder での表示を見る。
   - `tray`: メニューの項目、ホットキー、コピーせずに隠すこととフォーカスの戻り先を見る。
-  - `keys`・`font-size`: キーの変更と文字の大きさの変更・保存を見る。
+  - `keys`・`font-size`: キーの変更と文字の大きさの変更・保存を見る。`font-size` は、JIS 配列のキーボードとして送った ⌘⇧; で大きくなることも見る。
   - `manual`・`licenses`: 窓の開閉と Dock の表示を見る。
 - **アクセシビリティに合わせた読み方**（理由は docs/platform.md「macOS」）:
   - 読み始める前に、アプリの要素に `AXManualAccessibility` を書いて、accesskit を起こす。

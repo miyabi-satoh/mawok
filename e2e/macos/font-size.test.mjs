@@ -9,6 +9,7 @@ import {
 	hideDraft,
 	holdUserState,
 	keyCode,
+	keyCodeJis,
 	moveMouse,
 	readConfig,
 	relaunchWithTestConfig,
@@ -25,7 +26,7 @@ const execFileAsync = promisify(execFile);
 // 配列は、この Mac の入力ソース（ABC。US 配列）で打つ。ほかの判定と表示は UI テスト（crates/app/src/ui_tests）が見る
 
 /** US 配列の仮想キーコード */
-const KEY = { equal: 24, minus: 27, zero: 29 };
+const KEY = { equal: 24, minus: 27, zero: 29, semicolon: 41 };
 
 /** 撮った画面の置き場。ユーザーに見せるためのもので、リポジトリには入れない（e2e/screenshots は .gitignore） */
 const SHOTS = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-font-size');
@@ -75,6 +76,20 @@ test.describe('macOS: テキストウィンドウの文字の大きさのキー'
 		await waitSavedSize(17);
 		await keyCode(KEY.zero, ['command down']);
 		await waitSavedSize(16);
+		await hideDraft();
+	});
+
+	// JIS 配列では「+」が Shift+; にある (US 配列の Shift+; は「:」で、文字の大きさは変わらない)
+	test('JIS 配列の ⌘⇧; で、文字が大きくなって保存される', async () => {
+		await relaunchWithTestConfig({ language: 'ja', textFontSize: 16 });
+		await showDraftWith('Text size 123');
+
+		// US 配列の ⌘⇧; は効かない。効いていれば、次の ⌘= で 18 になる
+		await keyCode(KEY.semicolon, ['command down', 'shift down']);
+		await keyCode(KEY.equal, ['command down']);
+		await waitSavedSize(17);
+		await keyCodeJis(KEY.semicolon, ['command', 'shift']);
+		await waitSavedSize(18);
 		await hideDraft();
 	});
 

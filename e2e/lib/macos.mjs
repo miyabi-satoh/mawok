@@ -822,6 +822,30 @@ async function scrollIntoWindow(title, role, prefix) {
 	}
 }
 
+/**
+ * JIS 配列のキーボードで打ったキーとして、key code を押して離す (CGEvent)。`flags` は `command`・`shift` の並び。
+ * macOS の配列の JIS・US は入力ソースでなくキーボードの種類で決まるので、イベントの出どころの種類を JIS (42) にして送る。
+ * System Events の `key code` は、つないであるキーボードの種類で打つので使えない
+ */
+export function keyCodeJis(code, flags = []) {
+	return jxa(
+		`
+	const source = $.CGEventSourceCreate($.kCGEventSourceStateHIDSystemState);
+	$.CGEventSourceSetKeyboardType(source, 42);
+	let mask = 0;
+	if (args.flags.includes('command')) mask |= $.kCGEventFlagMaskCommand;
+	if (args.flags.includes('shift')) mask |= $.kCGEventFlagMaskShift;
+	for (const down of [true, false]) {
+		const event = $.CGEventCreateKeyboardEvent(source, args.code, down);
+		$.CGEventSetFlags(event, mask);
+		$.CGEventPost($.kCGHIDEventTap, event);
+		delay(0.05);
+	}
+`,
+		{ code, flags }
+	);
+}
+
 /** 画面の座標を、本物のマウスで1回クリックする (CGEvent) */
 export function click({ x, y }) {
 	return jxa(
