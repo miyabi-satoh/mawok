@@ -1,5 +1,10 @@
 //! AppKit の入力イベントとパネルの操作。
 use gpui_kit::{App, Keystroke, Window};
+use objc2::{
+    msg_send,
+    runtime::{AnyClass, AnyObject, Sel},
+    sel,
+};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventMask, NSScreen, NSView, NSWindow, NSWindowButton,
     NSWindowCollectionBehavior,
@@ -27,6 +32,41 @@ pub fn install_key_monitor() {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
     };
     std::mem::forget(monitor);
+}
+
+/// VoiceOver などがフォーカスのある要素を聞く先（窓）から、中身のビューへ取り次ぐ。
+/// FIX: accesskit の要素のフォーカスは中身のビューが答えるが、GPUI は窓のクラスにこの取り次ぎを入れず、
+/// 窓そのものがフォーカスのある要素になる（accesskit_macos の `add_focus_forwarder_to_window_class` と同じもの）
+pub fn forward_accessibility_focus() {
+    extern "C-unwind" fn focused(window: &NSWindow, _: Sel) -> *mut AnyObject {
+        window.contentView().map_or(std::ptr::null_mut(), |view| {
+            // SAFETY: NSView はこのメソッドを持ち、返る要素は accesskit が持ち続ける。
+            unsafe { msg_send![&*view, accessibilityFocusedUIElement] }
+        })
+    }
+    let imp: extern "C-unwind" fn(&NSWindow, Sel) -> *mut AnyObject = focused;
+    for name in [c"GPUIWindow", c"GPUIPanel"] {
+        let Some(class) = AnyClass::get(name) else {
+            log::warn!("couldn't find the window class {name:?}");
+            continue;
+        };
+        // SAFETY: どちらも NSWindow の子のクラスで、`@@:`（引数なしでオブジェクトを返す）は `focused` の型と同じ。
+        // 実行ファイルに静的に入っている関数なので、アプリの終了まで有効
+        let added = unsafe {
+            objc2::ffi::class_addMethod(
+                std::ptr::from_ref(class).cast_mut(),
+                sel!(accessibilityFocusedUIElement),
+                std::mem::transmute::<
+                    extern "C-unwind" fn(&NSWindow, Sel) -> *mut AnyObject,
+                    objc2::runtime::Imp,
+                >(imp),
+                c"@@:".as_ptr(),
+            )
+        };
+        if !added.as_bool() {
+            log::warn!("couldn't forward the accessibility focus of {name:?}");
+        }
+    }
 }
 
 pub fn physical_code(_: &Keystroke) -> Option<&'static str> {

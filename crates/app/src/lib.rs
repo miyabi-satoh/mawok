@@ -192,6 +192,8 @@ pub fn run() {
         platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);
         #[cfg(target_os = "macos")]
+        platform::forward_accessibility_focus();
+        #[cfg(target_os = "macos")]
         cx.set_activation_policy(ActivationPolicy::Accessory);
         #[cfg(target_os = "linux")]
         if let Some(connection) = single {

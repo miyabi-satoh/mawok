@@ -112,10 +112,10 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - テキストウィンドウの拡大のボタンは、押せないようにする。
 - 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠はタイトルバーの分（32 ポイント）高い。
 - 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
-- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。
-  - フォーカスのある要素を出さない（入力欄の `AXFocused` は常に偽で、アプリの `AXFocusedUIElement` は窓を返す）。
-  - 入力欄の案内（`AXPlaceholderValue`）と、使い方の見出し（`AXHeading`）を出さない。第三者のソフトウェアの一覧の行も出ない。
-  - スクロールで見えていない要素は、`AXPress` を受けない。
+- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。木は初めて聞かれてから作り始めるので、最初の1回は中身が空のことがある。
+  - フォーカスのある要素は中身のビューが答えるが、GPUI の窓はそこへ取り次がず、窓そのものを返す。取り次ぎは、起動のときに窓のクラスに入れる（`crates/app/src/platform/macos.rs` の `forward_accessibility_focus`）。
+  - テキストウィンドウの入力欄の案内は自前で描くので、`AXPlaceholderValue` でなく文（`AXStaticText`）で出す。
+  - スクロールで見えていない要素は、`AXPress` を受けない。フォーカスを移すと見える所へスクロールし（`crates/app/src/reveal.rs`）、押せるようになる。
 
 ## Mac 版の配布
 

@@ -24,7 +24,7 @@ import { waitFor } from '../lib/wait.mjs';
 
 const isManualOpen = async () => (await windowNames()).includes(MANUAL_TITLE);
 
-// アプリは見出しを AXHeading で出さないので、本文の段落 (AXStaticText) で見る
+// 本文の段落。見出しは a11y.test.mjs で見る
 const BODY_ROLE = 'AXStaticText';
 
 /** 使い方のウィンドウが出て、本文の節の見出しが並び、前面になるまで待つ */

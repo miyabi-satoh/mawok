@@ -60,6 +60,7 @@ const BACKUP_DIR = recordPath('.macos-backup');
 export const KEY = {
 	return: 36,
 	escape: 53,
+	tab: 48,
 	space: 49,
 	delete: 51,
 	comma: 43,
@@ -358,6 +359,17 @@ const AX_PRELUDE = `
 		}
 		return false;
 	};
+	const axPair = (el, name, a, b) => {
+		const v = axGet(el, name);
+		const m = v === null ? null : v.description.js.match(new RegExp(a + ':([-0-9.]+) ' + b + ':([-0-9.]+)'));
+		if (m === null) throw new Error('位置か大きさが読めません: ' + name + ' ' + axName(el) + ' ' + (v && v.description.js));
+		return [Number(m[1]), Number(m[2])];
+	};
+	const axFrame = (el) => {
+		const [x, y] = axPair(el, 'AXPosition', 'x', 'y');
+		const [width, height] = axPair(el, 'AXSize', 'w', 'h');
+		return { x, y, width, height };
+	};
 `;
 
 /**
@@ -398,6 +410,28 @@ function actOnWindowElement(title, role, prefix, act) {
 	return true;
 `,
 		{ title, role, prefix }
+	);
+}
+
+/**
+ * アプリの、フォーカスのある要素 ({ role, name, value, frame })。VoiceOver が読む所と同じ、アプリの AXFocusedUIElement を読む。
+ * 読めなければ null
+ */
+export function focusedElement() {
+	return jxa(`${AX_PRELUDE}
+	const el = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXFocusedUIElement');
+	if (el === null) return null;
+	return { role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue'), frame: axFrame(el) };
+`);
+}
+
+/** 名前のウィンドウの中の、役割が `role` で名前が `prefix` で始まる要素へ、VoiceOver のカーソルと同じくフォーカスを移す */
+export function focusByAccessibility(title, role, prefix) {
+	return actOnWindowElement(
+		title,
+		role,
+		prefix,
+		"$.AXUIElementSetAttributeValue(el, $('AXFocused'), $.NSNumber.numberWithBool(true))"
 	);
 }
 
@@ -531,17 +565,9 @@ export function elementFrames(title, role, prefix) {
 	const w = axWindow(args.title);
 	const out = [];
 	if (w === null) return out;
-	const pair = (el, name, a, b) => {
-		const v = axGet(el, name);
-		const m = v === null ? null : v.description.js.match(new RegExp(a + ':([-0-9.]+) ' + b + ':([-0-9.]+)'));
-		if (m === null) throw new Error('位置か大きさが読めません: ' + name + ' ' + axName(el) + ' ' + (v && v.description.js));
-		return [Number(m[1]), Number(m[2])];
-	};
 	axWalk(w, (el) => {
 		if (axPlain(el, 'AXRole') !== args.role || !axName(el).startsWith(args.prefix)) return false;
-		const [x, y] = pair(el, 'AXPosition', 'x', 'y');
-		const [width, height] = pair(el, 'AXSize', 'w', 'h');
-		out.push({ x, y, width, height });
+		out.push(axFrame(el));
 		return false;
 	});
 	return out;
