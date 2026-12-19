@@ -109,6 +109,11 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
+  - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
+- **日本語入力**（`ime`）: 日本語入力は共通の VM のイメージに入れず、`ime` を流す回（テストを選ばない回も）だけ、`scripts/linux-vm-check.sh` が入れる。Ubuntu は IBus の Mozc（ibus-mozc）、Arch は fcitx5 の Mozc（fcitx5・fcitx5-mozc）。
+  - 入れる・切るは、GNOME は入力ソースの一覧を Mozc だけ・us だけに替え、Hyprland は `fcitx5-remote` で行う。GNOME の Wayland では、Mozc を使っている間デスクトップのキーの割り当てが効かず（Super+Space も）、ホットキーも押せないので、ホットキーで隠す確認は、割り当てが呼ぶのと同じ `mawok --toggle` で行う。Xorg と Hyprland では、ホットキーを押す。
+  - Mozc は、IBus では既定で直接入力から始まるので、`~/.config/mozc/ibus_config.textproto` の `active_on_launch` を True にして Mozc を起動し直し、終わったら戻す。fcitx5 が動いていなければ、一時の設定で起動し、終わったら止める。
+  - GNOME の Wayland では、wl-copy・wl-paste が一瞬フォーカスを取り、変換を消す。クリップボードの目印は窓を出す前に置き、中身は窓を隠してから読む。
 - **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
 - **窓とフォーカス**: Hyprland は hyprctl。アプリの窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
