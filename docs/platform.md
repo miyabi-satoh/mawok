@@ -65,7 +65,11 @@ Wayland では、窓を前に出すのに、呼んだ側（デスクトップ）
 - 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
 - 日本語入力: GPUI が、Wayland では text-input（v3）で、Xorg では XIM で日本語入力（IBus・fcitx5）とつなぐ。
   - Xorg の XIM は、変換中の文字と確定した文字を COMPOUND_TEXT で受ける。GPUI の XIM（zed-xim 0.4.0-zed）が引く xim-ctext 0.3.0 は、半角カタカナ・ギリシャ文字・Latin-1 の文字などの符号を読めずに誤りを返し、zed-xim がそれで panic して Mawok が落ちる。復号を直した版に差し替えている（`vendor/xim-ctext/README.md`）。
-  - GNOME の Wayland では、IBus の Mozc を使っている間、デスクトップのキーの割り当てが効かない（Mawok のホットキーも、GNOME 自身の Super+A も。GNOME 50 の VM で確かめた。Red Hat Bugzilla 2259218）。その間はホットキーでテキストウィンドウを出し入れできない。デスクトップの側の不具合で、Mawok の側では直せない。
+  - GNOME の Wayland では、入力欄（Mawok のテキストウィンドウも、ほかのアプリの入力欄も）にフォーカスがあると、キーはデスクトップのキーの割り当てより先に IBus のエンジンへ渡り、エンジンが受けなかったキーだけが割り当てに届く（mutter の `src/core/events.c`）。portal のホットキーも、`mawok --toggle` を呼ぶカスタムショートカットも同じ。入力欄にフォーカスがないときと Xorg では、割り当てが先に取る。Mawok にはキーが届かないので、Mawok の側では直せない。
+    - IBus の Mozc（Ubuntu 24.04 の 2.28・26.04 の 2.29）が「ひらがな」のときは、既定のホットキーの Ctrl+Shift+Space が届かない。Mozc の既定のキー設定（MS-IME）が、全角スペースの入力（`InsertFullSpace`）に使うため。Super との組み合わせ（Super+Y など）も、Mozc が受けて届かない（google/mozc の PR 1059 で直った。3.35 では届く）。Ctrl+Alt+M・Ctrl+Shift+J・Ctrl+Alt+Space・F9 は届く。
+    - Mozc で変換している間は、Mozc がキーを受けるので、どのホットキーも届かない（3.35 でも、Super との組み合わせのほかは同じ）。
+    - Mozc が直接入力のときと、IBus の Anthy（26.04 の 1.5.18）を使うときは、届く。Anthy は、変換中も自分が使うキー（F9 など）だけを受ける。
+    - 確かめたのは ubuntu-2604（GNOME 50）と ubuntu-2404（GNOME 46）の VM。gnome-text-editor でも同じで、キーを ydotool（uinput）と VM のキーボード（QMP）のどちらで送っても同じ。
 - 描画は wgpu（Vulkan）。GPU のドライバーが無い環境でも、Mesa のソフトウェアの描画（lavapipe）で動く。
 - 配布は、amd64 の .deb と AUR。.deb は `cargo-deb` が作る（`crates/app/Cargo.toml` の `[package.metadata.deb]`。`just deb`）。依存（`Depends`）は、GPUI がつなぐライブラリ（xkbcommon・xcb・Wayland・EGL・Vulkan のローダー）と Vulkan のドライバーを手で書く。トレイのライブラリは要らない（トレイは ksni が D-Bus の StatusNotifierItem として出す）。
   - 支える中でいちばん古い Ubuntu（24.04）の glibc（2.39）で動くよう、ほかの Linux で作るときは zig でその版の glibc に向けてリンクする（`scripts/zig-cc-glibc.sh`）。CI の Ubuntu 24.04 では、そのまま作る。

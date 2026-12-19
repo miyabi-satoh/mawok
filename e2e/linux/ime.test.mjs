@@ -17,7 +17,7 @@ import {
 	pressKeys,
 	setClipboard,
 	setIme,
-	shortcutsWorkWithIme,
+	hotkeyWorksWhileComposing,
 	typeText,
 	unbindHotkey,
 	waitDraftVisible
@@ -130,15 +130,24 @@ test.describe('Linux: 日本語入力の変換中のキー', { skip: reason ?? f
 		assert.match(await copyAll(), /^にほ/);
 	});
 
+	test('日本語入力を入れていても、変換していなければホットキーで隠れる', async () => {
+		// GNOME の Wayland でも、Mozc が受けないキーなら届く (GNOME のテストのホットキーは Ctrl+Alt+M)。既定の
+		// Ctrl+Shift+Space は、Mozc がひらがなのとき全角スペースの入力に使うので届かない (docs/platform.md「Linux のそのほか」)
+		await showDraft();
+		await setIme(true);
+		await pressHotkey();
+		await waitDraftVisible(false, '日本語入力を入れたまま、ホットキーで隠れる');
+	});
+
 	test('変換中にホットキーで隠すと、未確定の文字も含めてコピーし、隠した後に入力欄へ戻らない', async () => {
 		await setClipboard(MARK);
 		await showDraft();
 		await setIme(false);
 		await typeText('x');
 		await startComposing();
-		if (shortcutsWorkWithIme()) await pressHotkey();
-		// GNOME の Wayland では、日本語入力を入れている間、デスクトップのキーの割り当てが効かない
-		// (linux-gnome.mjs の shortcutsWorkWithIme)。割り当てが呼ぶのと同じ `mawok --toggle` で隠す
+		if (hotkeyWorksWhileComposing()) await pressHotkey();
+		// GNOME の Wayland では、Mozc で変換している間、デスクトップのキーの割り当てが効かない
+		// (linux-gnome.mjs の hotkeyWorksWhileComposing)。割り当てが呼ぶのと同じ `mawok --toggle` で隠す
 		else launchDirect(['--toggle']);
 		await waitDraftVisible(false, '変換中のホットキーで隠れる');
 		const copied = await waitFor(clipboardText, (text) => text !== MARK, {

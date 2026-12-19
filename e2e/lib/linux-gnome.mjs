@@ -344,8 +344,8 @@ export async function prepareIme() {
 
 /**
  * 日本語入力を入れる・切る。入力ソースの一覧を Mozc だけ・us だけに替えて、GNOME に切り替えさせる
- * (一覧は restore が戻す)。利用者が使う Super+Space は、Mozc を使っている間 GNOME の Wayland で効かない
- * (Red Hat Bugzilla 2259218) ので、テストでは使わない
+ * (一覧は restore が戻す)。利用者が使う Super+Space は、GNOME の Wayland で Mozc 2.29 以前を使っている間、
+ * Mozc が受けてしまい効かない (google/mozc の PR 1059 で直った) ので、テストでは使わない
  */
 export async function setIme(on) {
 	await gsettings('set', INPUT_SOURCES, 'sources', on ? MOZC_SOURCE : US_SOURCE);
@@ -365,10 +365,11 @@ export async function endIme() {
 }
 
 /**
- * Mozc を使っている間に、デスクトップのキーの割り当て (Mawok のホットキーも) が効くか。GNOME の Wayland では、
- * Mozc を使っている間、Super+A などの GNOME 自身の割り当ても portal・カスタムショートカットのキーも効かない
- * (GNOME 50 の VM で確かめた。e2e/README.md「Linux の確認」)
+ * Mozc で変換している間に、デスクトップのキーの割り当て (Mawok のホットキーも) が効くか。GNOME の Wayland では、
+ * 入力欄にフォーカスがあると、キーは割り当てより先に IBus に渡り、エンジンが受けなかったキーだけが割り当てに届く
+ * (mutter の events.c)。Mozc は変換中のキーを受けるので、変換中はどの割り当ても効かない (docs/platform.md「Linux のそのほか」)。
+ * Xorg では割り当てがキーを先に取るので効く
  */
-export function shortcutsWorkWithIme() {
+export function hotkeyWorksWhileComposing() {
 	return process.env.XDG_SESSION_TYPE === 'x11';
 }
