@@ -61,6 +61,30 @@ async function x11DraftState() {
 	return null;
 }
 
+/**
+ * 窓が1つ出て、デスクトップが置き終えた枠。GNOME は、出た直後の窓の枠を幅0・位置 (0, 0) で返すことがあり、その枠から押す所を
+ * 決めると左上の「アクティビティ」を押して、アクティビティの画面を開いてしまう (ubuntu-2404・ubuntu-2604)。大きさが付き、
+ * 続けて2回読んで変わらなくなるまで待つ
+ */
+async function placedWindow(title, label) {
+	let previous;
+	const [win] = await waitFor(
+		() => mawokWindows(title),
+		(windows) => {
+			const frame = windows.length === 1 ? JSON.stringify(windows[0].frame) : undefined;
+			const placed =
+				frame !== undefined &&
+				windows[0].frame[2] > 0 &&
+				windows[0].frame[3] > 0 &&
+				frame === previous;
+			previous = frame;
+			return placed;
+		},
+		{ interval: 200, label }
+	);
+	return win;
+}
+
 test.describe('Linux: テキストウィンドウ', () => {
 	test.before(async () => {
 		await ensureSessionEnv();
@@ -126,17 +150,13 @@ test.describe('Linux: テキストウィンドウ', () => {
 		}
 		await launchApp();
 		await pressTrayItem(TRAY_MENU_JA.settings);
-		const settings = await waitFor(
-			() => mawokWindows(SETTINGS_TITLE),
-			(w) => w.length === 1,
-			{ label: '設定の窓' }
-		);
+		const settings = await placedWindow(SETTINGS_TITLE, '設定の窓');
 		// GNOME の frame はクライアント側の影を除いた矩形。Ubuntu の閉じるボタンは右端の幅 34px。
 		const close = async (w) => {
 			const [x, y, width] = w.frame;
 			await clickPosition(x + width - 17, y + 17);
 		};
-		await close(settings[0]);
+		await close(settings);
 		await waitFor(
 			() => mawokWindows(SETTINGS_TITLE),
 			(w) => w.length === 0,
@@ -144,12 +164,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		);
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true);
-		const draft = await waitFor(
-			() => mawokWindows('Mawok'),
-			(w) => w.length === 1,
-			{ label: 'テキストウィンドウ' }
-		);
-		await close(draft[0]);
+		await close(await placedWindow('Mawok', 'テキストウィンドウ'));
 		await waitDraftVisible(false, 'タイトルバーで隠れる');
 	});
 
@@ -161,11 +176,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		await launchApp();
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true);
-		const [before] = await waitFor(
-			() => mawokWindows('Mawok'),
-			(w) => w.length === 1,
-			{ label: 'テキストウィンドウ' }
-		);
+		const before = await placedWindow('Mawok', 'テキストウィンドウ');
 		const [x, y] = before.frame;
 		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)。
 		// GNOME 46 は直前のクリックの後に出た窓にフォーカスを渡さないことがあり、そのときは押したことで前面になってから動く
