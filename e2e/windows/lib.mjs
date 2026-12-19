@@ -327,13 +327,19 @@ export function errorLines(pkg, mark) {
 // FIX: gpui-fast-windows の activate は、前面にする処理を後から実行する。その前に窓を隠す (窓を消す) と、消えた窓の配置を
 // 読もうとして「ウィンドウ ハンドルが無効です (0x80070578)」の ERROR を1行出す (VM で、出した直後に隠すテストで時々出た)。
 // 画面の動きには影響しないので、この行だけは数えない。上流が直ったら外す
-const ACTIVATE_AFTER_CLOSE = /\[ERROR\].*\(0x80070578\)/;
+// ログの行には出どころ (モジュール名・ファイル) が無いので、メッセージが行の全体と一致するときだけ外す
+const ACTIVATE_AFTER_CLOSE = /^\S+ \[ERROR\] ウィンドウ ハンドルが無効です。 \(0x80070578\)$/;
 
 /** 終了の記録の後の ERROR の行のうち、gpui-fast が終わる途中に出すもの以外 */
 function pendingAfterExit(lines, exitLine) {
 	return lines
 		.slice(lines.indexOf(exitLine) + 1)
-		.filter((line) => line.includes('[ERROR]') && !line.includes('app was released'));
+		.filter(
+			(line) =>
+				line.includes('[ERROR]') &&
+				!line.includes('app was released') &&
+				!ACTIVATE_AFTER_CLOSE.test(line)
+		);
 }
 
 /** ログの ERROR の行が無いことを見る (窓を隠す・閉じるたびの ERROR を出さない) */
@@ -801,10 +807,15 @@ export async function openMawokTrayMenu(pid, name) {
 	// 位置を読んでから押すまでの間に、通知領域のアイコンが増減して位置がずれることがある (VM で、隣のアイコンを押して
 	// 「Windows セキュリティ」が開いた)。メニューが出なければ、位置を読み直して押し直す
 	let last;
+	// 待ちが切れた後に出たメニュー。確認が失敗したときは無いものとして、元の待ちのエラーを残す
+	const findLateMenu = async () => {
+		const list = await trayLib.listTrayMenuWindows(pid).catch(() => []);
+		return list.length === 1 ? { hwnd: list[0] } : null;
+	};
 	for (let attempt = 0; attempt < 3; attempt++) {
 		// 前の回の待ちが切れた後でメニューが出ていたら、押し直すと閉じてしまう
-		const late = attempt > 0 ? await trayLib.listTrayMenuWindows(pid) : [];
-		if (late.length === 1) return { hwnd: late[0] };
+		const late = attempt > 0 ? await findLateMenu() : null;
+		if (late) return late;
 		const icons = await waitFor(
 			() => locateTrayIcons10(pid),
 			(list) => list.some((icon) => icon.visible),
@@ -826,6 +837,8 @@ export async function openMawokTrayMenu(pid, name) {
 			last = error;
 		}
 	}
+	const late = await findLateMenu();
+	if (late) return late;
 	throw last;
 }
 
