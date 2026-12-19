@@ -252,7 +252,8 @@ impl SettingsView {
                     Msg::SettingsReplacementsRemove.fmt(lang, &[("from", &from)]),
                 )
             };
-            rows = rows.child(
+            rows = rows.child(crate::reveal::target(
+                ("reveal-replacement", key),
                 div()
                     .id(("replacement", key))
                     .test_support()
@@ -303,7 +304,7 @@ impl SettingsView {
                                 }
                             })),
                     ),
-            );
+            ));
         }
         row("replacements-row", false, cx)
             .child(
@@ -339,7 +340,8 @@ impl SettingsView {
                 }
             })
             .child(
-                div().child(
+                div().child(crate::reveal::target(
+                    "reveal-replacements-add",
                     Button::new("replacements-add")
                         .outline()
                         .small()
@@ -348,7 +350,7 @@ impl SettingsView {
                         .on_click(
                             cx.listener(|this, _, window, cx| this.add_replacement(window, cx)),
                         ),
-                ),
+                )),
             )
             .into_any_element()
     }

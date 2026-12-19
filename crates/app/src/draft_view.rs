@@ -1211,6 +1211,9 @@ impl Render for DraftView {
                 this.child(
                     div()
                         .id("draft-guidance")
+                        // gpui-kit の入力欄のプレースホルダーでなく自前で描くので、読み上げには文として出す
+                        .role(Role::Label)
+                        .aria_value(guidance.clone())
                         .test_support()
                         .absolute()
                         .top(px(INPUT_PADDING_Y))

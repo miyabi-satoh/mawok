@@ -219,7 +219,7 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(line);
+                .child(crate::reveal::target(("reveal-snippet", key), line));
             if reorderable {
                 let target_bg = theme.muted.opacity(0.5);
                 item = item
@@ -292,14 +292,15 @@ impl SettingsView {
                 }
             })
             .child(
-                div().child(
+                div().child(crate::reveal::target(
+                    "reveal-snippets-add",
                     Button::new("snippets-add")
                         .outline()
                         .small()
                         .icon(Icon::new(IconName::Plus))
                         .child(text(Msg::SettingsSnippetsAdd.text(lang)))
                         .on_click(cx.listener(|this, _, window, cx| this.add_snippet(window, cx))),
-                ),
+                )),
             );
         div().child(section(None, vec![body.into_any_element()], cx))
     }

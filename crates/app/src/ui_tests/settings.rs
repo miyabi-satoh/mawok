@@ -111,6 +111,16 @@ fn shows(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> bool {
     texts(cx, handle).iter().any(|shown| shown == text)
 }
 
+/// 確認のダイアログの題。gpui-kit が題を描くので、読み上げの名前で見る
+fn asks(cx: &mut TestAppContext, handle: AnyWindowHandle, title: &str) -> bool {
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        gpui_kit::base::test_support::snapshots(window)
+            .iter()
+            .any(|element| element.label() == Some(title))
+    })
+}
+
 /// 既定から変えた印を付けた行
 fn modified_rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     on(cx, handle, |window, cx| {
@@ -518,7 +528,7 @@ fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消�
     let handle = open(cx);
     click(cx, handle, "clear-history");
     let lang = lang(cx);
-    assert!(shows(
+    assert!(asks(
         cx,
         handle,
         Msg::SettingsDraftHistoryClearTitle.text(lang)
@@ -1569,7 +1579,7 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
     category(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
     let lang = lang(cx);
-    assert!(shows(cx, handle, Msg::BackupRestoreTitle.text(lang)));
+    assert!(asks(cx, handle, Msg::BackupRestoreTitle.text(lang)));
     // 新しい順。いちばん上は今と同じ設定なので選べない
     assert!(shows(cx, handle, Msg::BackupRestoreSame.text(lang)));
     assert_eq!(
@@ -1665,7 +1675,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
         view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
     });
     let lang = lang(cx);
-    assert!(shows(
+    assert!(asks(
         cx,
         handle,
         Msg::SettingsFolderHasSettingsTitle.text(lang)

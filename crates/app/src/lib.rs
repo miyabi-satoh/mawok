@@ -19,6 +19,7 @@ pub mod paths;
 pub mod platform;
 #[cfg(target_os = "linux")]
 mod portal;
+mod reveal;
 pub mod settings;
 pub mod settings_window;
 #[cfg(target_os = "linux")]
@@ -244,7 +245,7 @@ fn initialize_with_channel(
         match tray::icon(cx) {
             Ok(icon) => {
                 let updates =
-                    tray_linux::start(identifier, tray::model(cx), commands.clone(), icon);
+                    tray_linux::start(identifier, tray::first(cx), commands.clone(), icon);
                 cx.set_global(tray::Tray(updates));
             }
             Err(error) => log::warn!("couldn't load tray icon: {error}"),
@@ -252,7 +253,7 @@ fn initialize_with_channel(
     }
     #[cfg(any(target_os = "macos", windows))]
     if cx.global::<hooks::Hooks>().0.use_native_window() {
-        let model = tray::model(cx);
+        let model = tray::first(cx);
         if let Err(error) = tray_native::start(cx, &model, commands.clone()) {
             log::warn!("couldn't create tray: {error}");
         }

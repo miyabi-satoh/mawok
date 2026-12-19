@@ -33,6 +33,7 @@ pub(super) fn tab_to(
     false
 }
 
+mod a11y;
 mod info;
 mod layout;
 mod settings;
@@ -821,4 +822,30 @@ fn esc_で隠した入力と取り消しを次の窓に残す(cx: &mut TestAppCo
         );
     })
     .unwrap();
+}
+
+/// Windows では、作り直すと開いているメニューが消える
+#[gpui_kit::test]
+fn トレイに出す内容が変わらない設定の変更では_メニューを作り直さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-tray-unchanged");
+    let calls = setup(cx, &dir);
+    let updates = |cx: &mut TestAppContext, change: fn(&mut mawok_core::config::Config)| {
+        calls.borrow_mut().effects.clear();
+        cx.update(|cx| crate::settings::update(cx, change).unwrap());
+        let effects = &calls.borrow().effects;
+        effects.iter().filter(|effect| *effect == "tray").count()
+    };
+    // OS の表示言語に左右されないよう、日本語から始める
+    updates(cx, |config| {
+        config.language = mawok_core::config::Language::Ja
+    });
+    assert_eq!(updates(cx, |config| config.text_history_size = 5), 0);
+    assert_eq!(
+        updates(cx, |config| config.language =
+            mawok_core::config::Language::En),
+        1
+    );
+    assert_eq!(updates(cx, |config| config.text_history_size = 6), 0);
 }

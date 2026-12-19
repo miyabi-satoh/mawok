@@ -291,7 +291,8 @@ impl SettingsView {
                 .as_ref()
                 .filter(|(failed, _)| *failed == action)
                 .map(|(_, message)| message.clone());
-            actions_list = actions_list.child(
+            actions_list = actions_list.child(crate::reveal::target(
+                SharedString::from(format!("reveal-{}", action.name())),
                 div()
                     .id(SharedString::from(format!("action-{}", action.name())))
                     .test_support()
@@ -335,7 +336,7 @@ impl SettingsView {
                             cx,
                         ))
                     }),
-            );
+            ));
         }
         let actions_row = row("text-window-keys", false, cx).child(actions_list);
         div().child(section(
