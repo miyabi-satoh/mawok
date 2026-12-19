@@ -59,6 +59,11 @@ fn problems(parts: &[Part], width: f32, height: f32) -> Vec<String> {
     result
 }
 
+/// 一覧の行。押して選ぶ部品だが role を持たないので、ID で数える
+fn row(path: &[gpui_kit::ElementId]) -> bool {
+    matches!(path.last(), Some(gpui_kit::ElementId::NamedInteger(name, _)) if name.as_ref() == "palette-row")
+}
+
 fn interactive(role: Role) -> bool {
     matches!(
         role,
@@ -83,7 +88,23 @@ fn interactive(role: Role) -> bool {
     )
 }
 
-fn collect(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, state: &str) -> Vec<String> {
+/// その状態に届いていることの確認に使う、状態ごとの見込み
+#[derive(Clone, Copy)]
+struct Expect {
+    /// 変えた後のウィンドウの大きさ
+    size: (f32, f32),
+    /// テキストウィンドウのボタンが出ているか（テキストウィンドウでなければ None）
+    buttons: Option<bool>,
+    /// 一覧を開いているか
+    palette: bool,
+}
+
+fn collect(
+    cx: &mut TestAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    state: &str,
+    expect: Expect,
+) -> Vec<String> {
     for _ in 0..4 {
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx))
@@ -94,7 +115,7 @@ fn collect(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, state: &s
         let parts: Vec<_> = window
             .elements()
             .into_iter()
-            .filter(|e| e.visible() && e.role().is_some_and(interactive))
+            .filter(|e| e.visible() && (e.role().is_some_and(interactive) || row(e.path())))
             .map(|e| {
                 let bounds = e.bounds();
                 Part {
@@ -104,10 +125,9 @@ fn collect(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, state: &s
                     y: bounds.origin.y.into(),
                     width: bounds.size.width.into(),
                     height: bounds.size.height.into(),
-                    // 幅の下限を当てない欄: 数の欄と、決まった7文字（#RRGGBB）だけを書く色の欄
-                    text: !["text-font", "draft-history-size", "text-color"]
-                        .iter()
-                        .any(|id| e.path().contains(&(*id).into()))
+                    // 幅の下限を当てない欄: 数だけを書く欄（中身が数。役割は文字の入力欄で返る）と、決まった7文字（#RRGGBB）を書く色の欄
+                    text: !e.value().is_some_and(|v| v.parse::<u32>().is_ok())
+                        && !e.path().contains(&"text-color".into())
                         && matches!(
                             e.role(),
                             Some(
@@ -124,20 +144,27 @@ fn collect(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, state: &s
             !parts.is_empty(),
             "{state}: 操作できる部品が1つも描かれていない"
         );
-        // 一覧を開いた状態は、一覧が出ていなければ下の画面を見ているだけになる
-        // ボタンを出す状態も、ボタンが出ていなければ入力欄を見ているだけになる
-        if state.contains("buttons") {
+        // 大きさを変えたつもりで既定のまま見ていないこと
+        assert_eq!(
+            (f32::from(size.width), f32::from(size.height)),
+            expect.size,
+            "{state}: ウィンドウの大きさが変わっていない"
+        );
+        // ボタンを出す状態は、ボタンが出ていなければ入力欄を見ているだけになる
+        if let Some(shown) = expect.buttons {
             for id in ["draft-copy", "draft-settings", "draft-pin"] {
-                assert!(
+                assert_eq!(
                     parts.iter().any(|p| p.path.contains(&id.into())),
-                    "{state}: {id} が出ていない"
+                    shown,
+                    "{state}: {id} の表示が見込みと違う"
                 );
             }
         }
-        if state.contains("history") || state.contains("snippets") {
+        // 一覧を開いた状態は、行が出ていなければ下の画面を見ているだけになる
+        if expect.palette {
             assert!(
-                parts.iter().any(|p| p.path.contains(&"palette".into())),
-                "{state}: 一覧が出ていない"
+                parts.iter().any(|p| row(&p.path)),
+                "{state}: 一覧の行が出ていない"
             );
         }
         problems(&parts, size.width.into(), size.height.into())
@@ -187,14 +214,41 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 cx.update(|cx| {
                     crate::settings::update(cx, |c| c.show_text_window_buttons = false).unwrap()
                 });
-                found.extend(collect(cx, handle, &format!("text empty {condition}")));
+                found.extend(collect(
+                    cx,
+                    handle,
+                    &format!("text empty {condition}"),
+                    Expect {
+                        size,
+                        buttons: Some(false),
+                        palette: false,
+                    },
+                ));
                 cx.update(|cx| {
                     crate::settings::update(cx, |c| c.show_text_window_buttons = true).unwrap()
                 });
-                found.extend(collect(cx, handle, &format!("text buttons {condition}")));
+                found.extend(collect(
+                    cx,
+                    handle,
+                    &format!("text buttons {condition}"),
+                    Expect {
+                        size,
+                        buttons: Some(true),
+                        palette: false,
+                    },
+                ));
                 cx.update_window(handle, |_, w, cx| w.input("example", cx))
                     .unwrap();
-                found.extend(collect(cx, handle, &format!("text filled {condition}")));
+                found.extend(collect(
+                    cx,
+                    handle,
+                    &format!("text filled {condition}"),
+                    Expect {
+                        size,
+                        buttons: Some(true),
+                        palette: false,
+                    },
+                ));
                 let modifier = if cfg!(target_os = "macos") {
                     "cmd"
                 } else {
@@ -203,7 +257,16 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 for (name, key) in [("history", "r"), ("snippets", "k")] {
                     cx.update_window(handle, |_, w, cx| w.press(&format!("{modifier}-{key}"), cx))
                         .unwrap();
-                    found.extend(collect(cx, handle, &format!("text {name} {condition}")));
+                    found.extend(collect(
+                        cx,
+                        handle,
+                        &format!("text {name} {condition}"),
+                        Expect {
+                            size,
+                            buttons: None,
+                            palette: true,
+                        },
+                    ));
                     cx.update_window(handle, |_, w, cx| w.press("escape", cx))
                         .unwrap();
                 }
@@ -232,6 +295,11 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     cx,
                     handle,
                     &format!("settings {category:?} {language:?} {size_name}"),
+                    Expect {
+                        size,
+                        buttons: None,
+                        palette: false,
+                    },
                 ));
             }
         }
@@ -267,6 +335,11 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     cx,
                     handle,
                     &format!("info manual={manual} {language:?} {size_name}"),
+                    Expect {
+                        size,
+                        buttons: None,
+                        palette: false,
+                    },
                 ));
             }
             cx.update_window(handle, |_, w, cx| w.press("escape", cx))
@@ -314,5 +387,11 @@ fn 矩形の重なりとはみ出しと潰れを検出する() {
     let mut child = a.clone();
     child.path.push("child".into());
     assert!(problems(&[a.clone(), child], 100., 100.).is_empty());
+    // 同じ ID で並べた部品どうしは、親子でないので見る
+    assert!(
+        problems(&[a.clone(), part("a", 10., 10., 20., 20.)], 100., 100.)
+            .iter()
+            .any(|p| p.starts_with("overlap"))
+    );
     assert!(problems(&[a, part("b", 19., 0., 20., 20.)], 100., 100.).is_empty());
 }
