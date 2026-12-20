@@ -18,7 +18,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
 - **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
 - **ファイル**: `e2e/macos/` に置く。
-  - `licenses.test.mjs` は、一覧の行がアクセシビリティに出ないので、中身は `crates/app/src/ui_tests/` に任せ、窓の出し方・閉じるキー・Dock だけを見る。
+  - `licenses.test.mjs` は、窓の出し方・閉じるキー・Dock だけを見る。一覧の中身は `crates/app/src/ui_tests/`、行が読み上げに出ることは `a11y` が見る。
   - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
 - **ファイルと見るもの**:
   - `draft`: コピーと前のアプリへのフォーカス復帰、Esc と閉じるボタン、書きかけ、クリップボードの印を見る。
