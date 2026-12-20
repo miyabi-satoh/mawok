@@ -8,6 +8,7 @@ use mawok_core::{
     draft_keys::Platform,
     launch,
     settings_files::{self, Unreachable},
+    settings_watch::{self, Seen},
 };
 
 use crate::paths::Paths;
@@ -35,6 +36,8 @@ pub struct Settings {
     /// 既定の保存先とログの置き場
     pub paths: Paths,
     watch: Option<mawok_core::settings_watch::Watch>,
+    /// 設定を読む直前の、ファイルの控え。見張りを始めるときに渡し、その間の変化を読み直す
+    read_from: Seen,
     /// 見失った保存先を見回っている間。見回りを重ねて始めない
     waiting: bool,
 }
@@ -82,6 +85,7 @@ impl Settings {
             .unwrap_or_else(|| paths.config.clone());
         let unavailable =
             settings_files::unavailable_place(&directory, device.settings_dir.is_some());
+        let read_from = seen(&directory);
         let loaded =
             settings_files::load_config(&directory, &os_name(), &device, &Config::default());
         let problem = unavailable.map(ConfigProblem::Unavailable).or_else(|| {
@@ -99,9 +103,23 @@ impl Settings {
             directory,
             paths: paths.clone(),
             watch: None,
+            read_from,
             waiting: false,
         }
     }
+}
+
+/// 保存先の設定と履歴のファイルの、今の控え
+pub fn seen(directory: &std::path::Path) -> Seen {
+    Seen::now(
+        directory,
+        &directory.join(mawok_core::history_store::DIR_NAME),
+    )
+}
+
+/// 読む直前の控え（`seen`）を覚える
+pub fn reading_from(cx: &mut App, seen: Seen) {
+    cx.global_mut::<Settings>().read_from = seen;
 }
 
 /// 置き場が使える間は設定ファイルを監視し、通知は GPUI のスレッドへ送る。
@@ -111,9 +129,10 @@ pub fn watch(cx: &mut App) {
     }
     let directory = cx.global::<Settings>().directory.clone();
     let sender = cx.global::<crate::Commands>().0.clone();
-    let result = mawok_core::settings_watch::start(
+    let result = settings_watch::start(
         &directory,
         &directory.join(mawok_core::history_store::DIR_NAME),
+        cx.global::<Settings>().read_from.clone(),
         move |changed| {
             if changed.settings {
                 let _ = sender.send_blocking(crate::Command::SettingsChanged);
@@ -134,6 +153,8 @@ pub fn reload(cx: &mut App) {
     if !check_folder(cx) {
         return;
     }
+    let read_from = seen(&cx.global::<Settings>().directory);
+    reading_from(cx, read_from);
     let state = cx.global::<Settings>();
     let current = state.config.clone();
     let loaded = settings_files::load_config(&state.directory, &os_name(), &state.device, &current);

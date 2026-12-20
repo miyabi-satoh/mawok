@@ -87,3 +87,55 @@ jobs:
       - name: Run CI checks
         if: steps.scope.outputs.run == 'true'
         run: just ci
+
+  # Intel の Mac は手元にも VM にも無いので、GitHub の Intel の runner で見る。時間がかかり、結果が変わるのは依存かツールチェーンを
+  # 上げたときくらいなので、PR では流さず、公開の前に手で流す (gh workflow run ci.yml --ref <ブランチ>)
+  macos-intel:
+    if: github.event_name == 'workflow_dispatch'
+    # FIX: macos-26-intel は、アプリのアイコンを返す OS のサービスが仮想の GPU で落ち、タイトルバーのあるウィンドウを作るアプリが
+    # 応答を待って止まる (https://github.com/actions/runner-images/issues/14751)
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      # フォルダーのブックマークを作る OS のサービスは、署名の無いプログラムを断る。Apple シリコンのリンカーは仮の署名を自動で
+      # 付けるが Intel では付けないので、テストの実行ファイルにも付けさせる (配る形は bundle-macos.sh が署名する)
+      CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -Clink-arg=-Wl,-adhoc_codesign
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3,just
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # FIX: objc2 は debug ビルドでだけ、呼び出しの型を OS の宣言と照合する。Intel では BOOL が signed char なので、
+      # 正しい呼び出し (NSURL のブックマークの bookmarkDataIsStale) も型が違うとして止まる。配る release ビルドは照合しない
+      - name: Turn off objc2 encoding checks
+        run: printf '[profile.dev.package.objc2]\ndebug-assertions = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+      - name: Run CI checks
+        run: just ci
+      # 配る形 (ユニバーサル・サンドボックス) を入れて、x86_64 の側で動かす。OS の日本語の画面や日本語入力を使うテストは VM で見る
+      - name: Run the app on Intel
+        run: |
+          just bundle
+          test "$(uname -m)" = x86_64
+          defaults write com.apple.finder FXPreferredViewStyle Nlsv
+          pnpm -C e2e install --frozen-lockfile
+          node e2e/macos-run.mjs --no-build draft a11y settings keys window launch tray history licenses manual font-size
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: macos-intel-failures
+          path: e2e/screenshots
+          if-no-files-found: ignore

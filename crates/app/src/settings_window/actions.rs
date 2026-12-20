@@ -303,6 +303,7 @@ pub fn set_folder(
     let state = cx.global::<Settings>();
     let current = state.config.clone();
     let device = state.device.clone();
+    let read_from = settings::seen(&next_dir);
     let adopted = if use_existing {
         let loaded = settings_files::load_config(&next_dir, &os_name(), &device, &current);
         if !loaded.unreadable.is_empty() {
@@ -359,6 +360,7 @@ pub fn set_folder(
     state.device = updated;
     state.directory = next_dir;
     state.problems.config = None;
+    settings::reading_from(cx, read_from);
     settings::watch(cx);
     crate::history_file::flush(cx);
     if let Some(next) = adopted {

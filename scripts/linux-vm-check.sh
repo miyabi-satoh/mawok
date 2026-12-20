@@ -22,6 +22,14 @@ if [[ "${1:-}" == --in-vm ]]; then
 
 	scp_to "$DEB" mawok.deb
 	scp_to "$ARCHIVE" mawok-checks.tar
+	# 日本語入力の確認 (ime) を流すときだけ、日本語入力を入れる。共通のイメージには入れず、ほかの確認の環境を変えない
+	IME_PACKAGES=()
+	if [[ ${#TESTS[@]} -eq 0 || " ${TESTS[*]} " == *" ime "* ]]; then
+		case "$VM_NAME" in
+		arch-hyprland) IME_PACKAGES=(fcitx5 fcitx5-mozc) ;;
+		*) IME_PACKAGES=(ibus-mozc) ;;
+		esac
+	fi
 	echo "== 配る形を入れる ($VM_NAME)"
 	case "$VM_NAME" in
 	arch-hyprland)
@@ -29,7 +37,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 		"${SSH[@]}" 'set -e
 			mkdir -p ~/mawok-src && tar -xf ~/mawok-checks.tar -C ~/mawok-src packaging/aur/PKGBUILD.in
 			deps=$(sed -n "s/^depends=(\(.*\))/\1/p" ~/mawok-src/packaging/aur/PKGBUILD.in | tr -d "'\''" | sed "s/vulkan-driver/vulkan-swrast/")
-			sudo pacman -Sy --needed --noconfirm $deps >/dev/null
+			sudo pacman -Sy --needed --noconfirm $deps '"${IME_PACKAGES[*]}"' >/dev/null
 			rm -rf /tmp/mawok-deb && mkdir /tmp/mawok-deb && cd /tmp/mawok-deb && bsdtar -xf ~/mawok.deb
 			sudo tar -xf data.tar.* -C /' </dev/null
 		;;
@@ -37,7 +45,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 		# Xorg のセッションで窓の状態を読む xprop (x11-utils) と、クリップボードを読む xclip も入れる
 		"${SSH[@]}" 'set -e
 			sudo apt-get update -qq
-			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./mawok.deb x11-utils xclip >/dev/null' </dev/null
+			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./mawok.deb x11-utils xclip '"${IME_PACKAGES[*]}"' >/dev/null' </dev/null
 		;;
 	esac
 	"${SSH[@]}" 'test -x /usr/bin/mawok && ldd /usr/bin/mawok | (! grep "not found")' </dev/null

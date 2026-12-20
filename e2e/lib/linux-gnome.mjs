@@ -3,10 +3,12 @@
 // portal のホットキーは、GNOME 48 以降が確かめの画面を出して自分でキーを付ける。`mawok --toggle` は、GNOME の
 // キーボードのカスタムショートカット (gsettings) に割り当てて確かめる
 import { execFile, spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV } from './app-conf.mjs';
-import { waitFor } from './wait.mjs';
+import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -286,4 +288,88 @@ export async function state() {
 		overviewActive: await overviewActive().catch(() => null),
 		windows: await shellWindows()
 	};
+}
+
+// ── 日本語入力 (ime.test.mjs) ──
+
+const MOZC_ENGINE = 'mozc-jp';
+const US_SOURCE = `[('xkb', 'us')]`;
+const MOZC_SOURCE = `[('ibus', '${MOZC_ENGINE}')]`;
+// ibus-mozc は、既定では Mozc に切り替えても直接入力で始まる (Mozc は、起動したときにこの設定を
+// active_on_launch: False で書く)。ひらがなで始めさせ、終わったら元の中身に戻す
+const MOZC_IBUS_CONFIG = path.join(
+	process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'),
+	'mozc',
+	'ibus_config.textproto'
+);
+const MOZC_IBUS_CONFIG_TEXT = `engines {
+  name : "${MOZC_ENGINE}"
+  longname : "Mozc"
+  layout : "default"
+  layout_variant : ""
+  layout_option : ""
+  rank : 80
+}
+active_on_launch: True
+`;
+/** 書き換える前の設定。無かったら null、書き換えていなければ undefined */
+let heldMozcConfig;
+
+async function ibusEngine() {
+	return (await execFileAsync('ibus', ['engine']).catch(() => ({ stdout: '' }))).stdout.trim();
+}
+
+/**
+ * IBus の Mozc を使えるようにする。使えなければ、理由を返す (ibus-mozc は scripts/linux-vm-check.sh が入れる)。
+ */
+export async function prepareIme() {
+	const { stdout } = await execFileAsync('ibus', ['list-engine', '--name-only']).catch(() => ({
+		stdout: ''
+	}));
+	if (!stdout.split('\n').includes(MOZC_ENGINE)) return 'IBus に Mozc (ibus-mozc) がありません';
+	const before = await fs.readFile(MOZC_IBUS_CONFIG, 'utf8').catch(() => null);
+	if (!/^active_on_launch: True$/m.test(before ?? '')) {
+		const text =
+			before === null
+				? MOZC_IBUS_CONFIG_TEXT
+				: `${before.replace(/^active_on_launch:.*\n?/m, '').trimEnd()}\nactive_on_launch: True\n`;
+		await fs.mkdir(path.dirname(MOZC_IBUS_CONFIG), { recursive: true });
+		await fs.writeFile(MOZC_IBUS_CONFIG, text);
+		heldMozcConfig = before;
+		// 設定は Mozc のエンジンが起動したときに読む。ログインで起動していれば止め、次に Mozc へ切り替えたときに起動させる
+		await execFileAsync('pkill', ['-f', '/ibus-engine-mozc']).catch(() => {});
+	}
+	return null;
+}
+
+/**
+ * 日本語入力を入れる・切る。入力ソースの一覧を Mozc だけ・us だけに替えて、GNOME に切り替えさせる
+ * (一覧は restore が戻す)。利用者が使う Super+Space は、GNOME の Wayland で Mozc 2.29 以前を使っている間、
+ * Mozc が受けてしまい効かない (google/mozc の PR 1059 で直った) ので、テストでは使わない
+ */
+export async function setIme(on) {
+	await gsettings('set', INPUT_SOURCES, 'sources', on ? MOZC_SOURCE : US_SOURCE);
+	await waitFor(ibusEngine, (engine) => (on ? engine === MOZC_ENGINE : engine.startsWith('xkb:')), {
+		label: on ? 'Mozc に切り替わる' : 'us の配列に切り替わる'
+	});
+	// Xorg では、IBus のエンジンが替わってから XIM (ibus-x11) の入力欄に効くまでに間があり、すぐ打つと
+	// 前のエンジンが受けるか落とす (GNOME 46 で、切り替えた直後の n が落ちた)。効いたかは外から読めない
+	if (process.env.XDG_SESSION_TYPE === 'x11') await sleep(500);
+}
+
+export async function endIme() {
+	if (heldMozcConfig === undefined) return;
+	if (heldMozcConfig === null) await fs.rm(MOZC_IBUS_CONFIG, { force: true });
+	else await fs.writeFile(MOZC_IBUS_CONFIG, heldMozcConfig);
+	heldMozcConfig = undefined;
+}
+
+/**
+ * Mozc で変換している間に、デスクトップのキーの割り当て (Mawok のホットキーも) が効くか。GNOME の Wayland では、
+ * 入力欄にフォーカスがあると、キーは割り当てより先に IBus に渡り、エンジンが受けなかったキーだけが割り当てに届く
+ * (mutter の events.c)。Mozc は変換中のキーを受けるので、変換中はどの割り当ても効かない (docs/platform.md「Linux のそのほか」)。
+ * Xorg では割り当てがキーを先に取るので効く
+ */
+export function hotkeyWorksWhileComposing() {
+	return process.env.XDG_SESSION_TYPE === 'x11';
 }

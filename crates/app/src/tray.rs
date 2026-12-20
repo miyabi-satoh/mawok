@@ -16,6 +16,11 @@ pub struct Model {
 pub struct Tray(pub std::sync::mpsc::Sender<Model>);
 impl Global for Tray {}
 
+/// 今トレイに出しているもの
+#[derive(Default)]
+pub struct Shown(Option<Model>);
+impl Global for Shown {}
+
 pub fn icon(cx: &App) -> Result<(Vec<u8>, u32, u32), String> {
     #[cfg(target_os = "macos")]
     let bytes = include_bytes!("../assets/tray-template.png");
@@ -58,8 +63,23 @@ pub fn model(cx: &App) -> Model {
         shortcut,
     }
 }
+
+/// トレイを作るときの内容。以後の `refresh` は、これと比べる
+pub fn first(cx: &mut App) -> Model {
+    let model = model(cx);
+    cx.default_global::<Shown>().0 = Some(model.clone());
+    model
+}
+
+/// 設定と問題をトレイに反映する。出しているものと同じなら何もしない。
+/// Windows はメニューを作り直すと、開いているメニューが消えるため
 pub fn refresh(cx: &mut App) {
     let model = model(cx);
+    let shown = &mut cx.default_global::<Shown>().0;
+    if shown.as_ref() == Some(&model) {
+        return;
+    }
+    *shown = Some(model.clone());
     if let Some(tray) = cx.try_global::<Tray>() {
         let _ = tray.0.send(model.clone());
     }
@@ -72,7 +92,7 @@ pub fn dispatch(id: &str, cx: &mut App) {
         "show" => crate::draft::tray_toggle(cx),
         "settings" => windows::open_settings(cx, None),
         "manual" => windows::open_manual(cx),
-        "quit" => cx.quit(),
+        "quit" => windows::quit(cx),
         "problem-hotkey" => windows::open_settings(cx, Some(SettingsCategory::Keys)),
         "problem-settings" | "problem-settings-unreadable" | "problem-autostart" => {
             windows::open_settings(cx, Some(SettingsCategory::General))

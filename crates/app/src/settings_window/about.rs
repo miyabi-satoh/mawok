@@ -341,7 +341,8 @@ impl SettingsView {
                 let name = backup.name.clone();
                 let pick = state.clone();
                 // ADR: 選択肢は Radio にする。Tab で移れ、Space で選べる
-                list = list.child(
+                list = list.child(crate::reveal::target(
+                    ("reveal-backup", index),
                     Radio::new(("backup", index))
                         .checked(checked)
                         .disabled(same)
@@ -383,13 +384,22 @@ impl SettingsView {
                                         }),
                                 ),
                         ),
-                );
+                ));
             }
+            let dismiss = if current.notice.is_some() {
+                // 戻した後は取り消すものが無い
+                Msg::CommonClose
+            } else {
+                Msg::CommonCancel
+            };
             let restore_state = state.clone();
             dialog
                 .w(px(512.))
-                .title(text(Msg::BackupRestoreTitle.text(lang)))
-                .child(list)
+                // 題は文字列で渡す。読み上げのダイアログの名前になる。閉じるボタンは名前が英語の「Close」に決め打ちされているので
+                // 出さず、下のボタンと Esc で閉じる
+                .title(Msg::BackupRestoreTitle.text(lang))
+                .close_button(false)
+                .child(crate::reveal::container(&scroll, list))
                 .footer(
                     div()
                         .flex()
@@ -398,7 +408,7 @@ impl SettingsView {
                         .child(
                             Button::new("backup-cancel")
                                 .outline()
-                                .child(text(Msg::CommonCancel.text(lang)))
+                                .child(text(dismiss.text(lang)))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(

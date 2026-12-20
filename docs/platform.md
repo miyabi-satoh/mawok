@@ -63,6 +63,13 @@ Wayland では、窓を前に出すのに、呼んだ側（デスクトップ）
 - 「常に最前面に表示」: X11 では、窓を開いたときと設定を変えたときに、`_NET_WM_STATE_ABOVE` を窓に付け・外す（`crates/app/src/platform/linux.rs`）。GPUI は X11 の窓の状態を変える口を持たないので、窓のハンドル（`raw-window-handle` の XCB の窓）から、x11rb で別につないで送る。`_NET_WM_STATE` の属性を書き（ウィンドウマネージャーが管理する前の窓は、管理を始めるときに読む）、管理を始めた印（ICCCM の `WM_STATE`）が付くのを待ってから、同じ変更をクライアントメッセージでルートの窓へ送る（管理している窓は、EWMH の決まりでウィンドウマネージャーが受けて変える）。GPUI が窓を出すのとウィンドウマネージャーが管理を始めるのは非同期で、その間に送ったメッセージは捨てられ、書いた属性も上書きされることがあるため（GNOME 46 の Xorg で起きた）。Wayland には、アプリが窓を最前面に保つ仕組みがないので、反映しない。
 - X11 では、窓が前面にあるかを、GPUI のアクティブの印に加えて X の入力フォーカスでも見る（`crates/app/src/platform/linux.rs` の `holds_input_focus`）。GPUI はキーボードの掴み（grab）で届く FocusOut でも窓を非アクティブにするので、ホットキー（Mawok の登録もデスクトップのキー設定も、押している間はキーボードを掴む）で出ている窓を隠そうとすると、前面にないと見て出し直してしまうため。掴みの間も入力フォーカスは変わらない。
 - 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
+- 日本語入力: GPUI が、Wayland では text-input（v3）で、Xorg では XIM で日本語入力（IBus・fcitx5）とつなぐ。
+  - Xorg の XIM は、変換中の文字と確定した文字を COMPOUND_TEXT で受ける。GPUI の XIM（zed-xim 0.4.0-zed）が引く xim-ctext 0.3.0 は、半角カタカナ・ギリシャ文字・Latin-1 の文字などの符号を読めずに誤りを返し、zed-xim がそれで panic して Mawok が落ちる。復号を直した版に差し替えている（`vendor/xim-ctext/README.md`）。
+  - GNOME の Wayland では、入力欄（Mawok のテキストウィンドウも、ほかのアプリの入力欄も）にフォーカスがあると、キーはデスクトップのキーの割り当てより先に IBus のエンジンへ渡り、エンジンが受けなかったキーだけが割り当てに届く（mutter の `src/core/events.c`）。portal のホットキーも、`mawok --toggle` を呼ぶカスタムショートカットも同じ。入力欄にフォーカスがないときと Xorg では、割り当てが先に取る。Mawok にはキーが届かないので、Mawok の側では直せない。
+    - IBus の Mozc（Ubuntu 24.04 の 2.28・26.04 の 2.29）が「ひらがな」のときは、既定のホットキーの Ctrl+Shift+Space が届かない。Mozc の既定のキー設定（MS-IME）が、全角スペースの入力（`InsertFullSpace`）に使うため。Super との組み合わせ（Super+Y など）も、Mozc が受けて届かない（google/mozc の PR 1059 で直った。3.35 では届く）。Ctrl+Alt+M・Ctrl+Shift+J・Ctrl+Alt+Space・F9 は届く。
+    - Mozc で変換している間は、Mozc がキーを受けるので、どのホットキーも届かない（3.35 でも、Super との組み合わせのほかは同じ）。
+    - Mozc が直接入力のときと、IBus の Anthy（26.04 の 1.5.18）を使うときは、届く。Anthy は、変換中も自分が使うキー（F9 など）だけを受ける。
+    - 確かめたのは ubuntu-2604（GNOME 50）と ubuntu-2404（GNOME 46）の VM。gnome-text-editor でも同じで、キーを ydotool（uinput）と VM のキーボード（QMP）のどちらで送っても同じ。
 - 描画は wgpu（Vulkan）。GPU のドライバーが無い環境でも、Mesa のソフトウェアの描画（lavapipe）で動く。
 - 配布は、amd64 の .deb と AUR。.deb は `cargo-deb` が作る（`crates/app/Cargo.toml` の `[package.metadata.deb]`。`just deb`）。依存（`Depends`）は、GPUI がつなぐライブラリ（xkbcommon・xcb・Wayland・EGL・Vulkan のローダー）と Vulkan のドライバーを手で書く。トレイのライブラリは要らない（トレイは ksni が D-Bus の StatusNotifierItem として出す）。
   - 支える中でいちばん古い Ubuntu（24.04）の glibc（2.39）で動くよう、ほかの Linux で作るときは zig でその版の glibc に向けてリンクする（`scripts/zig-cc-glibc.sh`）。CI の Ubuntu 24.04 では、そのまま作る。
@@ -112,10 +119,12 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - テキストウィンドウの拡大のボタンは、押せないようにする。
 - 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠はタイトルバーの分（32 ポイント）高い。
 - 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
-- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。
-  - フォーカスのある要素を出さない（入力欄の `AXFocused` は常に偽で、アプリの `AXFocusedUIElement` は窓を返す）。
-  - 入力欄の案内（`AXPlaceholderValue`）と、使い方の見出し（`AXHeading`）を出さない。第三者のソフトウェアの一覧の行も出ない。
-  - スクロールで見えていない要素は、`AXPress` を受けない。
+- アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。木は初めて聞かれてから作り始めるので、最初の1回は中身が空のことがある。
+  - フォーカスのある要素は中身のビューが答えるが、GPUI の窓はそこへ取り次がず、窓そのものを返す。取り次ぎは、起動のときに窓のクラスに入れる（`crates/app/src/platform/macos.rs` の `forward_accessibility_focus`）。
+  - 窓を作る途中でキーウィンドウになると、その後に作られる読み上げの木にフォーカスが伝わらない。どの窓も、作った後にキーウィンドウにする（`crates/app/src/windows.rs` の `focus_on_open`）。
+  - 見出しは `Heading` の役割だと macOS に無い名前で出るので、`AXHeading` になる `DocSubtitle` で出す（`crates/app/src/info_window.rs` の `HEADING`）。
+  - テキストウィンドウの入力欄の案内は自前で描くので、`AXPlaceholderValue` でなく文（`AXStaticText`）で出す。
+  - スクロールで見えていない要素は、`AXPress` を受けない。フォーカスを移すと見える所へスクロールし（`crates/app/src/reveal.rs`）、押せるようになる。
 
 ## Mac 版の配布
 
@@ -149,4 +158,6 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
 - テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す。
 - 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
+- タイトルバーは OS が描く。gpui-fast-windows は、その明暗（`DWMWA_USE_IMMERSIVE_DARK_MODE`）を OS のテーマだけで決めるので、設定の「テーマ」を当てるたびにアプリが決め直す（`crates/app/src/platform/windows.rs` の `set_title_bar_dark`）。Windows 10 は属性を変えただけでは描き直さないので、前面かどうかの表示（`WM_NCACTIVATE`）を一度逆にして戻す。
+- トレイの「終了」では、出ている窓をすべて消してから GPUI を終える（`crates/app/src/windows.rs` の `quit`）。gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に届いた入力で「app was released」の ERROR をログに出すことがある。
 - サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。

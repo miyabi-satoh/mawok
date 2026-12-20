@@ -217,8 +217,25 @@ pub struct SettingsView {
 pub(crate) fn text(
     value: impl Into<SharedString>,
 ) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
-    use std::hash::{Hash as _, Hasher as _};
     let value: SharedString = value.into();
+    label(&value)
+        .line_height(rems(1.25))
+        .child(value.clone())
+        .test_text(value)
+}
+
+/// 行の高さを親に任せる `text`。長い文や等幅の文に使う
+#[track_caller]
+pub(crate) fn prose(
+    value: impl Into<SharedString>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    let value: SharedString = value.into();
+    label(&value).child(value.clone()).test_text(value)
+}
+
+#[track_caller]
+fn label(value: &SharedString) -> Stateful<Div> {
+    use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     std::panic::Location::caller().hash(&mut hasher);
     value.hash(&mut hasher);
@@ -226,9 +243,6 @@ pub(crate) fn text(
         .id(ElementId::NamedInteger("text".into(), hasher.finish()))
         .role(Role::Label)
         .aria_value(value.clone())
-        .line_height(rems(1.25))
-        .child(value.clone())
-        .test_text(value)
 }
 
 pub(crate) fn lang(cx: &App) -> Lang {
@@ -1060,7 +1074,11 @@ pub(crate) fn guidance_text(setting: Option<&str>, cx: &App) -> String {
 }
 
 /// 節。見出しと、区切り線で分けた行のカード
+#[track_caller]
 pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) -> Div {
+    // 行の印の ID は、同じ画面の節の間で重ならないよう、呼んだ場所で分ける
+    let place = std::panic::Location::caller();
+    let place = SharedString::from(format!("{}:{}", place.file(), place.line()));
     let theme = cx.theme();
     let last = rows.len().saturating_sub(1);
     div()
@@ -1090,7 +1108,7 @@ pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) ->
                         .when(index != last, |this| {
                             this.border_b_1().border_color(theme.border)
                         })
-                        .child(row)
+                        .child(crate::reveal::target((place.clone(), index), row))
                 })),
         )
 }
@@ -1163,7 +1181,8 @@ pub(crate) fn field_error(
         .child(text(value))
 }
 
-/// 今の問題の知らせ（トレイの ⚠ の項目から開いて読む）
+/// 問題や失敗の知らせ。
+/// FIX: gpui-kit の Alert は、読み上げに出る要素（役割 Alert）に文を渡さず、名前が空になる。包む要素を、文を持つ Label にする
 pub(crate) fn problem_alert(
     id: impl Into<ElementId>,
     value: impl Into<SharedString>,
@@ -1171,6 +1190,8 @@ pub(crate) fn problem_alert(
     let value: SharedString = value.into();
     div()
         .id(id)
+        .role(Role::Label)
+        .aria_value(value.clone())
         .test_support()
         .child(Alert::error("alert", value.clone()).test_text(value))
 }
@@ -1271,9 +1292,11 @@ impl Render for SettingsView {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(
+                    .child(crate::reveal::container(
+                        &self.scroll,
                         div()
                             .id("content-scroll")
+                            .test_support()
                             .flex()
                             .flex_col()
                             .flex_1()
@@ -1290,13 +1313,16 @@ impl Render for SettingsView {
                                     .child(text(current.label().text(lang))),
                             )
                             .child(content),
-                    )
+                    ))
                     .vertical_scrollbar(&self.scroll)
                     // 長い一覧の下でも見えるよう、知らせは画面の下に留める
                     .when_some(self.error.clone(), |this, error| {
                         this.child(
                             div()
                                 .id("settings-error")
+                                // 読み上げに文を渡す（problem_alert と同じ）
+                                .role(Role::Label)
+                                .aria_value(error.clone())
                                 .test_support()
                                 .px_6()
                                 .pb_4()

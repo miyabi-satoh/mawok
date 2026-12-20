@@ -51,19 +51,22 @@ fn targets(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `dir` の設定のファイルと、`history_dir` の履歴のファイルを見張る。履歴のフォルダーが無ければ作ってから見張る
+/// `dir` の設定のファイルと、`history_dir` の履歴のファイルを見張る。履歴のフォルダーが無ければ作ってから見張る。
+/// `read_from` は、読む前に取った控え（`Seen::now`）。読んでから見張りが始まるまでに変わっていたら、始めてすぐに知らせる
 pub fn start(
     dir: &Path,
     history_dir: &Path,
+    read_from: Seen,
     on_change: impl Fn(Changed) + Send + 'static,
 ) -> notify::Result<Watch> {
-    start_polling_every(dir, history_dir, POLL, on_change)
+    start_polling_every(dir, history_dir, read_from, POLL, on_change)
 }
 
 /// `start` の、見に行く間隔を決められるもの。テストで、OS の知らせと見に行く分を見分けるのに使う
 fn start_polling_every(
     dir: &Path,
     history_dir: &Path,
+    read_from: Seen,
     every: Duration,
     on_change: impl Fn(Changed) + Send + 'static,
 ) -> notify::Result<Watch> {
@@ -112,7 +115,13 @@ fn start_polling_every(
     .inspect_err(|error| log::warn!("couldn't watch the settings folder; polling only: {error}"))
     .ok();
     // OS の知らせが来ない置き場（docs/config.md「ほかで変わったとき」）でも気づけるよう、見にも行く
-    let stop_polling = poll(dir.to_path_buf(), history_watched.clone(), every, sender);
+    let stop_polling = poll(
+        dir.to_path_buf(),
+        history_dir.to_path_buf(),
+        read_from,
+        every,
+        sender,
+    );
     thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             let mut changed = first;
@@ -161,6 +170,22 @@ fn stamp(paths: impl Iterator<Item = PathBuf>) -> Stamp {
     stamp
 }
 
+/// 設定と履歴のファイルの、ある時点の控え
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    settings: Stamp,
+    history: Stamp,
+}
+
+impl Seen {
+    pub fn now(dir: &Path, history_dir: &Path) -> Self {
+        Self {
+            settings: settings_stamp(dir),
+            history: history_stamp(history_dir),
+        }
+    }
+}
+
 fn settings_stamp(dir: &Path) -> Stamp {
     stamp(settings_files::FILE_NAMES.iter().map(|name| dir.join(name)))
 }
@@ -182,21 +207,22 @@ fn history_stamp(history_dir: &Path) -> Stamp {
 fn poll(
     dir: PathBuf,
     history_dir: PathBuf,
+    mut seen: Seen,
     every: Duration,
     sender: mpsc::Sender<Changed>,
 ) -> mpsc::Sender<()> {
     let (stop, stopped) = mpsc::channel::<()>();
-    // 返す前に控えを取る。スレッドが動き出すまでの間の変化を、控えに含めて見落とさないため
-    let mut settings = settings_stamp(&dir);
-    let mut history = history_stamp(&history_dir);
     thread::spawn(move || {
-        while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(every) {
-            let (next_settings, next_history) = (settings_stamp(&dir), history_stamp(&history_dir));
+        // 最初の1回は待たずに見る。読んでからここまでの変化は、OS の知らせには出ないため
+        let mut wait = Duration::ZERO;
+        while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
+            wait = every;
+            let next = Seen::now(&dir, &history_dir);
             let changed = Changed {
-                settings: next_settings != settings,
-                history: next_history != history,
+                settings: next.settings != seen.settings,
+                history: next.history != seen.history,
             };
-            (settings, history) = (next_settings, next_history);
+            seen = next;
             if changed != Changed::default() && sender.send(changed).is_err() {
                 return;
             }
@@ -246,7 +272,13 @@ mod tests {
         std::fs::write(dotfiles.join("b.toml"), "").unwrap();
         let link = dir.join(settings_files::SETTINGS);
         symlink(dotfiles.join("a.toml"), &link).unwrap();
-        let watch = start(&dir, &dir.join("history"), |_| {}).unwrap();
+        let watch = start(
+            &dir,
+            &dir.join("history"),
+            Seen::now(&dir, &dir.join("history")),
+            |_| {},
+        )
+        .unwrap();
         assert!(!watch.targets_changed(&dir));
         std::fs::remove_file(&link).unwrap();
         symlink(dotfiles.join("b.toml"), &link).unwrap();
@@ -268,9 +300,15 @@ mod tests {
         // 混んだ CI で知らせが遅れても落ちないよう、間隔を長くして待てる時間を取る
         let every = Duration::from_secs(60);
         let deadline = std::time::Instant::now() + every / 2;
-        let _watch = start_polling_every(dir.path(), &history, every, move |changed| {
-            let _ = sender.send(changed);
-        })
+        let _watch = start_polling_every(
+            dir.path(),
+            &history,
+            Seen::now(dir.path(), &history),
+            every,
+            move |changed| {
+                let _ = sender.send(changed);
+            },
+        )
         .unwrap();
         // FIX: macOS の FSEvents は、見張りが付く前の変化を知らせない。付くまでに変えた分を取りこぼしても落ちないよう、
         // 変えてから知らせが落ち着いて届くまで待ち、届かなければまた変える
@@ -322,6 +360,33 @@ mod tests {
         ));
     }
 
+    /// 読んでから見張りを始めるまでの間に変わった分を、次に見に行くのを待たずに知らせる
+    #[test]
+    fn reports_changes_made_between_reading_and_watching() {
+        let dir = crate::test_support::TempDir::new("settings-watch-gap");
+        let history = dir.join("history");
+        let before = Seen::now(dir.path(), &history);
+        std::fs::write(dir.join(settings_files::SETTINGS), "a = 1").unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let start = |read_from: Seen| {
+            let sender = sender.clone();
+            start_polling_every(
+                dir.path(),
+                &history,
+                read_from,
+                Duration::from_secs(600),
+                move |changed| {
+                    let _ = sender.send(changed);
+                },
+            )
+            .unwrap()
+        };
+        let _watch = start(before);
+        let changed = receiver.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(changed.settings);
+        assert!(!changed.history);
+    }
+
     #[test]
     fn polling_notices_changes_without_os_notifications() {
         let dir = crate::test_support::TempDir::new("settings-watch-poll");
@@ -339,6 +404,7 @@ mod tests {
         let _stop = poll(
             dir.path().to_path_buf(),
             history.clone(),
+            Seen::now(dir.path(), &history),
             Duration::from_millis(10),
             sender,
         );

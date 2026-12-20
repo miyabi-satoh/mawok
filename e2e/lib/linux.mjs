@@ -67,6 +67,8 @@ export const KEY = {
 	s: 31,
 	semicolon: 39,
 	digit0: 11,
+	f8: 66,
+	up: 103,
 	end: 107
 };
 
@@ -103,7 +105,9 @@ const SESSION_ENV = [
 	'XAUTHORITY',
 	'XDG_CURRENT_DESKTOP',
 	'XDG_SESSION_TYPE',
-	'DBUS_SESSION_BUS_ADDRESS'
+	'DBUS_SESSION_BUS_ADDRESS',
+	// Xorg のセッションで、GPUI が XIM で日本語入力 (IBus) につなぐ先
+	'XMODIFIERS'
 ];
 
 /** ssh などから回すときに、無い環境変数をセッションのものから足す */
@@ -214,6 +218,28 @@ export async function bindHotkey(mode) {
 
 export function unbindHotkey() {
 	return desktop.unbindHotkey();
+}
+
+// ── 日本語入力 ──
+
+/** 日本語入力 (GNOME は IBus の Mozc、Hyprland は fcitx5 の Mozc) を使えるようにする。使えなければ、理由を返す */
+export function prepareIme() {
+	return desktop.prepareIme();
+}
+
+/** 日本語入力を入れる (`true`)・切る (`false`)。替わるまで待つ */
+export function setIme(on) {
+	return desktop.setIme(on);
+}
+
+/** prepareIme が始めたものを片付ける */
+export function endIme() {
+	return desktop.endIme();
+}
+
+/** 日本語入力で変換している間に、デスクトップのキーの割り当て (ホットキー) が効くか */
+export function hotkeyWorksWhileComposing() {
+	return desktop.hotkeyWorksWhileComposing();
 }
 
 // ── キーボードの配列 ──

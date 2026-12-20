@@ -14,10 +14,11 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 - **流れ**: `scripts/macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと15分ほどかかる。結果・落ちたときの記録・アプリのログは `target/vm-checks/<VM>/<日時>-macos/` に残る。
 - **VM の前提**: vm-checks の `vm.sh setup` で、ゲストエージェントに画面収録・アクセシビリティ・オートメーションに加えて、フルディスクアクセスを与えておく。サンドボックスのコンテナの設定・履歴を読み書きするため（無いと `EPERM` になり、macOS 27 ではダイアログも出ない）。
+- **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
 - **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
 - **ファイル**: `e2e/macos/` に置く。
-  - `licenses.test.mjs` は、一覧の行がアクセシビリティに出ないので、中身は `crates/app/src/ui_tests/` に任せ、窓の出し方・閉じるキー・Dock だけを見る。
+  - `licenses.test.mjs` は、窓の出し方・閉じるキー・Dock だけを見る。一覧の中身は `crates/app/src/ui_tests/`、行が読み上げに出ることは `a11y` が見る。
   - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
 - **ファイルと見るもの**:
   - `draft`: コピーと前のアプリへのフォーカス復帰、Esc と閉じるボタン、書きかけ、クリップボードの印を見る。
@@ -33,7 +34,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
   - 読み始める前に、アプリの要素に `AXManualAccessibility` を書いて、accesskit を起こす。
   - フォーカスは出ないので、テキストウィンドウの入力欄にフォーカスがあることは、アプリが前面で、前面の窓がテキストウィンドウであることで見る。打った文字がその入力欄に入ることは、各テストが値で見る。設定の欄は、本物のマウスでクリックしてフォーカスを入れ、その欄の値を読む。
   - スクロールで見えていない設定の要素は、押す前にホイール（CGEvent）で見える所まで回す。
-  - 入力欄の案内（placeholder）・使い方の見出しは読めないので、案内の確かめは飛ばし、使い方は本文の文で見る。
+  - アクセシビリティの木は初めて聞かれてから作り始めるので、要素が出るまで読み直す。読み上げに出るものは `macos/a11y.test.mjs` で見る。
   - 窓の最小の大きさは、枠がタイトルバーの分（32 ポイント）高い値で見る。
   - メニューバーは、アプリのメニューが無いので、`menuBars()[0]` がメニューバーのアイコン。起動したことは、ログの `started (macos` で見る。
 
@@ -45,7 +46,8 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 ## Windows の確認
 
 ```
-just windows-check-vm win10-22h2              # MSIX を作り直して、すべて流す
+just windows-check-vm win11-26h2              # MSIX を作り直して、Windows 11 の VM ですべて流す
+just windows-check-vm win10-22h2              # Windows 10 の VM で
 just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、選んだファイルだけ
 ```
 
@@ -56,13 +58,14 @@ just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、
 - **ビルドを省くとき**: `-NoBuild` は実行ファイルのビルドを省く。MSIX の作成と署名は毎回行う。
 - **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面では、OS に頼む所と、ホットキーの記録・IME・辞書の表示を確認する。
 - **ファイルと見るもの**:
-  - `entry`: 素の VM で入れた MSIX が動く (cargo のソースの木なし)・窓のアイコン・初めての起動でテキストウィンドウが出る・2回目はトレイに常駐する・動いている間の2つ目の起動はプロセスもトレイのアイコンも増やさずに窓を出す・起動した親がエクスプローラー・トレイのメニューの項目と動き・トレイの「終了」でログに `exit`。ここまでの ERROR の行が無いこと。
+  - `entry`: 素の VM で入れた MSIX が動く (cargo のソースの木なし)・窓のアイコン・初めての起動でテキストウィンドウが出る・2回目はトレイに常駐する・動いている間の2つ目の起動はプロセスもトレイのアイコンも増やさずに窓を出す・起動した親がエクスプローラー・トレイのメニューの項目と動き・トレイの「終了」でログに `exit`・設定ウィンドウと使い方を開いたままの「終了」の繰り返し。どれもログに ERROR の行が無いこと (終了の後の行も見る)。
   - `draft`: ホットキーで出て入力欄にフォーカスが入る・コピーのキーとボタンで戻り先へ戻り、置き換え辞書を適用した内容が貼り付け先に届く・`ExcludeClipboardContentFromMonitorProcessing` の印が設定に従う・Esc は書きかけを残す・ほかのアプリのクリックで隠れる (オフなら隠れない)・常に最前面 (`WS_EX_TOPMOST`) が設定に従う。明るい・暗いテーマの画面を撮る。
   - `hotkey`: 設定画面で本物のキーを記録し、閉じる前と閉じた後に新しいキーが効く・既定のキーに戻せる。
   - `ime`: 本物の Microsoft IME で、変換中の Esc・Enter は変換だけに効く・候補の一覧で隠れない・変換中のコピーのキーはコピーしない・変換中のホットキーは未確定の文字も含めてコピーし、出し直した入力欄に戻らない・設定の辞書欄の変換中に Esc と Ctrl+, で窓が閉じない。
   - `font-size`: JIS 配列を確かめ、Ctrl+Shift+; で文字の大きさが保存され、Ctrl+0 で既定に戻る。
   - `window`: テキストウィンドウと設定ウィンドウの最小の大きさ・位置と大きさの保存・タスクバーと Alt+Tab・辞書の行を増やしたときのスクロール・タスクバーのアイコンの下地。
-  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く。
+  - `title-bar`: 設定ウィンドウとテキストウィンドウのタイトルバーの明暗を画素で見る。設定の「テーマ」がライト・ダークなら、OS のテーマと違っても、OS のテーマが途中で替わってもその明暗のまま・「システム」なら OS に合う。
+  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面 (UI Automation の名前で読む) とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く。
   - `config`: 設定の保存先が無いときのトレイの知らせと、フォルダーが戻ったときの設定の読み直し。
   - `tray`: トレイからテキストウィンドウを出して隠すと、元のアプリにフォーカスが戻る。
   - `file-dialog`: Ctrl+S・Ctrl+O の窓がテキストウィンドウに結び付いて前に出る・保存したファイルの行末が CRLF・取り消すとテキストもフォーカスも残る。
@@ -107,6 +110,11 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
+  - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
+- **日本語入力**（`ime`）: 日本語入力は共通の VM のイメージに入れず、`ime` を流す回（テストを選ばない回も）だけ、`scripts/linux-vm-check.sh` が入れる。Ubuntu は IBus の Mozc（ibus-mozc）、Arch は fcitx5 の Mozc（fcitx5・fcitx5-mozc）。
+  - 入れる・切るは、GNOME は入力ソースの一覧を Mozc だけ・us だけに替え、Hyprland は `fcitx5-remote` で行う。GNOME の Wayland では、入力欄にフォーカスがあると、キーは割り当てより先に IBus に渡り、Mozc で変換している間はホットキーが届かない（docs/platform.md「Linux のそのほか」）。変換中にホットキーで隠す確認は、割り当てが呼ぶのと同じ `mawok --toggle` で行う。Xorg と Hyprland では、ホットキーを押す。変換していないときは、GNOME の Wayland でもホットキー（Mozc が受けない Ctrl+Alt+M）を押す。
+  - Mozc は、IBus では既定で直接入力から始まるので、`~/.config/mozc/ibus_config.textproto` の `active_on_launch` を True にして Mozc を起動し直し、終わったら戻す。fcitx5 が動いていなければ、一時の設定で起動し、終わったら止める。
+  - GNOME の Wayland では、wl-copy・wl-paste が一瞬フォーカスを取り、変換を消す。クリップボードの目印は窓を出す前に置き、中身は窓を隠してから読む。
 - **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
 - **窓とフォーカス**: Hyprland は hyprctl。アプリの窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。

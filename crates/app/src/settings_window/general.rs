@@ -365,8 +365,8 @@ impl SettingsView {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let view = view.clone();
             alert
-                .title(text(Msg::SettingsDraftHistoryClearTitle.text(lang)))
-                .description(text(Msg::SettingsDraftHistoryClearDescription.text(lang)))
+                .title(Msg::SettingsDraftHistoryClearTitle.text(lang))
+                .description(Msg::SettingsDraftHistoryClearDescription.text(lang))
                 .show_cancel(true)
                 .cancel_text(Msg::CommonCancel.text(lang))
                 .ok_text(Msg::SettingsDraftHistoryClearConfirm.text(lang))
@@ -664,7 +664,9 @@ impl SettingsView {
             let muted = cx.theme().muted_foreground;
             dialog
                 .w(px(512.))
-                .title(text(Msg::SettingsFolderHasSettingsTitle.text(lang)))
+                // 題と閉じるボタンの扱いは「バックアップから戻す」と同じ（about.rs）
+                .title(Msg::SettingsFolderHasSettingsTitle.text(lang))
+                .close_button(false)
                 .child(
                     div()
                         .flex()

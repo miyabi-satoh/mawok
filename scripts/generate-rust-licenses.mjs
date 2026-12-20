@@ -219,8 +219,11 @@ function linkedCrates() {
 		const out = execFileSync('cargo', args, { encoding: 'utf8' });
 		for (const line of out.split(/\r?\n/)) {
 			const m = line.match(/^(\S+) v(\S+)(.*)$/);
+			if (!m) continue;
 			// Mawok 自身のようにパスで参照するパッケージ (`(/…)`・`(C:\…)`・UNC の `(\\server\…)`・`(\\?\C:\…)`) は除く。
-			if (!m || /\((?:[A-Za-z]:\\|\\\\|\/)/.test(m[3])) continue;
+			// vendor/ に置いた差し替え (vendor/xim-ctext/README.md) は他者のクレートなので残す。
+			const isPath = /\((?:[A-Za-z]:\\|\\\\|\/)/.test(m[3]);
+			if (isPath && !/[\\/]vendor[\\/]/.test(m[3])) continue;
 			keys.add(`${m[1]}@${m[2]}`);
 		}
 	}

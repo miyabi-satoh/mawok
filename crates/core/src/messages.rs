@@ -82,6 +82,7 @@ fn placeholders(text: &str) -> Vec<&str> {
 
 messages! {
     CommonCancel = "common_cancel" => "キャンセル", "Cancel";
+    CommonClose = "common_close" => "閉じる", "Close";
     DraftLabel = "draft_label" => "テキスト", "Text";
     CopyFailed = "copy_failed" => "クリップボードにコピーできませんでした。", "Couldn't copy to the clipboard.";
     DraftCopy = "draft_copy" => "コピー", "Copy";

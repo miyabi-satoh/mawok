@@ -27,8 +27,7 @@ const UNAVAILABLE = '一覧を読み込めませんでした。';
 const isLicensesOpen = async () => (await windowNames()).includes(LICENSES_TITLE);
 
 /**
- * 設定の「ライセンスを表示」を押し、窓が出るまで待って、窓の中の要素を返す。一覧の行は アプリではアクセシビリティに
- * 出ないので、窓が出たことだけを見る (一覧は crates/app/build.rs がビルドに埋め込むので、束による違いは無い)
+ * 設定の「ライセンスを表示」を押し、窓が出るまで待って、窓の中の要素を返す。一覧の行は a11y.test.mjs で見る
  */
 async function openLicenses() {
 	await pressInSettings('AXButton', 'ライセンスを表示');

@@ -5,7 +5,6 @@ use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Icon, IconName,
-        alert::Alert,
         button::{Button, ButtonVariants as _},
         scroll::ScrollableElement as _,
     },
@@ -23,13 +22,26 @@ use mawok_core::{
 };
 use serde::Deserialize;
 
-use crate::windows::close_info;
+use crate::{
+    reveal,
+    settings_window::{problem_alert, prose},
+    windows::close_info,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InfoKind {
     Manual,
     Licenses,
 }
+
+/// 使い方の見出しの役割。
+/// FIX: accesskit_macos は `Heading` を macOS に無い役割名で出し、VoiceOver が見出しとして扱わない。
+/// `AXHeading` になる役割で出す
+pub(crate) const HEADING: Role = if cfg!(target_os = "macos") {
+    Role::DocSubtitle
+} else {
+    Role::Heading
+};
 
 /// 見出しが本文の区画の上端からこの距離に入ったら、その節を読んでいるとみなす
 const READING_OFFSET: Pixels = px(24.);
@@ -548,13 +560,13 @@ impl InfoView {
                     .pb_2()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(manual.title.clone())
-                    .test_text(manual.title.clone()),
+                    .child(prose(manual.title.clone())),
             );
         for (index, title) in manual.sections.iter().enumerate() {
             let current = index == reading;
             toc =
-                toc.child(
+                toc.child(reveal::target(
+                    ("reveal-toc", index),
                     // 読んでいる節の印は外側の行に持たせ、押す所は Tab で移れて Enter・Space で押せるボタンにする
                     div()
                         .id(("manual-toc-item", index))
@@ -563,6 +575,7 @@ impl InfoView {
                         .child(
                             Button::new(("manual-toc-link", index))
                                 .ghost()
+                                .accessibility_label(title.clone())
                                 .w_full()
                                 .h_auto()
                                 .px_2()
@@ -587,7 +600,7 @@ impl InfoView {
                                     this.jump(index, window, cx)
                                 })),
                         ),
-                );
+                ));
         }
         let mut body = div()
             .id("manual-body")
@@ -607,7 +620,7 @@ impl InfoView {
         div()
             .flex()
             .size_full()
-            .child(toc)
+            .child(reveal::container(&self.toc_scroll, toc))
             .child(
                 div()
                     .relative()
@@ -632,6 +645,9 @@ impl InfoView {
         match block {
             Block::Section { index, title } => div()
                 .id(("manual-section", *index))
+                .role(HEADING)
+                .aria_level(2)
+                .aria_label(title.clone())
                 .test_support()
                 .when(*index > 0, |this| this.mt_10())
                 .when(*index == 0, |this| this.mt_4())
@@ -641,6 +657,10 @@ impl InfoView {
                 .test_text(title.clone())
                 .into_any_element(),
             Block::Heading(runs) => div()
+                .id(SharedString::from(format!("manual-heading-{id}")))
+                .role(HEADING)
+                .aria_level(3)
+                .aria_label(plain(runs))
                 .mt_6()
                 .text_lg()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -744,8 +764,7 @@ impl InfoView {
                 .bg(theme.muted)
                 .font_family(theme.mono_font_family.clone())
                 .text_sm()
-                .child(code.clone())
-                .test_text(code.clone())
+                .child(prose(code.clone()))
                 .into_any_element(),
         }
     }
@@ -817,11 +836,10 @@ impl InfoView {
                 div()
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(Msg::LicensesTitle.text(lang))
-                    .test_text(Msg::LicensesTitle.text(lang)),
+                    .child(prose(Msg::LicensesTitle.text(lang))),
             )
             .when(self.open_failed, |this| {
-                this.child(div().mt_2().child(Alert::error(
+                this.child(div().mt_2().child(problem_alert(
                     "licenses-open-failed",
                     Msg::LicensesOpenFailed.text(lang),
                 )))
@@ -835,8 +853,7 @@ impl InfoView {
                         .mt_4()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child(Msg::LicensesUnavailable.text(lang))
-                        .test_text(Msg::LicensesUnavailable.text(lang)),
+                        .child(prose(Msg::LicensesUnavailable.text(lang))),
                 )
                 .into_any_element();
         };
@@ -866,7 +883,8 @@ impl InfoView {
                 .when(index + 1 < count, |this| {
                     this.border_b_1().border_color(theme.border)
                 })
-                .child(
+                .child(reveal::target(
+                    ("reveal-license", index),
                     // 開閉は Tab で移れて Enter・Space で押せるボタンにする
                     Button::new(("license-toggle", index))
                         .ghost()
@@ -925,7 +943,7 @@ impl InfoView {
                             }
                             cx.notify();
                         })),
-                );
+                ));
             if opened {
                 let mut details = div().flex().flex_col().gap_3().p_3();
                 // ソースの置き場所を出す。MPL-2.0 のパッケージが入っており、受け取る人にソースの入手先を知らせる必要があるため
@@ -948,11 +966,12 @@ impl InfoView {
                             .child(
                                 div()
                                     .line_height(relative(1.25))
-                                    .child(format!("{}:", Msg::LicensesSource.text(lang))),
+                                    .child(prose(format!("{}:", Msg::LicensesSource.text(lang)))),
                             )
                             .child(
                                 Button::new(("license-source", index))
                                     .link()
+                                    .accessibility_label(url.clone())
                                     .h_auto()
                                     .min_w_0()
                                     .text_sm()
@@ -966,7 +985,7 @@ impl InfoView {
                     );
                 }
                 for &text_index in &package.texts {
-                    let Some(text) = list.texts.get(text_index) else {
+                    let Some(license) = list.texts.get(text_index) else {
                         continue;
                     };
                     details = details.child(
@@ -979,8 +998,7 @@ impl InfoView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme.muted_foreground)
-                                    .child(text.name.clone())
-                                    .test_text(text.name.clone()),
+                                    .child(prose(license.name.clone())),
                             )
                             .child(
                                 div()
@@ -990,8 +1008,7 @@ impl InfoView {
                                     .py_2()
                                     .text_xs()
                                     .line_height(relative(1.625))
-                                    .child(text.text.clone())
-                                    .test_text(text.text.clone()),
+                                    .child(prose(license.text.clone())),
                             ),
                     );
                 }
@@ -1003,7 +1020,7 @@ impl InfoView {
         div()
             .relative()
             .size_full()
-            .child(content)
+            .child(reveal::container(&self.scroll, content))
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }

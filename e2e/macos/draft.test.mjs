@@ -97,30 +97,13 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		assert.equal(again.value, 'kakikake');
 	});
 
-	test('1. の 11.: 入力欄とタイトルバーのクリック、IME の変換候補では隠れない', async () => {
+	test('1. の 11.: 入力欄とタイトルバーのクリックでは隠れない', async () => {
 		const points = await draftPoints();
 		await click(points.input);
 		await expectStays(isDraftVisible, true, { label: '入力欄をクリックした後' });
 		await click(points.title);
 		await expectStays(isDraftVisible, true, { label: 'タイトルバーをクリックした後' });
 		await waitDraftFocused('タイトルバーをクリックした後も、入力欄にフォーカスがある');
-
-		// 日本語入力に切り替えて変換し、もう一度 Space で候補の一覧を出す
-		await keyCode(KEY.kana);
-		try {
-			await keystroke('nihon');
-			await keyCode(KEY.space);
-			await keyCode(KEY.space);
-			await expectStays(isDraftVisible, true, { label: '変換候補を出した後' });
-			assert.equal(await frontmostApp(), 'mawok');
-			// 変換を取り消す (1回目で読みに戻り、2回目で消える)
-			await keyCode(KEY.escape);
-			await keyCode(KEY.escape);
-		} finally {
-			await keyCode(KEY.eisu);
-		}
-		await waitDraftValue('kakikake');
-		assert.ok((await draftState()).visible, '変換を取り消した後も、下書きウィンドウが出ている');
 	});
 
 	test('1. の 9.: ほかのアプリをクリックすると隠れ、クリップボードは変わらず、書きかけが残る', async () => {

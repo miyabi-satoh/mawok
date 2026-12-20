@@ -461,6 +461,7 @@ fn open(cx: &mut App, capture: bool) {
         },
         is_minimizable: false,
         app_id: Some(crate::WINDOW_APP_ID.into()),
+        focus: crate::windows::focus_on_open(cx),
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, |window, cx| {
@@ -480,7 +481,9 @@ fn open(cx: &mut App, capture: bool) {
                 == mawok_core::config::TextWindowDisplay::Pointer;
             if cx.global::<Hooks>().0.use_native_window() {
                 let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::after_open(window, topmost, pointer_display, cx)
+                    crate::platform::after_open(window, topmost, pointer_display, cx);
+                    #[cfg(target_os = "macos")]
+                    crate::platform::bring_to_front(window, cx);
                 });
             }
             #[cfg(not(target_os = "macos"))]

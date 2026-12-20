@@ -37,10 +37,14 @@ import {
 	waitDraftHidden,
 	writeSettings,
 	countMawokTrayIcons,
-	openMawokTrayMenu
+	openMawokTrayMenu,
+	openSettings
 } from './lib.mjs';
 import { getClipboard } from '../lib/os.mjs';
+import { readLogSince } from '../lib/files.mjs';
 import path from 'node:path';
+
+const QUIT_REPEATS = 3;
 
 /** 窓のアイコン (WM_GETICON の大きいアイコンか、窓のクラスのアイコン) があるか */
 async function hasWindowIcon(hwnd) {
@@ -137,9 +141,10 @@ describe('入れた MSIX 版の起動', () => {
 				label: 'mawok.exe が1つに戻る'
 			});
 			assert.equal(await mawokPid(), pid, '1つ目のプロセスのまま');
-			assert.equal(await countMawokTrayIcons(), 1, 'トレイのアイコンが1つ');
 			await sendGlobalHotkey();
 			await waitDraftHidden('ホットキーで隠れる');
+			// Windows 11 では「非表示のアイコン」を開いて数えるので、フォーカスが外れてテキストウィンドウが隠れる。隠した後に数える
+			assert.equal(await countMawokTrayIcons(), 1, 'トレイのアイコンが1つ');
 		});
 	});
 
@@ -205,6 +210,33 @@ describe('入れた MSIX 版の起動', () => {
 			});
 			assert.match(fs.readFileSync(logFile(pkg), 'utf8'), /\[INFO\] (\[[^\]]*\] )?exit$/m);
 			assertNoErrorLog(pkg, mark, '起動からトレイの「終了」まで');
+		});
+	});
+
+	// 窓を残したまま GPUI が終わると、後から届いた入力で ERROR を出すことがある (crates/app/src/windows.rs の quit)。
+	// 毎回は起きなかったので、繰り返して見る
+	test('設定ウィンドウと使い方を開いたままトレイの「終了」で終えても、ログに ERROR の行が無い', async (t) => {
+		await captureOnFailure(t, async () => {
+			for (let i = 1; i <= QUIT_REPEATS; i++) {
+				const mark = await launch(pkg);
+				await openSettings();
+				const pid = await mawokPid();
+				let { hwnd } = await openMawokTrayMenu(pid);
+				await clickTrayMenuItem(hwnd, TRAY_MENU_JA.manual);
+				await waitFor(
+					() => findVisibleMawokWindow(TRAY_MENU_JA.manual),
+					(found) => found !== null,
+					{ label: `使い方の窓が出る (${i}回目)` }
+				);
+				({ hwnd } = await openMawokTrayMenu(pid));
+				await clickTrayMenuItem(hwnd, TRAY_MENU_JA.quit);
+				await waitFor(countMawokProcesses, (count) => count === 0, {
+					label: `トレイの「終了」で終わる (${i}回目)`
+				});
+				const log = readLogSince(logFile(pkg), mark);
+				assert.equal(log.match(/\] exit$/gm)?.length, 1, `終了の記録が1回 (${i}回目)`);
+				assertNoErrorLog(pkg, mark, `窓を開いたままの終了 (${i}回目)`);
+			}
 		});
 	});
 });

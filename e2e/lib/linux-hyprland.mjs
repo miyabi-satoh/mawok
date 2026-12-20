@@ -2,6 +2,7 @@
 // ホットキーは Hyprland の割り当てを替えて確かめる道へ向ける (Hyprland の portal は、登録を受けても自分ではキーを付けない)
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
@@ -219,4 +220,105 @@ export async function screenshot(file) {
 /** 落ちた時点の、窓の一覧とフォーカス */
 export async function state() {
 	return { active: await hyprctlJson('activewindow'), clients: await hyprctlJson('clients') };
+}
+
+// ── 日本語入力 (ime.test.mjs) ──
+
+// fcitx5 が動いていなければ、us の配列と Mozc だけの設定で起動し、終わったら止める。設定は一時のフォルダーに置き、
+// 利用者の設定 (~/.config/fcitx5) に触れない。動いていれば、そのまま使う (利用者の入力を止めない)
+const FCITX_PROFILE = `[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=mozc
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=mozc
+Layout=
+
+[GroupOrder]
+0=Default
+`;
+let startedFcitx = null;
+
+/** fcitx5-remote の状態。0 は入力欄が無い、1 は切っている、2 は入れている */
+async function fcitxState() {
+	return (await execFileAsync('fcitx5-remote').catch(() => ({ stdout: '' }))).stdout.trim();
+}
+
+/** fcitx5 の Mozc を使えるようにする。使えなければ、理由を返す (fcitx5-mozc は scripts/linux-vm-check.sh が入れる) */
+export async function prepareIme() {
+	const installed = await execFileAsync('pacman', ['-Q', 'fcitx5', 'fcitx5-mozc']).then(
+		() => true,
+		() => false
+	);
+	if (!installed) return 'fcitx5 と fcitx5-mozc がありません';
+	// 動いているかは fcitx5-remote で見ない。fcitx5-remote は、動いていなければ D-Bus で fcitx5 を既定の設定のまま起動する
+	const running = await execFileAsync('pgrep', [
+		'-u',
+		String(process.getuid()),
+		'-x',
+		'fcitx5'
+	]).then(
+		() => true,
+		() => false
+	);
+	if (running) return null;
+	const configHome = await fs.mkdtemp(path.join(os.tmpdir(), 'mawok-e2e-fcitx5-'));
+	await fs.mkdir(path.join(configHome, 'fcitx5'));
+	await fs.writeFile(path.join(configHome, 'fcitx5', 'profile'), FCITX_PROFILE);
+	const child = spawn('fcitx5', ['--replace'], {
+		stdio: 'ignore',
+		detached: true,
+		env: { ...process.env, XDG_CONFIG_HOME: configHome }
+	});
+	child.unref();
+	startedFcitx = { pid: child.pid, configHome };
+	await waitFor(fcitxState, (state) => state !== '', {
+		timeout: 15_000,
+		label: 'fcitx5 が起動する'
+	});
+	return null;
+}
+
+/** 日本語入力を入れる・切る。入力欄にフォーカスがある間に呼ぶ (fcitx5 は、入力欄ごとに入れた・切ったを持つ) */
+export async function setIme(on) {
+	await execFileAsync('fcitx5-remote', [on ? '-o' : '-c']);
+	await waitFor(fcitxState, (state) => state === (on ? '2' : '1'), {
+		label: on ? 'fcitx5 が入る' : 'fcitx5 が切れる'
+	});
+}
+
+export async function endIme() {
+	if (!startedFcitx) return;
+	const { pid, configHome } = startedFcitx;
+	const alive = () => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	try {
+		process.kill(pid);
+	} catch {
+		// 止まっていてもよい
+	}
+	// fcitx5 は止まる間際に設定を書き戻すので、止まってから消す
+	await waitFor(
+		async () => alive(),
+		(running) => !running,
+		{ label: 'fcitx5 が止まる' }
+	);
+	await fs.rm(configHome, { recursive: true, force: true });
+	startedFcitx = null;
+}
+
+/** Hyprland のキーの割り当ては、fcitx5 の Mozc で変換している間も効く */
+export function hotkeyWorksWhileComposing() {
+	return true;
 }
