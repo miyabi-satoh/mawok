@@ -181,6 +181,8 @@ pub struct SettingsView {
     pub(crate) font_family: Entity<InputState>,
     pub(crate) font_size: Entity<InputState>,
     pub(crate) opacity: Entity<SliderState>,
+    /// つまみに最後に入れたか、つまみから保存した不透明度
+    synced_opacity: u8,
     pub(crate) colors: [ColorRow; 2],
     pub(crate) guidance: Entity<TextareaState>,
     /// 入力欄の案内。None は既定の案内
@@ -355,6 +357,7 @@ impl SettingsView {
                 // つまみを動かしている間は保存しない。動かすたびに設定のファイルを書くことになるため
                 SliderEvent::Release(value) => {
                     let opacity = value.end().round() as u8;
+                    this.synced_opacity = opacity;
                     // 保存できなければ、つまみを今の値に戻す
                     if !this.save(cx, move |config| config.text_window_opacity = opacity) {
                         this.follow_opacity(window, cx);
@@ -470,6 +473,7 @@ impl SettingsView {
             font_family,
             font_size,
             opacity,
+            synced_opacity: config.text_window_opacity,
             colors,
             guidance,
             guidance_value: config.input_guidance.clone(),
@@ -660,11 +664,15 @@ impl SettingsView {
         self.commit_history_size(window, cx);
     }
 
-    /// 背景の不透明度のつまみを、今の設定の値にする
+    /// 背景の不透明度のつまみを、今の設定の値にする。設定のほかの項目が変わっただけのときは、動かしている途中のつまみを戻さない
     fn follow_opacity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let opacity = f32::from(cx.global::<Settings>().config.text_window_opacity);
-        self.opacity
-            .update(cx, |slider, cx| slider.set_value(opacity, window, cx));
+        let opacity = cx.global::<Settings>().config.text_window_opacity;
+        if std::mem::replace(&mut self.synced_opacity, opacity) == opacity {
+            return;
+        }
+        self.opacity.update(cx, |slider, cx| {
+            slider.set_value(f32::from(opacity), window, cx)
+        });
     }
 
     fn commit_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {

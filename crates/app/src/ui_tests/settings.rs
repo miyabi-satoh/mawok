@@ -616,6 +616,12 @@ fn 背景の不透明度は透かすときだけ出し_動かし終えたら保�
     });
     assert_eq!(saved(&dir).text_window_opacity, 75);
     assert_eq!(opacity(cx), 75.);
+    // 動かしている途中にほかの項目が変わっても、つまみを戻さない
+    on(cx, handle, |window, cx| {
+        slider.update(cx, |slider, cx| slider.set_value(50., window, cx))
+    });
+    configure(cx, |c| c.text_font_size = 20);
+    assert_eq!(opacity(cx), 50.);
     // ほかのデバイスで変えた値に、つまみを合わせる
     configure(cx, |c| c.text_window_opacity = 30);
     assert_eq!(opacity(cx), 30.);
