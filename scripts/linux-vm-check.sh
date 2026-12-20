@@ -105,15 +105,30 @@ if [[ "${1:-}" == --in-vm ]]; then
 		in_vm() {
 			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); $1\" && sleep 2" </dev/null
 		}
-		for step in opaque transparent hidden; do
-			case "$step" in
-			opaque) in_vm "await m.launchApp({ theme: 'light', textWindowOpacity: 40 }); m.launchDirect(['--toggle']); await m.waitDraftVisible(true)" || return 1 ;;
-			transparent) in_vm "await m.pressKeys(m.KEY.ctrl, m.KEY.shift, m.KEY.o)" || return 1 ;;
-			hidden) in_vm "await m.pressKeys(m.KEY.esc); await m.waitDraftVisible(false)" || return 1 ;;
-			esac
-			"$VM_SH" screenshot "$VM_NAME" "$out/transparent-$step.png" || return 1
-		done
+		shots() {
+			for step in opaque transparent hidden; do
+				case "$step" in
+				opaque) in_vm "await m.launchApp({ theme: 'light', textWindowOpacity: 40 }); m.launchDirect(['--toggle']); await m.waitDraftVisible(true)" || return 1 ;;
+				transparent) in_vm "await m.pressKeys(m.KEY.ctrl, m.KEY.shift, m.KEY.o)" || return 1 ;;
+				hidden) in_vm "await m.pressKeys(m.KEY.esc); await m.waitDraftVisible(false)" || return 1 ;;
+				esac
+				"$VM_SH" screenshot "$VM_NAME" "$out/transparent-$step.png" || return 1
+			done
+		}
+		# Hyprland は透ける窓の後ろをぼかす (decoration:blur)。ぼかすと背後の模様の所が隠したときの画面と合わず、
+		# 混ざり方を画素で比べられないので、撮る間だけ切り、設定を読み直して戻す。設定は Lua なので、hyprctl keyword は
+		# 効かず、hyprctl eval で変える (e2e/lib/linux-hyprland.mjs の setKeyboardLayout と同じ)
+		local hyprland=0
+		if [[ "$VM_NAME" == arch-hyprland ]]; then
+			hyprland=1
+			"${SSH[@]}" "$SESSION_ENV; [[ \$(hyprctl eval 'hl.config({ decoration = { blur = { enabled = false } } })') == ok ]]" </dev/null || code=1
+		fi
+		[[ "$code" != 0 ]] || shots || code=1
+		if [[ "$hyprland" == 1 ]]; then
+			"${SSH[@]}" "$SESSION_ENV; hyprctl reload >/dev/null" </dev/null || code=1
+		fi
 		in_vm "await m.quitMawok(); await m.writeTestSettings()" || code=1
+		[[ "$code" == 0 ]] || return 1
 		node "$ROOT/e2e/lib/transparency.mjs" "$out"/transparent-{opaque,transparent,hidden}.png 40 || code=1
 		return "$code"
 	}
