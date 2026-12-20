@@ -130,6 +130,15 @@ impl Charset {
             b'L' => Self::Iso8859(encoding_rs::ISO_8859_5),
             // ISO 8859-9 は encoding_rs に無い。windows-1254 は 0xA0 から上が同じ
             b'M' => Self::Iso8859(encoding_rs::WINDOWS_1254),
+            b'V' => Self::Iso8859(encoding_rs::ISO_8859_10),
+            // ISO 8859-11 (タイ文字) は encoding_rs に無い。windows-874 は 0xA0 から上が同じ
+            b'T' => Self::Iso8859(encoding_rs::WINDOWS_874),
+            // 英語などの UTF-8 のロケールの Xlib は、“ ” を ISO 8859-13、€ を ISO 8859-15 で書く
+            // (libX11 の nls/en_US.UTF-8/XLC_LOCALE が並べる順に、文字のある集合を選ぶ)
+            b'Y' => Self::Iso8859(encoding_rs::ISO_8859_13),
+            b'_' => Self::Iso8859(encoding_rs::ISO_8859_14),
+            b'b' => Self::Iso8859(encoding_rs::ISO_8859_15),
+            b'f' => Self::Iso8859(encoding_rs::ISO_8859_16),
             _ => Self::Unknown,
         }
     }
@@ -155,6 +164,18 @@ fn escape_sequence(bytes: &[u8], at: usize) -> (&[u8], Option<u8>, usize) {
             (&bytes[at..end], Some(final_byte), end + 1)
         }
         _ => (&bytes[at..end], None, end),
+    }
+}
+
+/// 拡張の区間の、名前から後 (名前 STX 中身)。名前で符号を選んで中身を読む
+fn push_extended(out: &mut String, segment: &[u8]) {
+    let decoded = segment.iter().position(|&b| b == 0x02).and_then(|stx| {
+        let encoding = encoding_rs::Encoding::for_label_no_replacement(&segment[..stx])?;
+        Some((encoding, &segment[stx + 1..]))
+    });
+    match decoded {
+        Some((encoding, text)) => push_decoded(out, encoding, text),
+        None => out.push(char::REPLACEMENT_CHARACTER),
     }
 }
 
@@ -192,17 +213,19 @@ pub fn compound_text_to_utf8(bytes: &[u8]) -> Result<String, DecodeError> {
                         out.push_str(&String::from_utf8_lossy(&bytes[i..end]));
                         i = (end + UTF8_END.len()).min(bytes.len());
                     }
-                    // 名前を付けた拡張の区間 (ESC % / F M L 名前 STX 中身)。中身の長さだけ飛ばす
-                    (b"%/", _) => {
-                        let length = match (bytes.get(i), bytes.get(i + 1)) {
-                            (Some(&m), Some(&l)) => {
-                                usize::from(m & 0x7F) * 128 + usize::from(l & 0x7F)
-                            }
-                            _ => bytes.len(),
-                        };
-                        out.push(char::REPLACEMENT_CHARACTER);
-                        i = (i + 2).saturating_add(length).min(bytes.len());
-                    }
+                    // 名前を付けた拡張の区間 (ESC % / F M L 名前 STX 中身)。M・L が表す、名前から後の長さを読む。
+                    // 名前が encoding_rs の知る符号 (iso8859-15・koi8-r・big5 など。libX11 の lcCT.c が書きうるもの) なら中身を読み、
+                    // 知らなければ飛ばして U+FFFD にする。
+                    // M・L は上位のビットが立つ決まり。立っていなければ区間が壊れているので、続きをふつうの文字として読む
+                    (b"%/", _) => match bytes.get(i..i + 2) {
+                        Some(&[m @ 0x80..=0xFF, l @ 0x80..=0xFF]) => {
+                            let length = usize::from(m & 0x7F) * 128 + usize::from(l & 0x7F);
+                            let end = (i + 2 + length).min(bytes.len());
+                            push_extended(&mut out, &bytes[i + 2..end]);
+                            i = end;
+                        }
+                        _ => out.push(char::REPLACEMENT_CHARACTER),
+                    },
                     (b"(", f) => gl = Charset::single94(f),
                     (b")", f) => gr = Charset::single94(f),
                     (b"-", f) => gr = Charset::single96(f),
@@ -357,6 +380,41 @@ mod tests {
                 .unwrap(),
             "x🎌日"
         );
+    }
+
+    // 英語の UTF-8 のロケールの Xlib (libX11 の lcCT.c と nls/en_US.UTF-8/XLC_LOCALE) が書く形
+
+    #[test]
+    fn quotes_and_euro_in_iso_8859_13_and_15() {
+        // “ ” は ISO 8859-13 の 0xB4・0xA1、€ は ISO 8859-15 の 0xA4
+        assert_eq!(decode(&[27, 45, 89, 0xB4, b'a', 0xA1]).unwrap(), "“a”");
+        assert_eq!(decode(&[27, 45, 98, 0xA4, b'5']).unwrap(), "€5");
+    }
+
+    #[test]
+    fn named_extended_segment_is_decoded() {
+        // XFree86 3.x と互換の、名前を付けた ISO 8859-15 (名前 10 バイト・STX・中身 1 バイトで、長さは 12)
+        let mut bytes = alloc::vec![27, 37, 47, 49, 0x80, 0x8C];
+        bytes.extend_from_slice(b"iso8859-15\x02");
+        bytes.extend_from_slice(&[0xA4, b'a']);
+        assert_eq!(decode(&bytes).unwrap(), "€a");
+    }
+
+    #[test]
+    fn extended_segment_is_skipped_by_its_length() {
+        // 名前 "x"・STX・中身 2 バイトで、長さは 4
+        assert_eq!(
+            decode(&[27, 37, 47, 49, 0x80, 0x84, b'x', 2, 200, 201, b'a']).unwrap(),
+            "\u{FFFD}a"
+        );
+        // 長さが続きより大きければ、最後まで飛ばす
+        assert_eq!(
+            decode(&[27, 37, 47, 49, 0xFF, 0xFF, b'x']).unwrap(),
+            "\u{FFFD}"
+        );
+        // 長さの形が違えば、続きを捨てない
+        assert_eq!(decode(&[27, 37, 47, 49, b'a', b'b']).unwrap(), "\u{FFFD}ab");
+        assert_eq!(decode(&[27, 37, 47, 49]).unwrap(), "\u{FFFD}");
     }
 
     #[test]

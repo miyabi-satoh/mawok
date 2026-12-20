@@ -6,6 +6,7 @@ import {
 	endIme,
 	ensureSessionEnv,
 	hotkeyWorksWhileComposing,
+	imeIsEnglish,
 	isDraftVisible,
 	KEY,
 	launchApp,
@@ -15,6 +16,7 @@ import {
 	pressHotkey,
 	pressKeys,
 	quitMawok,
+	restartImeInEnglish,
 	setClipboard,
 	setIme,
 	showDraft,
@@ -197,6 +199,29 @@ test.describe('Linux: 日本語入力の変換中のキー', { skip: reason ?? f
 	});
 
 	test('日本語入力の操作のログに ERROR の行が無い', () => {
+		assert.doesNotMatch(logSince(app.mark), /\[ERROR\]/);
+	});
+
+	// IBus を起動し直すので、最後に置く
+	test('英語のロケールの IBus から確定した ” が、化けずに入る', async (t) => {
+		if (process.env.XDG_SESSION_TYPE !== 'x11') {
+			t.skip('XIM で届くのは Xorg のセッションだけ');
+			return;
+		}
+		// 英語などの UTF-8 のロケールの Xlib は、” を ISO 8859-13 の指定で COMPOUND_TEXT にする (vendor/xim-ctext/README.md)
+		await quitMawok();
+		await restartImeInEnglish();
+		app = await launchApp();
+		await setClipboard(MARK);
+		await showDraft();
+		await setIme(true);
+		// GNOME が IBus を元のロケールで起動し直すと、日本語の符号で届き、この確認にならない
+		assert.ok(await imeIsEnglish(), 'ibus-x11 が英語のロケールのまま');
+		// Mozc は、ひらがなの入力で " を ” にする
+		await typeText('"');
+		await sleep(300);
+		await press(KEY.enter);
+		assert.equal(await copyAll(), '”');
 		assert.doesNotMatch(logSince(app.mark), /\[ERROR\]/);
 	});
 });
