@@ -7,6 +7,7 @@ use gpui_kit::{
         button::{Button, ButtonGroup, ButtonVariants as _},
         input::Input,
         menu::{DropdownMenu as _, PopupMenuItem},
+        slider::Slider,
         switch::Switch,
     },
     prelude::FluentBuilder as _,
@@ -185,6 +186,7 @@ impl SettingsView {
                 cx,
             ),
         ];
+        window_rows.push(self.render_transparent_row(&config, cx));
         // Linux では窓の位置をアプリが決められない（Wayland）ので、出すディスプレイは選べない
         if !cfg!(target_os = "linux") {
             let view = weak.clone();
@@ -316,6 +318,51 @@ impl SettingsView {
                 vec![self.render_folder(cx)],
                 cx,
             ))
+    }
+
+    /// 背景を透かすかと、透かすときの不透明度。不透明度は、透かしているときだけ出す
+    fn render_transparent_row(&self, config: &Config, cx: &mut Context<Self>) -> AnyElement {
+        let lang = lang(cx);
+        // ドラッグの途中は、離すまで保存しない値を出す
+        let opacity = self.opacity.read(cx).value().end().round();
+        row(
+            "draft-transparent",
+            modified(config, "text_window_background"),
+            cx,
+        )
+        .child(field(
+            Msg::SettingsDraftTransparent.text(lang),
+            Switch::new("draft-transparent-switch")
+                .checked(config.text_window_transparent)
+                .accessibility_label(Msg::SettingsDraftTransparent.text(lang))
+                .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                    let enabled = *enabled;
+                    this.save(cx, move |config| config.text_window_transparent = enabled);
+                })),
+        ))
+        .when(config.text_window_transparent, |this| {
+            this.child(field(
+                Msg::SettingsDraftOpacity.text(lang),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div().id("draft-opacity").test_support().w(px(160.)).child(
+                            Slider::new(&self.opacity)
+                                .accessibility_label(Msg::SettingsDraftOpacity.text(lang)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .text_sm()
+                            .text_right()
+                            .child(text(format!("{opacity}%"))),
+                    ),
+            ))
+        })
+        .into_any_element()
     }
 
     fn render_history_row(

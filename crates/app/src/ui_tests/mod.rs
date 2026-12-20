@@ -132,6 +132,12 @@ impl OsHooks for Fake {
     fn update_tray(&mut self) {
         self.0.borrow_mut().effects.push("tray".into());
     }
+    fn set_component_language(&mut self, lang: mawok_core::i18n::Lang) {
+        self.0
+            .borrow_mut()
+            .effects
+            .push(format!("language:{lang:?}"));
+    }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         self.0.borrow_mut().effects.push(format!("url:{url}"));
         Ok(())
@@ -237,6 +243,78 @@ fn 別の起動からの要求は表示と切り替えを区別する(cx: &mut T
     cx.run_until_parked();
     assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
     assert_eq!(calls.borrow().copies[0].0, "text");
+}
+
+#[gpui_kit::test]
+fn 部品の言語を起動したときと表示言語を変えたときに合わせる(
+    cx: &mut TestAppContext,
+) {
+    use mawok_core::config::Language;
+    let dir = TempDir::new("mawok-component-language");
+    let calls = setup(cx, &dir);
+    let languages = || -> Vec<String> {
+        let mut calls = calls.borrow_mut();
+        let effects = std::mem::take(&mut calls.effects);
+        effects
+            .into_iter()
+            .filter(|effect| effect.starts_with("language:"))
+            .collect()
+    };
+    let shown = cx.update(|cx| crate::settings::lang(cx));
+    assert_eq!(languages(), [format!("language:{shown:?}")]);
+    for (language, expected) in [(Language::Ja, "Ja"), (Language::En, "En")] {
+        // 画面で変えたときも、ほかのデバイスで変えたファイルを読み直したときも、同じ所を通る
+        cx.update(|cx| crate::settings::update(cx, |c| c.language = language).unwrap());
+        assert_eq!(languages(), [format!("language:{expected}")]);
+    }
+    cx.update(|cx| crate::settings::update(cx, |c| c.text_font_size = 20).unwrap());
+    assert!(languages().is_empty());
+}
+
+/// 部品の言語を本当に変えるのは、このテストだけにする（プロセスに1つなので、ほかのテストと変え合う）
+#[gpui_kit::test]
+fn 部品の文言が表示言語で出る(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestQueryExt as _;
+    use mawok_core::i18n::Lang;
+    let dir = TempDir::new("mawok-component-texts");
+    setup(cx, &dir);
+    let handle = cx
+        .update(|cx| {
+            use gpui_kit::component::color_picker::{ColorPicker, ColorPickerState};
+            struct Picker(gpui_kit::Entity<ColorPickerState>);
+            impl gpui_kit::Render for Picker {
+                fn render(
+                    &mut self,
+                    _: &mut gpui_kit::Window,
+                    _: &mut gpui_kit::Context<Self>,
+                ) -> impl gpui_kit::IntoElement {
+                    ColorPicker::new(&self.0)
+                }
+            }
+            gpui_kit::open_window(Default::default(), cx, |window, cx| {
+                let state = cx.new(|cx| ColorPickerState::new(window, cx));
+                state.update(cx, |state, cx| state.set_open(true, cx));
+                cx.new(|_| Picker(state))
+            })
+        })
+        .unwrap()
+        .0;
+    for (lang, expected) in [(Lang::Ja, "パレット"), (Lang::En, "Palette")] {
+        crate::hooks::set_component_language(lang);
+        cx.run_until_parked();
+        let labels: Vec<_> = cx
+            .update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.render_frame(cx);
+                window
+                    .elements()
+                    .iter()
+                    .filter_map(|element| element.label().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap();
+        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+    }
 }
 
 #[gpui_kit::test]

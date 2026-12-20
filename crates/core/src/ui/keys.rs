@@ -89,13 +89,14 @@ pub fn font_size_key_label(change: FontSizeChange, platform: Platform) -> String
 }
 
 /// 設定画面に並べる順。テキストウィンドウのボタンの並びに合わせる。重なったときの優先の順とは別に持つ。
-pub const DRAFT_ACTIONS_IN_SETTINGS: [DraftAction; 11] = [
+pub const DRAFT_ACTIONS_IN_SETTINGS: [DraftAction; 12] = [
     DraftAction::HistoryOlder,
     DraftAction::HistoryNewer,
     DraftAction::HistorySearch,
     DraftAction::Delete,
     DraftAction::Pin,
     DraftAction::Snippets,
+    DraftAction::Transparent,
     DraftAction::Settings,
     DraftAction::New,
     DraftAction::Open,
@@ -140,6 +141,7 @@ pub fn draft_action_label(action: DraftAction, lang: Lang) -> &'static str {
         DraftAction::Pin => Msg::SettingsKeyPin,
         DraftAction::Open => Msg::SettingsKeyOpen,
         DraftAction::Save => Msg::SettingsKeySave,
+        DraftAction::Transparent => Msg::SettingsKeyTransparent,
     };
     msg.text(lang)
 }

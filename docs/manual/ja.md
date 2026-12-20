@@ -48,6 +48,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 - テキストウィンドウが前面にあるときにホットキーを押しても、コピーして戻ります。
 - コピーせずに戻るときは `Esc` を押します。書きかけは、次にテキストウィンドウを出したときもそのまま残っています。
 - 文字の大きさは、{macos:`Cmd++`・`Cmd+-`}{windows:`Ctrl++`・`Ctrl+-`}{linux:`Ctrl++`・`Ctrl+-`} か、マウスを動かすと入力欄の右上に出るボタンで変えられます。
+- 後ろの画面を見ながら書くときは、{macos:`Shift+Cmd+O`}{windows:`Ctrl+Shift+O`}{linux:`Ctrl+Shift+O`} か「設定」の左の「背景を透過」ボタンを押します。もう一度押すと、元の表示に戻ります。透け具合は、設定の「一般」の「背景の不透明度」で変えられます。
 - 設定の「一般」の「非表示後に入力をクリア」で時間を選ぶと、非表示にしてからその時間がたった後は、空の入力欄から始まります。書きかけは履歴に残るので、`↑` で戻せます。
 - 新しく書き始めるときは、{macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} か左下の「新規」ボタンを押します。書きかけは履歴に残ります。
 - {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} か「新規」の隣の「開く...」ボタンで選んだファイルの中身を、テキストにします。書きかけは履歴に残ります。開けるのは UTF-8 のテキストファイルです。
@@ -106,6 +107,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | ファイルを開く | {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} |
 | ファイルに保存 | {macos:`Cmd+S`}{windows:`Ctrl+S`}{linux:`Ctrl+S`} |
 | 定型文の一覧を開く | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
+| 背景を透過・元に戻す | {macos:`Shift+Cmd+O`}{windows:`Ctrl+Shift+O`}{linux:`Ctrl+Shift+O`} |
 | 設定を開く | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
 `Esc` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。

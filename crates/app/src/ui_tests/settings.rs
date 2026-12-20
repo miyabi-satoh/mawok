@@ -345,10 +345,11 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
     setup(cx, &dir);
     let handle = open(cx);
     type Get = fn(&Config) -> bool;
-    let switches: [(&str, Get); 3] = [
+    let switches: [(&str, Get); 4] = [
         ("draft-always-on-top", |c| c.text_window_always_on_top),
         ("show-draft-buttons", |c| c.show_text_window_buttons),
         ("hide-draft-on-blur", |c| c.hide_text_window_on_blur),
+        ("draft-transparent", |c| c.text_window_transparent),
     ];
     for (id, get) in switches {
         let before = config(cx, get);
@@ -587,6 +588,41 @@ fn font_family(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
 
 fn font_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
     view.font_size.read(cx).focus_handle(cx)
+}
+
+#[gpui_kit::test]
+fn 背景の不透明度は透かすときだけ出し_動かし終えたら保存する(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-opacity");
+    setup(cx, &dir);
+    let handle = open(cx);
+    let shown = |cx: &mut TestAppContext| {
+        on(cx, handle, |window, cx| {
+            window.render_frame(cx);
+            window.try_find("draft-opacity").is_some()
+        })
+    };
+    assert!(!shown(cx));
+    click(cx, handle, "draft-transparent-switch");
+    assert!(shown(cx));
+    let view = view(cx);
+    let slider = cx.update(|cx| view.read(cx).opacity.clone());
+    let opacity = |cx: &mut TestAppContext| cx.update(|cx| slider.read(cx).value().end());
+    assert_eq!(opacity(cx), 80.);
+    // キーと読み上げの操作は、1回ごとに確定する
+    on(cx, handle, |window, cx| {
+        slider.update(cx, |slider, cx| slider.step_thumb(false, -5., window, cx))
+    });
+    assert_eq!(saved(&dir).text_window_opacity, 75);
+    assert_eq!(opacity(cx), 75.);
+    // ほかのデバイスで変えた値に、つまみを合わせる
+    configure(cx, |c| c.text_window_opacity = 30);
+    assert_eq!(opacity(cx), 30.);
+    // オフにしても値は残る
+    click(cx, handle, "draft-transparent-switch");
+    assert!(!shown(cx));
+    assert_eq!(saved(&dir).text_window_opacity, 30);
 }
 
 #[gpui_kit::test]

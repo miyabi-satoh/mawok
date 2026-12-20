@@ -59,6 +59,15 @@ pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
     crate::theme::apply(window, cx);
 }
 
+/// 窓の背景の持ち方。ADR: 透かす間だけ透ける窓にする。不透明と伝えてあれば、OS は窓の後ろを描かずに済む
+pub(crate) fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
+    if cx.global::<Settings>().config.draft_background_alpha() < 1. {
+        WindowBackgroundAppearance::Transparent
+    } else {
+        WindowBackgroundAppearance::Opaque
+    }
+}
+
 /// 表示中のテキストウィンドウを描き直す。設定や履歴が窓の外で変わったときに呼ぶ
 pub fn refresh(cx: &mut App) {
     let lang = crate::settings::lang(cx);
@@ -419,6 +428,25 @@ pub fn toggle(cx: &mut App) {
     open(cx, true);
 }
 
+/// `gpui_kit::open_window` と同じ形で、窓の土台（Root）の塗りだけを外す。背景は draft_view.rs が塗る。
+/// 土台はテーマの背景の色で窓の全体を塗るので、そのままでは背景を透かしても背後が見えない
+fn open_window(
+    options: WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<DraftView>,
+) -> Result<(AnyWindowHandle, Entity<DraftView>)> {
+    let mut built = None;
+    let window = cx.open_window(options, |window, cx| {
+        let view = build(window, cx);
+        built = Some(view.clone());
+        cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(transparent_black()))
+    })?;
+    Ok((
+        window.into(),
+        built.expect("open_window ran its build closure"),
+    ))
+}
+
 /// 窓を作って出す。`capture` なら戻り先を記録する（利用者が出したとき）。設定を閉じた後の出し直しでは記録しない
 fn open(cx: &mut App, capture: bool) {
     if capture {
@@ -462,9 +490,10 @@ fn open(cx: &mut App, capture: bool) {
         is_minimizable: false,
         app_id: Some(crate::WINDOW_APP_ID.into()),
         focus: crate::windows::focus_on_open(cx),
+        window_background: background_appearance(cx),
         ..Default::default()
     };
-    match gpui_kit::open_window(options, cx, |window, cx| {
+    match open_window(options, cx, |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             close_requested(window, cx);
             false

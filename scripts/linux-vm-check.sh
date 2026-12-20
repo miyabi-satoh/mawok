@@ -70,13 +70,18 @@ if [[ "${1:-}" == --in-vm ]]; then
 
 	# テストを流し、落ちた時点の記録と Mawok のログを持ち帰り、テキストウィンドウと設定の画面を撮る
 	run_checks() {
-		local label=$1 code=0
+		local label=$1 code=0 test
 		echo "== $VM_NAME ($label) で確認を流す"
 		# ログインし直した直後の Xorg は、ydotool の仮想のキーボードから届く最初のキーを落とす (GNOME 46 で、1つ目のテストの
 		# ホットキーが届かなかった)。害のない Shift を1回打っておく
 		# ログインの後に開いたままのアクティビティの画面は、e2e/lib/linux-gnome.mjs の preflight が D-Bus で閉じる
 		"${SSH[@]}" 'export YDOTOOL_SOCKET=/run/user/$(id -u)/.ydotool_socket; ydotool key 42:1 42:0; sleep 1' </dev/null || true
-		"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 node linux-run.mjs ${TESTS[*]:-}" </dev/null || code=$?
+		# transparent は VM の外から見るので (下の check_transparent)、中で流すテストには渡さない
+		local inside=()
+		for test in "${TESTS[@]}"; do [[ "$test" == transparent ]] || inside+=("$test"); done
+		if [[ ${#TESTS[@]} -eq 0 || ${#inside[@]} -gt 0 ]]; then
+			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 node linux-run.mjs ${inside[*]:-}" </dev/null || code=$?
+		fi
 		mkdir -p "$VM_OUT_DIR/$label"
 		"${SSH[@]}" 'cd ~/mawok/e2e/screenshots/linux-failures 2>/dev/null && tar -c . || tar -c -T /dev/null' </dev/null | tar -x -C "$VM_OUT_DIR/$label"
 		"${SSH[@]}" 'cat ~/.local/share/com.amiiby.mawok.e2e/logs/Mawok.log 2>/dev/null' </dev/null >"$VM_OUT_DIR/$label/Mawok.log" || true
@@ -86,7 +91,30 @@ if [[ "${1:-}" == --in-vm ]]; then
 		"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); await m.pressTrayItem('設定…')\"; sleep 4" </dev/null || true
 		"$VM_SH" screenshot "$VM_NAME" "$VM_OUT_DIR/$label/settings.png" || true
 		"${SSH[@]}" 'pkill -x mawok' </dev/null || true
+		if [[ ${#TESTS[@]} -eq 0 || " ${TESTS[*]} " == *" transparent "* ]]; then
+			check_transparent "$VM_OUT_DIR/$label" || code=1
+		fi
 		return "$code"
+	}
+
+	# テキストウィンドウの背景が背後と混ざって描かれるかを、画素で見る (e2e/lib/transparency.mjs)。GNOME の Wayland では
+	# VM の中から画面を撮れないので、画面を VM の外から撮る。不透明で出す→キーで透かす→隠す、の順に3枚撮る
+	check_transparent() {
+		local out=$1 step
+		echo '== テキストウィンドウの背景の透過を見る'
+		in_vm() {
+			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); $1\"; sleep 2" </dev/null
+		}
+		for step in opaque transparent hidden; do
+			case "$step" in
+			opaque) in_vm "await m.launchApp({ theme: 'light', textWindowOpacity: 40 }); m.launchDirect(['--toggle']); await m.waitDraftVisible(true)" || return 1 ;;
+			transparent) in_vm "await m.pressKeys(m.KEY.ctrl, m.KEY.shift, m.KEY.o)" || return 1 ;;
+			hidden) in_vm "await m.pressKeys(m.KEY.esc); await m.waitDraftVisible(false)" || return 1 ;;
+			esac
+			"$VM_SH" screenshot "$VM_NAME" "$out/transparent-$step.png" || return 1
+		done
+		in_vm "await m.quitMawok(); await m.writeTestSettings()" || true
+		node "$ROOT/e2e/lib/transparency.mjs" "$out"/transparent-{opaque,transparent,hidden}.png 40
 	}
 
 	if [[ "$VM_NAME" == ubuntu-* ]]; then
