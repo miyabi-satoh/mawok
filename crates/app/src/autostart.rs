@@ -309,8 +309,10 @@ mod windows {
                         );
                     }
                     Err(AutostartError::TurnedOffInWindows)
-                } else {
+                } else if state == StartupTaskState::DisabledByPolicy {
                     Err(AutostartError::SetByPolicy)
+                } else {
+                    Err(format!("startup task was not enabled: {state:?}").into())
                 };
             }
             task.Disable().map_err(|e| e.to_string())?;
