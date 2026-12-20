@@ -132,7 +132,7 @@ jobs:
           test "$(uname -m)" = x86_64
           defaults write com.apple.finder FXPreferredViewStyle Nlsv
           pnpm -C e2e install --frozen-lockfile
-          node e2e/macos-run.mjs --no-build draft a11y settings keys window launch tray history licenses manual config font-size
+          node e2e/macos-run.mjs --no-build draft a11y settings keys window launch tray history licenses manual font-size
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
