@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DRAFT_TITLE, SETTINGS_MIN_SIZE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
+	TITLE_BAR_HEIGHT,
 	KEY,
 	closeSettings,
 	elementFrames,
@@ -121,12 +122,12 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		const opened = await windowFrame(SETTINGS_TITLE);
 
 		// macOS では、最小の大きさで枠 (タイトルバーを含む) が止まる (実機で読んだ値)。
-		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分だけ高い (実機で 32)
+		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分だけ高い
 		await setWindowFrame(SETTINGS_TITLE, { ...opened, width: 200, height: 150 });
 		const shrunk = await windowFrame(SETTINGS_TITLE);
 		assert.deepEqual(
 			{ width: shrunk.width, height: shrunk.height },
-			{ width: SETTINGS_MIN_SIZE.width, height: SETTINGS_MIN_SIZE.height + 32 },
+			{ width: SETTINGS_MIN_SIZE.width, height: SETTINGS_MIN_SIZE.height + TITLE_BAR_HEIGHT },
 			'縮めると、最小の大きさで止まる'
 		);
 

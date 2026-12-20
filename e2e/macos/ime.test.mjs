@@ -7,6 +7,7 @@ import {
 	draftState,
 	escapeComposition,
 	focusWindowElement,
+	frontmostApp,
 	getClipboard,
 	hideDraft,
 	holdUserState,
@@ -91,7 +92,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		await keyCode(KEY.eisu);
 	});
 
-	test('変換候補を出している間の ↑ は候補を選ぶだけで、履歴は出ない', async () => {
+	test('変換候補を出しても隠れず、その間の ↑ は候補を選ぶだけで、履歴は出ない', async () => {
 		// 履歴を1件だけにして始める。2件以上あると、↑ が誤って履歴へ移っても、続く ↑ で別の件へ移って見分けられない
 		const entry = 'history-entry';
 		await relaunchWithConfig(undefined, { clearHistory: true });
@@ -102,6 +103,8 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		await typeReading();
 		await keyCode(KEY.space);
 		await keyCode(KEY.space);
+		await expectStays(isDraftVisible, true, { label: '変換候補を出した後' });
+		assert.equal(await frontmostApp(), 'mawok');
 		// 入力欄の ↑ は、カーソルが先頭に無ければ先頭へ動かすだけで、履歴は2回目から出るので、何回か送る
 		for (let i = 1; i <= 3; i++) {
 			await keyCode(KEY.up);

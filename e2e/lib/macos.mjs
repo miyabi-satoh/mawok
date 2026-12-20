@@ -38,6 +38,9 @@ import { expectStays, sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
+/** ウィンドウのタイトルバーの高さ (実物で読んだ値)。macOS 26 (Darwin 25) から高くなった */
+export const TITLE_BAR_HEIGHT = Number.parseInt(os.release(), 10) >= 25 ? 32 : 28;
+
 const APP_BUNDLE = INSTALLED_APP;
 /** 動かす Mawok の .app の名前。ログイン項目にはこの名前で出る */
 export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
