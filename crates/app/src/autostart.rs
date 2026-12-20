@@ -156,7 +156,7 @@ mod linux {
     pub fn current() -> bool {
         matches!((read(), exec()), (Ok(Some(content)), Ok(exec)) if value(&content, "Exec") == Some(exec.as_str()))
     }
-    pub fn set(enabled: bool) -> Result<(), super::AutostartError> {
+    pub fn set(enabled: bool) -> Result<(), String> {
         let path = file()?;
         if enabled {
             std::fs::create_dir_all(path.parent().ok_or("no autostart directory")?)
@@ -181,7 +181,7 @@ mod macos {
     pub fn current() -> bool {
         true
     }
-    pub fn set(enabled: bool) -> Result<(), super::AutostartError> {
+    pub fn set(enabled: bool) -> Result<(), String> {
         let service = unsafe { SMAppService::mainAppService() };
         let status = unsafe { service.status() };
         if enabled {
@@ -287,7 +287,7 @@ mod windows {
     pub fn current() -> bool {
         mawok_core::package::packaged()
     }
-    pub fn set(enabled: bool) -> Result<(), super::AutostartError> {
+    pub fn set(enabled: bool) -> Result<(), AutostartError> {
         if mawok_core::package::packaged() {
             let task = task()?;
             if enabled {
@@ -324,7 +324,7 @@ mod windows {
         let mut key = HKEY::default();
         let status = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, RUN, &raw mut key) };
         if status != ERROR_SUCCESS {
-            return Err(format!("registry open failed: {status:?}"));
+            return Err(format!("registry open failed: {status:?}").into());
         }
         let status = if enabled {
             let path = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -340,7 +340,7 @@ mod windows {
             let _ = RegCloseKey(key);
         }
         if status != ERROR_SUCCESS && !(status == ERROR_FILE_NOT_FOUND && !enabled) {
-            return Err(format!("registry write failed: {status:?}"));
+            return Err(format!("registry write failed: {status:?}").into());
         }
         if enabled {
             let mut approved = HKEY::default();
@@ -367,18 +367,27 @@ mod windows {
                     let _ = RegCloseKey(approved);
                 }
                 if status != ERROR_SUCCESS {
-                    return Err(format!("startup approval write failed: {status:?}"));
+                    return Err(format!("startup approval write failed: {status:?}").into());
                 }
             } else if status != ERROR_FILE_NOT_FOUND {
-                return Err(format!("startup approval open failed: {status:?}"));
+                return Err(format!("startup approval open failed: {status:?}").into());
             }
         }
         Ok(())
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::{current, enabled, set};
+pub use linux::{current, enabled};
 #[cfg(target_os = "macos")]
-pub use macos::{current, enabled, set};
+pub use macos::{current, enabled};
 #[cfg(windows)]
 pub use windows::{current, enabled, set};
+
+#[cfg(target_os = "linux")]
+pub fn set(enabled: bool) -> Result<(), AutostartError> {
+    Ok(linux::set(enabled)?)
+}
+#[cfg(target_os = "macos")]
+pub fn set(enabled: bool) -> Result<(), AutostartError> {
+    Ok(macos::set(enabled)?)
+}
