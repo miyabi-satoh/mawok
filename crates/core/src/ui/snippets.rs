@@ -21,7 +21,7 @@ impl NamedText for Snippet {
     }
 }
 
-/// 新しく足す定型文の1件。有効かは、Rust 側の既定と同じにする。
+/// 新しく足す定型文の1件。有効かは、Snippet の既定と同じにする。
 pub fn new_snippet(name: &str, body: &str) -> Snippet {
     Snippet {
         name: name.into(),

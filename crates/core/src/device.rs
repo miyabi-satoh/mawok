@@ -201,12 +201,6 @@ mod tests {
         let count = fs::read_dir(dir.path()).unwrap().count();
         assert_eq!(load_or_recover(&path), device);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), count);
-        assert!(fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .any(|entry| entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("device.broken-")));
+        assert!(dir.has_file_starting_with("device.broken-"));
     }
 }

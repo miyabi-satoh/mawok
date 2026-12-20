@@ -1,31 +1,40 @@
 //! デバイスの手元へ、設定のバックアップを一日ごとに残す。
-use crate::{
-    hooks::Hooks,
-    settings::{ConfigProblem, Settings},
-};
+use crate::{hooks::now_ms, settings::Settings};
 use gpui_kit::App;
-use std::time::{Duration, UNIX_EPOCH};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+/// 設定のバックアップの置き場（デバイスの手元）
+pub fn dir(cx: &App) -> PathBuf {
+    let settings = cx.global::<Settings>();
+    mawok_core::backup::dir_in(settings.device_path.parent().unwrap_or(Path::new("")))
+}
+
+fn now(cx: &App) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(now_ms(cx))
+}
+
+/// 今の設定をバックアップに書く。いちばん新しいバックアップと同じ中身なら書かずに false
+pub fn write(cx: &App) -> io::Result<bool> {
+    let entries = mawok_core::config::stored_entries(&cx.global::<Settings>().config);
+    let written = mawok_core::backup::write(&dir(cx), &entries, now(cx))?;
+    if let Some(name) = &written {
+        log::info!("backed up settings to {name}");
+    }
+    Ok(written.is_some())
+}
 
 pub fn run_if_due(cx: &mut App) {
-    let settings = cx.global::<Settings>();
-    if matches!(
-        settings.problems.config,
-        Some(ConfigProblem::Unavailable(_))
-    ) {
+    if cx.global::<Settings>().problems.folder_unavailable() {
         return;
     }
-    let Some(local) = settings.device_path.parent() else {
-        return;
-    };
-    let dir = mawok_core::backup::dir_in(local);
-    let now = UNIX_EPOCH + Duration::from_millis(cx.global::<Hooks>().0.now_ms());
-    match mawok_core::backup::due(&dir, now) {
+    match mawok_core::backup::due(&dir(cx), now(cx)) {
         Ok(true) => {
-            let entries = mawok_core::config::stored_entries(&settings.config);
-            match mawok_core::backup::write(&dir, &entries, now) {
-                Ok(Some(name)) => log::info!("backed up settings to {name}"),
-                Ok(None) => {}
-                Err(error) => log::warn!("couldn't back up settings: {error}"),
+            if let Err(error) = write(cx) {
+                log::warn!("couldn't back up settings: {error}");
             }
         }
         Ok(false) => {}

@@ -12,18 +12,45 @@ use gpui_kit::{
 };
 use mawok_core::{
     draft_keys::{DraftAction, DraftKeys, Platform},
+    i18n::Lang,
     messages::Msg,
     ui::keys::{DRAFT_ACTIONS_IN_SETTINGS, draft_action_label, format_keys, key_labels},
 };
 
 use super::{
     Recording, SettingsView, actions, description, field_error, general::modified, lang,
-    problem_alert, row, section, text,
+    modified_mark, problem_alert, row, section, text,
 };
 use crate::settings::Settings;
 
+/// 文の中に書くキーの名前。割り当てが無ければ「なし」
+pub(super) fn key_name(key: &str, lang: Lang) -> String {
+    if key.is_empty() {
+        Msg::SettingsKeyNone.text(lang).to_owned()
+    } else {
+        format_keys(key, Platform::current())
+    }
+}
+
+/// ホットキーの行の題と、右に寄せたキーの表示
+fn hotkey_line(keys: AnyElement, lang: Lang) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .min_h_8()
+        .child(
+            div()
+                .flex_1()
+                .text_sm()
+                .child(text(Msg::SettingsHotkey.text(lang))),
+        )
+        .child(div().ml_auto().child(keys))
+}
+
 /// キーの表示。キーキャップを並べる。割り当てが無ければ「なし」
-pub(crate) fn key_caps(key: &str, lang: mawok_core::i18n::Lang, cx: &App) -> Div {
+pub(crate) fn key_caps(key: &str, lang: Lang, cx: &App) -> Div {
     let platform = Platform::current();
     if key.is_empty() {
         return div()
@@ -135,34 +162,19 @@ impl SettingsView {
                     .into_any_element(),
             };
             row("hotkey", false, cx)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .min_h_8()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .child(text(Msg::SettingsHotkey.text(lang))),
-                        )
-                        .child(div().ml_auto().child(keys))
-                        .when(hotkey.configurable, |this| {
-                            this.child(
-                                Button::new("hotkey-configure-desktop")
-                                    .outline()
-                                    .small()
-                                    .child(text(Msg::SettingsHotkeyConfigureDesktop.text(lang)))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.global_mut::<crate::hooks::Hooks>()
-                                            .0
-                                            .configure_desktop_hotkey();
-                                    })),
-                            )
-                        }),
-                )
+                .child(hotkey_line(keys, lang).when(hotkey.configurable, |this| {
+                    this.child(
+                        Button::new("hotkey-configure-desktop")
+                            .outline()
+                            .small()
+                            .child(text(Msg::SettingsHotkeyConfigureDesktop.text(lang)))
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.global_mut::<crate::hooks::Hooks>()
+                                    .0
+                                    .configure_desktop_hotkey();
+                            })),
+                    )
+                }))
                 .when(!hotkey.configurable, |this| {
                     this.child(description(
                         Msg::SettingsHotkeyChangeInDesktop.text(lang),
@@ -201,11 +213,7 @@ impl SettingsView {
                 )
                 .into_any_element()
             } else {
-                let shown = if current.is_empty() {
-                    Msg::SettingsKeyNone.text(lang).to_owned()
-                } else {
-                    format_keys(&current, platform)
-                };
+                let shown = key_name(&current, lang);
                 self.key_button(
                     "hotkey-button",
                     Recording::Hotkey,
@@ -216,21 +224,7 @@ impl SettingsView {
                 .into_any_element()
             };
             row("hotkey", modified(&config, "hotkey"), cx)
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .min_h_8()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .child(text(Msg::SettingsHotkey.text(lang))),
-                        )
-                        .child(div().ml_auto().child(control)),
-                )
+                .child(hotkey_line(control, lang))
                 .when(recording, |this| {
                     this.child(description(
                         Msg::SettingsHotkeyRecordingDescription.text(lang),
@@ -271,11 +265,7 @@ impl SettingsView {
                 )
                 .into_any_element()
             } else {
-                let shown = if key.is_empty() {
-                    Msg::SettingsKeyNone.text(lang).to_owned()
-                } else {
-                    format_keys(&key, platform)
-                };
+                let shown = key_name(&key, lang);
                 self.key_button(
                     SharedString::from(format!("key-{}", action.name())),
                     Recording::Action(action),
@@ -301,18 +291,7 @@ impl SettingsView {
                     .flex_col()
                     .gap_0p5()
                     .when(modified, |this| {
-                        this.child(
-                            div()
-                                .id("modified")
-                                .test_support()
-                                .aria_label(Msg::SettingsModified.text(lang))
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .left(px(-16.))
-                                .w(px(2.))
-                                .bg(cx.theme().primary),
-                        )
+                        this.child(modified_mark(cx).top_0().bottom_0().left(px(-16.)))
                     })
                     .child(
                         div()

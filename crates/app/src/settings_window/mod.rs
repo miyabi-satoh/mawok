@@ -62,7 +62,7 @@ impl Category {
         Category::About,
     ];
 
-    /// テストで押す要素の名前（settings-categories.ts の value）
+    /// テストで押す要素の名前
     pub fn id(self) -> &'static str {
         match self {
             Category::General => "general",
@@ -121,10 +121,16 @@ impl ColorTheme {
         }
     }
 
-    fn saved(self, config: &Config) -> &str {
-        match self {
+    /// 欄と色見本に出す色。設定していなければ標準の色
+    fn shown(self, config: &Config) -> String {
+        let saved = match self {
             ColorTheme::Light => &config.text_color_light,
             ColorTheme::Dark => &config.text_color_dark,
+        };
+        if saved.is_empty() {
+            self.default_color().to_owned()
+        } else {
+            saved.clone()
         }
     }
 
@@ -310,12 +316,7 @@ impl SettingsView {
                 .default_value(f32::from(config.text_window_opacity))
         });
         let colors = ColorTheme::ALL.map(|theme| {
-            let saved = theme.saved(&config);
-            let shown = if saved.is_empty() {
-                theme.default_color().to_owned()
-            } else {
-                saved.to_owned()
-            };
+            let shown = theme.shown(&config);
             let initial = hex_color(&shown).unwrap_or_default();
             ColorRow {
                 picker: cx.new(|cx| ColorPickerState::new(window, cx).default_value(initial)),
@@ -433,22 +434,7 @@ impl SettingsView {
             }
         }));
         // キーの記録と、Esc・Cmd+W で閉じるキーは、入力欄より先に受ける
-        let handle = window.window_handle();
-        let view = cx.entity().downgrade();
-        subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != handle {
-                return;
-            }
-            let Some(view) = view.upgrade() else {
-                return;
-            };
-            let event = KeyDownEvent {
-                keystroke: event.keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            };
-            view.update(cx, |view, cx| view.key_down(&event, window, cx));
-        }));
+        subscriptions.push(crate::keys::intercept(window, cx, Self::key_down));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
         subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.recording.is_some() {
@@ -588,31 +574,13 @@ impl SettingsView {
         self.guidance_value = config.input_guidance.clone();
         let font_family = self.font_family.clone();
         self.set_input(&font_family, config.text_font_family.clone(), window, cx);
-        let font_size = self.font_size.clone();
-        if !font_size.read(cx).focus_handle(cx).is_focused(window) {
-            self.set_input(&font_size, config.text_font_size.to_string(), window, cx);
-        }
-        self.follow_opacity(window, cx);
-        let history_size = self.history_size.clone();
-        if !history_size.read(cx).focus_handle(cx).is_focused(window) {
-            self.set_input(
-                &history_size,
-                config.text_history_size.to_string(),
-                window,
-                cx,
-            );
-        }
+        self.follow_numbers(window, cx);
         let guidance = self.guidance.clone();
         let text = guidance_text(config.input_guidance.as_deref(), cx);
         self.set_textarea(&guidance, text, window, cx);
         for theme in ColorTheme::ALL {
             let index = theme as usize;
-            let saved = theme.saved(&config).to_owned();
-            let shown = if saved.is_empty() {
-                theme.default_color().to_owned()
-            } else {
-                saved
-            };
+            let shown = theme.shown(&config);
             if self.colors[index].error.is_none() {
                 let input = self.colors[index].input.clone();
                 self.set_input(&input, shown.clone(), window, cx);
@@ -628,8 +596,18 @@ impl SettingsView {
     }
 
     /// 設定がこの画面の外（テキストウィンドウの文字の大きさのキーなど）で変わった。数で持つ欄を今の値にする。
-    /// 打っている途中の欄は、離れたときに確定するので触らない
     pub fn follow_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_numbers(window, cx);
+        // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
+        if self.guidance_value.is_none() {
+            let text = guidance_text(None, cx);
+            self.set_textarea(&self.guidance.clone(), text, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// 数で持つ欄を今の値にする。打っている途中の欄は、離れたときに確定するので触らない
+    fn follow_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = cx.global::<Settings>().config.clone();
         for (input, value) in [
             (self.font_size.clone(), config.text_font_size.to_string()),
@@ -643,12 +621,6 @@ impl SettingsView {
             }
         }
         self.follow_opacity(window, cx);
-        // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
-        if self.guidance_value.is_none() {
-            let text = guidance_text(None, cx);
-            self.set_textarea(&self.guidance.clone(), text, window, cx);
-        }
-        cx.notify();
     }
 
     /// テキストウィンドウから定型文を足した。並びの末尾に足す（保存はテキストウィンドウの側で済んでいる）
@@ -842,12 +814,11 @@ impl SettingsView {
                             return;
                         }
                         let value = input.read(cx).value().to_string();
-                        if let Some(row) = this.replacements.rows.iter_mut().find(|r| r.key == key)
-                        {
+                        if let Some(item) = this.replacements.get_mut(key) {
                             if is_from {
-                                row.item.from = value;
+                                item.from = value;
                             } else {
-                                row.item.to = value;
+                                item.to = value;
                             }
                             this.save_replacements(cx);
                         }
@@ -887,8 +858,8 @@ impl SettingsView {
                         return;
                     }
                     let value = input.read(cx).value().to_string();
-                    if let Some(row) = this.snippets.rows.iter_mut().find(|r| r.key == key) {
-                        row.item.name = value;
+                    if let Some(item) = this.snippets.get_mut(key) {
+                        item.name = value;
                         this.save_snippets(cx);
                     }
                 }),
@@ -897,8 +868,8 @@ impl SettingsView {
                         return;
                     }
                     let value = input.read(cx).value().to_string();
-                    if let Some(row) = this.snippets.rows.iter_mut().find(|r| r.key == key) {
-                        row.item.body = value;
+                    if let Some(item) = this.snippets.get_mut(key) {
+                        item.body = value;
                         this.save_snippets(cx);
                     }
                 }),
@@ -1050,12 +1021,7 @@ impl SettingsView {
     /// キーを割り当てられなかった理由の文
     pub(crate) fn key_message(&self, code: &str, key: &str, cx: &App) -> String {
         let lang = lang(cx);
-        let platform = Platform::current();
-        if mawok_core::ui::keys::is_key_rejection(code) {
-            mawok_core::ui::keys::key_rejection_message(code, key, platform, lang)
-        } else {
-            mawok_core::ui::errors::settings_failure(code, lang)
-        }
+        mawok_core::ui::keys::key_rejection_message(code, key, Platform::current(), lang)
     }
 
     /// ホットキーを変える。空文字で外す
@@ -1064,7 +1030,6 @@ impl SettingsView {
         self.hotkey_error = None;
         self.recording = None;
         let lang = lang(cx);
-        let platform = Platform::current();
         if let Err(code) = actions::set_hotkey(cx, accelerator) {
             // テキストウィンドウの操作と重なって断られたときと、保存先の都合のときは、その理由を出す
             if is_key_rejection(&code)
@@ -1074,16 +1039,11 @@ impl SettingsView {
             } else {
                 // それ以外は OS に登録できなかった。OS の文は画面に出さずにログに残す
                 log::warn!("couldn't set the hotkey: {code}");
-                let current = &cx.global::<Settings>().config.hotkey;
-                let current = if current.is_empty() {
-                    Msg::SettingsKeyNone.text(lang).to_owned()
-                } else {
-                    format_keys(current, platform)
-                };
+                let current = keys::key_name(&cx.global::<Settings>().config.hotkey, lang);
                 self.hotkey_error = Some(Msg::SettingsHotkeyUnavailable.fmt(
                     lang,
                     &[
-                        ("keys", &format_keys(accelerator, platform)),
+                        ("keys", &format_keys(accelerator, Platform::current())),
                         ("current", &current),
                     ],
                 ));
@@ -1162,8 +1122,6 @@ pub(crate) fn row(
     modified: bool,
     cx: &App,
 ) -> ObservedElement<Stateful<Div>> {
-    let theme = cx.theme();
-    let lang = lang(cx);
     div()
         .id(id)
         .test_support()
@@ -1174,19 +1132,39 @@ pub(crate) fn row(
         .px_4()
         .py_3()
         .when(modified, |this| {
-            this.child(
-                div()
-                    .id("modified")
-                    .test_support()
-                    .aria_label(Msg::SettingsModified.text(lang))
-                    .absolute()
-                    .top_2()
-                    .bottom_2()
-                    .left_0()
-                    .w(px(2.))
-                    .bg(theme.primary),
-            )
+            this.child(modified_mark(cx).top_2().bottom_2().left_0())
         })
+}
+
+/// 既定から変えた設定の左端に付ける印。置く位置は呼ぶ側が決める
+pub(crate) fn modified_mark(cx: &App) -> ObservedElement<Stateful<Div>> {
+    div()
+        .id("modified")
+        .test_support()
+        .aria_label(Msg::SettingsModified.text(lang(cx)))
+        .absolute()
+        .w(px(2.))
+        .bg(cx.theme().primary)
+}
+
+/// 一覧に1件足すボタン
+pub(crate) fn add_button(id: &'static str, label: &'static str) -> Button {
+    Button::new(id)
+        .outline()
+        .small()
+        .icon(Icon::new(IconName::Plus))
+        .child(text(label))
+}
+
+/// 絞り込みに当たる行がないときに、一覧の代わりに出す文
+pub(crate) fn no_match(id: &'static str, cx: &App) -> ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .test_support()
+        .px_1()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text(Msg::SettingsFilterNoMatch.text(lang(cx))))
 }
 
 /// 行の題と、右に寄せた操作

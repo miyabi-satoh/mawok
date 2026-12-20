@@ -38,7 +38,6 @@ impl ksni::Tray for Item {
                     let id = item.id;
                     StandardItem {
                         label: item.label.clone(),
-                        enabled: item.enabled,
                         activate: Box::new(move |this: &mut Self| {
                             let _ = this.commands.send_blocking(Command::Tray(id.into()));
                         }),

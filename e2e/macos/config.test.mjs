@@ -19,8 +19,8 @@ import {
 import { waitFor } from '../lib/wait.mjs';
 
 // 設定のファイルを読めないときにメニューバーのメニューに出る警告と、設定のファイルとログを Finder で表示することを
-// macOS で見る。既定値で動くこと・読めないファイルを書き換えないことは、両 OS に共通の作りなので Windows の E2E
-// (tests/settings-store.test.mjs) に任せ、ここではメニューバーのメニューと Finder の側だけを見る
+// macOS で見る。読めないファイルの項目を既定値で補うこと・読めないファイルを書き換えないことは、
+// どの OS にも共通の作りなので単体テスト (crates/core/src/settings_files.rs) に任せ、ここではメニューバーのメニューと Finder の側だけを見る
 
 /** メニューバーのメニューの「⚠ …」の項目の文言 */
 async function readWarnings() {

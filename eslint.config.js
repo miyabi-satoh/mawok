@@ -9,5 +9,5 @@ export default defineConfig(
 	{ ignores: ['.claude/worktrees/**'] },
 	js.configs.recommended,
 	prettier,
-	{ languageOptions: { globals: { ...globals.browser, ...globals.node } } }
+	{ languageOptions: { globals: globals.node } }
 );

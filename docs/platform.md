@@ -47,9 +47,9 @@
 
 ## Linux のホットキー
 
-Wayland では GlobalShortcuts portal に登録するか、デスクトップのキー設定から `mawok --toggle` を呼ぶ。X11 ではホットキーを登録する。`mawok --toggle` は実行中のアプリへ通知し、`XDG_ACTIVATION_TOKEN` または `DESKTOP_STARTUP_ID` を引き継ぐ（`crates/core/src/toggle.rs`）。
+Wayland では GlobalShortcuts portal に登録するか、デスクトップのキー設定から `mawok --toggle` を呼ぶ。X11 ではホットキーを登録する。`mawok --toggle` は実行中のアプリへ通知する（`crates/core/src/toggle.rs`）。
 
-Wayland では、窓を前に出すのに、呼んだ側（デスクトップ）が渡すトークン（xdg-activation）が必要。ないと GNOME は窓を出さずに「準備ができました」と通知するだけになる。`mawok --toggle` は `XDG_ACTIVATION_TOKEN`（X11 は `DESKTOP_STARTUP_ID`）を、portal は `Activated` の `activation_token` を受け取り、出す前に窓に渡す。
+Wayland では、既にある窓を前に出すのに、呼んだ側（デスクトップ）が渡すトークン（xdg-activation）が必要になる。GPUI には実行中に受けたトークンを窓に渡す口がないので、出すたびに窓を作り直してフォーカスを得る。`mawok --toggle` の `XDG_ACTIVATION_TOKEN`（X11 は `DESKTOP_STARTUP_ID`）と、portal の `Activated` の `activation_token` は、届いたことをログに残すだけにする。
 
 - GlobalShortcuts portal（`crates/core/src/portal_hotkey.rs`）には設定のホットキーを希望として渡し、どのキーにするかはデスクトップが決めて利用者が確認する。付いたキーは設定画面に出し、portal の version 2 以降ならデスクトップの割り当ての画面を開ける。GNOME 48 以降と KDE が持つ。
 - 隠したときにフォーカスがどこへ戻るかは、デスクトップが決める。Wayland には、ほかのアプリの窓を前に出す要求がない。
@@ -149,7 +149,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - 設定・履歴・ログの置き場所: AppData の下に新しく作成するファイルは、パッケージごとの場所（`%LOCALAPPDATA%\Packages\<パッケージ ファミリー名>\LocalCache\{Roaming,Local}\com.amiiby.mawok`）にリダイレクトされ、アンインストールで消える（Microsoft の文書「Understanding how packaged desktop apps run on Windows」）。
   - Windows 11 では `%APPDATA%`（既定の設定の保存先）も `%LOCALAPPDATA%`（ログ・デバイスの設定・設定の控え）も回される。Windows 10（22H2 の VM で見た）では `%APPDATA%` だけが回され、`%LOCALAPPDATA%\com.amiiby.mawok` は実際の場所にできて、アンインストールの後も残る。
   - 実際の AppData にすでにファイルがある環境では、その場所をそのまま読み書きする。
-  - リダイレクトされた先のファイルは、パッケージの外のエクスプローラーで元のパス（`%APPDATA%\\com.amiiby.mawok` など）を開いても見えない。エクスプローラーで表示するときは、リダイレクトされた先にあればそのパスを渡す（`crates/core/src/package.rs` の `path_for_explorer`）。
+  - リダイレクトされた先のファイルは、パッケージの外のエクスプローラーで元のパス（`%APPDATA%\com.amiiby.mawok` など）を開いても見えない。エクスプローラーで表示するときは、リダイレクトされた先にあればそのパスを渡す（`crates/core/src/package.rs` の `path_for_explorer`）。
 - タスクバーに出すアイコンは、下地なし（`Square44x44Logo.targetsize-<大きさ>` の既定・`altform-unplated`・`altform-lightunplated` の3つ）で入れ、`resources.pri` に載せる。ないと、Windows はアクセントカラーの四角い下地に載せて出す。アイコンは自前の暗い下地を持つので、3つとも同じ画像にしている。ロゴは `crates/app/assets/icon.ico` の各大きさから作る。
 
 ## Windows

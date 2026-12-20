@@ -195,25 +195,12 @@ mod tests {
     /// 数字と単位の間は、そこで折り返さないようノーブレークスペースにする。
     #[test]
     fn no_breakable_space_between_number_and_unit() {
-        const UNITS: [&str; 17] = [
-            "秒", "分", "時間", "日", "週", "か月", "年", "件", "回", "文字", "行", "個", "つ",
-            "KB", "MB", "GB", "TB",
-        ];
-        let is_japanese = |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ');
         let source = include_str!("i18n.rs");
         let messages = &source[..source.find("#[cfg(test)]").expect("tests follow messages")];
         let breakable: Vec<&str> = messages
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))
-            .filter(|line| {
-                line.match_indices(' ').any(|(at, _)| {
-                    let (before, after) = (&line[..at], &line[at + 1..]);
-                    let unit_follows = UNITS.iter().any(|unit| after.starts_with(unit));
-                    (before.ends_with(|c: char| c.is_ascii_digit())
-                        && (unit_follows || after.starts_with(is_japanese)))
-                        || (before.ends_with('}') && unit_follows)
-                })
-            })
+            .filter(|line| crate::test_support::has_breakable_unit(line))
             .collect();
         assert!(breakable.is_empty(), "{breakable:#?}");
     }

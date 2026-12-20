@@ -60,19 +60,14 @@ pub fn move_to_display_at(
     displays: &[Display],
     point: (i32, i32),
 ) -> Option<(i32, i32)> {
-    let target = displays
-        .iter()
-        .find(|display| contains(&display.bounds, point))?;
-    let current = displays
-        .iter()
-        .max_by_key(|display| window.overlap_area(&display.bounds))
-        .filter(|display| window.overlap_area(&display.bounds) > 0);
+    let target = display_at(displays, point)?;
+    let current = display_of(window, displays);
     if current == Some(target) {
         return None;
     }
     let to = target.work_area;
     // 移した先での窓の大きさ
-    let ratio = current.map_or(1.0, |current| target.scale / current.scale);
+    let ratio = scale_ratio(current, target);
     let resized = |length: i32| (f64::from(length) * ratio).round() as i32;
     let (width, height) = (resized(window.width), resized(window.height));
     let (x, y) = match current {
@@ -103,6 +98,35 @@ pub fn move_to_display_at(
         clamp_axis(x, width, to.x, to.width),
         clamp_axis(y, height, to.y, to.height),
     ))
+}
+
+/// `move_to_display_at` で移したときに、OS が窓の大きさに掛ける倍率。移さないなら 1
+#[cfg(windows)]
+pub fn resize_ratio(window: Rect, displays: &[Display], point: (i32, i32)) -> f64 {
+    display_at(displays, point).map_or(1.0, |target| {
+        scale_ratio(display_of(window, displays), target)
+    })
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn scale_ratio(current: Option<&Display>, target: &Display) -> f64 {
+    current.map_or(1.0, |current| target.scale / current.scale)
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn display_at(displays: &[Display], point: (i32, i32)) -> Option<&Display> {
+    displays
+        .iter()
+        .find(|display| contains(&display.bounds, point))
+}
+
+/// 窓が最も重なっているディスプレイ
+#[cfg(any(windows, target_os = "macos", test))]
+fn display_of(window: Rect, displays: &[Display]) -> Option<&Display> {
+    displays
+        .iter()
+        .max_by_key(|display| window.overlap_area(&display.bounds))
+        .filter(|display| window.overlap_area(&display.bounds) > 0)
 }
 
 #[cfg(any(windows, target_os = "macos", test))]

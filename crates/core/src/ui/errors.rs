@@ -1,11 +1,9 @@
 //! 失敗の符号を画面に出す文にする。
 
 use crate::{error_codes as codes, i18n::Lang, messages::Msg};
-use serde::Serialize;
 
 /// 設定画面の「設定の保存先」に出す、設定の保存先の問題（ConfigProblem）
-#[derive(Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[derive(Clone)]
 pub enum SettingsProblem {
     /// 読めなかった設定のファイルの名前
     Unreadable { files: Vec<String> },
@@ -16,7 +14,7 @@ pub enum SettingsProblem {
     AccessNeeded { path: String },
 }
 
-/// 設定を保存するコマンドが、置き場の都合で保存しなかったときの文。ほかの失敗なら None。
+/// 設定の保存を、置き場の都合で保存しなかったときの文。ほかの失敗なら None。
 /// 読めない設定のファイルは手で書きかけのものを消さないよう書き換えない。選んだフォルダーが無い間も、つながった後のファイルを既定の設定で上書きしない。
 pub fn settings_save_problem(code: &str, lang: Lang) -> Option<&'static str> {
     let msg = match code {

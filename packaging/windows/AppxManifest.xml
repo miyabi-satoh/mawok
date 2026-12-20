@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Mawok の MSIX のマニフェスト (→ docs/platform.md「Windows」)。識別子は旧版と互換。
+  Mawok の MSIX のマニフェスト (→ docs/platform.md「Windows の MSIX 版」)。識別子は旧版と互換。
   `just msix` (scripts/msix.ps1) が {{NAME}}・{{PUBLISHER}}・{{PUBLISHER_DISPLAY_NAME}}・{{VERSION}} を埋め、
   exe とロゴを並べて makeappx に渡す。
 -->

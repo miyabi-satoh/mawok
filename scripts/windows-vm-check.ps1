@@ -14,6 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Set-Location (Split-Path -Parent $PSScriptRoot)
+. "$PSScriptRoot/windows-vm-prepare.ps1"
 
 # テストファイルの名前は、VM を起こす前に確かめる (名前の誤りで VM を起こさない)
 $suite = 'e2e/windows'
@@ -22,34 +23,18 @@ foreach ($test in $Tests) {
     if ($test -notin $known) { throw "テストファイルがありません: $test (あるもの: $($known -join '・'))" }
 }
 
-$runnerHome = if ($env:VM_CHECKS_HOME) { $env:VM_CHECKS_HOME } else { Join-Path $HOME '.claude/skills/vm-checks' }
-$runner = Join-Path $runnerHome 'scripts/windows/vm.ps1'
-if (-not (Test-Path -LiteralPath $runner)) { throw "vm-checks の流し手がありません: $runner (VM_CHECKS_HOME で場所を変えられます)" }
+$runner = Get-VmRunner
 
-$publisher = (Select-String -Path scripts/msix.ps1 -Pattern "Publisher = '([^']+)'").Matches[0].Groups[1].Value
-$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $publisher | Sort-Object NotAfter -Descending | Select-Object -First 1
-if (-not $cert) { throw "試しの署名の証明書がありません ($publisher)。packaging/windows/new-test-cert.ps1 で作ってください" }
+$cert = Get-TestCert
 
 # 配る形で流す (vm-checks の SKILL.md 手順 2)。-NoBuild でも、前に作った MSIX を固め直して署名はする
 & "$PSScriptRoot/msix.ps1" -NoBuild:$NoBuild
-$version = (Select-String -Path crates/app/Cargo.toml -Pattern '^version\s*=\s*"(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
-$msix = "target/msix/Mawok_${version}_x64.msix"
 
 # VM へ写すものを、リポジトリと同じ並び (e2e) で置く。VM の中の確認は、自分の上のフォルダーをリポジトリとみなして読む。
-# ADR: 確認は Node で書き、e2e/lib の補助 (SendInput・トレイ・ウィンドウ・クリップボード) を使い回す。
-# VM には Node が無いので、手元の node.exe を写す (1つの実行ファイルで動く)
+# ADR: 確認は Node で書き、e2e/lib の補助 (SendInput・トレイ・ウィンドウ・クリップボード) を使い回す
 $stage = Join-Path $PWD 'target/vm-checks/stage-windows'
-if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-New-Item -ItemType Directory -Force (Join-Path $stage 'e2e/lib'), (Join-Path $stage 'e2e/windows') | Out-Null
-Copy-Item -LiteralPath e2e/package.json -Destination (Join-Path $stage 'e2e')
-Copy-Item -Path e2e/lib/*.mjs -Destination (Join-Path $stage 'e2e/lib')
+New-VmStage -Stage $stage -Cert $cert
 Copy-Item -Path "$suite/*" -Destination (Join-Path $stage 'e2e/windows') -Exclude 'vm-guest.ps1', 'vm-trust-cert.ps1'
-Copy-Item -LiteralPath $msix -Destination (Join-Path $stage 'Mawok.msix')
-$node = (Get-Command node -ErrorAction Stop).Source
-$node = & $node -e 'process.stdout.write(process.execPath)'
-Copy-Item -LiteralPath $node -Destination (Join-Path $stage 'node.exe')
-# 試しの署名の証明書は公開鍵だけを写し、VM の中で LocalMachine\TrustedPeople に入れる (e2e/windows/vm-trust-cert.ps1)
-Export-Certificate -Cert $cert -FilePath (Join-Path $stage 'test-cert.cer') | Out-Null
 
 $out = Join-Path $PWD "target/vm-checks/$Vm/$(Get-Date -Format yyyyMMdd-HHmmss)-windows"
 $files = @(Get-ChildItem -LiteralPath $stage | ForEach-Object FullName)

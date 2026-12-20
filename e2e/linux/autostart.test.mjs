@@ -2,13 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { APP_PATH, AUTOSTART_FILE, closeApp, ensureSessionEnv, launchApp } from '../lib/linux.mjs';
+import { APP_PATH, AUTOSTART_FILE, ensureSessionEnv, launchApp, quitMawok } from '../lib/linux.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // ログイン時の起動の .desktop (XDG autostart) を、アプリが起動したときに揃えるかを見る (crates/app/src/autostart.rs)。
 // 設定画面のスイッチから OS へ書く道は、画面のテスト (crates/app/src/ui_tests) が偽の OS で見る。ここでは実物の .desktop を、
-// 起動したときの揃え (オンなら今の実行ファイルを指すよう書き直す・オフなら消す・デスクトップで切られていれば書かない) で見る。
-// 設定ファイルを書き換えて切り替えるため
+// 起動したときの揃え (オンなら今の実行ファイルを指すよう書き直す・オフなら消す・デスクトップで切られていれば書かない) で見る
 
 const readEntry = () => fs.readFile(AUTOSTART_FILE, 'utf8').catch(() => null);
 const entry = (exec, extra = '') =>
@@ -20,7 +19,7 @@ test.describe('Linux: ログイン時の起動', () => {
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await fs.rm(AUTOSTART_FILE, { force: true });
 	});
 
@@ -34,14 +33,14 @@ test.describe('Linux: ログイン時の起動', () => {
 		assert.match(text, /^\[Desktop Entry\]$/m);
 		assert.match(text, new RegExp(`^Exec=${APP_PATH}$`, 'm'));
 		assert.match(text, /^X-GNOME-Autostart-enabled=true$/m);
-		await closeApp();
+		await quitMawok();
 	});
 
 	test('オフの設定で起動すると、.desktop を消す', async () => {
 		await fs.writeFile(AUTOSTART_FILE, entry(APP_PATH));
 		await launchApp({ autostart: false });
 		await waitFor(readEntry, (t) => t === null, { label: '.desktop が消える' });
-		await closeApp();
+		await quitMawok();
 	});
 
 	test('デスクトップの設定で切られた (Hidden=true) .desktop は、オンの設定で起動しても書き直さない', async () => {

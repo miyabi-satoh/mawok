@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 /** PNG を読み、画素を RGB で返す。画面を撮る道具が書く形 (8 ビットの RGB・RGBA、インターレースなし) だけを受ける */
-export function readPng(file) {
+function readPng(file) {
 	const data = fs.readFileSync(file);
 	let width, height, channels;
 	const parts = [];
@@ -68,7 +68,7 @@ const MIN_PIXELS = 10_000;
  * 背景の所の画素のうち、`opacity` (0〜1) で背後と混ざっている割合と、不透明のままの割合を返す
  * @param {{ opaque: string, transparent: string, hidden: string }} files
  */
-export function measureTransparency({ opaque, transparent, hidden }, opacity) {
+function measureTransparency({ opaque, transparent, hidden }, opacity) {
 	const [shown, seeThrough, behind] = [opaque, transparent, hidden].map(readPng);
 	for (const image of [seeThrough, behind]) {
 		assert.deepEqual([image.width, image.height], [shown.width, shown.height], '画面の大きさ');

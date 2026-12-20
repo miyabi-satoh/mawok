@@ -10,7 +10,11 @@ use mawok_core::{
     ui::history::DraftHistory,
 };
 
-use crate::{draft_view::DraftView, hooks::Hooks, settings::Settings};
+use crate::{
+    draft_view::DraftView,
+    hooks::{Hooks, now_ms},
+    settings::Settings,
+};
 
 /// テキストウィンドウの既定と最小の大きさ
 pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
@@ -33,7 +37,7 @@ pub struct DraftState {
     pub error: Option<(String, String)>,
     /// ファイルの窓を出している間。重ねて開かず、ほかのアプリに移ったとして隠さない
     pub file_dialog_open: bool,
-    /// 設定を開くために隠したか。設定を閉じたら出し直す。利用者が自分で出し入れしたら忘れる（spec/07-settings.md「設定画面」）
+    /// 設定を開くために隠したか。設定を閉じたら出し直す。利用者が自分で出し入れしたら忘れる
     pub hidden_for_settings: bool,
     /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
     shown_lang: Option<Lang>,
@@ -50,14 +54,6 @@ impl Global for DraftState {}
 
 /// 知らせを出しておく時間
 const NOTICE_MS: u64 = 3000;
-
-fn now(cx: &App) -> u64 {
-    cx.global::<Hooks>().0.now_ms()
-}
-
-pub(crate) fn apply_theme(window: &mut Window, cx: &mut App) {
-    crate::theme::apply(window, cx);
-}
 
 /// 窓の背景の持ち方。ADR: 透かす間だけ透ける窓にする。不透明と伝えてあれば、OS は窓の後ろを描かずに済む
 pub(crate) fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
@@ -174,6 +170,14 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     .detach();
 }
 
+/// 位置と大きさの記録の置き場（ほかの窓は windows.rs の state_path）
+#[cfg(windows)]
+fn state_path(cx: &App) -> std::path::PathBuf {
+    cx.global::<Settings>()
+        .device_path
+        .with_file_name("window-state.json")
+}
+
 /// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて入力欄を空にする。
 /// クリップボードへ渡せなかったら、隠さずにエラーを出し、入力欄へフォーカスを戻す
 pub(crate) fn hide(
@@ -222,14 +226,9 @@ pub(crate) fn hide(
         input.update(cx, |input, cx| input.set_value("", window, cx));
         log::info!("commit");
     }
-    let at = now(cx);
+    let at = now_ms(cx);
     #[cfg(windows)]
-    crate::window_state::save(
-        &cx.global::<Settings>()
-            .device_path
-            .with_file_name("window-state.json"),
-        window.window_bounds().get_bounds(),
-    );
+    crate::window_state::save(&state_path(cx), window.window_bounds().get_bounds());
     #[cfg(target_os = "linux")]
     let last_size = window.bounds().size;
     let state = cx.global_mut::<DraftState>();
@@ -262,6 +261,13 @@ pub(crate) fn hide(
     .detach();
 }
 
+/// 書きかけを履歴に入れて保存する
+pub(crate) fn set_aside(text: &str, cx: &mut App) {
+    if cx.global_mut::<DraftState>().history.set_aside(text) {
+        crate::history_file::save(cx);
+    }
+}
+
 /// 窓を作るときに、窓より長く生きる入力欄を渡す。隠してから設定の時間がたっていれば、書きかけを履歴に入れて空から始める
 pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
     let input = cx
@@ -274,13 +280,11 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         false,
         cx.global::<DraftState>().hidden_at,
         cx.global::<Settings>().config.clear_text_after.duration(),
-        now(cx),
+        now_ms(cx),
     );
     if clear {
         let current = input.read(cx).value().to_string();
-        if cx.global_mut::<DraftState>().history.set_aside(&current) {
-            crate::history_file::save(cx);
-        }
+        set_aside(&current, cx);
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
     // 前に出していたときの知らせは、出し直したら要らない
@@ -374,19 +378,20 @@ pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
             if !is_front(window) {
-                log::info!("show text window");
-                cx.global_mut::<DraftState>().hidden_for_settings = false;
-                cx.global_mut::<Hooks>().0.capture_return_target();
-                if cx.global::<Hooks>().0.use_native_window() {
-                    crate::platform::bring_to_front(window, cx);
-                } else {
-                    window.activate_window();
-                }
+                bring_back(window, cx);
             }
         });
         return;
     }
-    toggle(cx);
+    open(cx, true);
+}
+
+/// ほかの窓の後ろにあるテキストウィンドウを、利用者の操作で前面に出す
+fn bring_back(window: &mut Window, cx: &mut App) {
+    log::info!("show text window");
+    cx.global_mut::<DraftState>().hidden_for_settings = false;
+    cx.global_mut::<Hooks>().0.capture_return_target();
+    crate::windows::bring_to_front(window, cx);
 }
 
 pub fn tray_toggle(cx: &mut App) {
@@ -413,14 +418,7 @@ pub fn toggle(cx: &mut App) {
                     hide(true, true, input, window, cx);
                 }
             } else {
-                log::info!("show text window");
-                cx.global_mut::<DraftState>().hidden_for_settings = false;
-                cx.global_mut::<Hooks>().0.capture_return_target();
-                if cx.global::<Hooks>().0.use_native_window() {
-                    crate::platform::bring_to_front(window, cx);
-                } else {
-                    window.activate_window();
-                }
+                bring_back(window, cx);
             }
         });
         return;
@@ -467,14 +465,8 @@ fn open(cx: &mut App, capture: bool) {
     let initial_size = size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1));
     let initial_bounds = Bounds::centered(None, initial_size, cx);
     #[cfg(windows)]
-    let initial_bounds = crate::window_state::load(
-        &cx.global::<Settings>()
-            .device_path
-            .with_file_name("window-state.json"),
-        size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1)),
-    )
-    .map(|bounds| crate::window_state::to_workspace(bounds, cx))
-    .unwrap_or(initial_bounds);
+    let initial_bounds =
+        crate::window_state::restore(&state_path(cx), DRAFT_MIN_SIZE, cx).unwrap_or(initial_bounds);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
         window_min_size: Some(size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1))),

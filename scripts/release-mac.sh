@@ -69,6 +69,13 @@ if "$send"; then
     if [ -z "$app_password" ]; then echo 'キーチェーンのアプリ用パスワードが空です。just mac-credentials で登録し直してください' >&2; exit 1; fi
 fi
 
+# できた $app の署名を確かめ、作業用のフォルダー ($work。終わると消す) を用意する
+prepare_work() {
+    codesign --verify --strict --deep "$app"
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mawok-release.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+}
+
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
 if [ "$mode" = mas ]; then
     # Mac Installer Distribution は、キーチェーンでは古い名前で出ることがある。インストーラーの証明書はコード署名の用途に出ないので、policy を付けずに探す
@@ -79,9 +86,7 @@ if [ "$mode" = mas ]; then
     # 同じ版でも、前に作った pkg は確かめが通ってから置き換える (作業用のフォルダーで作り、署名を確かめてから移す)
     out=target/release-mas/$version
     pkg=$out/Mawok_${version}_universal.pkg
-    codesign --verify --strict --deep "$app"
-    work=$(mktemp -d "${TMPDIR:-/tmp}/mawok-release.XXXXXX")
-    trap 'rm -rf "$work"' EXIT
+    prepare_work
     xcrun productbuild --sign "$installer" --component "$app" /Applications "$work/Mawok.pkg"
     # FIX: /usr/sbin が PATH に無い端末 (hc の端末など) でも実行できるようにする
     /usr/sbin/pkgutil --check-signature "$work/Mawok.pkg"
@@ -99,9 +104,7 @@ fi
 
 bash scripts/bundle-macos.sh developer-id
 app=target/bundle/developer-id/Mawok.app
-codesign --verify --strict --deep "$app"
-work=$(mktemp -d "${TMPDIR:-/tmp}/mawok-release.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+prepare_work
 if "$send"; then
     # 公証は .app を zip にして出し、結果を .app に綴じる (DMG の中の .app がオフラインでも通るように)
     ditto -c -k --keepParent "$app" "$work/Mawok.zip"

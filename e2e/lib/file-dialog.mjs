@@ -1,5 +1,6 @@
-import { runPowerShell } from './os.mjs';
+import { handleArg, runPowerShell } from './os.mjs';
 import { waitFor } from './wait.mjs';
+import { closeWindow } from './window.mjs';
 
 // テキストウィンドウの「開く」「保存」が出す、OS のファイルの窓 (コモンダイアログ。クラスは #32770) を読む・操作する。
 // Win32 と UI Automation で扱う
@@ -16,7 +17,6 @@ public static class E2EFileDialog {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
@@ -96,7 +96,7 @@ for ($i = 0; $i -lt 50; $i++) {
 }
 throw 'ファイルの窓で、フォーカスのある入力欄が見つかりません'
 `,
-		[String(BigInt(hwnd)), filePath]
+		[handleArg(hwnd), filePath]
 	);
 }
 
@@ -104,9 +104,6 @@ throw 'ファイルの窓で、フォーカスのある入力欄が見つかり�
 export async function closeFileDialogIfAny() {
 	const dialog = await findFileDialog();
 	if (dialog === null) return;
-	await runPowerShell(
-		`${FILE_DIALOG_TYPE}\n[void][E2EFileDialog]::PostMessage([IntPtr][long]$args[0], 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)`,
-		[String(BigInt(dialog.hwnd))]
-	);
+	await closeWindow(dialog.hwnd);
 	await waitFileDialogClosed('残ったファイルの窓を閉じる');
 }

@@ -21,8 +21,8 @@ pub fn activation_token(args: &[String]) -> Option<&str> {
         .filter(|token| !token.is_empty())
 }
 
-/// 動いている Mawok に引数を渡すときの D-Bus の名前とパス。旧版からの起動要求と互換にする
-fn single_instance_address(identifier: &str) -> (String, String) {
+/// 動いている Mawok に引数を渡すときの D-Bus の名前とパス。受ける側は crates/app/src/single_linux.rs
+pub fn single_instance_address(identifier: &str) -> (String, String) {
     let name = format!("{identifier}.SingleInstance");
     let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
     (name, path)
@@ -69,7 +69,7 @@ pub fn forward_to_running(identifier: &str) -> bool {
         {
             false
         }
-        // 動いているのに返事が無い・失敗した。ここで起動を続けると、単一起動のプラグインがもう一度知らせて、2回切り替わる
+        // 動いているのに返事が無い・失敗した。ここで起動を続けると、単一起動の処理（single_linux.rs）がもう一度知らせて、2回切り替わる
         Err(error) => {
             eprintln!("couldn't reach the running Mawok: {error}");
             true
@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn the_address_matches_the_single_instance_plugin() {
+    fn the_single_instance_address_is_made_from_the_identifier() {
         assert_eq!(
             single_instance_address("com.amiiby.mawok.dev"),
             (

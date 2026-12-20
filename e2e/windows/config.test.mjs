@@ -14,6 +14,7 @@ import {
 	captureOnFailure,
 	closeSettings,
 	dataDirs,
+	hideDraft,
 	launch,
 	logFile,
 	mawokPid,
@@ -21,7 +22,6 @@ import {
 	requirePackage,
 	stopMawok,
 	waitDraftForeground,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -77,8 +77,7 @@ describe('設定の保存先の復帰', () => {
 				// ログの後にトレイのメニューを作り直すので、読み直しが済んだことをホットキーで見てからメニューを開く
 				await sendKeySequence([[VK.CONTROL, VK.SHIFT, VK.J]]);
 				await waitDraftForeground('読み直したホットキーで出る');
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 				menu = (await openMawokTrayMenu(await mawokPid(), 'Mawok')).hwnd;
 				assert.ok(
 					!(await readTrayMenu(menu)).some((item) => item.text === '⚠ 設定を保存できません')

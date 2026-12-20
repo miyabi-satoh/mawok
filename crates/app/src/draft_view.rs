@@ -25,7 +25,6 @@ use mawok_core::{
     ui::{
         errors::{draft_file_problem, settings_save_problem},
         font::{FontFamily, FontSizeChange, GenericFamily, font_families, next_font_size},
-        guidance::view_guidance,
         history::{HistoryDirection, history_direction},
         keys::{
             draft_action_for, font_size_key_for, font_size_key_label, format_keys, is_dismiss_key,
@@ -89,32 +88,17 @@ fn lang(cx: &App) -> Lang {
 
 impl DraftView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        draft::apply_theme(window, cx);
+        crate::theme::apply(window, cx);
         let input = draft::prepare_input(window, cx);
         window.focus(&input.read(cx).focus_handle(cx), cx);
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             draft::activation_changed(window, cx)
         });
         let appearance =
-            cx.observe_window_appearance(window, |_, window, cx| draft::apply_theme(window, cx));
+            cx.observe_window_appearance(window, |_, window, cx| crate::theme::apply(window, cx));
         // ADR: キーは、入力欄や一覧の欄に割り当てた操作（上下キーでの移動・Tab・Enter・Esc など）より先に受ける。
         // GPUI は割り当てた操作を key_down の受け口より先に呼び、そこで止まるため
-        let view = cx.entity().downgrade();
-        let handle = window.window_handle();
-        let keys = cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != handle {
-                return;
-            }
-            let Some(view) = view.upgrade() else {
-                return;
-            };
-            let event = KeyDownEvent {
-                keystroke: event.keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            };
-            view.update(cx, |view, cx| view.key_down(&event, window, cx));
-        });
+        let keys = crate::keys::intercept(window, cx, Self::key_down);
         // 出した履歴を書き換えたら、そこで履歴をたどるのをやめる。入力欄の中身をこちらで替える set_value は知らせを出さない
         let change = cx.subscribe(&input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -351,14 +335,7 @@ impl DraftView {
                 .update(cx, |input, cx| input.set_selected_range(end..end, cx));
             return;
         }
-        let history = &mut cx.global_mut::<DraftState>().history;
-        let entry = match direction {
-            HistoryDirection::Older => history.older(&value),
-            HistoryDirection::Newer => history.newer(),
-        };
-        if let Some(entry) = entry {
-            self.show_entry(entry, direction, window, cx);
-        }
+        self.step_history(direction, window, cx);
     }
 
     /// 出した直後の状態から書き始める。書きかけは履歴に入れ、「前」で戻せるようにする
@@ -370,9 +347,7 @@ impl DraftView {
         {
             return;
         }
-        if cx.global_mut::<DraftState>().history.set_aside(&current) {
-            crate::history_file::save(cx);
-        }
+        draft::set_aside(&current, cx);
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.palette = None;
@@ -415,25 +390,27 @@ impl DraftView {
         cx.notify();
     }
 
+    /// 定型文に登録する文。一覧を出したときの選択範囲で、選んでいなければ全体
+    fn text_to_register(&self, cx: &App) -> String {
+        let value = self.value(cx);
+        let range = self.selection_before.clone();
+        if range.is_empty() {
+            value
+        } else {
+            value.get(range).unwrap_or_default().to_string()
+        }
+    }
+
     fn open_palette(&mut self, kind: PaletteKind, window: &mut Window, cx: &mut Context<Self>) {
         let state = cx.global::<DraftState>();
         if kind == PaletteKind::History && !state.history.has_entries() {
             return;
         }
         let history = state.history.search_items();
-        let selection = self.input.read(cx).selected_range();
-        let value = self.value(cx);
-        self.selection_before = selection.clone();
-        let target = (kind == PaletteKind::Snippets).then(|| {
-            let selected = !selection.is_empty();
-            RegisterTarget {
-                text: if selected {
-                    value.get(selection).unwrap_or_default().to_string()
-                } else {
-                    value
-                },
-                selected,
-            }
+        self.selection_before = self.input.read(cx).selected_range();
+        let target = (kind == PaletteKind::Snippets).then(|| RegisterTarget {
+            text: self.text_to_register(cx),
+            selected: !self.selection_before.is_empty(),
         });
         let lang = lang(cx);
         let config = &cx.global::<Settings>().config;
@@ -508,13 +485,7 @@ impl DraftView {
                 }
             }
             Picked::Register { name } => {
-                let value = self.value(cx);
-                let range = self.selection_before.clone();
-                let body = if range.is_empty() {
-                    value
-                } else {
-                    value.get(range).unwrap_or_default().to_string()
-                };
+                let body = self.text_to_register(cx);
                 self.close_palette(window, cx);
                 register_snippet(&name, &body, cx);
             }
@@ -565,9 +536,7 @@ impl DraftView {
                 match read.map(|bytes| bytes.and_then(|bytes| draft_file::decode(&bytes))) {
                     Some(Ok(text)) => {
                         let current = input.read(cx).value().to_string();
-                        if cx.global_mut::<DraftState>().history.set_aside(&current) {
-                            crate::history_file::save(cx);
-                        }
+                        draft::set_aside(&current, cx);
                         // 読んだ文の頭から読めるよう、先頭に置く
                         input.update(cx, |input, cx| input.set_value(text, window, cx));
                         this.palette = None;
@@ -951,10 +920,6 @@ fn icon_button(id: &'static str, icon: impl Into<Icon>, label: &str, tooltip: St
         .tooltip(tooltip)
 }
 
-fn extra_icon(name: Lucide) -> Icon {
-    Icon::new(name)
-}
-
 impl Render for DraftView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_highlights(cx);
@@ -974,28 +939,10 @@ impl Render for DraftView {
         } else {
             &config.text_color_light
         };
-        let text_color: Hsla = mawok_core::config::normalize_text_color(configured_color)
-            .and_then(|color| u32::from_str_radix(color.trim_start_matches('#'), 16).ok())
-            .map(|value| rgb(value).into())
-            .unwrap_or(theme.foreground);
+        let text_color =
+            crate::settings_window::hex_color(configured_color).unwrap_or(theme.foreground);
         let guidance_color: Hsla = if dark { rgb(0x6f9e89) } else { rgb(0x517f6b) }.into();
-        let (by_desktop, desktop_keys) = (
-            cx.global::<crate::hooks::Hooks>().0.hotkey_by_desktop(),
-            cx.global::<crate::hooks::Hooks>()
-                .0
-                .desktop_hotkey()
-                .and_then(|d| d.keys),
-        );
-        let guidance = view_guidance(
-            config.input_guidance.as_deref(),
-            &config.hotkey,
-            by_desktop,
-            desktop_keys.as_deref(),
-            &keys,
-            platform,
-            settings.problems.hotkey,
-            lang,
-        );
+        let guidance = crate::settings_window::guidance_text(config.input_guidance.as_deref(), cx);
         let font_setting = config.text_font_family.clone();
         let installed = installed_fonts(window, cx);
         let font = draft_font(&font_setting, &installed);
@@ -1076,7 +1023,7 @@ impl Render for DraftView {
                     .child(
                         icon_button(
                             "draft-delete",
-                            extra_icon(Lucide::Trash),
+                            Icon::new(Lucide::Trash),
                             Msg::DraftDeleteFromHistory.text(lang),
                             hint(Msg::DraftDeleteFromHistory, &keys.delete),
                         )
@@ -1088,7 +1035,7 @@ impl Render for DraftView {
                     .child(
                         icon_button(
                             "draft-pin",
-                            extra_icon(Lucide::Pin),
+                            Icon::new(Lucide::Pin),
                             Msg::DraftPin.text(lang),
                             if browsing && !can_pin {
                                 Msg::DraftPinsFull.fmt(lang, &[("count", &pin_limit)])
@@ -1115,7 +1062,7 @@ impl Render for DraftView {
                                 .ghost()
                                 .small()
                                 .tab_stop(false)
-                                .icon(extra_icon(Lucide::TextQuote))
+                                .icon(Icon::new(Lucide::TextQuote))
                                 .accessibility_label(Msg::DraftSnippets.text(lang))
                                 .tooltip(hint(Msg::DraftSnippetsHint, &keys.snippets))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1132,7 +1079,7 @@ impl Render for DraftView {
                         .child(
                             icon_button(
                                 "draft-transparent",
-                                extra_icon(Lucide::Blend),
+                                Icon::new(Lucide::Blend),
                                 Msg::DraftTransparent.text(lang),
                                 hint(Msg::DraftTransparent, &keys.transparent),
                             )
@@ -1207,7 +1154,7 @@ impl Render for DraftView {
                                     ("keys", &font_size_key_label(change, platform)),
                                 ],
                             );
-                            icon_button(id, extra_icon(icon), label.text(lang), tooltip)
+                            icon_button(id, Icon::new(icon), label.text(lang), tooltip)
                                 .disabled(disabled)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.change_font_size(change, cx);
@@ -1308,7 +1255,7 @@ impl Render for DraftView {
                     .child(
                         icon_button(
                             "draft-new",
-                            extra_icon(Lucide::SquarePen),
+                            Icon::new(Lucide::SquarePen),
                             Msg::DraftNew.text(lang),
                             hint(Msg::DraftNew, &keys.new),
                         )
@@ -1332,7 +1279,7 @@ impl Render for DraftView {
                     .child(
                         icon_button(
                             "draft-save",
-                            extra_icon(Lucide::Save),
+                            Icon::new(Lucide::Save),
                             Msg::DraftSave.text(lang),
                             hint(Msg::DraftSave, &keys.save),
                         )

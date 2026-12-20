@@ -1,5 +1,5 @@
-//! 設定・使い方・第三者のソフトウェアのウィンドウの出し入れと、設定を開くときのテキストウィンドウの扱い
-//! （knowledge の spec/07-settings.md「設定画面」）。画面は settings_window/ と info_window.rs。
+//! 設定・使い方・第三者のソフトウェアのウィンドウの出し入れと、設定を開くときのテキストウィンドウの扱い。
+//! 画面は settings_window/ と info_window.rs。
 use gpui_kit::*;
 use mawok_core::i18n::Lang;
 
@@ -39,7 +39,7 @@ pub fn just_settled(cx: &App) -> bool {
         .is_some_and(|at| at.elapsed() < SETTLE_GRACE)
 }
 
-/// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ（spec/07-settings.md「設定画面」）
+/// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ
 pub(crate) const SETTINGS_SIZE: (f32, f32) = (720., 520.);
 pub(crate) const SETTINGS_MIN_SIZE: (f32, f32) = (560., 400.);
 pub(crate) const MANUAL_SIZE: (f32, f32) = (800., 640.);
@@ -54,6 +54,8 @@ fn alive(handle: AnyWindowHandle, cx: &mut App) -> bool {
     handle.update(cx, |_, _, _| ()).is_ok()
 }
 
+/// 開いている設定ウィンドウの画面
+#[cfg(test)]
 pub fn settings_view(cx: &App) -> Option<Entity<SettingsView>> {
     cx.try_global::<Windows>()?
         .settings
@@ -104,9 +106,7 @@ fn options(
     let _ = name;
     let initial = Bounds::centered(None, size(px(size_value.0), px(size_value.1)), cx);
     #[cfg(windows)]
-    let initial = crate::window_state::load(&state_path(name, cx), size(px(min.0), px(min.1)))
-        .map(|bounds| crate::window_state::to_workspace(bounds, cx))
-        .unwrap_or(initial);
+    let initial = crate::window_state::restore(&state_path(name, cx), min, cx).unwrap_or(initial);
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial)),
         window_min_size: Some(size(px(min.0), px(min.1))),
@@ -150,6 +150,34 @@ fn settle_activation_policy(cx: &mut App) {
     let _ = cx;
 }
 
+/// 窓を前面に出す。UI テストの窓は OS の窓を持たないので、GPUI の中だけで前面にする
+pub(crate) fn bring_to_front(window: &mut Window, cx: &mut App) {
+    if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+        crate::platform::bring_to_front(window, cx);
+    } else {
+        window.activate_window();
+    }
+}
+
+/// 開いている窓を、アプリごと前面にする
+fn refocus(handle: AnyWindowHandle, cx: &mut App) {
+    let _ = handle.update(cx, |_, window, cx| bring_to_front(window, cx));
+    cx.activate(true);
+}
+
+/// 開いた窓に OS の側の準備をし、アプリごと前面にする
+fn opened(handle: AnyWindowHandle, name: &str, cx: &mut App) {
+    if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::platform::prepare_window(window, name, cx);
+            #[cfg(target_os = "macos")]
+            crate::platform::bring_to_front(window, cx);
+        });
+    }
+    settle_activation_policy(cx);
+    cx.activate(true);
+}
+
 fn ensure_global(cx: &mut App) {
     if !cx.has_global::<Windows>() {
         cx.set_global(Windows::default());
@@ -167,14 +195,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         if let (Some(category), Some(view)) = (category, view.upgrade()) {
             view.update(cx, |view, cx| view.show_requested(category, cx));
         }
-        let _ = handle.update(cx, |_, window, cx| {
-            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                crate::platform::bring_to_front(window, cx);
-            } else {
-                window.activate_window();
-            }
-        });
-        cx.activate(true);
+        refocus(handle, cx);
         return;
     }
     if std::mem::replace(&mut cx.global_mut::<Windows>().settings_opening, true) {
@@ -206,15 +227,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     match result {
         Ok((handle, view)) => {
             cx.global_mut::<Windows>().settings = Some((handle, view.downgrade()));
-            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::prepare_window(window, "settings", cx);
-                    #[cfg(target_os = "macos")]
-                    crate::platform::bring_to_front(window, cx);
-                });
-            }
-            settle_activation_policy(cx);
-            cx.activate(true);
+            opened(handle, "settings", cx);
         }
         Err(error) => {
             log::error!("couldn't open the settings window: {error:#}");
@@ -352,9 +365,7 @@ fn settings_closed(cx: &mut App) {
         return;
     }
     settle_activation_policy(cx);
-    if cx.global::<DraftState>().hidden_for_settings {
-        draft::show_again(cx);
-    }
+    draft::show_again(cx);
     // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
     refocus_draft(cx);
 }
@@ -362,14 +373,7 @@ fn settings_closed(cx: &mut App) {
 /// 出ているテキストウィンドウを、アプリごと前面にしてフォーカスを戻す
 pub(crate) fn refocus_draft(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                crate::platform::bring_to_front(window, cx);
-            } else {
-                window.activate_window();
-            }
-        });
-        cx.activate(true);
+        refocus(handle, cx);
     }
 }
 
@@ -413,14 +417,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     if let Some((handle, _)) = info_slot(kind, cx.global_mut::<Windows>()).clone()
         && alive(handle, cx)
     {
-        let _ = handle.update(cx, |_, window, cx| {
-            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                crate::platform::bring_to_front(window, cx);
-            } else {
-                window.activate_window();
-            }
-        });
-        cx.activate(true);
+        refocus(handle, cx);
         return;
     }
     let lang = lang(cx);
@@ -446,15 +443,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     match result {
         Ok((handle, view)) => {
             *info_slot(kind, cx.global_mut::<Windows>()) = Some((handle, view.downgrade()));
-            if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-                let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::prepare_window(window, info_name(kind), cx);
-                    #[cfg(target_os = "macos")]
-                    crate::platform::bring_to_front(window, cx);
-                });
-            }
-            settle_activation_policy(cx);
-            cx.activate(true);
+            opened(handle, info_name(kind), cx);
         }
         Err(error) => {
             log::error!("couldn't open the {} window: {error:#}", info_name(kind));
@@ -567,6 +556,7 @@ pub fn notify_settings(cx: &mut App) {
 }
 
 /// 開いている設定ウィンドウ
+#[cfg(test)]
 pub fn settings_window(cx: &App) -> Option<AnyWindowHandle> {
     cx.try_global::<Windows>()?
         .settings

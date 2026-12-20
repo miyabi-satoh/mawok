@@ -38,7 +38,6 @@ $result = [VmGuestDisplay]::Resize(1920, 1080)
 if ($result -ne 0) { throw "VM の画面を 1920x1080 にできません (ChangeDisplaySettings: $result)" }
 Start-Sleep -Seconds 2
 
-# 配る形で入れる。入れた後の起動は、テストがスタートメニューと同じ形 (shell:AppsFolder) で行う
 # Windows 10 は、トレイのアイコンを「非表示のアイコン」の中に入れると押せない (lib.mjs の TRAY10_TYPE)。
 # 「常にすべてのアイコンを通知領域に表示する」にして、エクスプローラーを起動し直す (weblav の e2e/msix-vm/guest.ps1 と同じ)
 Set-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' -Name EnableAutoTray -Value 0 -Type DWord
@@ -47,14 +46,14 @@ $old | Stop-Process -Force
 $old | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class GpuiGuestTaskbar {
+public static class VmGuestTaskbar {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string name);
     public static bool Ready() { IntPtr tray = FindWindowW("Shell_TrayWnd", null); return tray != IntPtr.Zero && FindWindowExW(tray, IntPtr.Zero, "TrayNotifyWnd", null) != IntPtr.Zero; }
 }
 '@
 $deadline = (Get-Date).AddSeconds(60)
-while (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue) -or -not [GpuiGuestTaskbar]::Ready()) {
+while (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue) -or -not [VmGuestTaskbar]::Ready()) {
     if ((Get-Date) -ge $deadline) { throw 'エクスプローラーのタスクバーができません' }
     if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
     Start-Sleep -Seconds 1
@@ -69,6 +68,7 @@ foreach ($dir in @("$env:APPDATA\com.amiiby.mawok", "$env:LOCALAPPDATA\com.amiib
         Remove-Item -LiteralPath $dir -Recurse -Force
     }
 }
+# 配る形で入れる。入れた後の起動は、テストがスタートメニューと同じ形 (shell:AppsFolder) で行う
 # FIX: PowerShell 7 では Windows 10 の Appx のモジュールを読めない (0x80131539) ので、Windows PowerShell で入れる
 & powershell.exe -NoProfile -Command "Add-AppxPackage -Path '$(Join-Path $files 'Mawok.msix')'"
 if ($LASTEXITCODE) { throw "MSIX を入れられません (exit $LASTEXITCODE)" }

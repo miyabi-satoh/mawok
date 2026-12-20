@@ -1,4 +1,4 @@
-//! 使い方（src/routes/manual）と第三者のソフトウェア（src/routes/licenses）の窓。どちらも読むだけの窓で、Esc・Cmd+W で閉じる
+//! 使い方と第三者のソフトウェアの窓。どちらも読むだけの窓で、Esc・Cmd+W で閉じる
 use std::{collections::HashSet, ops::Range};
 
 use gpui_kit::{
@@ -399,22 +399,8 @@ impl InfoView {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         crate::theme::apply(window, cx);
-        let handle = window.window_handle();
-        let view = cx.entity().downgrade();
-        let keys = cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != handle {
-                return;
-            }
-            let Some(view) = view.upgrade() else {
-                return;
-            };
-            let event = KeyDownEvent {
-                keystroke: event.keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            };
-            view.update(cx, |view, cx| view.key_down(&event, cx));
-        });
+        let keys =
+            crate::keys::intercept(window, cx, |view, event, _, cx| view.key_down(event, cx));
         let licenses = match kind {
             InfoKind::Manual => None,
             InfoKind::Licenses => {

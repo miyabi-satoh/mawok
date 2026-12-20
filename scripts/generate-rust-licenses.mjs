@@ -87,7 +87,7 @@ const OVERRIDES = {
 const OVERRIDDEN_NAMES = new Set(Object.keys(OVERRIDES).map((key) => key.replace(/@[^@]+$/, '')));
 
 // cargo-about が内部で呼ぶ `cargo metadata` は、どのプラットフォーム向けの依存も手元に要求する。
-// Windows でビルドしただけのレジストリには Linux 向けの gtk などが無く、`--frozen` のまま
+// Windows でビルドしただけのレジストリには Linux 向けの ksni などが無く、`--frozen` のまま
 // 取りに行って落ちる。取るのは lockfile が指すものだけなので、先に取っても結果は変わらない。
 execFileSync('cargo', ['fetch', '--locked', '--manifest-path', MANIFEST], { stdio: 'inherit' });
 
@@ -95,7 +95,7 @@ execFileSync('cargo', ['fetch', '--locked', '--manifest-path', MANIFEST], { stdi
 // ネットワークを見ると、結果が環境で変わりうるため。
 //
 // 出力は標準出力ではなく `-o` で受ける。cargo-about は先祖のプロセスに PowerShell がいると
-// 標準出力への書き出しを拒み、`-o` を使うよう促して終わる (0.9.2 の `is_powershell_parent`)。
+// 標準出力への書き出しを拒み、`-o` を使うよう促して終わる (cargo-about の `is_powershell_parent`)。
 // 間に node や just が挟まっていても親を遡って引っかかるので、どの OS でも `-o` を使う。
 const workDir = mkdtempSync(join(tmpdir(), 'mawok-licenses-'));
 let about;
@@ -232,7 +232,7 @@ function linkedCrates() {
 
 /** @param {unknown} url */
 function httpOrNull(url) {
-	// 画面はリンクにするので、URL でないものは出さない (npm 側の `repositoryUrl` と同じ扱い)。
+	// 画面はリンクにするので、URL でないものは出さない。
 	// 末尾の `.git` はリポジトリの取得用の書き方なので、ブラウザーで開くページの URL にする。
 	return typeof url === 'string' && /^https?:\/\//.test(url) ? url.replace(/\.git$/, '') : null;
 }

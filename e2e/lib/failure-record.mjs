@@ -6,7 +6,7 @@ import path from 'node:path';
 
 /**
  * `dir` を作り、落ちたテスト `name` の記録のパスの元 (拡張子の前まで) を返す。作れなければログに出して null。
- * `tag` はログの頭の印 (`e2e`・`macos-check` など)
+ * `tag` はログの頭の印 (`macos-check`・`linux-check`)
  */
 async function failureBase(dir, name, tag) {
 	try {

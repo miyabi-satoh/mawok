@@ -7,14 +7,11 @@ import { promisify } from 'node:util';
 import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { markLog } from '../lib/files.mjs';
 import {
-	activeWindow,
 	clickPosition,
-	desktopName,
-	dragPosition,
-	mawokWindows,
-	pressTrayItem,
 	clipboardText,
 	CONFIG_DIR,
+	desktopName,
+	dragPosition,
 	ensureSessionEnv,
 	isDraftVisible,
 	KEY,
@@ -22,11 +19,14 @@ import {
 	launchDirect,
 	LOG_PATH,
 	mawokPids,
+	mawokWindows,
 	pressKeys,
+	pressTrayItem,
 	quitMawok,
 	setClipboard,
 	trayItem,
 	typeText,
+	waitActiveApp,
 	waitDraftVisible,
 	waitStarted
 } from '../lib/linux.mjs';
@@ -109,9 +109,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		await setClipboard('before');
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true, 'mawok --toggle で出る');
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'テキストウィンドウにフォーカス'
-		});
+		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
 		await typeText('keep me');
 		await pressKeys(KEY.esc);
 		await waitDraftVisible(false, 'Esc で隠れる');
@@ -121,9 +119,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		});
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true, 'もう一度出す');
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'テキストウィンドウにフォーカス'
-		});
+		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
 		await pressKeys(KEY.ctrl, KEY.enter);
 		await waitFor(clipboardText, (t) => t === 'keep me', {
 			label: '残っていた書きかけをコピーする'
@@ -187,7 +183,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 			{ label: '窓が動く' }
 		);
 		await expectStays(isDraftVisible, true, { label: '動かした後も出ている', duration: 1500 });
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', { label: '動かした後のフォーカス' });
+		await waitActiveApp('mawok', '動かした後のフォーカス');
 		await pressKeys(KEY.ctrl, KEY.a);
 		await typeText('moved');
 		await pressKeys(KEY.ctrl, KEY.enter);

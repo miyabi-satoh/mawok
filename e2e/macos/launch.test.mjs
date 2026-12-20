@@ -20,7 +20,7 @@ import {
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
-// 多重起動と、Dock・Cmd+Tab・最前面の出方を macOS で見る。macOS は多重起動の防ぎ方 (`RunEvent::Reopen` とロックのファイル) と、
+// 多重起動と、Dock・Cmd+Tab・最前面の出方を macOS で見る。macOS は多重起動の防ぎ方 (crates/app/src/lib.rs の `on_reopen` とロックのファイル) と、
 // Dock に出すかの作り (activation policy) が Windows と別
 
 test.describe('macOS: 多重起動と OS ごとの見え方', () => {

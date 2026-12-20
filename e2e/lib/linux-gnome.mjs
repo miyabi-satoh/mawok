@@ -4,10 +4,10 @@
 // キーボードのカスタムショートカット (gsettings) に割り当てて確かめる
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV } from './app-conf.mjs';
+import { isOwnProcessRunning, XDG_CONFIG_HOME } from './posix.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -25,8 +25,8 @@ async function atspi(...args) {
 	return (await execFileAsync('python3', [ATSPI, ...args])).stdout;
 }
 
-/** 拡張の返す窓 (重なりの下から上の順)。`app` は WM_CLASS を小文字にしたもの (テキストエディターは OTHER_APP に揃える) */
-async function shellWindows() {
+/** vm-checks の GNOME 拡張の返す、画面の大きさ (`stage`) と窓 (`windows`。重なりの下から上の順)。座標は論理の座標 */
+export async function readShell() {
 	const { stdout } = await execFileAsync('busctl', [
 		'--user',
 		'--json=short',
@@ -36,8 +36,12 @@ async function shellWindows() {
 		'org.yorozuya.VmChecks',
 		'Windows'
 	]);
-	const json = JSON.parse(stdout).data[0];
-	return JSON.parse(json).windows.map((w) => {
+	return JSON.parse(JSON.parse(stdout).data[0]);
+}
+
+/** 拡張の返す窓 (重なりの下から上の順)。`app` は WM_CLASS を小文字にしたもの (テキストエディターは OTHER_APP に揃える) */
+async function shellWindows() {
+	return (await readShell()).windows.map((w) => {
 		const wmClass = String(w.wmClass).toLowerCase();
 		return {
 			app: /text-?editor/.test(wmClass) ? OTHER_APP : wmClass,
@@ -55,16 +59,7 @@ async function gsettings(...args) {
 
 /** GNOME Shell が動いていれば、そのセッションの環境変数を足して true を返す */
 export async function detect(runtime) {
-	const running = await execFileAsync('pgrep', [
-		'-u',
-		String(process.getuid()),
-		'-x',
-		'gnome-shell'
-	]).then(
-		() => true,
-		() => false
-	);
-	if (!running) return false;
+	if (!(await isOwnProcessRunning('gnome-shell'))) return false;
 	// Xorg のセッション (X11 の確認) では Wayland につながない
 	if (process.env.XDG_SESSION_TYPE !== 'x11') process.env.WAYLAND_DISPLAY ??= 'wayland-0';
 	process.env.DBUS_SESSION_BUS_ADDRESS ??= `unix:path=${runtime}/bus`;
@@ -120,7 +115,7 @@ export async function closeOverview() {
 	return true;
 }
 
-/** 見えている窓。`app` は AT-SPI のアプリ名 (隠した窓は一覧から消える) */
+/** 見えている窓。`app` は shellWindows と同じ名前 (隠した窓は一覧から消える) */
 export async function windows() {
 	return (await shellWindows())
 		.filter((w) => w.showing)
@@ -297,11 +292,7 @@ const US_SOURCE = `[('xkb', 'us')]`;
 const MOZC_SOURCE = `[('ibus', '${MOZC_ENGINE}')]`;
 // ibus-mozc は、既定では Mozc に切り替えても直接入力で始まる (Mozc は、起動したときにこの設定を
 // active_on_launch: False で書く)。ひらがなで始めさせ、終わったら元の中身に戻す
-const MOZC_IBUS_CONFIG = path.join(
-	process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'),
-	'mozc',
-	'ibus_config.textproto'
-);
+const MOZC_IBUS_CONFIG = path.join(XDG_CONFIG_HOME, 'mozc', 'ibus_config.textproto');
 const MOZC_IBUS_CONFIG_TEXT = `engines {
   name : "${MOZC_ENGINE}"
   longname : "Mozc"

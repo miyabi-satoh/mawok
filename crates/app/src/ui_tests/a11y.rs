@@ -5,12 +5,8 @@ use gpui_kit::{
 use mawok_core::{i18n::Lang, messages::Msg, test_support::TempDir};
 use serde_json::Value;
 
-use super::setup;
-use crate::{
-    draft::DraftState,
-    settings_window::Category,
-    windows::{self, Windows},
-};
+use super::{click, info, lang, open_settings, setup, text_window};
+use crate::{info_window::InfoKind, settings_window::Category, windows};
 
 /// 読み上げに渡す木のノード。役割・名前・値
 #[derive(Debug)]
@@ -93,60 +89,33 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     assert!(missing.is_empty(), "{name}: 読み上げに出ない文 {missing:?}");
 }
 
-fn open_settings(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(|cx| windows::open_settings(cx, None));
-    cx.run_until_parked();
-    cx.windows()[0]
-}
-
 #[gpui_kit::test]
 fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-a11y");
     setup(cx, &dir);
     cx.update(crate::draft::show);
     cx.run_until_parked();
-    let draft = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let draft = text_window(cx).unwrap();
     check(cx, draft, "テキストウィンドウ");
 
-    cx.update(|cx| windows::open_settings(cx, None));
-    cx.run_until_parked();
-    let settings = cx
-        .windows()
-        .into_iter()
-        .find(|handle| *handle != draft)
-        .unwrap_or_else(|| cx.windows()[0]);
+    let settings = open_settings(cx);
     for category in Category::ALL {
-        cx.update_window(settings, |_, window, cx| {
-            window.click(format!("category-{}", category.id()), cx)
-        })
-        .unwrap();
-        cx.run_until_parked();
+        click(cx, settings, format!("category-{}", category.id()));
         check(cx, settings, category.id());
     }
     cx.update(|cx| {
         // 一覧は配る形のビルドにだけ入る
-        cx.set_global(crate::info_window::LicenseData(Some(
-            super::info::LICENSES.into(),
-        )));
+        cx.set_global(crate::info_window::LicenseData(Some(info::LICENSES.into())));
         windows::open_manual(cx);
         windows::open_licenses(cx);
     });
     cx.run_until_parked();
-    let (manual, licenses) = cx.update(|cx| {
-        let windows = cx.global::<Windows>();
-        (
-            windows.manual.as_ref().unwrap().0,
-            windows.licenses.as_ref().unwrap().0,
-        )
-    });
+    let manual = info::window(cx, InfoKind::Manual).unwrap();
+    let licenses = info::window(cx, InfoKind::Licenses).unwrap();
     check(cx, manual, "使い方");
     // 同じ条文を持つ2つを開く。ID が重なると、木を作るときに止まる
     for index in 0..2usize {
-        cx.update_window(licenses, |_, window, cx| {
-            window.click(("license-toggle", index), cx)
-        })
-        .unwrap();
-        cx.run_until_parked();
+        click(cx, licenses, ("license-toggle", index));
     }
     cx.run_until_parked();
     check(cx, licenses, "第三者のソフトウェア");
@@ -156,9 +125,7 @@ fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut T
 fn 使い方の見出しは段の付いた見出しとして出る(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-a11y-headings");
     setup(cx, &dir);
-    cx.update(windows::open_manual);
-    cx.run_until_parked();
-    let handle = cx.update(|cx| cx.global::<Windows>().manual.as_ref().unwrap().0);
+    let handle = info::open(cx, InfoKind::Manual);
     let headings = nodes(cx, handle)
         .into_iter()
         .filter(|node| node.role == format!("{:?}", crate::info_window::HEADING))
@@ -181,7 +148,7 @@ fn 確認のダイアログに名前があり英語のままの閉じるボタ�
     .unwrap();
     cx.run_until_parked();
     let nodes = nodes(cx, handle);
-    let title = cx.update(|cx| Msg::BackupRestoreTitle.text(crate::settings::lang(cx)));
+    let title = Msg::BackupRestoreTitle.text(lang(cx));
     assert!(
         nodes
             .iter()
@@ -231,21 +198,10 @@ fn tab_で移った先は見える所へスクロールする(cx: &mut TestAppCo
     setup(cx, &dir);
     let handle = open_settings(cx);
     for category in Category::ALL {
-        cx.update_window(handle, |_, window, cx| {
-            window.click(format!("category-{}", category.id()), cx)
-        })
-        .unwrap();
-        cx.run_until_parked();
+        click(cx, handle, format!("category-{}", category.id()));
         assert_tab_reveals(cx, handle, 25, "tab");
     }
-    cx.update(|cx| {
-        cx.set_global(crate::info_window::LicenseData(Some(
-            super::info::LICENSES.into(),
-        )));
-        windows::open_licenses(cx);
-    });
-    cx.run_until_parked();
-    let licenses = cx.update(|cx| cx.global::<Windows>().licenses.as_ref().unwrap().0);
+    let licenses = info::open_licenses(cx, info::LICENSES);
     // 行が多く、1回描くのに時間がかかる。最後の行へ回り込む所と、端から続けて移る所を見る
     assert_tab_reveals(cx, licenses, 3, "shift-tab");
     assert_tab_reveals(cx, licenses, 5, "tab");

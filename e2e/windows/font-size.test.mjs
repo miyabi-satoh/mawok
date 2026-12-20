@@ -11,11 +11,11 @@ import {
 	assertNoErrorLog,
 	captureOnFailure,
 	dataDirs,
+	hideDraft,
 	launch,
 	requirePackage,
 	showDraft,
 	stopMawok,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -83,8 +83,7 @@ describe('文字の大きさのキー', () => {
 				await waitFor(read, (size) => size === 16, { label: '文字の大きさが既定に戻る' });
 			},
 			async () => {
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 			}
 		);
 	});

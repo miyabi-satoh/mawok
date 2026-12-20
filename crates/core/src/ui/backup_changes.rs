@@ -3,6 +3,7 @@
 use super::snippets::snippet_label;
 use crate::{
     backup_restore::{BackupDifference, BackupValue as V},
+    config::key,
     i18n::Lang,
     messages::Msg,
 };
@@ -161,8 +162,8 @@ fn label(value: &V, lang: Lang) -> Option<String> {
         }
         V::Order(name) => {
             let name = match name.as_str() {
-                "replacements" => Msg::SettingsReplacements.text(lang),
-                "snippets" => Msg::SettingsCategorySnippets.text(lang),
+                key::REPLACEMENTS => Msg::SettingsReplacements.text(lang),
+                key::SNIPPETS => Msg::SettingsCategorySnippets.text(lang),
                 _ => name,
             };
             return Some(Msg::BackupOrder.fmt(lang, &[("name", &name)]));

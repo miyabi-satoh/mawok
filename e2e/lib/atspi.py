@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-# GNOME の Wayland では、ほかのアプリの窓とフォーカスを読む口 (hyprctl のようなもの) が無く、GNOME Shell の Eval も閉じている。
-# アクセシビリティ (AT-SPI) からアプリごとの窓を読み、押せるボタンを押す (linux-gnome.mjs が使う)。
-#   atspi.py windows                 窓の一覧 (アプリ・題・見えているか・前面か) を JSON で出す
+# GNOME の Wayland で、ほかのアプリ (portal の確認の窓) のボタンを、アクセシビリティ (AT-SPI) から押す (linux-gnome.mjs が使う)。
 #   atspi.py press <ボタンの名前>     見えている窓のうち、その名前のボタンを1つ押す。押せたら 0、無ければ 1 で終わる
-import json
 import sys
 
 import gi
@@ -29,7 +26,7 @@ def top_windows():
             try:
                 win = app.get_child_at_index(j)
                 if win is not None and win.get_role() in WINDOW_ROLES:
-                    yield app, win
+                    yield win
             except Exception:
                 # 読んでいる間に閉じた窓は飛ばす
                 continue
@@ -50,21 +47,8 @@ def find_button(node, name, depth=0):
     return None
 
 
-if sys.argv[1] == "windows":
-    windows = []
-    for app, win in top_windows():
-        states = win.get_state_set()
-        windows.append(
-            {
-                "app": app.get_name(),
-                "title": win.get_name(),
-                "showing": states.contains(Atspi.StateType.SHOWING),
-                "active": states.contains(Atspi.StateType.ACTIVE),
-            }
-        )
-    print(json.dumps(windows, ensure_ascii=False))
-elif sys.argv[1] == "press":
-    for _, win in top_windows():
+if sys.argv[1] == "press":
+    for win in top_windows():
         if not win.get_state_set().contains(Atspi.StateType.SHOWING):
             continue
         button = find_button(win, sys.argv[2])

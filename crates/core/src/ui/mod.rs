@@ -27,9 +27,6 @@ pub mod list_filter;
 /// マニュアルの書き分けと目次。
 pub mod manual;
 
-/// 置き換えの表示。
-pub mod replacement_preview;
-
 /// 設定の一覧の編集。
 pub mod row_list;
 

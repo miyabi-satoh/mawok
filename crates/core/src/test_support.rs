@@ -24,10 +24,34 @@ impl TempDir {
     pub fn join(&self, name: impl AsRef<Path>) -> PathBuf {
         self.0.join(name)
     }
+
+    /// 名前が `prefix` で始まるファイルがあるか
+    pub fn has_file_starting_with(&self, prefix: &str) -> bool {
+        fs::read_dir(&self.0)
+            .expect("the temporary folder can be listed")
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+    }
 }
 
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// 数字と単位・日本語の間に、折り返す普通の空白があるか（ノーブレークスペースにする所）
+pub fn has_breakable_unit(text: &str) -> bool {
+    const UNITS: [&str; 17] = [
+        "秒", "分", "時間", "日", "週", "か月", "年", "件", "回", "文字", "行", "個", "つ", "KB",
+        "MB", "GB", "TB",
+    ];
+    let is_japanese = |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ');
+    text.match_indices(' ').any(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + 1..]);
+        let unit_follows = UNITS.iter().any(|unit| after.starts_with(unit));
+        (before.ends_with(|c: char| c.is_ascii_digit())
+            && (unit_follows || after.starts_with(is_japanese)))
+            || (before.ends_with('}') && unit_follows)
+    })
 }

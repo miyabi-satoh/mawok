@@ -49,6 +49,9 @@ mod ui_tests;
 /// デスクトップが窓をアプリの .desktop（名前・アイコン）に結び付けられるようにする。ほかの OS では使われない
 pub const WINDOW_APP_ID: &str = "mawok";
 
+/// アプリの識別子。設定のフォルダー・単一起動の名前・トレイに使う
+const IDENTIFIER: &str = "com.amiiby.mawok";
+
 use gpui_kit::*;
 
 /// OS から受けた表示の要求を GPUI のスレッドへ渡す。
@@ -56,7 +59,6 @@ use gpui_kit::*;
 pub enum Command {
     Show,
     Toggle,
-    TrayToggle,
     Tray(String),
     HotkeyProblem,
     SettingsChanged,
@@ -74,7 +76,7 @@ struct SingleInstance {
 impl Global for SingleInstance {}
 
 pub fn run() {
-    let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
+    let identifier = mawok_core::profile::scoped(IDENTIFIER);
     #[cfg(target_os = "linux")]
     if mawok_core::toggle::forward_to_running(&identifier) {
         return;
@@ -154,10 +156,7 @@ pub fn run() {
     let show = first_launch || std::env::args().any(|arg| arg == "--toggle");
     #[cfg(target_os = "linux")]
     let show = if hotkey::uses_portal() {
-        let lang = mawok_core::i18n::Lang::resolve(
-            settings.config.language,
-            mawok_core::i18n::Lang::system(),
-        );
+        let lang = settings.lang();
         portal::start(
             identifier.clone(),
             lang.toggle_draft().into(),
@@ -244,7 +243,7 @@ fn initialize_with_channel(
     .detach();
     #[cfg(target_os = "linux")]
     if cx.global::<hooks::Hooks>().0.use_native_window() {
-        let identifier = mawok_core::profile::scoped("com.amiiby.mawok");
+        let identifier = mawok_core::profile::scoped(IDENTIFIER);
         match tray::icon(cx) {
             Ok(icon) => {
                 let updates =
@@ -266,7 +265,6 @@ fn initialize_with_channel(
             cx.update(|cx| match command {
                 Command::Show => draft::show(cx),
                 Command::Toggle => draft::toggle(cx),
-                Command::TrayToggle => draft::tray_toggle(cx),
                 Command::Tray(id) => tray::dispatch(&id, cx),
                 Command::HotkeyProblem => {
                     cx.global_mut::<settings::Settings>().problems.hotkey = true;
@@ -280,10 +278,11 @@ fn initialize_with_channel(
         }
     })
     .detach();
-    if matches!(
-        cx.global::<settings::Settings>().problems.config,
-        Some(settings::ConfigProblem::Unavailable(_))
-    ) {
+    if cx
+        .global::<settings::Settings>()
+        .problems
+        .folder_unavailable()
+    {
         settings::wait(cx);
     } else {
         settings::watch(cx);

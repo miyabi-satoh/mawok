@@ -12,17 +12,22 @@ pub fn after_open(window: &gpui_kit::Window, topmost: bool, _: bool, cx: &mut gp
     set_topmost(window, topmost, cx);
 }
 
+/// X11 の窓の ID。Wayland の窓なら None
+fn x11_window(window: &gpui_kit::Window) -> Option<u32> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
 /// 「常に最前面に表示」。X11 では窓に `_NET_WM_STATE_ABOVE` を付け外しする（EWMH）。
 /// FIX: Wayland では反映しない。窓を最前面に保つ口が Wayland に無く、GPUI もこの指定を出さないため
 pub fn set_topmost(window: &gpui_kit::Window, enabled: bool, _: &mut gpui_kit::App) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(id) = x11_window(window) else {
         return;
     };
-    let RawWindowHandle::Xcb(handle) = handle.as_raw() else {
-        return;
-    };
-    if let Err(error) = set_x11_above(handle.window.get(), enabled) {
+    if let Err(error) = set_x11_above(id, enabled) {
         log::warn!("couldn't set always on top on X11: {error}");
     }
 }
@@ -180,15 +185,11 @@ fn request_x11_above(
 /// ホットキー（Mawok の XGrabKey もデスクトップのキー設定も）を押すと掴みが始まり、押している間は前面の窓でも
 /// `is_window_active` が false になるので、出ている窓をホットキーで隠せない。掴みの間も入力フォーカスは変わらないので、それを読む
 pub fn holds_input_focus(window: &gpui_kit::Window) -> bool {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return false;
-    };
-    let RawWindowHandle::Xcb(handle) = handle.as_raw() else {
+    let Some(id) = x11_window(window) else {
         return false;
     };
     match x11_input_focus() {
-        Ok(focus) => focus == handle.window.get(),
+        Ok(focus) => focus == id,
         Err(error) => {
             log::warn!("couldn't read the X11 input focus: {error}");
             false
@@ -233,9 +234,8 @@ pub fn physical_code(key: &Keystroke) -> Option<&'static str> {
 }
 
 pub fn install_key_monitor() {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none()
-        || std::env::var("GDK_BACKEND").is_ok_and(|value| value.starts_with("x11"))
-    {
+    // Wayland の窓なら portal のホットキーを使う（hotkey.rs）。それ以外は X11 の窓
+    if !crate::hotkey::uses_portal() {
         std::thread::spawn(load_x11_keymap);
         return;
     }

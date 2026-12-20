@@ -23,7 +23,7 @@ use mawok_core::{
     },
 };
 
-use super::{SettingsView, copy::list_filter, lang, row, section, text};
+use super::{SettingsView, add_button, copy::list_filter, lang, no_match, row, section, text};
 
 /// ドラッグしている定型文の行
 #[derive(Clone)]
@@ -71,7 +71,7 @@ impl SettingsView {
             .gap_1();
         for row_item in &shown {
             let key = row_item.key;
-            let Some(index) = self.snippets.rows.iter().position(|row| row.key == key) else {
+            let Some(index) = self.snippets.position(key) else {
                 continue;
             };
             let snippet = &row_item.item;
@@ -205,9 +205,8 @@ impl SettingsView {
                             Msg::SettingsSnippetsEnabled.fmt(lang, &[("name", &label)])
                         })
                         .on_change(cx.listener(move |this, enabled: &bool, _, cx| {
-                            if let Some(row) = this.snippets.rows.iter_mut().find(|r| r.key == key)
-                            {
-                                row.item.enabled = *enabled;
+                            if let Some(item) = this.snippets.get_mut(key) {
+                                item.enabled = *enabled;
                                 this.save_snippets(cx);
                             }
                         })),
@@ -276,15 +275,7 @@ impl SettingsView {
             })
             .map(|this| {
                 if matched.is_some() && shown.is_empty() {
-                    this.child(
-                        div()
-                            .id("snippets-no-match")
-                            .test_support()
-                            .px_1()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(text(Msg::SettingsFilterNoMatch.text(lang))),
-                    )
+                    this.child(no_match("snippets-no-match", cx))
                 } else if !shown.is_empty() {
                     this.child(list)
                 } else {
@@ -294,11 +285,7 @@ impl SettingsView {
             .child(
                 div().child(crate::reveal::target(
                     "reveal-snippets-add",
-                    Button::new("snippets-add")
-                        .outline()
-                        .small()
-                        .icon(Icon::new(IconName::Plus))
-                        .child(text(Msg::SettingsSnippetsAdd.text(lang)))
+                    add_button("snippets-add", Msg::SettingsSnippetsAdd.text(lang))
                         .on_click(cx.listener(|this, _, window, cx| this.add_snippet(window, cx))),
                 )),
             );
@@ -395,7 +382,7 @@ impl SettingsView {
     }
 
     pub(crate) fn move_snippet(&mut self, key: RowKey, to: usize, cx: &mut Context<Self>) {
-        let Some(from) = self.snippets.rows.iter().position(|row| row.key == key) else {
+        let Some(from) = self.snippets.position(key) else {
             return;
         };
         if self.snippets.move_row(from, to) {
@@ -417,7 +404,7 @@ impl SettingsView {
             .map(|row| row.key)
             .collect();
         let position = shown.iter().position(|shown| *shown == key);
-        let Some(index) = self.snippets.rows.iter().position(|row| row.key == key) else {
+        let Some(index) = self.snippets.position(key) else {
             return;
         };
         self.expanded.remove(&key);
@@ -438,7 +425,7 @@ impl SettingsView {
 
     /// ドラッグで落とした。落とした先の行の位置へ動かす
     pub(crate) fn drop_snippet(&mut self, dragged: RowKey, target: RowKey, cx: &mut Context<Self>) {
-        let Some(to) = self.snippets.rows.iter().position(|row| row.key == target) else {
+        let Some(to) = self.snippets.position(target) else {
             return;
         };
         self.move_snippet(dragged, to, cx);

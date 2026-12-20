@@ -48,7 +48,7 @@ export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 // サンドボックスで動くので、~/Library はアプリのコンテナの中に回される (docs/platform.md「macOS のサンドボックス」)。
 // コンテナは署名の識別子で決まり、プロファイルを付けても常用の版と同じコンテナになる
 const LIBRARY = path.join(os.homedir(), 'Library', 'Containers', APP_IDENTIFIER, 'Data', 'Library');
-const DATA_DIR = path.join(LIBRARY, 'Application Support', PROFILE_IDENTIFIER);
+export const DATA_DIR = path.join(LIBRARY, 'Application Support', PROFILE_IDENTIFIER);
 // `open` は自分の環境変数を渡さないので、起動のたびに渡す
 const OPEN_APP = ['--env', `${PROFILE_ENV}=${PROFILE}`, APP_BUNDLE];
 // テストは置き場を選ばずに回すので、設定のファイルと履歴 (history フォルダー) も DATA_DIR に置かれる (settings-files.mjs)
@@ -67,10 +67,8 @@ export const KEY = {
 	space: 49,
 	delete: 51,
 	comma: 43,
-	d: 2,
 	g: 5,
 	j: 38,
-	k: 40,
 	o: 31,
 	s: 1,
 	w: 13,
@@ -190,23 +188,21 @@ export function pressHotkey() {
 }
 
 /**
- * 下書きウィンドウの様子。出ているか、前面か、フォーカスのある要素の役割と値と、選んだ範囲 (`caret`)。
- * 隠れた (orderOut した) ウィンドウは、アクセシビリティのウィンドウの一覧に出ない
- */
-/**
- * `draftState`。accesskit は入力欄にフォーカスがあることをアクセシビリティに出さない
- * (入力欄の AXFocused は false のまま、アプリの AXFocusedUIElement は窓を返す) ので、
- * 下書きの窓がアプリの前面の窓で、キー入力が Mawok に入る (AXFrontmost) ときに、入力欄にフォーカスがあるとみなす。
- * アプリは窓を出したときに入力欄へフォーカスを入れる (crates/app/src/draft.rs)。キーが入力欄に届くことは、打った文字が値に出ることで見る。
- * 案内 (placeholder) はアクセシビリティに出ないので null。選んだ範囲は AXValue の説明の文 (`location:3 length:0`) から読む
- */
-/**
  * テキストウィンドウの外の入力欄 (設定の欄) に `focusWindowElement` で入れたフォーカスの先。アプリは
  * フォーカスのある要素をアクセシビリティに出さないので、`draftState` は、テキストウィンドウが出ていない間、
  * その窓が前面ならこの欄を読む
  */
 let focusedField = null;
 
+/**
+ * 下書きウィンドウの様子。出ているか、前面か、フォーカスのある要素の役割と値と、選んだ範囲 (`caret`)。
+ * 隠れた (orderOut した) ウィンドウは、アクセシビリティのウィンドウの一覧に出ない。
+ * accesskit は入力欄にフォーカスがあることをアクセシビリティに出さない
+ * (入力欄の AXFocused は false のまま、アプリの AXFocusedUIElement は窓を返す) ので、
+ * 下書きの窓がアプリの前面の窓で、キー入力が Mawok に入る (AXFrontmost) ときに、入力欄にフォーカスがあるとみなす。
+ * アプリは窓を出したときに入力欄へフォーカスを入れる (crates/app/src/draft.rs)。キーが入力欄に届くことは、打った文字が値に出ることで見る。
+ * 案内 (placeholder) はアクセシビリティに出ないので null。選んだ範囲は AXValue の説明の文 (`location:3 length:0`) から読む
+ */
 export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
@@ -249,16 +245,20 @@ export function windowNames() {
 	return jxa('const p = mawok(); return p.exists() ? p.windows.name() : [];');
 }
 
+/** 画面に出ているすべての窓を、ウィンドウサーバーの一覧 (CGWindowList) から読む (`windowList`) JXA の前置き */
+const WINDOW_LIST_PRELUDE = `
+	ObjC.bindFunction('CFBridgingRelease', ['id', ['void *']]);
+	const windowList = () => ObjC.deepUnwrap($.CFBridgingRelease($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+`;
+
 /**
  * 画面に出ている Mawok の窓を、ウィンドウサーバーの一覧 (CGWindowList) から読む (`screenWindows`) JXA の前置き。
  * 窓ごとに kCGWindowName・kCGWindowLayer などを持つ。アクセシビリティでは読めない重なりの層を見るのに使う
  */
-const SCREEN_WINDOWS_PRELUDE = `
-	ObjC.bindFunction('CFBridgingRelease', ['id', ['void *']]);
+const SCREEN_WINDOWS_PRELUDE = `${WINDOW_LIST_PRELUDE}
 	const screenWindows = () => {
 		const pid = mawok().unixId();
-		const list = ObjC.deepUnwrap($.CFBridgingRelease($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
-		return list.filter((w) => w.kCGWindowOwnerPID === pid);
+		return windowList().filter((w) => w.kCGWindowOwnerPID === pid);
 	};
 `;
 
@@ -1043,7 +1043,7 @@ function writePasteboard(items) {
 
 // ── Mawok の起動と終了 ──
 
-export { isMawokRunning, mawokPids } from './posix.mjs';
+export { mawokPids } from './posix.mjs';
 
 /**
  * Dock の「終了」・ログアウト・再起動・App Store の更新と同じく、終了の Apple event を送る (`terminate:` の道)。
@@ -1062,7 +1062,7 @@ export function requestTerminate() {
 
 /**
  * Mawok を終了し、終わるまで待つ。利用者が終了するときと同じ終了の要求で止め、終わらなければ合図で止める
- * (どの終了でも RunEvent::Exit で履歴を書き切るので、合図で止めると、その道を通らない)
+ * (終了の要求で通る道も確かめるため。合図で止めると、その道を通らない)
  */
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;
@@ -1465,10 +1465,8 @@ export function watchSystemDialogs(onFound) {
 		if (stopped) return;
 		try {
 			const windows = await jxa(
-				`
-	ObjC.bindFunction('CFBridgingRelease', ['id', ['void *']]);
-	const list = ObjC.deepUnwrap($.CFBridgingRelease($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
-	return list.filter((w) => args.owners.includes(w.kCGWindowOwnerName)).map((w) => ({ owner: w.kCGWindowOwnerName, name: w.kCGWindowName || '', layer: w.kCGWindowLayer }));
+				`${WINDOW_LIST_PRELUDE}
+	return windowList().filter((w) => args.owners.includes(w.kCGWindowOwnerName)).map((w) => ({ owner: w.kCGWindowOwnerName, name: w.kCGWindowName || '', layer: w.kCGWindowLayer }));
 `,
 				{ owners: SYSTEM_DIALOG_OWNERS }
 			);

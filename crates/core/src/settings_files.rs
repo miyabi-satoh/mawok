@@ -209,6 +209,16 @@ pub enum Unreachable {
     Denied(PathBuf),
 }
 
+impl Unreachable {
+    /// 置き場に書けない理由の符号
+    pub fn code(&self) -> &'static str {
+        match self {
+            Unreachable::Missing(_) => crate::error_codes::SETTINGS_FOLDER_UNAVAILABLE,
+            Unreachable::Denied(_) => crate::error_codes::SETTINGS_ACCESS_DENIED,
+        }
+    }
+}
+
 /// 先を読めない、設定のファイルか履歴のフォルダーの symlink。先が無い（dotfiles でそのファイルの無いブランチに
 /// 切り替えた間など）ものは、置き場が無いときと同じく扱う（docs/config.md「保存先」）。既定の値で読み直したり、
 /// symlink を普通のファイルに置き換えて書いたりしないため。サンドボックスが読ませないものも、許可されるまで同じく扱う
@@ -333,6 +343,19 @@ fn update_settings(
     }
 }
 
+/// 表にあって `object` に無い、消すキー。`changed_only` なら、前に無かったもの（読めなかったもの）は残す
+fn gone_keys<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    object: &Map<String, Value>,
+    previous: Option<&Map<String, Value>>,
+    changed_only: bool,
+) -> Vec<String> {
+    keys.filter(|key| !object.contains_key(*key))
+        .filter(|key| !changed_only || previous.is_some_and(|p| p.contains_key(*key)))
+        .map(str::to_string)
+        .collect()
+}
+
 /// 値を入れる。同じ値が書いてあれば、書き方（コメント・引用符の種類など）を残すため触らない。値が無ければ消す。
 /// `previous` は Scope::Changed のときの前の値（`Some(None)` は前も無かった）。そのときは、表の中の項目は前にあって
 /// 今は無いものだけを消し、行の並びは読めなかった行を残す。前に無かったもの（読めずに読み飛ばしたもの）に触らないため
@@ -378,12 +401,12 @@ fn set_or_remove(
     // 表（`[text_window_keys.macos]` など）は、項目ごとに入れ替える。表ごと入れ替えると、変えていない項目のコメントまで消える
     if let (Some(Item::Table(existing)), Value::Object(object)) = (table.get_mut(name), value) {
         let previous_object = previous.and_then(Value::as_object);
-        let gone: Vec<String> = existing
-            .iter()
-            .map(|(key, _)| key.to_string())
-            .filter(|key| !object.contains_key(key))
-            .filter(|key| !changed_only || previous_object.is_some_and(|p| p.contains_key(key)))
-            .collect();
+        let gone = gone_keys(
+            existing.iter().map(|(key, _)| key),
+            object,
+            previous_object,
+            changed_only,
+        );
         for key in gone {
             existing.remove(&key);
         }
@@ -403,12 +426,12 @@ fn set_or_remove(
         (table.get_mut(name), value)
     {
         let previous_object = previous.and_then(Value::as_object);
-        let gone: Vec<String> = existing
-            .iter()
-            .map(|(key, _)| key.to_string())
-            .filter(|key| !object.contains_key(key))
-            .filter(|key| !changed_only || previous_object.is_some_and(|p| p.contains_key(key)))
-            .collect();
+        let gone = gone_keys(
+            existing.iter().map(|(key, _)| key),
+            object,
+            previous_object,
+            changed_only,
+        );
         for key in &gone {
             existing.remove(key);
         }
@@ -1094,16 +1117,7 @@ mod tests {
         )]);
         write(dir.path(), "macos", MANAGED, ALL, &restored).unwrap();
         assert_eq!(read(dir.path(), "macos").entries, restored);
-        let set_aside = fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("snippets.broken-")
-            });
-        assert!(set_aside);
+        assert!(dir.has_file_starting_with("snippets.broken-"));
     }
 
     #[test]

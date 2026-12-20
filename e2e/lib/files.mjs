@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// OS によらないファイルの読み書き (macOS・Linux の確認で共通)。
+// OS によらないファイルの読み書き (3つの OS の確認で共通)。
 
 const E2E_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -53,7 +53,7 @@ function listRotatedLogs(file) {
 	}
 }
 
-/** 終了まで書き切ったことを示す、RunEvent::Exit で書くログの行 (「exit requested」は、トレイの「終了」のときだけ出る) */
+/** 終了まで書き切ったことを示す、アプリの終了の処理 (crates/app/src/lib.rs の on_app_quit) で書くログの行 (「exit requested」は、トレイの「終了」のときだけ出る) */
 export const EXIT_LOG_LINE = /\[INFO\] exit$/m;
 
 /** ログの今の位置。起動する前に取っておき、`readLogSince` で起動した後の分だけを読む */
@@ -65,7 +65,7 @@ export function markLog(file) {
 }
 
 /**
- * ログのうち、`markLog` で取った位置から後 (起動した後に書かれた分)。ログは 1 MB で回る (diagnostics.rs) ので、
+ * ログのうち、`markLog` で取った位置から後 (起動した後に書かれた分)。ログは 1 MB で回る (crates/app/src/logging.rs) ので、
  * 起動した後に回って今のファイルが測ったときより短ければ、回って名前が変わった分の続きも含める。
  * 大きさはバイト数なので、バイト列のまま切る
  */

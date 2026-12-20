@@ -4,7 +4,6 @@ pub mod atomic_file;
 pub mod backup;
 pub mod backup_restore;
 pub mod config;
-pub mod debounce;
 pub mod device;
 pub mod draft_file;
 pub mod draft_keys;

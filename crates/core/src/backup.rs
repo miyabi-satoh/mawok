@@ -158,7 +158,7 @@ fn clean(dir: &Path, now: SystemTime) -> io::Result<()> {
     Ok(())
 }
 
-/// バックアップを置くフォルダー。デバイスごとの設定と同じフォルダー（app_local_data_dir）の下
+/// バックアップを置くフォルダー。デバイスごとの設定と同じフォルダーの下
 pub fn dir_in(local_dir: &Path) -> PathBuf {
     local_dir.join(DIR_NAME)
 }

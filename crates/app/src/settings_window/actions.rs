@@ -1,8 +1,5 @@
 //! 設定画面の操作のうち、画面に触れないもの。
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, UNIX_EPOCH},
-};
+use std::path::{Path, PathBuf};
 
 use gpui_kit::App;
 use mawok_core::{
@@ -14,29 +11,15 @@ use mawok_core::{
     settings_files::{self, Unreachable},
 };
 
+pub use crate::backup::dir as backups_dir;
 use crate::{
     hooks::Hooks,
-    settings::{self, ConfigProblem, Settings},
+    settings::{self, ConfigProblem, Settings, os_name},
 };
-
-fn os_name() -> String {
-    config::choice_name(&Platform::current())
-}
-
-/// 設定のバックアップの置き場（デバイスの手元。backup.rs と同じ）
-pub fn backups_dir(cx: &App) -> PathBuf {
-    let settings = cx.global::<Settings>();
-    backup::dir_in(settings.device_path.parent().unwrap_or(Path::new("")))
-}
 
 /// 既定の保存先（OS 標準のアプリ設定フォルダー）
 pub fn default_dir(cx: &App) -> PathBuf {
     cx.global::<Settings>().paths.config.clone()
-}
-
-/// 今の保存先が使えるか。使えない間は、設定を書かずに見回りが戻るのを待つ
-fn folder_ready(cx: &mut App) -> bool {
-    settings::check_folder(cx)
 }
 
 /// ホットキーを変える。空文字で外す。止めていたホットキーは、成否にかかわらず設定に残ったキーで戻す
@@ -84,7 +67,7 @@ pub fn reset_draft_key(cx: &mut App, action: DraftAction) -> Result<(), String> 
 pub fn set_history_size(cx: &mut App, size: u16) -> Result<(), String> {
     log::info!("set draft history size: {size}");
     let previous = cx.global::<Settings>().config.text_history_size;
-    if size != 0 && folder_ready(cx) {
+    if size != 0 && settings::check_folder(cx) {
         let path = history_store::path_in(
             &cx.global::<Settings>().directory,
             &cx.global::<Settings>().device.id,
@@ -145,14 +128,7 @@ fn read_backup(dir: &Path, name: &str) -> std::io::Result<Config> {
 /// 今の設定をバックアップに書く。いちばん新しいバックアップと同じ中身なら書かずに false
 pub fn back_up_now(cx: &App) -> Result<bool, String> {
     log::info!("back up settings");
-    let entries = config::stored_entries(&cx.global::<Settings>().config);
-    let now = UNIX_EPOCH + Duration::from_millis(cx.global::<Hooks>().0.now_ms());
-    let written =
-        backup::write(&backups_dir(cx), &entries, now).map_err(|error| error.to_string())?;
-    if let Some(name) = &written {
-        log::info!("backed up settings to {name}");
-    }
-    Ok(written.is_some())
+    crate::backup::write(cx).map_err(|error| error.to_string())
 }
 
 /// 選んだバックアップの設定に戻す。戻す前の設定もバックアップに書くので、戻したことを戻せる。
@@ -188,25 +164,15 @@ pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static
         && let Err(error) = crate::hotkey::replace_external(cx, &current.hotkey, &next.hotkey)
     {
         log::warn!("couldn't register the restored hotkey: {error}");
-        next.hotkey.clone_from(&current.hotkey);
         rejected.push(config::key::HOTKEY);
-        // 戻すキーは戻すホットキーと重ならないことしか確かめていない。元のホットキーと重なるなら、キーも入れない
-        if draft_keys::check_hotkey(&next.text_window_keys, &next.hotkey, Platform::current())
-            .is_err()
-        {
-            next.text_window_keys = current.text_window_keys.clone();
-            next.yielded_draft_keys = current.yielded_draft_keys.clone();
+        if settings::keep_current_hotkey(&mut next, &current) {
             rejected.push(config::key::TEXT_WINDOW_KEYS);
         }
     }
     let saved = if write {
         let state = cx.global::<Settings>();
         if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
-            Err(match place {
-                Unreachable::Denied(_) => error_codes::SETTINGS_ACCESS_DENIED,
-                Unreachable::Missing(_) => error_codes::SETTINGS_FOLDER_UNAVAILABLE,
-            }
-            .to_string())
+            Err(place.code().to_string())
         } else {
             settings_files::write(
                 &state.directory,
@@ -227,8 +193,7 @@ pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static
         crate::hotkey::initialize(cx);
         return Err(error);
     }
-    // 保存先には書いたので、残りの反映（窓・履歴の件数・トレイ）は設定を変えたときと同じ経路を通す。
-    // 同じ中身を書き直さないよう、Changed の比べる元を書いた後の値にする
+    // 保存先には書いたので、残りの反映（窓・履歴の件数・トレイ）は設定を変えたときと同じ経路を通す
     let theme_or_language = next.theme != current.theme || next.language != current.language;
     let cleared = next.text_history_size == 0 && current.text_history_size != 0;
     settings::apply(cx, next);
@@ -288,12 +253,8 @@ pub fn set_folder(
     if next_dir.is_symlink() && !next_dir.is_dir() {
         return Err(error_codes::SETTINGS_FOLDER_UNAVAILABLE.into());
     }
-    match settings_files::unreachable_link(&next_dir) {
-        Some(Unreachable::Missing(_)) => {
-            return Err(error_codes::SETTINGS_FOLDER_UNAVAILABLE.into());
-        }
-        Some(Unreachable::Denied(_)) => return Err(error_codes::SETTINGS_ACCESS_DENIED.into()),
-        None => {}
+    if let Some(place) = settings_files::unreachable_link(&next_dir) {
+        return Err(place.code().into());
     }
     std::fs::create_dir_all(&next_dir).map_err(|error| error.to_string())?;
     log::info!(

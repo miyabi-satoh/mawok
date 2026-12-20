@@ -123,11 +123,9 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> String {
     result
 }
 
-/// `apply_replacements` が置き換える範囲。`start`・`len` は文字数（コードポイント単位。UTF-16 コード単位ではない）で、
-/// JS 側で `String.prototype.at` 相当の文字単位インデックスとして使う想定（サロゲートペアが絡む文字は対象外）。
+/// `apply_replacements` が置き換える範囲。`start`・`len` は文字数（コードポイント単位。UTF-16 コード単位ではない）。
 /// `to` は置き換えた後の文字列（ホバーでの案内表示用）
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacementMatch {
     pub start: usize,
     pub len: usize,
@@ -230,8 +228,7 @@ pub enum KatakanaWidth {
 }
 
 /// 文字の種類ごとの、全角と半角の揃え方
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CharWidths {
     pub alphabet: WidthStyle,
     pub digit: WidthStyle,

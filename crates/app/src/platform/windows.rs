@@ -110,14 +110,29 @@ pub fn holds_input_focus(_: &Window) -> bool {
     false
 }
 
+/// 窓の HWND の値。GPUI の受け口から戻った後の処理に渡せるよう、数で持つ
+fn raw_hwnd(window: &Window) -> Option<isize> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// 最大化のボタンのスタイルを外す。枠は、呼ぶ側が SWP_FRAMECHANGED で引き直す
+///
+/// # Safety
+/// `hwnd` は、このプロセスの窓
+unsafe fn remove_maximize_box(hwnd: HWND) {
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));
+    }
+}
+
 pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let raw = handle.hwnd.get();
     cx.spawn(async move |cx| {
         let hwnd = HWND(raw as *mut _);
         if let Err(error) = unsafe {
@@ -148,13 +163,9 @@ pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
 }
 
 pub fn bring_to_front(window: &mut Window, cx: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let raw = handle.hwnd.get();
     cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
         unsafe {
@@ -175,13 +186,9 @@ fn rect(value: RECT) -> mawok_core::placement::Rect {
 }
 
 pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let raw = handle.hwnd.get();
     let primary = cx.primary_display().map(|d| d.id());
     let mut monitors = cx.displays();
     monitors.sort_by_key(|d| Some(d.id()) != primary);
@@ -213,8 +220,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
         unsafe {
             // 最大化させない。ツールウィンドウは最大化のボタンを出さないが、
             // スタイルが残るとタイトルのダブルクリックや Win+↑ で最大化する。下の SetWindowPos が枠を引き直す
-            let style = GetWindowLongW(hwnd, GWL_STYLE);
-            SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));
+            remove_maximize_box(hwnd);
             let mut outer = RECT::default();
             if GetWindowRect(hwnd, &raw mut outer).is_ok() {
                 let mut visible = RECT::default();
@@ -233,35 +239,15 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
                 let mut ratio = 1.0;
                 let mut mouse = POINT::default();
                 if pointer_display && GetCursorPos(&raw mut mouse).is_ok() {
-                    let overlaps = |d: &mawok_core::placement::Display| {
-                        let x = (frame.x + frame.width).min(d.bounds.x + d.bounds.width)
-                            - frame.x.max(d.bounds.x);
-                        let y = (frame.y + frame.height).min(d.bounds.y + d.bounds.height)
-                            - frame.y.max(d.bounds.y);
-                        i64::from(x.max(0)) * i64::from(y.max(0))
-                    };
-                    let current = displays
-                        .iter()
-                        .max_by_key(|d| overlaps(d))
-                        .filter(|d| overlaps(d) > 0);
-                    let target = displays.iter().find(|d| {
-                        (d.bounds.x..d.bounds.x + d.bounds.width).contains(&mouse.x)
-                            && (d.bounds.y..d.bounds.y + d.bounds.height).contains(&mouse.y)
-                    });
-                    if let (Some(from), Some(to)) = (current, target) {
-                        ratio = to.scale / from.scale;
-                    }
-                    if let Some((x, y)) = mawok_core::placement::move_to_display_at(
-                        frame,
-                        &displays,
-                        (mouse.x, mouse.y),
-                    ) {
+                    let point = (mouse.x, mouse.y);
+                    if let Some((x, y)) =
+                        mawok_core::placement::move_to_display_at(frame, &displays, point)
+                    {
+                        ratio = mawok_core::placement::resize_ratio(frame, &displays, point);
                         frame.x = x;
                         frame.y = y;
                         frame.width = (f64::from(frame.width) * ratio).round() as i32;
                         frame.height = (f64::from(frame.height) * ratio).round() as i32;
-                    } else {
-                        ratio = 1.0;
                     }
                 }
                 let areas: Vec<_> = displays.iter().map(|d| d.work_area).collect();
@@ -307,13 +293,9 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
 /// OS が描くタイトルバーの明暗を、アプリのテーマに揃える。
 /// FIX: gpui-fast-windows は OS のテーマだけで明暗を決めるので、設定の「テーマ」で OS と違うほうを選ぶと、中身とずれる
 pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let raw = handle.hwnd.get();
     let value = BOOL::from(dark);
     if let Err(error) = unsafe {
         DwmSetWindowAttribute(
@@ -343,21 +325,13 @@ pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
     .detach();
 }
 
-/// 窓を消す前に隠し、GPUI が前面から外れた知らせを受け終えるまで待つ。窓を消す処理（windows.rs の close_window）が、受け口の外から呼ぶ。
+/// 窓を消す前に隠し、GPUI が前面から外れた知らせを受け終えるまで待つ。窓を消す処理（windows.rs の remove）が、受け口の外から呼ぶ。
 /// FIX: gpui-fast-windows は、前面から外れた知らせ（WM_ACTIVATE）を後で動く処理として GPUI に渡す。窓を消した後にその処理が動くと、
 /// 消えた窓を探して「window not found」の ERROR をログに出す。隠して知らせを先に済ませてから消す
 pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     let raw = cx.update(|cx| {
         handle
-            .update(cx, |_, window, _| {
-                match HasWindowHandle::window_handle(window) {
-                    Ok(handle) => match handle.as_raw() {
-                        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
-                        _ => None,
-                    },
-                    Err(_) => None,
-                }
-            })
+            .update(cx, |_, window, _| raw_hwnd(window))
             .ok()
             .flatten()
     });
@@ -388,13 +362,7 @@ pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
 /// 窓の IME の変換を、確定せずに取り消す関数を返す。窓の操作の受け口から戻った後に呼ぶ。
 /// 変換中にコピーして隠すとき、変換を残したまま前面を戻すと、IME が残りを確定して、空にした入力欄へ書き戻すため。
 pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static> {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return None;
-    };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return None;
-    };
-    let raw = handle.hwnd.get();
+    let raw = raw_hwnd(window)?;
     Some(move || {
         let hwnd = HWND(raw as *mut _);
         unsafe {
@@ -410,22 +378,17 @@ pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static>
     })
 }
 
-/// 設定・使い方・第三者のソフトウェアの窓。最大化のボタンを外す（spec/07-settings.md「設定画面」）。
+/// 設定・使い方・第三者のソフトウェアの窓。最大化のボタンを外す。
 /// 位置と大きさは windows.rs が記録から戻す
 pub fn prepare_window(window: &Window, _: &str, cx: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let raw = handle.hwnd.get();
     // FIX: SetWindowPos は窓の手続きを同期で呼び、GPUI へ再入する。受け口から戻ってから呼ぶ
     cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
         unsafe {
-            let style = GetWindowLongW(hwnd, GWL_STYLE);
-            SetWindowLongW(hwnd, GWL_STYLE, style & !(WS_MAXIMIZEBOX.0 as i32));
+            remove_maximize_box(hwnd);
             let _ = SetWindowPos(
                 hwnd,
                 None,

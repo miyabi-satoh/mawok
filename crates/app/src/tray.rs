@@ -5,7 +5,7 @@ use crate::{
     windows::{self, SettingsCategory},
 };
 use gpui_kit::{App, Global};
-use mawok_core::{draft_keys::Platform, i18n::Lang};
+use mawok_core::draft_keys::Platform;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Model {
@@ -42,7 +42,7 @@ pub fn icon(cx: &App) -> Result<(Vec<u8>, u32, u32), String> {
 
 pub fn model(cx: &App) -> Model {
     let state = cx.global::<Settings>();
-    let lang = Lang::resolve(state.config.language, Lang::system());
+    let lang = state.lang();
     let mut problems = Vec::new();
     match state.problems.config {
         Some(ConfigProblem::Unreadable(_)) => problems.push(Problem::SettingsUnreadable),

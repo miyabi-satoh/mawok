@@ -1,7 +1,13 @@
 import { spawn } from 'node:child_process';
-import { getClipboard, getForegroundWindowHandle, powerShellArgs, runPowerShell } from './os.mjs';
+import {
+	getClipboard,
+	getForegroundWindowHandle,
+	handleArg,
+	powerShellArgs,
+	runPowerShell
+} from './os.mjs';
 import { clickWindow, sendKeyCombo, VK } from './input.mjs';
-import { raiseWindow } from './window.mjs';
+import { raiseWindow, UIA_WINDOW } from './window.mjs';
 import { waitFor } from './wait.mjs';
 
 // 貼り付け先のアプリ。複数行のテキストボックスを1つだけ持つウィンドウを、PowerShell (WPF) で
@@ -121,16 +127,14 @@ export async function launchPasteTarget({
 		/** テキストボックスの中身を UI Automation で読む。まだ見つからなければ null (待つ側でもう一度読む) */
 		async readText() {
 			const stdout = await runPowerShell(
-				`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
+				`${UIA_WINDOW}
 $isTextBox = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, '${TEXT_BOX_AUTOMATION_ID}')
 $box = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isTextBox)
 if ($null -eq $box) { 'null' } else {
     ConvertTo-Json -InputObject $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
 `,
-				[String(BigInt(hwnd))]
+				[handleArg(hwnd)]
 			);
 			return JSON.parse(stdout);
 		},

@@ -26,9 +26,8 @@ pub fn path_in(settings_dir: &Path, device_id: &str) -> PathBuf {
 /// 混ぜた履歴の件数の上限。どのデバイスの件数の設定も、これより多くはできない
 pub const MAX_MERGED_ENTRIES: usize = crate::config::MAX_DRAFT_HISTORY_SIZE as usize;
 
-/// 前に保存してから画面で行った履歴の操作。画面は一覧でなく操作を送り、Rust 側が今の履歴に順に当てる
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+/// 前に保存してから画面で行った履歴の操作。一覧でなく操作を残し、書くときの履歴に順に当てる
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryOp {
     Record {
         text: String,
@@ -145,16 +144,14 @@ impl History {
                 if !self.entries.iter().any(|entry| entry.text == *text) {
                     return self.clone();
                 }
-                let latest = self
-                    .entries
-                    .iter()
-                    .chain(&self.pinned)
-                    .chain(&self.unpinned)
-                    .chain(&self.deleted)
-                    .filter(|entry| entry.text == *text)
-                    .map(|entry| entry.at)
-                    .max()
-                    .unwrap_or(0);
+                let latest = newest_at(
+                    self.entries
+                        .iter()
+                        .chain(&self.pinned)
+                        .chain(&self.unpinned)
+                        .chain(&self.deleted)
+                        .filter(|entry| entry.text == *text),
+                );
                 let mark = Entry {
                     text: text.clone(),
                     at: at
@@ -180,13 +177,7 @@ impl History {
                             .last()
                             .map_or(0, |entry| entry.at.saturating_add(1)),
                     )
-                    .max(
-                        self.deleted
-                            .iter()
-                            .map(|entry| entry.at.saturating_add(1))
-                            .max()
-                            .unwrap_or(0),
-                    );
+                    .max(newest_at(&self.deleted).saturating_add(1));
                 let mut next = self.clone();
                 next.entries.push(Entry {
                     text: text.clone(),
@@ -200,66 +191,46 @@ impl History {
     /// 1件を消した後の形。同じ本文はすべて消し、消した時刻を残す。消した時刻は、消す本文を覚えた時刻より前にしない
     /// （時計が戻っていると、消した本文がほかのデバイスから戻るため）
     pub fn without(&self, text: &str, now: u64) -> Self {
-        let newest = self
-            .entries
-            .iter()
-            .filter(|entry| entry.text == text)
-            .map(|entry| entry.at)
-            .max()
-            .unwrap_or(0);
-        let newest = self
-            .pinned
-            .iter()
-            .chain(&self.unpinned)
-            .filter(|entry| entry.text == text)
-            .map(|entry| entry.at)
-            .max()
-            .unwrap_or(0)
-            .max(newest);
+        let newest = newest_at(
+            self.entries
+                .iter()
+                .chain(&self.pinned)
+                .chain(&self.unpinned)
+                .filter(|entry| entry.text == text),
+        );
+        let others = |entries: &[Entry]| -> Vec<Entry> {
+            entries
+                .iter()
+                .filter(|entry| entry.text != text)
+                .cloned()
+                .collect()
+        };
         let mut deleted = self.deleted.clone();
         deleted.push(Entry {
             text: text.to_string(),
             at: now.max(newest),
         });
         Self {
-            entries: self
-                .entries
-                .iter()
-                .filter(|entry| entry.text != text)
-                .cloned()
-                .collect(),
+            entries: others(&self.entries),
             cleared_at: self.cleared_at,
             deleted: merge_deleted(&deleted, &[], self.cleared_at),
-            pinned: self
-                .pinned
-                .iter()
-                .filter(|entry| entry.text != text)
-                .cloned()
-                .collect(),
-            unpinned: self
-                .unpinned
-                .iter()
-                .filter(|entry| entry.text != text)
-                .cloned()
-                .collect(),
+            pinned: others(&self.pinned),
+            unpinned: others(&self.unpinned),
         }
     }
 
     /// 履歴を消した後の形。消した時刻は、今ある履歴のどれよりも前にならないようにする
     /// （時計が戻っていると、消した履歴がほかのデバイスから戻るため）。
     pub fn cleared(&self, now: u64) -> Self {
-        let newest = self.entries.iter().map(|entry| entry.at).max().unwrap_or(0);
         // 1件ずつ消した記録とピン留めの記録も、消した時刻より前にする。消した記録は捨てるので、時計が戻っていて
         // それより後の時刻の記録を残すと、ほかのデバイスから同じ本文が戻るため
-        let cleared_at = now.max(self.cleared_at).max(newest).max(
-            self.pinned
+        let cleared_at = now.max(self.cleared_at).max(newest_at(
+            self.entries
                 .iter()
+                .chain(&self.pinned)
                 .chain(&self.unpinned)
-                .chain(&self.deleted)
-                .map(|entry| entry.at)
-                .max()
-                .unwrap_or(0),
-        );
+                .chain(&self.deleted),
+        ));
         let kept = self.pinned_texts();
         let kept_set: std::collections::HashSet<&str> = kept.iter().map(String::as_str).collect();
         let mut entries: Vec<Entry> = self
@@ -299,13 +270,14 @@ pub fn merge(local: &History, remote: &History) -> History {
         .iter()
         .map(|entry| (entry.text.as_str(), entry.at))
         .collect();
+    let kept = |entry: &Entry| {
+        deleted_at
+            .get(entry.text.as_str())
+            .is_none_or(|at| entry.at > *at)
+    };
     let marks = |a: &[Entry], b: &[Entry]| {
         let mut result = newest_per_text(a.iter().chain(b), cleared_at);
-        result.retain(|entry| {
-            deleted_at
-                .get(entry.text.as_str())
-                .is_none_or(|at| entry.at > *at)
-        });
+        result.retain(kept);
         result.sort_by(|a, b| a.text.cmp(&b.text));
         result
     };
@@ -327,10 +299,7 @@ pub fn merge(local: &History, remote: &History) -> History {
     let mut entries: Vec<Entry> = newest_per_text(local.entries.iter().chain(&remote.entries), 0)
         .into_iter()
         .filter(|entry| {
-            (entry.at > cleared_at || active_pins.contains(entry.text.as_str()))
-                && deleted_at
-                    .get(entry.text.as_str())
-                    .is_none_or(|at| entry.at > *at)
+            (entry.at > cleared_at || active_pins.contains(entry.text.as_str())) && kept(entry)
         })
         .collect();
     entries.sort_by(|a, b| (a.at, &a.text).cmp(&(b.at, &b.text)));
@@ -350,6 +319,11 @@ fn merge_deleted(local: &[Entry], remote: &[Entry], cleared_at: u64) -> Vec<Entr
     let mut deleted = newest_per_text(local.iter().chain(remote), cleared_at);
     deleted.sort_by(|a, b| a.text.cmp(&b.text));
     deleted
+}
+
+/// いちばん新しい時刻。無ければ 0
+fn newest_at<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> u64 {
+    entries.into_iter().map(|entry| entry.at).max().unwrap_or(0)
 }
 
 /// 同じ本文は時刻の新しい方を残し、`cleared_at` までのものは落とす。並びは決まらないので、呼ぶ側で並べる

@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	activeWindow,
 	bindHotkey,
-	closeApp,
 	desktopName,
 	draftFocused,
 	ensureSessionEnv,
@@ -12,7 +10,9 @@ import {
 	launchOtherWindow,
 	portalShortcutRegistered,
 	pressHotkey,
+	quitMawok,
 	unbindHotkey,
+	waitActiveApp,
 	waitDraftVisible,
 	waitLog
 } from '../lib/linux.mjs';
@@ -33,7 +33,7 @@ test.describe('Linux: ホットキー', () => {
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await other?.close();
 		await unbindHotkey().catch(() => {});
 	});
@@ -41,20 +41,16 @@ test.describe('Linux: ホットキー', () => {
 	/** ホットキーで出して入力欄にフォーカスが入り、もう一度押すと隠れて前の窓にフォーカスが戻る */
 	async function toggleTwice(label) {
 		await other.focus();
-		await waitFor(activeWindow, (w) => w?.app === other.app, { label: 'ほかの窓にフォーカス' });
+		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		await pressHotkey();
 		await waitDraftVisible(true, `${label}で下書きの窓が出る`);
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: `${label}で出した下書きの窓にフォーカスが移る`
-		});
+		await waitActiveApp('mawok', `${label}で出した下書きの窓にフォーカスが移る`);
 		await waitFor(() => draftFocused(), Boolean, {
 			label: `${label}で出した下書きの入力欄にフォーカスが入る`
 		});
 		await pressHotkey();
 		await waitDraftVisible(false, `${label}をもう一度押して下書きの窓が隠れる`);
-		await waitFor(activeWindow, (w) => w?.app === other.app, {
-			label: `${label}で隠した後、前の窓にフォーカスが戻る`
-		});
+		await waitActiveApp(other.app, `${label}で隠した後、前の窓にフォーカスが戻る`);
 	}
 
 	test('portal にホットキーを登録し、デスクトップがそのキーを押したと知らせると、下書きの窓を出し入れする', async (t) => {

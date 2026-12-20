@@ -1,6 +1,6 @@
 //! 設定の一覧の行と画面用のキーを扱う。
 
-/// 画面の要素（開いた状態・フォーカス・ドラッグ）を保つためだけのキー。UUID でなく一覧のカウンターを使う。
+/// 画面の要素（開いた状態・フォーカス）を保つためだけのキー。
 pub type RowKey = u64;
 
 /// 一覧の1行。key は画面用で、設定の保存には渡さない。
@@ -56,7 +56,20 @@ impl<T: Clone + PartialEq> RowList<T> {
         self.rows.iter().map(|row| row.item.clone()).collect()
     }
 
-    /// Rust 側の今の中身を写し直す。画面で変えていても写し、前と同じ行は欄がすべて同じか名前が同じ行から key を引き継ぐ。
+    /// key の行の位置。
+    pub fn position(&self, key: RowKey) -> Option<usize> {
+        self.rows.iter().position(|row| row.key == key)
+    }
+
+    /// key の行の中身。
+    pub fn get_mut(&mut self, key: RowKey) -> Option<&mut T> {
+        self.rows
+            .iter_mut()
+            .find(|row| row.key == key)
+            .map(|row| &mut row.item)
+    }
+
+    /// 設定の今の中身を写し直す。画面で変えていても写し、前と同じ行は欄がすべて同じか名前が同じ行から key を引き継ぐ。
     /// 保存の答えを待っている間は、古い並びで上書きされないよう、写した並びの保存が必要と返す。
     pub fn recopy(&mut self, items: Vec<T>, saving: bool) -> bool {
         let mut unused = self.rows.clone();
@@ -125,17 +138,6 @@ impl<T: Clone + PartialEq> RowList<T> {
         }
         let row = self.rows.remove(from);
         self.rows.insert(to, row);
-        true
-    }
-
-    /// ドラッグ中の並び。確定まで保存はしない。
-    pub fn consider(&mut self, rows: Vec<Row<T>>) {
-        self.rows = rows;
-    }
-
-    /// ドラッグの確定。並びを確定して保存が必要と返す。
-    pub fn finalize(&mut self, rows: Vec<Row<T>>) -> bool {
-        self.rows = rows;
         true
     }
 }

@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	activeWindow,
 	bindHotkey,
 	clipboardText,
 	clipboardTypes,
-	closeApp,
 	ensureSessionEnv,
 	KEY,
 	launchApp,
 	pressHotkey,
 	pressKeys,
+	quitMawok,
 	typeText,
 	unbindHotkey,
+	waitActiveApp,
 	waitDraftVisible
 } from '../lib/linux.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -30,16 +30,14 @@ test.describe('Linux: クリップボード', () => {
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await unbindHotkey().catch(() => {});
 	});
 
 	async function copyTyped(text) {
 		await pressHotkey();
 		await waitDraftVisible(true);
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'テキストウィンドウにフォーカス'
-		});
+		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
 		await typeText(`${text}  `);
 		await pressKeys(KEY.ctrl, KEY.enter);
 		await waitDraftVisible(false, 'Ctrl+Enter でコピーして隠れる');

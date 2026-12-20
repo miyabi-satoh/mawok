@@ -12,8 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
-import { INTRO, STORE } from './scene-data.mjs';
+import { INTRO, replacementRows, snippetRows, STORE, storeSettings } from './scene-data.mjs';
 import { markLog } from '../../e2e/lib/files.mjs';
+import { readShell } from '../../e2e/lib/linux-gnome.mjs';
 import {
 	CONFIG_DIR,
 	ensureSessionEnv,
@@ -26,7 +27,8 @@ import {
 	quitMawok,
 	typeText,
 	waitDraftVisible,
-	waitStarted
+	waitStarted,
+	ydotool
 } from '../../e2e/lib/linux.mjs';
 import { deviceFileOf, writeSettings } from '../../e2e/lib/settings-files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
@@ -50,10 +52,6 @@ async function shot(name, title) {
 }
 
 // --- 入力 ---
-
-function ydotool(args) {
-	return execFileAsync('ydotool', args, { env: process.env });
-}
 
 /** ポインターを画面の右下の隅へ逃がす (窓の上にあると、ホバーの色が写る) */
 async function parkPointer() {
@@ -110,9 +108,6 @@ async function prepareDesktop() {
 }
 
 // --- Mawok ---
-
-const replacementRows = (rows) => rows.map(([from, to]) => ({ enabled: true, from, to }));
-const snippetRows = (rows) => rows.map(([name, body]) => ({ body, enabled: true, name }));
 
 /** Mawok を起動し直す。前のテキストが残っていれば消して隠す */
 async function relaunch() {
@@ -174,16 +169,7 @@ async function selectCategory(title, index) {
 
 /** 見えている窓の題と枠 (論理の座標)。vm-checks の GNOME の拡張に聞く */
 async function shellWindows() {
-	const { stdout } = await execFileAsync('busctl', [
-		'--user',
-		'--json=short',
-		'call',
-		'org.yorozuya.VmChecks',
-		'/org/yorozuya/VmChecks',
-		'org.yorozuya.VmChecks',
-		'Windows'
-	]);
-	const { stage, windows } = JSON.parse(JSON.parse(stdout).data[0]);
+	const { stage, windows } = await readShell();
 	return windows.map((w) => ({ title: w.title, frame: w.frame, stage }));
 }
 
@@ -231,16 +217,10 @@ async function writeSettingsDir(dir, settings, { replacements = [], snippets = [
 async function useStoreDir(lang) {
 	const d = STORE[lang];
 	await fs.rm(STORE_DIR, { recursive: true, force: true });
-	await writeSettingsDir(
-		STORE_DIR,
-		{
-			language: lang,
-			theme: 'light',
-			show_text_window_buttons: true,
-			hide_text_window_on_blur: false
-		},
-		{ replacements: d.replacements, snippets: d.snippets }
-	);
+	await writeSettingsDir(STORE_DIR, storeSettings(lang), {
+		replacements: d.replacements,
+		snippets: d.snippets
+	});
 	// writeSettings は、フォルダー名を識別子とみなした所 (~/.local/share/Mawok) にも device.json を書くので消す
 	await fs.rm(path.dirname(deviceFileOf(STORE_DIR)), { recursive: true, force: true });
 	const file = deviceFileOf(CONFIG_DIR);

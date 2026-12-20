@@ -19,7 +19,7 @@ export function powerShellArgs(script) {
 }
 
 // 呼ぶたびに PowerShell を起動すると、起動だけで 0.4 秒ほどかかり、Add-Type の C# のコンパイルも毎回やり直しになる
-// (draft-buttons では、これが合計の 9 割近くを占めていた)。PowerShell を1つ立ち上げたままにし、スクリプトを標準入力へ
+// (何度も呼ぶテストでは、これが合計の 9 割近くを占めていた)。PowerShell を1つ立ち上げたままにし、スクリプトを標準入力へ
 // 1行ずつ流して、結果を標準出力の1行で受け取る。読み込んだ型はプロセスに残り、同じ定義の Add-Type は2回目から何もしない
 // (定義が違うとエラーになるので、同じ名前の型を別の中身で定義し直さないこと)。
 // **ハンドルや座標など毎回変わる値は、スクリプトに埋め込まず `args` で渡す** (スクリプトの中では `$args[0]` などで読む)。
@@ -135,6 +135,9 @@ export function runPowerShell(script, args = []) {
 	return result;
 }
 
+/** ウィンドウのハンドル (10 進の文字列) を `args` で渡す形にする。スクリプトの側は [IntPtr][long]$args[0] として受け取る */
+export const handleArg = (hwnd) => String(BigInt(hwnd));
+
 /** OS のグローバルホットキーとして Ctrl+Shift+Space を送る (SendKeys 経由。RegisterHotKey はフォーカスに関係なく反応する) */
 export async function sendGlobalHotkey() {
 	await runPowerShell(
@@ -179,8 +182,6 @@ using System.Text;
 public class E2EWin32 {
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -290,45 +291,6 @@ try {
 }
 `);
 	return JSON.parse(stdout.trim());
-}
-
-/** 動いている mawok.exe のプロセス ID の一覧 */
-async function listMawokProcessIds() {
-	const stdout = await runPowerShell(
-		'ConvertTo-Json -InputObject @(@(Get-Process -Name mawok -ErrorAction SilentlyContinue).Id) -Compress'
-	);
-	return JSON.parse(stdout.trim() || '[]');
-}
-
-/** mawok.exe のプロセスの数 */
-export async function countMawokProcesses() {
-	return (await listMawokProcessIds()).length;
-}
-
-/**
- * 動いている mawok.exe のプロセス ID。E2E は single-instance で1つしか動かさないので、
- * 2つ以上あればテストの前提が崩れている。動いていなければ null
- */
-export async function getMawokProcessId() {
-	const ids = await listMawokProcessIds();
-	if (ids.length > 1)
-		throw new Error(`mawok.exe が ${ids.length} 個動いています: ${ids.join(', ')}`);
-	return ids[0] ?? null;
-}
-
-/**
- * 前面のウィンドウを、ハンドル・タイトル・プロセス名で言い表す (思わぬウィンドウが前面に出て落ちたときの手がかり)
- */
-export async function describeForegroundWindow() {
-	const stdout = await runPowerShell(`${WIN32_HELPER_TYPE}
-$fg = [E2EWin32]::GetForegroundWindow()
-$sb = New-Object System.Text.StringBuilder 256
-[E2EWin32]::GetWindowText($fg, $sb, 256) | Out-Null
-$procId = 0
-[E2EWin32]::GetWindowThreadProcessId($fg, [ref]$procId) | Out-Null
-$name = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
-"hwnd=$($fg.ToInt64()) title=$($sb.ToString()) process=$name"`);
-	return stdout.trim();
 }
 
 /** 表示中で、タイトルが `title` の Mawok のウィンドウのハンドル (10 進の文字列)。なければ null */

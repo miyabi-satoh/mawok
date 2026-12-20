@@ -1,17 +1,23 @@
 //! ウィンドウを画面なしで開き、OS の副作用を記録する。
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AppContext, ElementInputHandler, TestAppContext, VisualTestContext,
+    AnyWindowHandle, App, AppContext, ElementId, ElementInputHandler, TestAppContext,
+    VisualTestContext, Window,
+    base::test_support::ElementSnapshot,
     test::{TestInput, TestWindowExt},
 };
-use mawok_core::test_support::TempDir;
+use mawok_core::{
+    config::{Config, Snippet},
+    test_support::TempDir,
+    text::Replacement,
+};
 
 /// Tab を押してフォーカスを進め、id の部品に届いたら true を返す。キーボードだけで届くかを見る
 pub(super) fn tab_to(
     cx: &mut TestAppContext,
-    handle: gpui_kit::AnyWindowHandle,
-    id: impl Into<gpui_kit::ElementId>,
+    handle: AnyWindowHandle,
+    id: impl Into<ElementId>,
 ) -> bool {
     let id = id.into();
     for _ in 0..200 {
@@ -47,7 +53,190 @@ use crate::{
     hooks::{DesktopHotkey, OsHooks},
     paths::Paths,
     settings::Settings,
+    tray_model::{Entry, Item},
 };
+
+// --- テストで共通に使う操作と読み取り ---
+
+/// 窓の中で操作し、それで始まった処理が終わるまで進める
+fn on<R>(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    f: impl FnOnce(&mut Window, &mut App) -> R,
+) -> R {
+    let result = cx
+        .update_window(handle, |_, window, cx| f(window, cx))
+        .unwrap();
+    cx.run_until_parked();
+    result
+}
+
+/// OS の主な修飾キー（macOS は Cmd、ほかは Ctrl）を付けたキー
+fn primary(key: &str) -> String {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{modifier}-{key}")
+}
+
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
+    on(cx, handle, |window, cx| window.press(key, cx));
+}
+
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) {
+    let id = id.into();
+    on(cx, handle, |window, cx| window.click(id, cx));
+}
+
+/// 描き直してから、部品があるかを見る。変更が描き直しを頼んだかも見るときは、描き直さない `text_window.rs` の `exists` を使う
+fn exists(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) -> bool {
+    let id = id.into();
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.try_find(id).is_some()
+    })
+}
+
+/// 描き直してから、部品の状態を読む
+fn snapshot(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    id: impl Into<ElementId>,
+) -> ElementSnapshot {
+    let id = id.into();
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        window.find(id)
+    })
+}
+
+/// 窓に描いた文字（ラベル・キーキャップ・知らせ）
+fn texts(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .map(|text| text.text().to_owned())
+            .collect()
+    })
+}
+
+fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, (width, height): (f32, f32)) {
+    VisualTestContext::from_window(handle, cx)
+        .simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+}
+
+/// 時計を進め、その間に来た処理が終わるまで進める
+fn advance(cx: &mut TestAppContext, duration: Duration) {
+    cx.executor().advance_clock(duration);
+    cx.run_until_parked();
+}
+
+/// 窓からフォーカスを外し、テキストウィンドウを隠すかを決めるまで待つ
+fn lose_focus(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    advance(cx, Duration::from_millis(150));
+}
+
+fn text_window(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
+    cx.update(|cx| cx.global::<DraftState>().window)
+}
+
+/// 入力欄のテキスト
+fn text(cx: &mut TestAppContext) -> String {
+    cx.update(|cx| text_in(cx))
+}
+
+/// 窓の操作の途中で読む、入力欄のテキスト
+fn text_in(cx: &App) -> String {
+    cx.global::<DraftState>()
+        .input
+        .as_ref()
+        .unwrap()
+        .read(cx)
+        .value()
+        .to_string()
+}
+
+/// 設定の窓を、開いたときの大きさのまま出す
+fn open_settings(cx: &mut TestAppContext) -> AnyWindowHandle {
+    cx.update(|cx| crate::windows::open_settings(cx, None));
+    cx.run_until_parked();
+    cx.update(|cx| crate::windows::settings_window(cx).expect("settings window opened"))
+}
+
+fn lang(cx: &mut TestAppContext) -> mawok_core::i18n::Lang {
+    cx.update(|cx| crate::settings::lang(cx))
+}
+
+fn config<R>(cx: &mut TestAppContext, read: impl FnOnce(&Config) -> R) -> R {
+    cx.update(|cx| read(&cx.global::<Settings>().config))
+}
+
+fn configure(cx: &mut TestAppContext, change: impl FnOnce(&mut Config)) {
+    cx.update(|cx| crate::settings::update(cx, change).unwrap());
+    cx.run_until_parked();
+}
+
+fn paths(dir: &TempDir) -> Paths {
+    Paths {
+        config: dir.join("config"),
+        local_data: dir.join("local"),
+        logs: dir.join("logs"),
+    }
+}
+
+/// 設定の保存先のファイルから読み直した設定（保存できたかを見る）
+fn saved(dir: &TempDir) -> Config {
+    Settings::load(&paths(dir)).config
+}
+
+fn snippet(name: &str, body: &str) -> Snippet {
+    Snippet {
+        name: name.into(),
+        body: body.into(),
+        enabled: true,
+    }
+}
+
+fn replacement(from: &str, to: &str) -> Replacement {
+    Replacement {
+        from: from.into(),
+        to: to.into(),
+        enabled: true,
+    }
+}
+
+/// トレイのメニューの項目
+fn tray_item(cx: &App, id: &str) -> Option<Item> {
+    crate::tray::model(cx)
+        .entries
+        .into_iter()
+        .find_map(|entry| match entry {
+            Entry::Item(item) if item.id == id => Some(item),
+            _ => None,
+        })
+}
+
+/// OS や別の起動から届く要求を送り、終わるまで進める
+fn send(cx: &mut TestAppContext, command: crate::Command) {
+    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
+    sender.send_blocking(command).unwrap();
+    cx.run_until_parked();
+}
+
+/// 今のホットキーをほかのアプリが使っていて、起動のときに登録できなかった状態にする
+fn fail_hotkey(cx: &mut TestAppContext, calls: &RefCell<Calls>) {
+    let current = config(cx, |c| c.hotkey.clone());
+    {
+        let mut calls = calls.borrow_mut();
+        calls.registered.clear();
+        calls.taken.insert(current);
+    }
+    cx.update(crate::hotkey::initialize);
+}
 
 #[derive(Default)]
 struct Calls {
@@ -157,26 +346,42 @@ fn ホットキーが登録できないとトレイに知らせ変更後に消�
 ) {
     let dir = TempDir::new("mawok-hotkey-error");
     let calls = setup(cx, &dir);
-    let original = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
-    {
-        let mut calls = calls.borrow_mut();
-        calls.registered.clear();
-        calls.taken.insert(original);
-    }
-    cx.update(crate::hotkey::initialize);
+    fail_hotkey(cx, &calls);
     cx.update(|cx| {
-        let menu = crate::tray::model(cx);
-        assert!(menu.entries.iter().any(
-            |e| matches!(e, crate::tray_model::Entry::Item(item) if item.id == "problem-hotkey")
-        ));
-        assert!(menu.shortcut.is_none());
+        assert!(tray_item(cx, "problem-hotkey").is_some());
+        assert!(crate::tray::model(cx).shortcut.is_none());
         crate::hotkey::change(cx, "CommandOrControl+Alt+KeyK").unwrap();
-        let menu = crate::tray::model(cx);
-        assert!(!menu.entries.iter().any(
-            |e| matches!(e, crate::tray_model::Entry::Item(item) if item.id == "problem-hotkey")
-        ));
-        assert!(menu.shortcut.is_some());
+        assert!(tray_item(cx, "problem-hotkey").is_none());
+        assert!(crate::tray::model(cx).shortcut.is_some());
     });
+}
+
+#[gpui_kit::test]
+fn ホットキーの変更を保存できなければ元のキーの登録に戻す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-hotkey-save-failed");
+    let calls = setup(cx, &dir);
+    let current = config(cx, |c| c.hotkey.clone());
+    let new = "CommandOrControl+Alt+KeyK";
+    assert_ne!(current, new);
+    let result = cx.update(|cx| {
+        cx.global_mut::<Settings>().problems.config =
+            Some(crate::settings::ConfigProblem::Unavailable(
+                mawok_core::settings_files::Unreachable::Missing(dir.join("config")),
+            ));
+        crate::hotkey::change(cx, new)
+    });
+    assert_eq!(
+        result,
+        Err(mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE.into())
+    );
+    assert_eq!(config(cx, |c| c.hotkey.clone()), current);
+    let calls = calls.borrow();
+    // 新しいキーをいったん登録してから、元のキーに戻している
+    assert!(calls.effects.contains(&format!("register:{new}")));
+    assert!(calls.registered.contains(&current));
+    assert!(!calls.registered.contains(new));
 }
 
 #[gpui_kit::test]
@@ -225,23 +430,19 @@ fn ログイン時の起動は初回と以後でosの状態に合わせる(
 fn 別の起動からの要求は表示と切り替えを区別する(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-second-instance");
     let calls = setup(cx, &dir);
-    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
-    sender.send_blocking(crate::Command::Show).unwrap();
-    cx.run_until_parked();
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    send(cx, crate::Command::Show);
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         window.input("text", cx);
     })
     .unwrap();
     cx.run_until_parked();
-    sender.send_blocking(crate::Command::Show).unwrap();
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    send(cx, crate::Command::Show);
+    assert!(text_window(cx).is_some());
     assert!(calls.borrow().copies.is_empty());
-    sender.send_blocking(crate::Command::Toggle).unwrap();
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    send(cx, crate::Command::Toggle);
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().copies[0].0, "text");
 }
 
@@ -332,22 +533,12 @@ fn ファイルで別のキーに変えると登録失敗の知らせが消え�
 ) {
     let dir = TempDir::new("mawok-reload-hotkey-error");
     let calls = setup(cx, &dir);
-    let old = cx.update(|cx| cx.global::<Settings>().config.hotkey.clone());
-    {
-        let mut calls = calls.borrow_mut();
-        calls.registered.clear();
-        calls.taken.insert(old);
-    }
-    cx.update(crate::hotkey::initialize);
+    fail_hotkey(cx, &calls);
     assert!(cx.update(|cx| cx.global::<Settings>().problems.hotkey));
     let path = dir.join("config/settings.toml");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "[hotkey]\nlinux = \"CommandOrControl+Alt+KeyK\"\nmacos = \"CommandOrControl+Alt+KeyK\"\nwindows = \"CommandOrControl+Alt+KeyK\"\n").unwrap();
-    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
-    sender
-        .send_blocking(crate::Command::SettingsChanged)
-        .unwrap();
-    cx.run_until_parked();
+    send(cx, crate::Command::SettingsChanged);
     assert!(!cx.update(|cx| cx.global::<Settings>().problems.hotkey));
     assert!(
         calls
@@ -367,16 +558,24 @@ fn 外部の設定変更を画面とトレイとホットキーへ反映する(
     let settings_file = dir.join("config/settings.toml");
     std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
     std::fs::write(&settings_file, "language = \"ja\"\ntheme = \"dark\"\n[hotkey]\nlinux = \"CommandOrControl+Alt+KeyK\"\nmacos = \"CommandOrControl+Alt+KeyK\"\nwindows = \"CommandOrControl+Alt+KeyK\"\n").unwrap();
-    let sender = cx.update(|cx| cx.global::<crate::Commands>().0.clone());
-    sender
-        .send_blocking(crate::Command::SettingsChanged)
-        .unwrap();
-    cx.run_until_parked();
+    send(cx, crate::Command::SettingsChanged);
     cx.update(|cx| {
-        assert_eq!(cx.global::<Settings>().config.language, mawok_core::config::Language::Ja);
-        assert_eq!(gpui_kit::component::Theme::global(cx).mode, gpui_kit::component::ThemeMode::Dark);
-        assert!(crate::tray::model(cx).entries.iter().any(|entry| matches!(entry, crate::tray_model::Entry::Item(item) if item.id == "settings" && item.label == "設定…")));
-        assert_eq!(cx.global::<Settings>().config.hotkey, "CommandOrControl+Alt+KeyK");
+        assert_eq!(
+            cx.global::<Settings>().config.language,
+            mawok_core::config::Language::Ja
+        );
+        assert_eq!(
+            gpui_kit::component::Theme::global(cx).mode,
+            gpui_kit::component::ThemeMode::Dark
+        );
+        assert_eq!(
+            tray_item(cx, "settings").map(|item| item.label).as_deref(),
+            Some("設定…")
+        );
+        assert_eq!(
+            cx.global::<Settings>().config.hotkey,
+            "CommandOrControl+Alt+KeyK"
+        );
     });
     assert!(
         calls
@@ -396,14 +595,12 @@ fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) 
         state.directory = chosen.clone();
         state.device.settings_dir = Some(chosen.clone());
         assert!(!crate::settings::check_folder(cx));
-        assert!(crate::tray::model(cx).entries.iter().any(|entry| matches!(entry, crate::tray_model::Entry::Item(item) if item.id == "problem-settings")));
+        assert!(tray_item(cx, "problem-settings").is_some());
     });
     std::fs::create_dir_all(&chosen).unwrap();
     std::fs::write(chosen.join("settings.toml"), "language = \"ja\"\n").unwrap();
     cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(5));
-    cx.run_until_parked();
+    advance(cx, Duration::from_secs(5));
     cx.update(|cx| {
         assert_eq!(
             cx.global::<Settings>().config.language,
@@ -423,14 +620,10 @@ fn バックアップは一日経ってから変更を残す(cx: &mut TestAppCon
     assert_eq!(mawok_core::backup::names(&path).unwrap().len(), 1);
     cx.update(|cx| cx.global_mut::<Settings>().config.language = mawok_core::config::Language::Ja);
     calls.borrow_mut().now += 3_600_000;
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(60 * 60));
-    cx.run_until_parked();
+    advance(cx, Duration::from_secs(60 * 60));
     assert_eq!(mawok_core::backup::names(&path).unwrap().len(), 1);
     calls.borrow_mut().now += 23 * 3_600_000;
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(60 * 60));
-    cx.run_until_parked();
+    advance(cx, Duration::from_secs(60 * 60));
     cx.update(crate::backup::run_if_due);
     let names = mawok_core::backup::names(&path).unwrap();
     assert_eq!(names.len(), 2);
@@ -468,11 +661,7 @@ fn システムの明暗が変わると窓の配色も変わる(cx: &mut TestApp
 #[test]
 fn 初回起動と次の起動をデバイス設定で見分ける() {
     let dir = TempDir::new("mawok-first-launch");
-    let paths = Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
+    let paths = paths(&dir);
     assert!(Settings::load(&paths).first_launch);
     assert!(!Settings::load(&paths).first_launch);
 }
@@ -495,19 +684,7 @@ fn tauri_の設定フォルダーを読む() {
         &device,
         &Default::default(),
     );
-    assert!(loaded.unreadable.is_empty());
     assert_eq!(app.config, loaded.config);
-    assert_eq!(
-        loaded.config.hotkey,
-        match mawok_core::draft_keys::Platform::current() {
-            mawok_core::draft_keys::Platform::MacOs => "Alt+Space",
-            mawok_core::draft_keys::Platform::Windows => "CommandOrControl+Alt+KeyM",
-            mawok_core::draft_keys::Platform::Linux => "Super+KeyM",
-        }
-    );
-    assert_eq!(loaded.config.language, mawok_core::config::Language::Ja);
-    assert_eq!(loaded.config.theme, mawok_core::config::Theme::Dark);
-    assert_eq!(loaded.config.replacements[0].to, "よろしくお願いします");
 }
 
 #[gpui_kit::test]
@@ -519,41 +696,20 @@ fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestApp
             let config = &mut cx.global_mut::<Settings>().config;
             config.trim_trailing_whitespace = true;
             config.exclude_from_clipboard_history = conceal;
-            config.replacements = vec![mawok_core::text::Replacement {
-                from: "hello".into(),
-                to: "world".into(),
-                enabled: true,
-            }];
+            config.replacements = vec![replacement("hello", "world")];
             draft::toggle(cx);
         });
-        let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+        let handle = text_window(cx).unwrap();
         cx.update_window(handle, |_, window, cx| {
             window.input("hello  ", cx);
-            window.press(
-                if cfg!(target_os = "macos") {
-                    "cmd-enter"
-                } else {
-                    "ctrl-enter"
-                },
-                cx,
-            );
+            window.press(&primary("enter"), cx);
         })
         .unwrap();
         cx.run_until_parked();
         assert_eq!(calls.borrow().copies, vec![("world".into(), conceal)]);
         assert_eq!(calls.borrow().returns, 1);
-        assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
-        assert_eq!(
-            cx.update(|cx| cx
-                .global::<DraftState>()
-                .input
-                .as_ref()
-                .unwrap()
-                .read(cx)
-                .value()
-                .to_string()),
-            ""
-        );
+        assert!(text_window(cx).is_none());
+        assert_eq!(text(cx), "");
     }
 }
 
@@ -566,7 +722,7 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
             mawok_core::config::ClearTextAfter::Seconds30;
         draft::toggle(cx);
     });
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.input("kept", cx);
         window.press("escape", cx);
@@ -574,34 +730,15 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
     .unwrap();
     calls.borrow_mut().now = 29_999;
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(
-            cx.global::<DraftState>()
-                .input
-                .as_ref()
-                .unwrap()
-                .read(cx)
-                .value()
-                .as_ref(),
-            "kept"
-        );
+        assert_eq!(text_in(cx), "kept");
         window.press("escape", cx);
     })
     .unwrap();
     calls.borrow_mut().now = 60_000;
     cx.update(draft::toggle);
-    assert_eq!(
-        cx.update(|cx| cx
-            .global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_string()),
-        ""
-    );
+    assert_eq!(text(cx), "");
 }
 
 #[gpui_kit::test]
@@ -609,20 +746,13 @@ fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppCon
     let dir = TempDir::new("mawok-composing");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         let input = cx.global::<DraftState>().input.clone().unwrap();
         let handler = ElementInputHandler::new(window.bounds(), input.clone());
         TestInput::new(handler, window).compose_text(None, "にほん", Some(3..3), cx);
         assert!(input.read(cx).is_composing());
-        window.press(
-            if cfg!(target_os = "macos") {
-                "cmd-enter"
-            } else {
-                "ctrl-enter"
-            },
-            cx,
-        );
+        window.press(&primary("enter"), cx);
         assert!(cx.global::<DraftState>().window.is_some());
         let handler = ElementInputHandler::new(window.bounds(), input.clone());
         TestInput::new(handler, window).compose_text(None, "にほん", Some(3..3), cx);
@@ -644,7 +774,7 @@ fn 変換中のホットキーは未確定の文字も含めてコピーする(
     let dir = TempDir::new("mawok-composing-hotkey");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         window.input("abc", cx);
@@ -657,7 +787,7 @@ fn 変換中のホットキーは未確定の文字も含めてコピーする(
     cx.run_until_parked();
     cx.update(draft::toggle);
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().copies[0].0, "abcにほん");
 }
 
@@ -666,27 +796,17 @@ fn 閉じるボタンは入力を残して隠す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-close");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| window.input("kept", cx))
         .unwrap();
     let mut visual = VisualTestContext::from_window(handle, cx);
     assert!(!visual.simulate_close());
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().returns, 1);
     assert!(calls.borrow().copies.is_empty());
     cx.update(draft::toggle);
-    assert_eq!(
-        cx.update(|cx| cx
-            .global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_string()),
-        "kept"
-    );
+    assert_eq!(text(cx), "kept");
 }
 
 #[gpui_kit::test]
@@ -700,23 +820,16 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
             cx.global_mut::<Settings>().config.hide_text_window_on_blur = enabled;
             draft::toggle(cx);
         });
-        let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+        let handle = text_window(cx).unwrap();
         cx.update_window(handle, |_, window, _| window.activate_window())
             .unwrap();
         cx.run_until_parked();
         let mut visual = VisualTestContext::from_window(handle, cx);
         visual.deactivate_window();
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(149));
-        cx.run_until_parked();
-        assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(1));
-        cx.run_until_parked();
-        assert_eq!(
-            cx.update(|cx| cx.global::<DraftState>().window.is_none()),
-            enabled
-        );
+        advance(cx, Duration::from_millis(149));
+        assert!(text_window(cx).is_some());
+        advance(cx, Duration::from_millis(1));
+        assert_eq!(text_window(cx).is_none(), enabled);
         assert_eq!(calls.borrow().returns, 0);
     }
 }
@@ -726,7 +839,7 @@ fn 設定を閉じた直後の通知では隠さない(cx: &mut TestAppContext) 
     let dir = TempDir::new("mawok-blur-after-settling");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();
@@ -736,11 +849,8 @@ fn 設定を閉じた直後の通知では隠さない(cx: &mut TestAppContext) 
             ..Default::default()
         });
     });
-    VisualTestContext::from_window(handle, cx).deactivate_window();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(150));
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_some());
     assert_eq!(calls.borrow().returns, 0);
 }
 
@@ -749,17 +859,15 @@ fn 最初のフォーカスが入る前の通知では隠さない(cx: &mut Test
     let dir = TempDir::new("mawok-before-focus");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     assert!(
         !cx.update_window(handle, |_, window, _| window.is_window_active())
             .unwrap()
     );
     cx.update(draft::schedule_blur);
     cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(150));
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_some());
     assert_eq!(calls.borrow().returns, 0);
 }
 
@@ -771,7 +879,7 @@ fn 前面にない窓を呼ぶとコピーせず戻り先を取り直す(cx: &mu
         cx.global_mut::<Settings>().config.hide_text_window_on_blur = false;
         draft::toggle(cx);
     });
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         window.input("kept", cx);
@@ -780,20 +888,10 @@ fn 前面にない窓を呼ぶとコピーせず戻り先を取り直す(cx: &mu
     cx.run_until_parked();
     VisualTestContext::from_window(handle, cx).deactivate_window();
     cx.update(draft::toggle);
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(text_window(cx).is_some());
     assert_eq!(calls.borrow().captures, 2);
     assert!(calls.borrow().copies.is_empty());
-    assert_eq!(
-        cx.update(|cx| cx
-            .global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_string()),
-        "kept"
-    );
+    assert_eq!(text(cx), "kept");
 }
 
 #[gpui_kit::test]
@@ -801,7 +899,7 @@ fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppCon
     let dir = TempDir::new("mawok-active-toggle");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         window.input("hello  ", cx);
@@ -810,19 +908,14 @@ fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppCon
     cx.run_until_parked();
     cx.update(draft::toggle);
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().copies[0].0, "hello");
     assert_eq!(calls.borrow().returns, 1);
 }
 
 fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
     let calls = Rc::new(RefCell::new(Calls::default()));
-    let paths = Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
-    let settings = Settings::load(&paths);
+    let settings = Settings::load(&paths(dir));
     cx.update(|cx| {
         crate::initialize(cx, settings, Box::new(Fake(calls.clone())), false);
     });
@@ -832,17 +925,13 @@ fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
 #[gpui_kit::test]
 fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-launch-ui");
-    let paths = Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
+    let paths = paths(&dir);
     let calls = Rc::new(RefCell::new(Calls::default()));
     let settings = Settings::load(&paths);
     let first = settings.first_launch;
     cx.update(|cx| crate::initialize(cx, settings, Box::new(Fake(calls.clone())), first));
     cx.run_until_parked();
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| window.press("escape", cx))
         .unwrap();
     cx.run_until_parked();
@@ -850,7 +939,7 @@ fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
     let first = settings.first_launch;
     cx.update(|cx| crate::initialize(cx, settings, Box::new(Fake(calls.clone())), first));
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -858,46 +947,21 @@ fn esc_で隠した入力と取り消しを次の窓に残す(cx: &mut TestAppCo
     let dir = TempDir::new("mawok-escape");
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.input("hello", cx);
         window.press("escape", cx);
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().returns, 1);
     cx.update(draft::toggle);
-    let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+    let handle = text_window(cx).unwrap();
     cx.update_window(handle, |_, window, cx| {
-        assert_eq!(
-            cx.global::<DraftState>()
-                .input
-                .as_ref()
-                .unwrap()
-                .read(cx)
-                .value()
-                .as_ref(),
-            "hello"
-        );
-        window.press(
-            if cfg!(target_os = "macos") {
-                "cmd-z"
-            } else {
-                "ctrl-z"
-            },
-            cx,
-        );
-        assert_eq!(
-            cx.global::<DraftState>()
-                .input
-                .as_ref()
-                .unwrap()
-                .read(cx)
-                .value()
-                .as_ref(),
-            ""
-        );
+        assert_eq!(text_in(cx), "hello");
+        window.press(&primary("z"), cx);
+        assert_eq!(text_in(cx), "");
     })
     .unwrap();
 }

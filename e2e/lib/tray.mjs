@@ -1,4 +1,4 @@
-import { runPowerShell } from './os.mjs';
+import { handleArg, runPowerShell } from './os.mjs';
 import { clickScreenPoint, sendKeySequence, VK } from './input.mjs';
 import { expectStays, sleep, waitFor } from './wait.mjs';
 
@@ -19,12 +19,11 @@ import { expectStays, sleep, waitFor } from './wait.mjs';
 // ここのスクリプトは、立ち上げたままの PowerShell (`os.mjs` の runPowerShell) の中で
 // スクリプトブロックとして動く。`exit` を書くとホストごと終わってしまうので、`return` で返すこと
 
-/** トレイのアイコンの名前 (ツールチップ)。問題があると後ろに ` ⚠` が付く (`lib.rs` の tray_tooltip) */
+/** トレイのアイコンの名前 (ツールチップ)。問題があると後ろに ` ⚠` が付く (crates/app/src/tray_model.rs の tooltip) */
 const ICON_NAME = 'Mawok';
 
 const UIA_PRELUDE = `
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$ErrorActionPreference = 'Stop'
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $children = [System.Windows.Automation.TreeScope]::Children
 $descendants = [System.Windows.Automation.TreeScope]::Descendants
@@ -58,7 +57,7 @@ function Find-Chevron($window) {
     if ($null -eq $window) { return $null }
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'SystemTrayIcon')
     @($window.FindAll($descendants, $cond)) |
-        Where-Object { $_.Current.Name -like '*非表示のアイコン*' -or $_.Current.Name -like '*Hidden icons*' -or $_.Current.Name -like '*hidden icons*' } |
+        Where-Object { $_.Current.Name -like '*非表示のアイコン*' -or $_.Current.Name -like '*Hidden icons*' } |
         Select-Object -First 1
 }
 
@@ -351,8 +350,7 @@ export async function openTrayMenu(pid, name = ICON_NAME) {
 
 /** 今出ている、`pid` のプロセスのメニューのウィンドウのハンドルの一覧 */
 export async function listTrayMenuWindows(pid) {
-	// pid がないまま呼ぶと、どのプロセスのメニューでも拾ってしまう。
-	// アプリが動いていなければ getMawokProcessId() は null を返すので、そのまま渡させない
+	// 呼ぶ側の誤りで pid が無いときに、PowerShell の変換の失敗でなく、原因の分かる文で止める
 	if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) {
 		throw new Error(`トレイのメニューを探すプロセス ID が要ります (受け取った値: ${pid})`);
 	}
@@ -406,7 +404,7 @@ $items = for ($i = 0; $i -lt $count; $i++) {
 }
 ConvertTo-Json -InputObject @($items) -Compress -Depth 4
 `,
-		[String(BigInt(menuHwnd))]
+		[handleArg(menuHwnd)]
 	);
 	// 添えたキー (アクセラレーター) は、muda が項目の文字列の \t の後ろに付ける。項目名と分けて返す
 	return JSON.parse(stdout.trim() || '[]').map((item) => {
@@ -562,7 +560,7 @@ export async function closeLeftoverTrayMenu(pid) {
 }
 
 /** 出ているメニューを Esc で閉じ、閉じるまで待つ */
-export async function closeTrayMenu(pid) {
+async function closeTrayMenu(pid) {
 	await sendKeySequence([[VK.ESCAPE]]);
 	await waitFor(
 		() => listTrayMenuWindows(pid),

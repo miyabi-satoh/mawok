@@ -1,6 +1,30 @@
 //! GPUI のキー入力を、設定で使うキーの表現に変える。
-use gpui_kit::KeyDownEvent;
+use gpui_kit::{Context, KeyDownEvent, Subscription, Window};
 use mawok_core::ui::keys::KeyEvent;
+
+/// この窓で押したキーを、入力欄などに割り当てた操作より先に画面で受ける
+pub fn intercept<T: 'static>(
+    window: &Window,
+    cx: &mut Context<T>,
+    key_down: impl Fn(&mut T, &KeyDownEvent, &mut Window, &mut Context<T>) + 'static,
+) -> Subscription {
+    let handle = window.window_handle();
+    let view = cx.entity().downgrade();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        if window.window_handle() != handle {
+            return;
+        }
+        let Some(view) = view.upgrade() else {
+            return;
+        };
+        let event = KeyDownEvent {
+            keystroke: event.keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        view.update(cx, |view, cx| key_down(view, &event, window, cx));
+    })
+}
 
 /// OS から位置を取れないときは、US 配列のキー名から位置を推定する。
 pub fn fallback_code(key: &str) -> Option<String> {
@@ -65,8 +89,8 @@ pub fn fallback_code(key: &str) -> Option<String> {
     Some(code.into())
 }
 
-/// GPUI のキーの名前を、画面のルール（crates/core/src/ui/keys.rs）が見る `KeyboardEvent.key` の名前にする
-fn dom_key(key: &str) -> String {
+/// GPUI のキーの名前を、画面のルール（crates/core/src/ui/keys.rs）が見る名前にする
+fn key_name(key: &str) -> String {
     let name = match key.to_ascii_lowercase().as_str() {
         "escape" => "Escape",
         "up" => "ArrowUp",
@@ -91,7 +115,7 @@ pub fn from_gpui(event: &KeyDownEvent, physical_code: Option<&str>, composing: b
     let key = &event.keystroke.key;
     let modifiers = event.keystroke.modifiers;
     KeyEvent {
-        key: dom_key(key),
+        key: key_name(key),
         code: physical_code
             .map(str::to_owned)
             .or_else(|| fallback_code(key))

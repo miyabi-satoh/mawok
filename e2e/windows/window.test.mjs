@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { DRAFT_MIN_SIZE, SETTINGS_MIN_SIZE, SETTINGS_TITLE } from '../lib/app-conf.mjs';
-import { dragBottomRightCorner, sendKeySequence, VK } from '../lib/input.mjs';
+import { dragBottomRightCorner } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { appearsInAltTab, moveWindow, near, readWindow, WINDOW_TYPE } from '../lib/window.mjs';
@@ -14,6 +14,7 @@ import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
+	hideDraft,
 	launch,
 	openSettings,
 	closeSettings,
@@ -24,7 +25,6 @@ import {
 	requirePackage,
 	showDraft,
 	stopMawok,
-	waitDraftHidden,
 	writeSettings,
 	LOCAL_REDIRECTED,
 	readMawokTaskbarButtons,
@@ -32,8 +32,8 @@ import {
 } from './lib.mjs';
 
 /**
- * タスクバーの、名前が `name` で始まるボタンを撮り、アイコンがアクセントの色の下地に載っているかを見る
- * (e2e/lib/msix.mjs の measureTaskbarIconPlate と同じ見方。下地に載ると13%ほど、下地なしでは0だった)
+ * タスクバーの、名前が `prefixes` のどれかで始まるボタンを撮り、アイコンがアクセントの色の下地に載っているかを見る
+ * (下地に載ると13%ほど、下地なしでは0だった)
  */
 async function measureTaskbarIconPlate(prefixes) {
 	const buttons = await readMawokTaskbarButtons();
@@ -108,8 +108,7 @@ describe('窓の形と位置', () => {
 			near(after.client.width, Math.round(DRAFT_MIN_SIZE.width * after.scale), '最小の幅');
 			near(after.client.height, Math.round(DRAFT_MIN_SIZE.height * after.scale), '最小の高さ');
 			// 次のテストのホットキーが、出したままの窓を隠してしまわないよう隠しておく
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 		});
 	});
 
@@ -118,21 +117,18 @@ describe('窓の形と位置', () => {
 			let hwnd = await showDraft();
 			const placed = { x: 300, y: 200, width: 760, height: 460 };
 			await moveWindow(hwnd, placed);
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 			hwnd = await showDraft('出し直す');
 			let shown = (await readWindow(hwnd)).window;
 			for (const key of Object.keys(placed)) near(shown[key], placed[key], `出し直した ${key}`);
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 
 			await stopMawok();
 			await launch(pkg);
 			hwnd = await showDraft('起動し直して出す');
 			shown = (await readWindow(hwnd)).window;
 			for (const key of Object.keys(placed)) near(shown[key], placed[key], `起動し直した ${key}`);
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 		});
 	});
 

@@ -1,11 +1,12 @@
 //! デバイス設定と保存先のファイルを読み、変更を保存する。
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Global};
 use mawok_core::{
     config::{self, Config},
     device::{self, Device},
     draft_keys::Platform,
+    i18n::Lang,
     launch,
     settings_files::{self, Unreachable},
     settings_watch::{self, Seen},
@@ -24,6 +25,13 @@ pub struct Problems {
     pub config: Option<ConfigProblem>,
     pub hotkey: bool,
     pub autostart: bool,
+}
+
+impl Problems {
+    /// 保存先が見つからないか、読む許可が無い間か
+    pub fn folder_unavailable(&self) -> bool {
+        matches!(self.config, Some(ConfigProblem::Unavailable(_)))
+    }
 }
 
 pub struct Settings {
@@ -54,31 +62,9 @@ impl Settings {
             false
         });
         let saved = !made || device::save(&device_path, &device).is_ok();
-        let bookmarks = device
-            .settings_dir
-            .clone()
-            .zip(device.settings_dir_bookmark.as_mut())
-            .into_iter()
-            .chain(
-                device
-                    .granted_folders
-                    .iter_mut()
-                    .map(|folder| (folder.path.clone(), &mut folder.bookmark)),
-            );
-        let mut renewed = false;
-        for (path, bookmark) in bookmarks {
-            match mawok_core::folder_access::restore(bookmark) {
-                Ok(Some(next)) => {
-                    *bookmark = next;
-                    renewed = true;
-                }
-                Ok(None) => {}
-                Err(error) => log::warn!("couldn't restore access to {}: {error}", path.display()),
-            }
-        }
-        if renewed && let Err(error) = device::save(&device_path, &device) {
-            log::warn!("couldn't save the renewed bookmarks: {error}");
-        }
+        restore_bookmarks(&mut device, &device_path, |path, error| {
+            log::warn!("couldn't restore access to {}: {error}", path.display());
+        });
         let directory = device
             .settings_dir
             .clone()
@@ -107,10 +93,44 @@ impl Settings {
             waiting: false,
         }
     }
+
+    /// 画面の表示言語。設定で固定していなければ OS の言語に従う
+    pub fn lang(&self) -> Lang {
+        Lang::resolve(self.config.language, Lang::system())
+    }
+}
+
+/// 選んだ保存先と許可したフォルダーを、ブックマークで読めるようにする。作り直されたブックマークは保存する
+fn restore_bookmarks(device: &mut Device, device_path: &Path, failed: impl Fn(&Path, &str)) {
+    let bookmarks = device
+        .settings_dir
+        .clone()
+        .zip(device.settings_dir_bookmark.as_mut())
+        .into_iter()
+        .chain(
+            device
+                .granted_folders
+                .iter_mut()
+                .map(|folder| (folder.path.clone(), &mut folder.bookmark)),
+        );
+    let mut renewed = false;
+    for (path, bookmark) in bookmarks {
+        match mawok_core::folder_access::restore(bookmark) {
+            Ok(Some(next)) => {
+                *bookmark = next;
+                renewed = true;
+            }
+            Ok(None) => {}
+            Err(error) => failed(&path, &error),
+        }
+    }
+    if renewed && let Err(error) = device::save(device_path, device) {
+        log::warn!("couldn't save the renewed bookmarks: {error}");
+    }
 }
 
 /// 保存先の設定と履歴のファイルの、今の控え
-pub fn seen(directory: &std::path::Path) -> Seen {
+pub fn seen(directory: &Path) -> Seen {
     Seen::now(
         directory,
         &directory.join(mawok_core::history_store::DIR_NAME),
@@ -166,17 +186,7 @@ pub fn reload(cx: &mut App) {
         && let Err(error) = crate::hotkey::replace_external(cx, &current.hotkey, &next.hotkey)
     {
         log::warn!("couldn't register the hotkey from the settings file: {error}");
-        next.hotkey.clone_from(&current.hotkey);
-        if mawok_core::draft_keys::check_hotkey(
-            &next.text_window_keys,
-            &next.hotkey,
-            Platform::current(),
-        )
-        .is_err()
-        {
-            next.text_window_keys = current.text_window_keys.clone();
-            next.yielded_draft_keys = current.yielded_draft_keys.clone();
-        }
+        keep_current_hotkey(&mut next, &current);
     }
     let changed = next != current;
     if changed {
@@ -194,6 +204,23 @@ pub fn reload(cx: &mut App) {
     {
         watch(cx);
     }
+}
+
+/// 登録できなかったホットキーを入れず、今のホットキーのままにする。入れる設定のキー操作は、入れるはずだったホットキーと
+/// 重ならないことしか確かめていないので、今のホットキーと重なるなら、キー操作も今のままにして true を返す
+pub(crate) fn keep_current_hotkey(next: &mut Config, current: &Config) -> bool {
+    next.hotkey.clone_from(&current.hotkey);
+    let overlaps = mawok_core::draft_keys::check_hotkey(
+        &next.text_window_keys,
+        &next.hotkey,
+        Platform::current(),
+    )
+    .is_err();
+    if overlaps {
+        next.text_window_keys = current.text_window_keys.clone();
+        next.yielded_draft_keys = current.yielded_draft_keys.clone();
+    }
+    overlaps
 }
 
 /// 見失った保存先が戻るまで、5 秒ごとに見回る。クラウドストレージのドライブは、ログインの後しばらくしてつながるため。
@@ -218,38 +245,14 @@ pub fn wait(cx: &mut App) {
 
 /// 保存先が使えるかを調べる。見失ったら問題として出して見回りを始め、戻ったら読み直す。
 pub fn check_folder(cx: &mut App) -> bool {
-    if matches!(
-        cx.global::<Settings>().problems.config,
-        Some(ConfigProblem::Unavailable(_))
-    ) {
+    let was_unavailable = cx.global::<Settings>().problems.folder_unavailable();
+    if was_unavailable {
         let state = cx.global_mut::<Settings>();
-        let bookmarks = state
-            .device
-            .settings_dir
-            .clone()
-            .zip(state.device.settings_dir_bookmark.as_mut())
-            .into_iter()
-            .chain(
-                state
-                    .device
-                    .granted_folders
-                    .iter_mut()
-                    .map(|folder| (folder.path.clone(), &mut folder.bookmark)),
-            );
-        let mut renewed = false;
-        for (_, bookmark) in bookmarks {
-            if let Ok(Some(next)) = mawok_core::folder_access::restore(bookmark) {
-                *bookmark = next;
-                renewed = true;
-            }
-        }
-        if renewed && let Err(error) = device::save(&state.device_path, &state.device) {
-            log::warn!("couldn't save the renewed bookmarks: {error}");
-        }
+        // 見回るたびに失敗するので、ログに出さない
+        restore_bookmarks(&mut state.device, &state.device_path, |_, _| {});
     }
     let state = cx.global::<Settings>();
     let chosen = state.device.settings_dir.is_some();
-    let was_unavailable = matches!(state.problems.config, Some(ConfigProblem::Unavailable(_)));
     let unavailable = settings_files::unavailable_place(&state.directory, chosen);
     if let Some(place) = unavailable {
         let problem = Some(ConfigProblem::Unavailable(place));
@@ -274,11 +277,8 @@ pub fn check_folder(cx: &mut App) -> bool {
 }
 
 /// 画面の表示言語。設定で固定していなければ OS の言語に従う
-pub fn lang(cx: &App) -> mawok_core::i18n::Lang {
-    mawok_core::i18n::Lang::resolve(
-        cx.global::<Settings>().config.language,
-        mawok_core::i18n::Lang::system(),
-    )
+pub fn lang(cx: &App) -> Lang {
+    cx.global::<Settings>().lang()
 }
 
 /// 部品の文言を、画面の表示言語に合わせる
@@ -289,7 +289,8 @@ pub fn apply_language(cx: &mut App) {
         .set_component_language(lang);
 }
 
-fn os_name() -> String {
+/// 今の OS の名前。設定のファイルの、OS ごとに分ける欄に使う
+pub(crate) fn os_name() -> String {
     config::choice_name(&Platform::current())
 }
 
@@ -304,11 +305,7 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
     if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
         // 保存先が戻るまで書かない。デバイスの設定（ログイン時の起動）だけを変えたときは、保存先の設定は同じなので通す
         if before != after {
-            let code = match place {
-                Unreachable::Denied(_) => mawok_core::error_codes::SETTINGS_ACCESS_DENIED,
-                Unreachable::Missing(_) => mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE,
-            };
-            return Err(code.into());
+            return Err(place.code().into());
         }
     } else {
         settings_files::write(
@@ -364,7 +361,7 @@ fn applied(cx: &mut App, previous: &Config) {
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
         let _ = window.update(cx, |_, window, cx| {
             if theme_changed {
-                crate::draft::apply_theme(window, cx);
+                crate::theme::apply(window, cx);
             }
             if transparency_changed {
                 window.set_background_appearance(crate::draft::background_appearance(cx));

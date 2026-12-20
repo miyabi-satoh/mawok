@@ -5,7 +5,7 @@ import { globSync } from 'node:fs';
 
 /**
  * 引数を、フラグとテストファイルに分ける。`flags` に無いフラグは落とす。`--nobuild` のような打ち間違いを
- * テストファイルの名前として黙って受け取ると、飛ばしたつもりでビルドが走り、しかも `tests/--nobuild.test.mjs` を探して落ちる
+ * テストファイルの名前として黙って受け取ると、飛ばしたつもりでビルドが走り、しかも `macos/--nobuild.test.mjs` を探して落ちる
  *
  * @param {string[]} argv
  * @param {string[]} flags 使えるフラグ (`--no-build` など)
@@ -66,7 +66,7 @@ let interrupted = false;
 /**
  * テストファイルを1つずつ順に `node` で直接回し、終了コードを返す (どれかが落ちたら 1)。
  * `node --test` を通さないのは、Ctrl+C を受けた `node --test` がテストのプロセスをすぐ強制終了し、
- * テスト側の書き戻し (config.mjs の registerCrashRecovery) が途中で打ち切られるため (Node 24 で確認)。
+ * テスト側の書き戻しが途中で打ち切られるため (Node 24 で確認)。
  * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)
  */
 export async function runTests(files, cwd, nodeArgs = []) {

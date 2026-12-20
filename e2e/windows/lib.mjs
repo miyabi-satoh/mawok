@@ -10,11 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { markLog, readLogSince } from '../lib/files.mjs';
 import { clickScreenPoint, sendKeySequence, VK } from '../lib/input.mjs';
-import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	getDraftWindowHandle,
 	getForegroundWindowHandle,
 	findVisibleMawokWindow,
+	handleArg,
 	isDraftWindowVisible,
 	isMawokRunning,
 	runPowerShell,
@@ -22,16 +23,22 @@ import {
 } from '../lib/os.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import * as trayLib from '../lib/tray.mjs';
-import { raiseWindow, readTaskbarButtons, readWindow, WINDOW_TYPE } from '../lib/window.mjs';
+import {
+	closeWindow,
+	raiseWindow,
+	readTaskbarButtons,
+	readWindow,
+	TASKBAR_BUTTONS_JSON,
+	UIA_WINDOW,
+	WINDOW_TYPE
+} from '../lib/window.mjs';
 
-export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle, getForegroundWindowHandle };
+export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle };
 
 /** packaging/windows/AppxManifest.xml の識別子 (scripts/msix.ps1 が埋める Name と、Application の Id・StartupTask の TaskId) */
 export const PACKAGE_NAME = 'amiiby.Mawok';
 const APPLICATION_ID = 'Mawok';
 const STARTUP_TASK_ID = 'Mawok';
-/** 常用と同じ識別子 (crates/app/src/lib.rs) */
-const IDENTIFIER = 'com.amiiby.mawok';
 
 /** 記録 (画面・ログ) の置き場。流し手が手元へ持ち帰る */
 export const OUT_DIR = process.env.MAWOK_CHECK_OUT ?? path.resolve('out');
@@ -40,7 +47,7 @@ export const OUT_DIR = process.env.MAWOK_CHECK_OUT ?? path.resolve('out');
  * 入っている MSIX 版。入っていなければ null
  * @returns {Promise<{ familyName: string, installLocation: string } | null>}
  */
-export async function readPackage() {
+async function readPackage() {
 	const stdout = await runPowerShell(
 		`
 $p = Get-AppxPackage -Name $args[0]
@@ -66,7 +73,7 @@ export function packageDataDir(pkg) {
 
 /**
  * Windows 10 では、パッケージのアプリが %LOCALAPPDATA% の下に新しく作るフォルダーは回されず、実際の場所にできる
- * (2026-12-17 に win10-22h2 の VM で見た。Roaming は回された。Windows 11 では Local も回される。docs/platform.md「Windows」)
+ * (2026-12-17 に win10-22h2 の VM で見た。Roaming は回された。Windows 11 では Local も回される。docs/platform.md「Windows の MSIX 版」)
  */
 export const LOCAL_REDIRECTED = Number(os.release().split('.')[2] ?? 0) >= 22000;
 
@@ -74,10 +81,10 @@ export const LOCAL_REDIRECTED = Number(os.release().split('.')[2] ?? 0) >= 22000
 export function dataDirs(pkg) {
 	const cache = path.join(packageDataDir(pkg), 'LocalCache');
 	return {
-		roaming: path.join(cache, 'Roaming', IDENTIFIER),
+		roaming: path.join(cache, 'Roaming', APP_IDENTIFIER),
 		local: LOCAL_REDIRECTED
-			? path.join(cache, 'Local', IDENTIFIER)
-			: path.join(process.env.LOCALAPPDATA ?? '', IDENTIFIER)
+			? path.join(cache, 'Local', APP_IDENTIFIER)
+			: path.join(process.env.LOCALAPPDATA ?? '', APP_IDENTIFIER)
 	};
 }
 
@@ -95,8 +102,8 @@ export function makeDataDirs(pkg) {
 
 /** EXE 版と同じ場所 (回されなければここに書く) */
 export const EXE_DATA_DIRS = Object.freeze({
-	roaming: path.join(process.env.APPDATA ?? '', IDENTIFIER),
-	local: path.join(process.env.LOCALAPPDATA ?? '', IDENTIFIER)
+	roaming: path.join(process.env.APPDATA ?? '', APP_IDENTIFIER),
+	local: path.join(process.env.LOCALAPPDATA ?? '', APP_IDENTIFIER)
 });
 
 export function logFile(pkg) {
@@ -237,6 +244,12 @@ export async function waitDraftHidden(label) {
 	await waitFor(isDraftWindowVisible, (visible) => !visible, { label });
 }
 
+/** 前面のテキストウィンドウを Esc で隠し、隠れるまで待つ */
+export async function hideDraft() {
+	await sendKeySequence([[VK.ESCAPE]]);
+	await waitDraftHidden('Esc で隠れる');
+}
+
 /** テキストウィンドウが出たままでいることを見る */
 export async function expectDraftStays(label, duration = 1500) {
 	await expectStays(isDraftWindowVisible, true, { label, duration });
@@ -303,13 +316,13 @@ export async function turnImeOn() {
 			return (await runPowerShell(IME_STATUS_TYPE)).trim() === 'True';
 		},
 		(open) => open,
-		// 1回の試しで PowerShell を2つ起動するので、既定の5秒では数回しか試せない
+		// 1回の試しで、キーを送るのと状態を読むのに PowerShell を2回使うので、既定の5秒では数回しか試せない
 		{ label: 'IME がオンになる', timeout: 15000 }
 	);
 }
 
 /** アプリのログの、`mark` より後の ERROR の行 */
-export function errorLines(pkg, mark) {
+function errorLines(pkg, mark) {
 	return readLogSince(logFile(pkg), mark)
 		.split(/\r?\n/)
 		.filter((line) => line.includes('[ERROR]') && !ACTIVATE_AFTER_CLOSE.test(line));
@@ -353,11 +366,11 @@ export async function screenshotWindow(hwnd, name) {
 	await runPowerShell(
 		`${WINDOW_TYPE}
 Add-Type -AssemblyName System.Drawing
-if (-not ([System.Management.Automation.PSTypeName]'GpuiCheckPrint').Type) {
+if (-not ([System.Management.Automation.PSTypeName]'E2EPrint').Type) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class GpuiCheckPrint {
+public static class E2EPrint {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
 }
 "@
@@ -369,12 +382,12 @@ $bitmap = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $hdc = $graphics.GetHdc()
 # PW_RENDERFULLCONTENT (2): DirectComposition で描く窓も写す
-[void][GpuiCheckPrint]::PrintWindow($h, $hdc, 2)
+[void][E2EPrint]::PrintWindow($h, $hdc, 2)
 $graphics.ReleaseHdc($hdc)
 $bitmap.Save($args[1], [System.Drawing.Imaging.ImageFormat]::Png)
 $graphics.Dispose(); $bitmap.Dispose()
 `,
-		[String(BigInt(hwnd)), file]
+		[handleArg(hwnd), file]
 	);
 	return file;
 }
@@ -417,7 +430,7 @@ if ($null -eq $item -or $null -eq $item.State) { return 'null' }
 
 /**
  * StartupTask の状態を書き換える。Windows の設定の「スタートアップ アプリ」で切った状態 (DisabledByUser) を作るのに使う
- * (State を 1 にすると RequestEnableAsync が DisabledByUser を返す。e2e/lib/msix.mjs と同じ)
+ * (State を 1 にすると RequestEnableAsync が DisabledByUser を返す)
  */
 export async function writeStartupTaskState(pkg, state) {
 	await runPowerShell(
@@ -432,23 +445,23 @@ Set-ItemProperty -LiteralPath $args[0] -Name State -Value ([int]$args[1]) -Type 
 /** 前面の窓の題名とプロセス名 */
 export async function describeForegroundWindow() {
 	const stdout = await runPowerShell(`
-if (-not ([System.Management.Automation.PSTypeName]'GpuiCheckForeground').Type) {
+if (-not ([System.Management.Automation.PSTypeName]'E2EForeground').Type) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class GpuiCheckForeground {
+public static class E2EForeground {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 }
 "@
 }
-$h = [GpuiCheckForeground]::GetForegroundWindow()
+$h = [E2EForeground]::GetForegroundWindow()
 $title = New-Object System.Text.StringBuilder 256
-[void][GpuiCheckForeground]::GetWindowText($h, $title, 256)
+[void][E2EForeground]::GetWindowText($h, $title, 256)
 $procId = 0
-[void][GpuiCheckForeground]::GetWindowThreadProcessId($h, [ref]$procId)
+[void][E2EForeground]::GetWindowThreadProcessId($h, [ref]$procId)
 $name = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
 "title=$($title.ToString()) process=$name"
 `);
@@ -474,7 +487,7 @@ if ($settings.Count -gt 0) {
 // --- エクスプローラー ---
 
 /** 開いているエクスプローラーの窓 (Shell.Application の Windows) の、ハンドル・場所・選ばれた項目 */
-export async function listExplorerWindows() {
+async function listExplorerWindows() {
 	const stdout = await runPowerShell(`
 $shell = New-Object -ComObject Shell.Application
 $windows = @($shell.Windows() | ForEach-Object {
@@ -502,34 +515,21 @@ export async function revealAndRead(action, label) {
 		(window) => window !== null && window.folder !== null && window.selected.length > 0,
 		{ label: `${label} で開いたエクスプローラーの窓`, timeout: 15000, interval: 300 }
 	);
-	await runPowerShell(
-		`
-if (-not ([System.Management.Automation.PSTypeName]'GpuiCheckPost').Type) {
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public static class GpuiCheckPost {
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-}
-"@
-}
-[void][GpuiCheckPost]::PostMessage([IntPtr][long]$args[0], 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-`,
-		[opened.hwnd]
-	);
+	await closeWindow(opened.hwnd);
 	return { folder: opened.folder, selected: opened.selected };
 }
 
 // --- UI Automation (窓は accesskit で UI Automation に出る) ---
 
+/** UIA_WINDOW に続けて、名前が `$args[1]` の要素を探す条件を `$named` に入れる */
+const UIA_NAMED = `${UIA_WINDOW}
+$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $args[1])
+`;
+
 /** 窓の中の、名前が `name` の要素。`{ type, rect, value, focused }` の並び (値を持たなければ `value` は null) */
 export async function readUiaElements(hwnd, name) {
 	const stdout = await runPowerShell(
-		`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
-$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $args[1])
-$elements = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named) | ForEach-Object {
+		`${UIA_NAMED}$elements = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named) | ForEach-Object {
     $r = $_.Current.BoundingRectangle
     $pattern = $null; $value = $null
     if ($_.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) { $value = $pattern.Current.Value }
@@ -537,7 +537,7 @@ $elements = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants
 })
 ConvertTo-Json -InputObject $elements -Depth 4 -Compress
 `,
-		[String(BigInt(hwnd)), name]
+		[handleArg(hwnd), name]
 	);
 	return JSON.parse(stdout.trim());
 }
@@ -602,16 +602,13 @@ export async function closeSettings() {
 /** 窓の中の要素を、名前・種類・AutomationId で一覧にする (探す名前の見当を付けるための記録) */
 export async function dumpUia(hwnd) {
 	const stdout = await runPowerShell(
-		`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
-$all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+		`${UIA_WINDOW}$all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
 @($all | ForEach-Object {
     $patterns = ($_.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers.Pattern','' }) -join '/'
     "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.','') name=[$($_.Current.Name)] id=[$($_.Current.AutomationId)] $patterns"
 }) -join "\`n"
 `,
-		[String(BigInt(hwnd))]
+		[handleArg(hwnd)]
 	);
 	return stdout.trim();
 }
@@ -622,11 +619,7 @@ $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [Syst
  */
 export async function invokeUia(hwnd, name) {
 	const stdout = await runPowerShell(
-		`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
-$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $args[1])
-# 項目の見出し (Text) とスイッチ (Button) が同じ名前を持つので、押せるものを選ぶ
+		`${UIA_NAMED}# 項目の見出し (Text) とスイッチ (Button) が同じ名前を持つので、押せるものを選ぶ
 $elements = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $named))
 if ($elements.Count -eq 0) { return '' }
 foreach ($element in $elements) {
@@ -637,7 +630,7 @@ foreach ($element in $elements) {
 }
 return 'none'
 `,
-		[String(BigInt(hwnd)), name]
+		[handleArg(hwnd), name]
 	);
 	return stdout.trim() || null;
 }
@@ -646,19 +639,19 @@ return 'none'
 
 /**
  * サインアウト・シャットダウンのときに OS が送る終了の知らせ (WM_QUERYENDSESSION・WM_ENDSESSION) を、
- * Restart Manager で `pid` のアプリに送る (強制の終了は付けない。e2e/lib/msix.mjs の requestSessionEnd と同じ)。
+ * Restart Manager で `pid` のアプリに送る (強制の終了は付けない)。
  * アプリが終わらなければ、RmShutdown が ERROR_FAIL_SHUTDOWN (351) を返す
  */
 export async function requestSessionEnd(pid) {
 	const stdout = await runPowerShell(
 		`
-if (-not ([System.Management.Automation.PSTypeName]'GpuiCheckRestartManager').Type) {
+if (-not ([System.Management.Automation.PSTypeName]'E2ERestartManager').Type) {
 Add-Type @"
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class GpuiCheckRestartManager {
+public static class E2ERestartManager {
     [StructLayout(LayoutKind.Sequential)]
     struct RM_UNIQUE_PROCESS { public int dwProcessId; public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime; }
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
@@ -691,7 +684,7 @@ public static class GpuiCheckRestartManager {
 }
 "@
 }
-[GpuiCheckRestartManager]::Shutdown([int]$args[0])
+[E2ERestartManager]::Shutdown([int]$args[0])
 `,
 		[String(pid)]
 	);
@@ -711,7 +704,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-public static class GpuiTray10 {
+public static class E2ETray10 {
     [StructLayout(LayoutKind.Sequential)] struct NOTIFYICONIDENTIFIER { public uint cbSize; public IntPtr hWnd; public uint uID; public Guid guidItem; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
     delegate bool EnumProc(IntPtr hWnd, IntPtr param);
@@ -762,7 +755,7 @@ public static class GpuiTray10 {
 /** Windows 10 で、Mawok (`pid`) が通知領域に登録したアイコン。`{ visible, rect }` の並び */
 async function locateTrayIcons10(pid) {
 	const stdout = await runPowerShell(
-		`${TRAY10_TYPE}\n[GpuiTray10]::Locate([uint32]$args[0]) -join "\`n"`,
+		`${TRAY10_TYPE}\n[E2ETray10]::Locate([uint32]$args[0]) -join "\`n"`,
 		[String(pid)]
 	);
 	return stdout
@@ -801,7 +794,7 @@ export async function openMawokTrayMenu(pid, name) {
 			{ label: 'トレイのアイコンが通知領域に見える' }
 		);
 		const { rect } = icons.find((icon) => icon.visible);
-		await runPowerShell(`${TRAY10_TYPE}\n[GpuiTray10]::Click([int]$args[0], [int]$args[1])`, [
+		await runPowerShell(`${TRAY10_TYPE}\n[E2ETray10]::Click([int]$args[0], [int]$args[1])`, [
 			String(Math.round((rect.left + rect.right) / 2)),
 			String(Math.round((rect.top + rect.bottom) / 2))
 		]);
@@ -832,7 +825,7 @@ export async function readMawokTaskbarButtons() {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @"
 using System; using System.Runtime.InteropServices;
-public static class GpuiTaskList {
+public static class E2ETaskList {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -845,14 +838,9 @@ public static class GpuiTaskList {
     }
 }
 "@
-$list = [GpuiTaskList]::Find()
+$list = [E2ETaskList]::Find()
 if ($list -eq [IntPtr]::Zero) { throw 'タスクバーのボタンの一覧の窓 (MSTaskListWClass) が見つかりません' }
-$element = [System.Windows.Automation.AutomationElement]::FromHandle($list)
-$isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-ConvertTo-Json -Depth 3 -Compress -InputObject @($element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
-    $r = $_.Current.BoundingRectangle
-    @{ name = $_.Current.Name; rect = @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } }
-})
-`);
+$taskbar = [System.Windows.Automation.AutomationElement]::FromHandle($list)
+${TASKBAR_BUTTONS_JSON}`);
 	return JSON.parse(stdout.trim() || '[]');
 }

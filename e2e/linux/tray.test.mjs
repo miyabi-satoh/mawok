@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { MANUAL_TITLE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	activeWindow,
-	closeApp,
 	draftFocused,
 	ensureSessionEnv,
 	KEY,
@@ -13,13 +12,15 @@ import {
 	mawokWindows,
 	pressKeys,
 	pressTrayItem,
+	quitMawok,
 	trayMenu,
+	waitActiveApp,
 	waitDraftVisible
 } from '../lib/linux.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
 // トレイのアイコンを、デスクトップのパネルが使う D-Bus (StatusNotifierItem と dbusmenu) から見て押す。
-// Linux のトレイは libayatana-appindicator の作りで、Windows のシステムトレイ・macOS のメニューバーとは別に見る。
+// Linux のトレイは ksni の作りで、Windows のシステムトレイ・macOS のメニューバーとは別に見る。
 // 項目の名前で押すので、日本語で起動する
 
 test.describe('Linux: トレイ', () => {
@@ -32,7 +33,7 @@ test.describe('Linux: トレイ', () => {
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await other?.close();
 	});
 
@@ -58,27 +59,23 @@ test.describe('Linux: トレイ', () => {
 
 	test('「テキストウィンドウを表示／非表示」で下書きの窓が出て入力欄にフォーカスが入り、もう一度押すと隠れて前の窓に戻る', async () => {
 		await other.focus();
-		await waitFor(activeWindow, (w) => w?.app === other.app, { label: 'ほかの窓にフォーカス' });
+		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(true, 'トレイから出した下書きの窓');
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'トレイから出した下書きの窓にフォーカスが移る'
-		});
+		await waitActiveApp('mawok', 'トレイから出した下書きの窓にフォーカスが移る');
 		await waitFor(() => draftFocused(), Boolean, {
 			label: 'トレイから出した下書きの入力欄にフォーカスが入る'
 		});
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(false, 'トレイからもう一度押して下書きの窓が隠れる');
-		await waitFor(activeWindow, (w) => w?.app === other.app, {
-			label: 'トレイから隠した後、前の窓にフォーカスが戻る'
-		});
+		await waitActiveApp(other.app, 'トレイから隠した後、前の窓にフォーカスが戻る');
 	});
 
 	// 隠した後にどの窓へ戻すかはデスクトップが決める (docs/platform.md「Linux のホットキー」)。Esc で隠したときも、
 	// トレイから出す前に前面にあったアプリへ戻ることを見る
 	test('ほかのアプリの上でトレイから出して Esc で隠すと、そのアプリへ戻る', async () => {
 		await other.focus();
-		await waitFor(activeWindow, (w) => w?.app === other.app, { label: 'ほかの窓にフォーカス' });
+		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(true, 'トレイから出した下書きの窓');
 		await waitFor(() => draftFocused(), Boolean, {
@@ -86,9 +83,7 @@ test.describe('Linux: トレイ', () => {
 		});
 		await pressKeys(KEY.esc);
 		await waitDraftVisible(false, 'Esc で隠れる');
-		await waitFor(activeWindow, (w) => w?.app === other.app, {
-			label: 'Esc で隠した後、ほかのアプリにフォーカスが戻る'
-		});
+		await waitActiveApp(other.app, 'Esc で隠した後、ほかのアプリにフォーカスが戻る');
 	});
 
 	test('「設定…」で設定の窓が開く', async () => {

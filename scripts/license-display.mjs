@@ -19,8 +19,7 @@
  * @property {string} version
  * @property {string} license 宣言しているライセンスの式 (例: `MIT OR Apache-2.0`)。
  * @property {string | null} repository ソースの置き場所 (https のみ)。
- * @property {LicenseText[]} texts このパッケージに当たる本文。`OR` の式では、Rust は cargo-about が選んだ条文だけ、
- *   npm はパッケージが同梱している条文を全部 (1つの本文にファイル名を挟んで並べる)。
+ * @property {LicenseText[]} texts このパッケージに当たる本文。`OR` の式では、cargo-about が選んだ条文だけ。
  */
 
 /**

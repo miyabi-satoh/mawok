@@ -1,6 +1,18 @@
 // 紹介とストアの画面の場面で使う設定とテキスト (DEVELOPMENT.md「紹介とストアの画面を撮る」)。Windows・Linux・macOS の
 // 場面 (<OS>-scenes.mjs) が同じものを使う。テキスト・定型文・履歴は、どれもテスト用の文 (実在の人や組織・個人の情報を入れない)
 
+/** 置き換え辞書・定型文の組を、設定のファイルの行の形にする */
+export const replacementRows = (rows) => rows.map(([from, to]) => ({ enabled: true, from, to }));
+export const snippetRows = (rows) => rows.map(([name, body]) => ({ body, enabled: true, name }));
+
+/** ストアの画面写真で使う設定 */
+export const storeSettings = (lang) => ({
+	language: lang,
+	theme: 'light',
+	show_text_window_buttons: true,
+	hide_text_window_on_blur: false
+});
+
 /** 紹介のページ (amiiby-site) の画像と動画 */
 export const INTRO = {
 	settings: {

@@ -28,8 +28,13 @@ pub fn save(path: &Path, bounds: Bounds<Pixels>) {
     }
 }
 
+/// 保存した位置と大きさを、窓を作るときに渡す形にする
+pub fn restore(path: &Path, min: (f32, f32), cx: &App) -> Option<Bounds<Pixels>> {
+    load(path, size(px(min.0), px(min.1))).map(|bounds| to_workspace(bounds, cx))
+}
+
 /// 読めない・最小より小さい記録は使わない
-pub fn load(path: &Path, min: gpui_kit::Size<Pixels>) -> Option<Bounds<Pixels>> {
+fn load(path: &Path, min: gpui_kit::Size<Pixels>) -> Option<Bounds<Pixels>> {
     let record: Record = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     if ![record.x, record.y, record.width, record.height]
         .iter()
@@ -49,7 +54,7 @@ pub fn load(path: &Path, min: gpui_kit::Size<Pixels>) -> Option<Bounds<Pixels>> 
 // FIX: gpui-fast は作った窓に SetWindowPlacement で位置を渡す。ツールウィンドウにする前なので、Windows はその値を
 // 作業領域（タスクバーを除いた所）の座標として読む。保存するときはツールウィンドウになっていて、GetWindowPlacement は
 // 画面の座標を返すので、そのまま渡すと、タスクバーが上か左にあるときに、出すたびにその幅だけずれる
-pub fn to_workspace(bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
+fn to_workspace(bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
     let Some(display) = cx
         .displays()
         .into_iter()

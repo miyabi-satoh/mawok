@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
-import { waitFor } from './wait.mjs';
+import { isOwnProcessRunning } from './posix.mjs';
+import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -66,7 +67,7 @@ export const tools = [
 ];
 
 /** keyd が ydotool の装置を掴まないこと、ポインターがこの機の画面にあること */
-export async function preflight({ ydotool, sleep }) {
+export async function preflight({ ydotool }) {
 	await assertKeydIgnoresYdotool();
 	// Deskflow のサーバーでポインターがほかの機に移っていると、ydotool のキーもポインターもそちらへ送られる。
 	// ydotool でポインターを少し動かし、Hyprland のポインターが動くかで見る
@@ -257,16 +258,7 @@ export async function prepareIme() {
 	);
 	if (!installed) return 'fcitx5 と fcitx5-mozc がありません';
 	// 動いているかは fcitx5-remote で見ない。fcitx5-remote は、動いていなければ D-Bus で fcitx5 を既定の設定のまま起動する
-	const running = await execFileAsync('pgrep', [
-		'-u',
-		String(process.getuid()),
-		'-x',
-		'fcitx5'
-	]).then(
-		() => true,
-		() => false
-	);
-	if (running) return null;
+	if (await isOwnProcessRunning('fcitx5')) return null;
 	const configHome = await fs.mkdtemp(path.join(os.tmpdir(), 'mawok-e2e-fcitx5-'));
 	await fs.mkdir(path.join(configHome, 'fcitx5'));
 	await fs.writeFile(path.join(configHome, 'fcitx5', 'profile'), FCITX_PROFILE);

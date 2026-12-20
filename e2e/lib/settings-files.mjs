@@ -1,11 +1,11 @@
 // 設定の置き場のファイル (docs/config.md「ファイル」) と、デバイスの手元のファイル (device.json) を、E2E から読み書きする。
-// テストは画面とのやり取りと同じ camelCase の名前で読み書きするので、ここでファイルの snake_case の名前と付け替える。
+// テストは camelCase の名前で読み書きするので、ここでファイルの snake_case の名前と付け替える。
 
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { readTextIfExists } from './files.mjs';
+import { XDG_DATA_HOME } from './posix.mjs';
 
 export const SETTINGS_FILE = 'settings.toml';
 const SNIPPETS_FILE = 'snippets.toml';
@@ -60,10 +60,7 @@ function deviceDirOf(configDir) {
 		case 'win32':
 			return path.join(process.env.LOCALAPPDATA ?? path.dirname(configDir), identifier);
 		case 'linux':
-			return path.join(
-				process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share'),
-				identifier
-			);
+			return path.join(XDG_DATA_HOME, identifier);
 		default:
 			return configDir;
 	}
