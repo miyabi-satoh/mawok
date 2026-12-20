@@ -103,7 +103,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 		local out=$1 step code=0
 		echo '== テキストウィンドウの背景の透過を見る'
 		in_vm() {
-			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); $1\"; sleep 2" </dev/null
+			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); $1\" && sleep 2" </dev/null
 		}
 		for step in opaque transparent hidden; do
 			case "$step" in
