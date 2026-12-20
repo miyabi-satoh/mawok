@@ -100,7 +100,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 	# テキストウィンドウの背景が背後と混ざって描かれるかを、画素で見る (e2e/lib/transparency.mjs)。GNOME の Wayland では
 	# VM の中から画面を撮れないので、画面を VM の外から撮る。不透明で出す→キーで透かす→隠す、の順に3枚撮る
 	check_transparent() {
-		local out=$1 step
+		local out=$1 step code=0
 		echo '== テキストウィンドウの背景の透過を見る'
 		in_vm() {
 			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && node --input-type=module -e \"const m = await import('./lib/linux.mjs'); await m.ensureSessionEnv(); $1\"; sleep 2" </dev/null
@@ -113,8 +113,9 @@ if [[ "${1:-}" == --in-vm ]]; then
 			esac
 			"$VM_SH" screenshot "$VM_NAME" "$out/transparent-$step.png" || return 1
 		done
-		in_vm "await m.quitMawok(); await m.writeTestSettings()" || true
-		node "$ROOT/e2e/lib/transparency.mjs" "$out"/transparent-{opaque,transparent,hidden}.png 40
+		in_vm "await m.quitMawok(); await m.writeTestSettings()" || code=1
+		node "$ROOT/e2e/lib/transparency.mjs" "$out"/transparent-{opaque,transparent,hidden}.png 40 || code=1
+		return "$code"
 	}
 
 	if [[ "$VM_NAME" == ubuntu-* ]]; then
