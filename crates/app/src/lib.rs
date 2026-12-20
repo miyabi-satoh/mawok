@@ -228,6 +228,7 @@ fn initialize_with_channel(
     cx.set_global(settings);
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
+    settings::apply_language(cx);
     cx.set_global(theme::SystemAppearance::default());
     hotkey::initialize(cx);
     history_file::start(cx);

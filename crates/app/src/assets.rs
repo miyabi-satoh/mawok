@@ -9,6 +9,7 @@ gpui_kit::assets::icon_assets!(
     [
         Trash,
         Pin,
+        Blend,
         TextQuote,
         SquarePen,
         Save,

@@ -281,6 +281,14 @@ pub fn lang(cx: &App) -> mawok_core::i18n::Lang {
     )
 }
 
+/// 部品の文言を、画面の表示言語に合わせる
+pub fn apply_language(cx: &mut App) {
+    let lang = lang(cx);
+    cx.global_mut::<crate::hooks::Hooks>()
+        .0
+        .set_component_language(lang);
+}
+
 fn os_name() -> String {
     config::choice_name(&Platform::current())
 }
@@ -342,16 +350,24 @@ fn applied(cx: &mut App, previous: &Config) {
     let config = &cx.global::<Settings>().config;
     let top_changed = config.text_window_always_on_top != previous.text_window_always_on_top;
     let theme_changed = config.theme != previous.theme;
+    let transparency_changed =
+        (config.draft_background_alpha() < 1.) != (previous.draft_background_alpha() < 1.);
     let size_changed = config.text_history_size != previous.text_history_size;
     let language_changed = config.language != previous.language;
     if size_changed {
         crate::history_file::resize(cx);
+    }
+    if language_changed {
+        apply_language(cx);
     }
     crate::draft::refresh(cx);
     if let Some(window) = cx.global::<crate::draft::DraftState>().window {
         let _ = window.update(cx, |_, window, cx| {
             if theme_changed {
                 crate::draft::apply_theme(window, cx);
+            }
+            if transparency_changed {
+                window.set_background_appearance(crate::draft::background_appearance(cx));
             }
             if top_changed && cx.global::<crate::hooks::Hooks>().0.use_native_window() {
                 let top = cx.global::<Settings>().config.text_window_always_on_top;

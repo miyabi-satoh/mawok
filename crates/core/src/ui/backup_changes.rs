@@ -50,6 +50,20 @@ fn label(value: &V, lang: Lang) -> Option<String> {
                 lang,
             ))
         }
+        V::TextWindowTransparent(_) => {
+            return Some(sub(
+                Msg::SettingsSectionDraftWindow,
+                Msg::SettingsDraftTransparent,
+                lang,
+            ))
+        }
+        V::TextWindowOpacity(_) => {
+            return Some(sub(
+                Msg::SettingsSectionDraftWindow,
+                Msg::SettingsDraftOpacity,
+                lang,
+            ))
+        }
         V::TextWindowDisplay(_) => {
             return Some(sub(
                 Msg::SettingsSectionDraftWindow,
@@ -349,6 +363,16 @@ mod tests {
                 V::ShowTextWindowButtons(true),
                 V::ShowTextWindowButtons(false),
                 Msg::SettingsDraftButtons,
+            ),
+            (
+                V::TextWindowTransparent(false),
+                V::TextWindowTransparent(true),
+                Msg::SettingsDraftTransparent,
+            ),
+            (
+                V::TextWindowOpacity(80),
+                V::TextWindowOpacity(50),
+                Msg::SettingsDraftOpacity,
             ),
         ] {
             let names = sub(Msg::SettingsSectionDraftWindow, item, lang);

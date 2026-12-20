@@ -42,6 +42,11 @@ pub trait OsHooks {
     }
     fn configure_desktop_hotkey(&mut self) {}
     fn update_tray(&mut self) {}
+    /// 部品（gpui-component）が自分で持つ文言（入力欄の右クリックのメニュー・色見本のタブなど）を、画面の表示言語にする。
+    /// 部品の言語はプロセスに1つで、並べて動く UI テストどうしが変え合うので、ここに置く
+    fn set_component_language(&mut self, lang: mawok_core::i18n::Lang) {
+        set_component_language(lang);
+    }
     fn open_url(&mut self, _url: &str) -> Result<(), String> {
         Err("opening URLs is not implemented".into())
     }
@@ -55,6 +60,14 @@ pub trait OsHooks {
             .unwrap_or_default()
             .as_millis() as u64
     }
+}
+
+pub(crate) fn set_component_language(lang: mawok_core::i18n::Lang) {
+    use mawok_core::i18n::Lang;
+    gpui_kit::component::set_locale(match lang {
+        Lang::Ja => "ja",
+        Lang::En => "en",
+    });
 }
 
 pub struct Hooks(pub Box<dyn OsHooks>);

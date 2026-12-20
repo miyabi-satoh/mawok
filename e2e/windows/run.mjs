@@ -17,6 +17,7 @@ const ORDER = [
 	'font-size',
 	'window',
 	'title-bar',
+	'transparent',
 	'settings',
 	'config',
 	'tray',

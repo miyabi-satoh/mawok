@@ -239,6 +239,7 @@ impl DraftView {
             DraftAction::Delete => self.delete_entry(window, cx),
             DraftAction::Open => self.open_file(window, cx),
             DraftAction::Save => self.save_file(window, cx),
+            DraftAction::Transparent => self.toggle_transparent(window, cx),
         }
     }
 
@@ -387,6 +388,19 @@ impl DraftView {
         crate::history_file::save(cx);
         self.focus_input(window, cx);
         cx.notify();
+    }
+
+    /// 背景を透かすかを切り替えて、設定に保存する。設定画面の「背景を透過」と同じ値
+    fn toggle_transparent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 設定の反映はこの窓も更新するので、受け口から戻ってから変える
+        cx.defer(|cx| {
+            if let Err(error) = settings::update(cx, |config| {
+                config.text_window_transparent = !config.text_window_transparent
+            }) {
+                log::warn!("couldn't save the transparent background: {error}");
+            }
+        });
+        self.focus_input(window, cx);
     }
 
     /// 出している履歴を履歴から消し、たどる前に打っていた内容に戻す
@@ -953,6 +967,8 @@ impl Render for DraftView {
         let keys = config.text_window_keys.clone();
         let show_buttons = config.show_text_window_buttons;
         let font_size = config.text_font_size;
+        let transparent = config.text_window_transparent;
+        let background = theme.background.opacity(config.draft_background_alpha());
         let configured_color = if dark {
             &config.text_color_dark
         } else {
@@ -1112,6 +1128,22 @@ impl Render for DraftView {
                                 button.label(Msg::DraftSnippets.text(lang))
                             }
                         })
+                        // 窓の見え方の操作なので、窓の設定の隣に置く
+                        .child(
+                            icon_button(
+                                "draft-transparent",
+                                extra_icon(Lucide::Blend),
+                                Msg::DraftTransparent.text(lang),
+                                hint(Msg::DraftTransparent, &keys.transparent),
+                            )
+                            .selected(transparent)
+                            .toggled(transparent)
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.press(DraftAction::Transparent, window, cx)
+                                },
+                            )),
+                        )
                         .child(
                             icon_button(
                                 "draft-settings",
@@ -1203,7 +1235,9 @@ impl Render for DraftView {
                     .font(font.clone())
                     .text_size(px(f32::from(font_size)))
                     .line_height(line_height(cx))
-                    .text_color(text_color),
+                    .text_color(text_color)
+                    // ライトの入力欄は窓と同じ色で塗るので、窓の背景に任せる。塗ると、背景を透かしても入力欄の後ろが見えない
+                    .when(!dark, |this| this.bg(transparent_black())),
             )
             // 入力欄の案内。プレースホルダーは原則使わないが、使い方を伝える場所がほかにないので、ここだけ意図して置く。
             // 入力した文字と見間違えないよう、緑みの薄い色の斜体にする
@@ -1336,7 +1370,7 @@ impl Render for DraftView {
             .flex_col()
             .gap_2()
             .p_2()
-            .bg(theme.background)
+            .bg(background)
             .text_color(theme.foreground)
             .on_mouse_move(
                 cx.listener(|this, _: &MouseMoveEvent, _, cx| this.show_font_buttons(cx)),

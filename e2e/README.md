@@ -29,6 +29,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
   - `config`: 設定のファイルを読めないときの警告と、設定とログの Finder での表示を見る。
   - `tray`: メニューの項目、ホットキー、コピーせずに隠すこととフォーカスの戻り先を見る。
   - `keys`・`font-size`: キーの変更と文字の大きさの変更・保存を見る。`font-size` は、JIS 配列のキーボードとして送った ⌘⇧; で大きくなることも見る。
+  - `transparent`: 背景の透過を、不透明・透過・隠したところの3枚を撮って、画素の色が決めた濃さで背後と混ざっているかで見る（`lib/transparency.mjs`）。画面は `e2e/screenshots/macos-transparent/` から持ち帰る。
   - `manual`・`licenses`: 窓の開閉と Dock の表示を見る。
 - **アクセシビリティに合わせた読み方**（理由は docs/platform.md「macOS」）:
   - 読み始める前に、アプリの要素に `AXManualAccessibility` を書いて、accesskit を起こす。
@@ -63,6 +64,7 @@ just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、
   - `hotkey`: 設定画面で本物のキーを記録し、閉じる前と閉じた後に新しいキーが効く・既定のキーに戻せる。
   - `ime`: 本物の Microsoft IME で、変換中の Esc・Enter は変換だけに効く・候補の一覧で隠れない・変換中のコピーのキーはコピーしない・変換中のホットキーは未確定の文字も含めてコピーし、出し直した入力欄に戻らない・設定の辞書欄の変換中に Esc と Ctrl+, で窓が閉じない。
   - `font-size`: JIS 配列を確かめ、Ctrl+Shift+; で文字の大きさが保存され、Ctrl+0 で既定に戻る。
+  - `transparent`: 背景の透過を、不透明・透過・隠したところの3枚を撮って、画素の色が決めた濃さで背後と混ざっているかで見る（`lib/transparency.mjs`）。
   - `window`: テキストウィンドウと設定ウィンドウの最小の大きさ・位置と大きさの保存・タスクバーと Alt+Tab・辞書の行を増やしたときのスクロール・タスクバーのアイコンの下地。
   - `title-bar`: 設定ウィンドウとテキストウィンドウのタイトルバーの明暗を画素で見る。設定の「テーマ」がライト・ダークなら、OS のテーマと違っても、OS のテーマが途中で替わってもその明暗のまま・「システム」なら OS に合う。
   - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面 (UI Automation の名前で読む) とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く。
@@ -110,6 +112,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
+  - `transparent`: 背景の透過を、ほかの OS と同じ見方で見る。画面を VM の外から撮るので、`linux/*.test.mjs` でなく `scripts/linux-vm-check.sh` が行う。
   - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
 - **日本語入力**（`ime`）: 日本語入力は共通の VM のイメージに入れず、`ime` を流す回（テストを選ばない回も）だけ、`scripts/linux-vm-check.sh` が入れる。Ubuntu は IBus の Mozc（ibus-mozc）、Arch は fcitx5 の Mozc（fcitx5・fcitx5-mozc）。
   - 入れる・切るは、GNOME は入力ソースの一覧を Mozc だけ・us だけに替え、Hyprland は `fcitx5-remote` で行う。GNOME の Wayland では、入力欄にフォーカスがあると、キーは割り当てより先に IBus に渡り、Mozc で変換している間はホットキーが届かない（docs/platform.md「Linux のそのほか」）。変換中にホットキーで隠す確認は、割り当てが呼ぶのと同じ `mawok --toggle` で行う。Xorg と Hyprland では、ホットキーを押す。変換していないときは、GNOME の Wayland でもホットキー（Mozc が受けない Ctrl+Alt+M）を押す。

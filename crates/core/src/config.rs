@@ -114,6 +114,10 @@ pub struct Config {
     pub hide_text_window_on_blur: bool,
     /// 下書きの入力欄の上下に、操作のボタンを出すか
     pub show_text_window_buttons: bool,
+    /// 下書きウィンドウの背景を透かすか。文字とボタンは透かさない
+    pub text_window_transparent: bool,
+    /// 背景を透かすときの不透明度（%）。透かさない間も覚えておく
+    pub text_window_opacity: u8,
     /// 下書きウィンドウを出すディスプレイ
     pub text_window_display: TextWindowDisplay,
     /// 隠してからこれだけたったら、次に出すときに入力欄を空から始める
@@ -171,6 +175,23 @@ pub const DEFAULT_DRAFT_FONT_SIZE: u16 = 16;
 pub const MIN_DRAFT_FONT_SIZE: u16 = 10;
 pub const MAX_DRAFT_FONT_SIZE: u16 = 32;
 
+/// 背景の不透明度（%）の既定と、受け付ける範囲。既定は、文字を読めるまま背後の画面も見える濃さ（rencon の既定と同じ）。
+/// 下限は、窓の範囲が見分けられる濃さ
+pub const DEFAULT_DRAFT_OPACITY: u8 = 80;
+pub const MIN_DRAFT_OPACITY: u8 = 10;
+pub const MAX_DRAFT_OPACITY: u8 = 100;
+
+impl Config {
+    /// 下書きウィンドウの背景を塗る濃さ（0〜1）。1 なら透かさない
+    pub fn draft_background_alpha(&self) -> f32 {
+        if self.text_window_transparent {
+            f32::from(self.text_window_opacity) / 100.
+        } else {
+            1.
+        }
+    }
+}
+
 /// 文字の大きさを範囲に収める
 pub fn clamp_draft_font_size(size: u16) -> u16 {
     size.clamp(MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE)
@@ -197,6 +218,8 @@ impl Default for Config {
             text_window_always_on_top: true,
             hide_text_window_on_blur: true,
             show_text_window_buttons: true,
+            text_window_transparent: false,
+            text_window_opacity: DEFAULT_DRAFT_OPACITY,
             text_window_display: TextWindowDisplay::default(),
             clear_text_after: ClearTextAfter::default(),
             text_history_size: DEFAULT_DRAFT_HISTORY_SIZE,
@@ -241,6 +264,7 @@ const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
     ModifiedSetting::DraftKey(DraftAction::Pin),
     ModifiedSetting::DraftKey(DraftAction::Open),
     ModifiedSetting::DraftKey(DraftAction::Save),
+    ModifiedSetting::DraftKey(DraftAction::Transparent),
     ModifiedSetting::Value {
         name: key::AUTOSTART,
         differs: |config, defaults| config.autostart != defaults.autostart,
@@ -261,6 +285,13 @@ const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
         name: key::SHOW_TEXT_WINDOW_BUTTONS,
         differs: |config, defaults| {
             config.show_text_window_buttons != defaults.show_text_window_buttons
+        },
+    },
+    ModifiedSetting::Value {
+        name: "text_window_background",
+        differs: |config, defaults| {
+            config.text_window_transparent != defaults.text_window_transparent
+                || config.text_window_opacity != defaults.text_window_opacity
         },
     },
     ModifiedSetting::Value {
@@ -360,6 +391,8 @@ pub mod key {
     pub const TEXT_WINDOW_ALWAYS_ON_TOP: &str = "text_window_always_on_top";
     pub const HIDE_TEXT_WINDOW_ON_BLUR: &str = "hide_text_window_on_blur";
     pub const SHOW_TEXT_WINDOW_BUTTONS: &str = "show_text_window_buttons";
+    pub const TEXT_WINDOW_TRANSPARENT: &str = "text_window_transparent";
+    pub const TEXT_WINDOW_OPACITY: &str = "text_window_opacity";
     pub const TEXT_WINDOW_DISPLAY: &str = "text_window_display";
     pub const CLEAR_TEXT_AFTER: &str = "clear_text_after";
     pub const TEXT_HISTORY_SIZE: &str = "text_history_size";
@@ -389,6 +422,8 @@ pub mod key {
         TEXT_WINDOW_ALWAYS_ON_TOP,
         HIDE_TEXT_WINDOW_ON_BLUR,
         SHOW_TEXT_WINDOW_BUTTONS,
+        TEXT_WINDOW_TRANSPARENT,
+        TEXT_WINDOW_OPACITY,
         TEXT_WINDOW_DISPLAY,
         CLEAR_TEXT_AFTER,
         TEXT_HISTORY_SIZE,
@@ -438,6 +473,8 @@ pub fn stored_entries(config: &Config) -> BTreeMap<String, Value> {
     field!(key::TEXT_WINDOW_ALWAYS_ON_TOP, text_window_always_on_top);
     field!(key::HIDE_TEXT_WINDOW_ON_BLUR, hide_text_window_on_blur);
     field!(key::SHOW_TEXT_WINDOW_BUTTONS, show_text_window_buttons);
+    field!(key::TEXT_WINDOW_TRANSPARENT, text_window_transparent);
+    field!(key::TEXT_WINDOW_OPACITY, text_window_opacity);
     field!(key::TEXT_WINDOW_DISPLAY, text_window_display);
     field!(key::CLEAR_TEXT_AFTER, clear_text_after);
     field!(key::TEXT_HISTORY_SIZE, text_history_size);
@@ -584,6 +621,12 @@ pub fn apply_setting(config: &mut Config, name: &str, value: &Value) -> Option<b
         key::TEXT_WINDOW_ALWAYS_ON_TOP => set(&mut config.text_window_always_on_top, value),
         key::HIDE_TEXT_WINDOW_ON_BLUR => set(&mut config.hide_text_window_on_blur, value),
         key::SHOW_TEXT_WINDOW_BUTTONS => set(&mut config.show_text_window_buttons, value),
+        key::TEXT_WINDOW_TRANSPARENT => set(&mut config.text_window_transparent, value),
+        key::TEXT_WINDOW_OPACITY => {
+            set_checked(&mut config.text_window_opacity, value, |opacity| {
+                (MIN_DRAFT_OPACITY..=MAX_DRAFT_OPACITY).contains(opacity)
+            })
+        }
         key::TEXT_WINDOW_DISPLAY => set(&mut config.text_window_display, value),
         key::CLEAR_TEXT_AFTER => set(&mut config.clear_text_after, value),
         // 上限は型の幅（MAX_DRAFT_HISTORY_SIZE）なので、読めた値はどれも受け付ける
@@ -661,6 +704,17 @@ mod tests {
     }
 
     #[test]
+    fn the_background_is_see_through_only_while_turned_on() {
+        let mut config = Config {
+            text_window_opacity: 45,
+            ..Config::default()
+        };
+        assert_eq!(config.draft_background_alpha(), 1.);
+        config.text_window_transparent = true;
+        assert_eq!(config.draft_background_alpha(), 0.45);
+    }
+
+    #[test]
     fn every_stored_item_other_than_autostart_goes_to_the_files() {
         let mut config = Config {
             hotkey: "CommandOrControl+Shift+KeyM".to_string(),
@@ -670,6 +724,8 @@ mod tests {
             text_window_always_on_top: false,
             hide_text_window_on_blur: false,
             show_text_window_buttons: false,
+            text_window_transparent: true,
+            text_window_opacity: MIN_DRAFT_OPACITY,
             text_window_display: TextWindowDisplay::Pointer,
             clear_text_after: ClearTextAfter::Minutes5,
             text_history_size: 0,
@@ -719,6 +775,8 @@ mod tests {
             autostart: !DEFAULT_AUTOSTART,
             language: Language::En,
             theme: Theme::Dark,
+            text_window_transparent: true,
+            text_window_opacity: 45,
             text_window_display: TextWindowDisplay::Pointer,
             clear_text_after: ClearTextAfter::Seconds30,
             text_history_size: 0,
@@ -764,6 +822,10 @@ mod tests {
         let entries = BTreeMap::from([
             ("theme".to_string(), json!(3)),
             ("text_font_size".to_string(), json!(MAX_DRAFT_FONT_SIZE + 1)),
+            (
+                "text_window_opacity".to_string(),
+                json!(MIN_DRAFT_OPACITY - 1),
+            ),
             ("language".to_string(), json!("ja")),
             ("a_setting_of_a_newer_version".to_string(), json!(true)),
             (
@@ -774,11 +836,17 @@ mod tests {
         let loaded = from_entries(&entries);
         assert_eq!(loaded.config.theme, Theme::System);
         assert_eq!(loaded.config.text_font_size, DEFAULT_DRAFT_FONT_SIZE);
+        assert_eq!(loaded.config.text_window_opacity, DEFAULT_DRAFT_OPACITY);
         assert_eq!(loaded.config.language, Language::Ja);
         assert_eq!(loaded.config.replacements.len(), 1);
         assert_eq!(
             loaded.skipped,
-            ["replacements[1]", "text_font_size", "theme"]
+            [
+                "replacements[1]",
+                "text_font_size",
+                "text_window_opacity",
+                "theme"
+            ]
         );
     }
 

@@ -20,6 +20,7 @@ use gpui_kit::{
         color_picker::{ColorPickerEvent, ColorPickerState},
         input::{InputEvent, InputState, TextareaState},
         scroll::ScrollableElement as _,
+        slider::{SliderEvent, SliderState},
     },
     prelude::FluentBuilder as _,
     *,
@@ -135,6 +136,9 @@ impl ColorTheme {
     }
 }
 
+/// 背景の不透明度のつまみの刻み（%）。設定のファイルには、刻みに合わない値も書ける
+const OPACITY_STEP: f32 = 5.;
+
 pub(crate) struct ColorRow {
     pub picker: Entity<ColorPickerState>,
     pub input: Entity<InputState>,
@@ -176,6 +180,9 @@ pub struct SettingsView {
     pub(crate) history_size_error: Option<String>,
     pub(crate) font_family: Entity<InputState>,
     pub(crate) font_size: Entity<InputState>,
+    pub(crate) opacity: Entity<SliderState>,
+    /// つまみに最後に入れたか、つまみから保存した不透明度
+    synced_opacity: u8,
     pub(crate) colors: [ColorRow; 2],
     pub(crate) guidance: Entity<TextareaState>,
     /// 入力欄の案内。None は既定の案内
@@ -295,6 +302,13 @@ impl SettingsView {
             cx.new(|cx| InputState::new(window, cx).default_value(config.text_font_family.clone()));
         let font_size = cx
             .new(|cx| InputState::new(window, cx).default_value(config.text_font_size.to_string()));
+        let opacity = cx.new(|_| {
+            SliderState::new()
+                .min(f32::from(config::MIN_DRAFT_OPACITY))
+                .max(f32::from(config::MAX_DRAFT_OPACITY))
+                .step(OPACITY_STEP)
+                .default_value(f32::from(config.text_window_opacity))
+        });
         let colors = ColorTheme::ALL.map(|theme| {
             let saved = theme.saved(&config);
             let shown = if saved.is_empty() {
@@ -337,6 +351,20 @@ impl SettingsView {
                 }
             },
         ));
+        subscriptions.push(
+            cx.subscribe_in(&opacity, window, |this, _, event, window, cx| match event {
+                SliderEvent::Change(_) => cx.notify(),
+                // つまみを動かしている間は保存しない。動かすたびに設定のファイルを書くことになるため
+                SliderEvent::Release(value) => {
+                    let opacity = value.end().round() as u8;
+                    this.synced_opacity = opacity;
+                    // 保存できなければ、つまみを今の値に戻す
+                    if !this.save(cx, move |config| config.text_window_opacity = opacity) {
+                        this.follow_opacity(window, cx);
+                    }
+                }
+            }),
+        );
         subscriptions.push(cx.subscribe(&font_family, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) && !this.syncing {
                 let family = input.read(cx).value().to_string();
@@ -444,6 +472,8 @@ impl SettingsView {
             history_size_error: None,
             font_family,
             font_size,
+            opacity,
+            synced_opacity: config.text_window_opacity,
             colors,
             guidance,
             guidance_value: config.input_guidance.clone(),
@@ -562,6 +592,7 @@ impl SettingsView {
         if !font_size.read(cx).focus_handle(cx).is_focused(window) {
             self.set_input(&font_size, config.text_font_size.to_string(), window, cx);
         }
+        self.follow_opacity(window, cx);
         let history_size = self.history_size.clone();
         if !history_size.read(cx).focus_handle(cx).is_focused(window) {
             self.set_input(
@@ -611,6 +642,7 @@ impl SettingsView {
                 self.set_input(&input, value, window, cx);
             }
         }
+        self.follow_opacity(window, cx);
         // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
         if self.guidance_value.is_none() {
             let text = guidance_text(None, cx);
@@ -630,6 +662,17 @@ impl SettingsView {
     pub fn commit_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_font_size(window, cx);
         self.commit_history_size(window, cx);
+    }
+
+    /// 背景の不透明度のつまみを、今の設定の値にする。設定のほかの項目が変わっただけのときは、動かしている途中のつまみを戻さない
+    fn follow_opacity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let opacity = cx.global::<Settings>().config.text_window_opacity;
+        if std::mem::replace(&mut self.synced_opacity, opacity) == opacity {
+            return;
+        }
+        self.opacity.update(cx, |slider, cx| {
+            slider.set_value(f32::from(opacity), window, cx)
+        });
     }
 
     fn commit_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {

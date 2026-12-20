@@ -31,7 +31,7 @@ SH
 	code=0
 	"$VM_SH" exec "$VM_NAME" bash -c 'cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 ~/bin/node macos-run.mjs "$@"' bash "$@" || code=$?
 	# 記録を持ち帰れなくても、テストの終了コードを残す
-	fetch_records 'mawok/e2e/screenshots/macos-failures mawok/e2e/screenshots/macos-font-size' || echo '記録を持ち帰れませんでした' >&2
+	fetch_records 'mawok/e2e/screenshots/macos-failures mawok/e2e/screenshots/macos-font-size mawok/e2e/screenshots/macos-transparent' || echo '記録を持ち帰れませんでした' >&2
 	exit "$code"
 fi
 NAME=${1:-}; [[ -n "$NAME" ]] || { echo 'VM の名前が必要です' >&2; exit 2; }; shift
