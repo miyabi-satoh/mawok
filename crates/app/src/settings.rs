@@ -24,7 +24,7 @@ pub enum ConfigProblem {
 pub struct Problems {
     pub config: Option<ConfigProblem>,
     pub hotkey: bool,
-    pub autostart: bool,
+    pub autostart: Option<crate::autostart::AutostartError>,
 }
 
 impl Problems {

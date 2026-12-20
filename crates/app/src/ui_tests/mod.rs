@@ -308,7 +308,7 @@ impl OsHooks for Fake {
         self.0.borrow_mut().effects.push("autostart".into());
         Ok(self.0.borrow().autostart)
     }
-    fn set_autostart(&mut self, enabled: bool) -> Result<(), String> {
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), crate::autostart::AutostartError> {
         self.0
             .borrow_mut()
             .effects
@@ -739,6 +739,27 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
     calls.borrow_mut().now = 60_000;
     cx.update(draft::toggle);
     assert_eq!(text(cx), "");
+}
+
+#[gpui_kit::test]
+fn 設定のために隠した時間は入力を消す時間に数えない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-clear-after-settings");
+    let calls = setup(cx, &dir);
+    cx.update(|cx| {
+        cx.global_mut::<Settings>().config.clear_text_after =
+            mawok_core::config::ClearTextAfter::Seconds30;
+        draft::toggle(cx);
+    });
+    let handle = text_window(cx).unwrap();
+    cx.update_window(handle, |_, window, cx| window.input("kept", cx))
+        .unwrap();
+    open_settings(cx);
+    assert!(text_window(cx).is_none());
+    calls.borrow_mut().now = 60_000;
+    cx.update(draft::toggle);
+    assert_eq!(text(cx), "kept");
 }
 
 #[gpui_kit::test]

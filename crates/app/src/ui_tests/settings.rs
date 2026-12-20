@@ -300,7 +300,10 @@ fn 行の問題と保存の失敗の知らせは_読み上げに文を渡す(
     let handle = open(cx);
     let lang = lang(cx);
     let failed = Msg::SettingsFailed.text(lang);
-    cx.update(|cx| cx.global_mut::<Settings>().problems.autostart = true);
+    cx.update(|cx| {
+        cx.global_mut::<Settings>().problems.autostart =
+            Some(crate::autostart::AutostartError::TurnedOffInWindows);
+    });
     view(cx).update(cx, |view, cx| view.show_error(failed.into(), cx));
     let spoken = on(cx, handle, |window, cx| {
         window.render_frame(cx);
@@ -312,7 +315,10 @@ fn 行の問題と保存の失敗の知らせは_読み上げに文を渡す(
     assert_eq!(
         spoken,
         [
-            Some(Msg::SettingsAutostartFailed.text(lang).to_owned()),
+            Some(
+                Msg::SettingsAutostartFailedReason
+                    .fmt(lang, &[("reason", &lang.autostart_turned_off_in_windows())])
+            ),
             Some(failed.to_owned())
         ]
     );
