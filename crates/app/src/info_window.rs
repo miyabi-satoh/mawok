@@ -1026,9 +1026,10 @@ impl Render for InfoView {
             .text_color(theme.foreground)
             .child(content);
         let kind = self.kind;
+        let lang = crate::settings::lang(cx);
         let title = match kind {
-            InfoKind::Manual => self.lang.manual(),
-            InfoKind::Licenses => self.lang.licenses_title(),
+            InfoKind::Manual => lang.manual(),
+            InfoKind::Licenses => lang.licenses_title(),
         };
         crate::title_bar::wrap(
             content.into_any_element(),

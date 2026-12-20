@@ -12,6 +12,7 @@
 		"just deb",
 		"just msix",
 		"just release-mas",
+		"just release-mac",
 		"just macos-check-vm",
 		"just capture-macos-vm",
 		"just linux-check-vm",

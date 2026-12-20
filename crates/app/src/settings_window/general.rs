@@ -168,7 +168,7 @@ impl SettingsView {
         let lang = lang(cx);
         let settings = cx.global::<Settings>();
         let config = settings.config.clone();
-        let autostart_problem = settings.problems.autostart;
+        let autostart_problem = settings.problems.autostart.clone();
         let weak = cx.entity().downgrade();
 
         let autostart = row("autostart", modified(&config, "autostart"), cx)
@@ -181,11 +181,8 @@ impl SettingsView {
                         cx.listener(|this, enabled: &bool, _, cx| this.set_autostart(*enabled, cx)),
                     ),
             ))
-            .when(autostart_problem, |this| {
-                this.child(problem_alert(
-                    "autostart-problem",
-                    Msg::SettingsAutostartFailed.text(lang),
-                ))
+            .when_some(autostart_problem, |this, problem| {
+                this.child(problem_alert("autostart-problem", problem.message(lang)))
             })
             .into_any_element();
 
@@ -437,13 +434,13 @@ impl SettingsView {
         let result = match hooks.autostart() {
             Ok(registered) if registered == enabled => Ok(()),
             Ok(_) => hooks.set_autostart(enabled),
-            Err(error) => Err(error),
+            Err(error) => Err(error.into()),
         };
         // 設定は保存できているので、OS への登録に失敗したことはトレイの ⚠ と行の知らせに出す
         if let Err(error) = &result {
             log::warn!("couldn't configure launch at login: {error}");
         }
-        cx.global_mut::<Settings>().problems.autostart = result.is_err();
+        cx.global_mut::<Settings>().problems.autostart = result.err();
         crate::tray::refresh(cx);
         cx.notify();
     }

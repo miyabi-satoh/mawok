@@ -355,7 +355,10 @@ pub fn hide_for_settings(cx: &mut App) {
         .is_ok();
     // 立てるだけで寝かせない。開いている設定を前面に出すときは隠すものがなく、寝かせると最初に隠したことを忘れる
     if hidden {
-        cx.global_mut::<DraftState>().hidden_for_settings = true;
+        let state = cx.global_mut::<DraftState>();
+        state.hidden_for_settings = true;
+        // 設定を見ている間は書きかけから離れたわけではないので、「非表示後に入力をクリア」の時間に数えない
+        state.hidden_at = None;
     }
 }
 
