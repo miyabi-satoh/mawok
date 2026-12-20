@@ -7,15 +7,16 @@ import {
 	activeWindow,
 	bindHotkey,
 	clipboardText,
-	closeApp,
 	ensureSessionEnv,
 	isDraftVisible,
 	KEY,
 	launchApp,
 	pressHotkey,
 	pressKeys,
+	quitMawok,
 	typeText,
 	unbindHotkey,
+	waitActiveApp,
 	waitDraftVisible
 } from '../lib/linux.mjs';
 import { promisify } from 'node:util';
@@ -39,7 +40,7 @@ test.describe('Linux: ファイルを開く・保存', () => {
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await unbindHotkey().catch(() => {});
 		if (dir) await fs.rm(dir, { recursive: true, force: true });
 		for (const file of cleanup) await fs.rm(file, { force: true });
@@ -51,9 +52,7 @@ test.describe('Linux: ファイルを開く・保存', () => {
 			await pressHotkey();
 			await waitDraftVisible(true);
 		}
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: 'テキストウィンドウにフォーカス'
-		});
+		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
 		await pressKeys(KEY.ctrl, KEY.a);
 		await typeText(text);
 	}

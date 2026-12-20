@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	activeWindow,
 	bindHotkey,
 	clipboardText,
-	closeApp,
 	endIme,
 	ensureSessionEnv,
+	hotkeyWorksWhileComposing,
 	isDraftVisible,
 	KEY,
 	launchApp,
@@ -15,9 +14,10 @@ import {
 	prepareIme,
 	pressHotkey,
 	pressKeys,
+	quitMawok,
 	setClipboard,
 	setIme,
-	hotkeyWorksWhileComposing,
+	showDraft,
 	typeText,
 	unbindHotkey,
 	waitDraftVisible
@@ -46,19 +46,10 @@ test.describe('Linux: 日本語入力の変換中のキー', { skip: reason ?? f
 	});
 
 	test.after(async () => {
-		await closeApp();
+		await quitMawok();
 		await unbindHotkey().catch(() => {});
 		await endIme();
 	});
-
-	/** `mawok --toggle` でテキストウィンドウを出し、フォーカスが入るまで待つ */
-	async function showDraft(label = 'テキストウィンドウを出す') {
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true, label);
-		await waitFor(activeWindow, (w) => w?.app === 'mawok' && w?.title === 'Mawok', {
-			label: `${label}とフォーカスが入る`
-		});
-	}
 
 	/** 日本語入力を入れて「にほん」の読みを打つ (最後の n は確定せず「ｎ」のまま) */
 	async function startComposing() {

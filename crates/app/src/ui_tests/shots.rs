@@ -13,10 +13,9 @@ use mawok_core::{
     test_support::TempDir,
 };
 
-use super::{Calls, Fake};
+use super::{Calls, Fake, paths};
 use crate::{
     info_window::LicenseData,
-    paths::Paths,
     settings::Settings,
     windows::{self, SettingsCategory},
 };
@@ -34,12 +33,7 @@ fn app(dir: &TempDir, mode: ThemeMode, language: Language) -> HeadlessAppContext
     } else {
         config::Theme::Light
     };
-    let paths = Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
-    let mut settings = Settings::load(&paths);
+    let mut settings = Settings::load(&paths(dir));
     settings.config.language = language;
     settings.config.theme = theme;
     let mut cx = HeadlessAppContext::with_platform(

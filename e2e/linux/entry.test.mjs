@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXIT_LOG_LINE, markLog } from '../lib/files.mjs';
 import {
-	activeWindow,
 	bindHotkey,
 	clipboardText,
 	DESKTOP_FILE,
@@ -23,6 +22,7 @@ import {
 	trayItem,
 	typeText,
 	unbindHotkey,
+	waitActiveApp,
 	waitDraftVisible,
 	waitStarted,
 	writeTestSettings
@@ -108,14 +108,12 @@ test.describe('Linux: 起動と終了の入口', () => {
 	test('動いていないときに mawok --toggle を呼ぶと、起動して下書きを出し、入力欄で打てる', async () => {
 		assert.deepEqual(await mawokPids(), [], 'Mawok が動いていない');
 		await other.focus();
-		await waitFor(activeWindow, (w) => w?.app === other.app, { label: 'ほかの窓にフォーカス' });
+		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		const mark = markLog(LOG_PATH);
 		await pressHotkey();
 		await waitStarted(mark);
 		await waitDraftVisible(true, '起動して下書きの窓が出る');
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', {
-			label: '起動して出した下書きの窓にフォーカスが移る'
-		});
+		await waitActiveApp('mawok', '起動して出した下書きの窓にフォーカスが移る');
 		await onlyPid();
 		// 入力欄にフォーカスがあることを、打った文字がコピーされることで見る
 		await typeText('cold toggle');
@@ -134,7 +132,7 @@ test.describe('Linux: 起動と終了の入口', () => {
 		const pid = await onlyPid();
 		await pressHotkey();
 		await waitDraftVisible(true, '下書きの窓が出る');
-		await waitFor(activeWindow, (w) => w?.app === 'mawok', { label: '下書きの窓にフォーカス' });
+		await waitActiveApp('mawok', '下書きの窓にフォーカス');
 		await typeText('unsent draft');
 		const mark = markLog(LOG_PATH);
 		process.kill(pid, 'SIGTERM');

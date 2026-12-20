@@ -2,13 +2,13 @@
 
 use super::font::FontSizeChange;
 use crate::{
-    draft_keys::{DraftAction, DraftKeys, Platform, SUPPORTED_CODES},
+    draft_keys::{is_supported_code, DraftAction, DraftKeys, Platform},
     error_codes as codes,
     i18n::Lang,
     messages::Msg,
 };
 
-/// 画面のキー入力。DOM の KeyboardEvent で使う欄を、フレームワークに依らない型で渡す。
+/// 画面のキー入力。フレームワークに依らない型で渡す。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyEvent {
     /// 押されたキーの文字。
@@ -23,7 +23,7 @@ pub struct KeyEvent {
     pub alt: bool,
     /// Shift キーを押しているか。
     pub shift: bool,
-    /// IME が処理したキーか。isComposing または keyCode 229 を呼び出し元でまとめる。
+    /// IME が処理したキーか。
     pub composing: bool,
 }
 
@@ -295,12 +295,12 @@ fn modifier_code(code: &str) -> bool {
 
 /// キーの記録に使えないキーか（¥・変換・無変換など）。修飾キーは本体のキーを待つので含めない。押しても何も起きないと、ほかのアプリが使っているのと見分けが付かないので、画面は使えないことを出す。
 pub fn is_unsupported_key(event: &KeyEvent) -> bool {
-    !modifier_code(&event.code) && !SUPPORTED_CODES.contains(&event.code.as_str())
+    !modifier_code(&event.code) && !is_supported_code(&event.code)
 }
 
 /// 押したキーの組み合わせを、ホットキーの設定に書く文字列（例: CommandOrControl+Shift+Space）にする。
 pub fn to_accelerator(event: &KeyEvent, platform: Platform) -> Option<String> {
-    if modifier_code(&event.code) || !SUPPORTED_CODES.contains(&event.code.as_str()) {
+    if modifier_code(&event.code) || !is_supported_code(&event.code) {
         return None;
     }
     let mut parts = Vec::new();
@@ -742,14 +742,6 @@ mod tests {
     }
 
     #[test]
-    fn does_not_dismiss_ime_handled_escape() {
-        assert!(!is_dismiss_key(&KeyEvent {
-            composing: true,
-            ..key("Escape")
-        }));
-    }
-
-    #[test]
     fn does_not_dismiss_other_keys() {
         assert!(!is_dismiss_key(&key("Enter")));
     }
@@ -1130,17 +1122,6 @@ mod tests {
 
     #[test]
     fn composing_does_not_close_window() {
-        assert!(!is_close_window_key(
-            &KeyEvent {
-                composing: true,
-                ..key("Escape")
-            },
-            Platform::MacOs
-        ));
-    }
-
-    #[test]
-    fn ime_handled_key_does_not_close_window() {
         assert!(!is_close_window_key(
             &KeyEvent {
                 composing: true,

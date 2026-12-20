@@ -1,4 +1,4 @@
-use super::setup;
+use super::{advance, lang, lose_focus, setup, text_window};
 use crate::{
     draft::{self, DraftState},
     windows::{self, Windows},
@@ -10,11 +10,21 @@ use gpui_kit::{
 use mawok_core::test_support::TempDir;
 use std::time::Duration;
 
+/// タイトルバーをアプリが描く装飾にする
+fn client_decorations(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.simulate_window_decorations_change(
+        handle,
+        Decorations::Client {
+            tiling: Default::default(),
+        },
+    );
+}
+
 #[gpui_kit::test]
 fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mut TestAppContext) {
     let dir = TempDir::new("title-bars");
     setup(cx, &dir);
-    let lang = cx.update(|cx| crate::settings::lang(cx));
+    let lang = lang(cx);
     for (kind, title) in [
         (0, "Mawok"),
         (1, lang.settings_title()),
@@ -34,12 +44,7 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
             2 => cx.global::<Windows>().manual.as_ref().unwrap().0,
             _ => cx.global::<Windows>().licenses.as_ref().unwrap().0,
         });
-        cx.simulate_window_decorations_change(
-            handle,
-            Decorations::Client {
-                tiling: Default::default(),
-            },
-        );
+        client_decorations(cx, handle);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("title-bar").is_some());
@@ -65,13 +70,8 @@ fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mu
     let dir = TempDir::new("title-bar-close");
     setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    cx.simulate_window_decorations_change(
-        handle,
-        Decorations::Client {
-            tiling: Default::default(),
-        },
-    );
+    let handle = text_window(cx).unwrap();
+    client_decorations(cx, handle);
     cx.update_window(handle, |_, window, cx| {
         window.input("hello", cx);
         window.render_frame(cx);
@@ -79,28 +79,11 @@ fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mu
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     cx.update(draft::toggle);
-    assert_eq!(
-        cx.update(|cx| cx
-            .global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_owned()),
-        "hello"
-    );
-    cx.update(|cx| windows::open_settings(cx, None));
-    cx.run_until_parked();
-    let settings = cx.update(|cx| windows::settings_window(cx).unwrap());
-    cx.simulate_window_decorations_change(
-        settings,
-        Decorations::Client {
-            tiling: Default::default(),
-        },
-    );
+    assert_eq!(super::text(cx), "hello");
+    let settings = super::open_settings(cx);
+    client_decorations(cx, settings);
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
         window.click("close", cx);
@@ -117,13 +100,8 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     let dir = TempDir::new("title-bar-move");
     setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    cx.simulate_window_decorations_change(
-        handle,
-        Decorations::Client {
-            tiling: Default::default(),
-        },
-    );
+    let handle = text_window(cx).unwrap();
+    client_decorations(cx, handle);
     let bar = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
@@ -140,21 +118,15 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     cx.update_window(handle, |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();
-    let mut visual = VisualTestContext::from_window(handle, cx);
-    visual.deactivate_window();
-    cx.executor().advance_clock(Duration::from_millis(150));
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_some());
 
     // 動かし終えてフォーカスが戻った後に、ほかへ移ったら隠す
     cx.update_window(handle, |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();
-    let mut visual = VisualTestContext::from_window(handle, cx);
-    visual.deactivate_window();
-    cx.executor().advance_clock(Duration::from_millis(150));
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -164,13 +136,8 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
     let dir = TempDir::new("title-bar-move-end");
     setup(cx, &dir);
     cx.update(draft::toggle);
-    let handle: AnyWindowHandle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    cx.simulate_window_decorations_change(
-        handle,
-        Decorations::Client {
-            tiling: Default::default(),
-        },
-    );
+    let handle = text_window(cx).unwrap();
+    client_decorations(cx, handle);
     let bar = cx
         .update_window(handle, |_, window, cx| {
             window.activate_window();
@@ -185,7 +152,6 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
     visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
     visual.simulate_mouse_move(bar, None, Modifiers::default());
     visual.deactivate_window();
-    cx.executor().advance_clock(Duration::from_millis(150));
-    cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_none());
 }

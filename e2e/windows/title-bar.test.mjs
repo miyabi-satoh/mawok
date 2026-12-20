@@ -3,7 +3,6 @@
 // 開いたままの設定ウィンドウ・出し直したテキストウィンドウの、タイトルバーの画素で見る
 
 import { after, before, describe, test } from 'node:test';
-import { sendKeySequence, VK } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { moveWindow, raiseWindow, readVisibleFrame } from '../lib/window.mjs';
@@ -12,13 +11,13 @@ import {
 	assertNoErrorLog,
 	captureOnFailure,
 	changeSettings,
+	hideDraft,
 	launch,
 	openSettings,
 	requirePackage,
 	screenshotWindow,
 	showDraft,
 	stopMawok,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -129,8 +128,7 @@ describe('タイトルバーの明暗', () => {
 			const draft = await showDraft();
 			await waitTitleBar(draft, true, 'テキストウィンドウ・テーマ ダーク');
 			await screenshotWindow(draft, 'title-bar-draft-dark');
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 		});
 	});
 

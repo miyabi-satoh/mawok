@@ -1,20 +1,19 @@
 // トレイから出した窓を隠した後のフォーカス (e2e/README.md「Windows の確認」)。
 import { after, before, describe, test } from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { sendKeySequence, VK } from '../lib/input.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
 import { clickTrayMenuItem } from '../lib/tray.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
+	hideDraft,
 	launch,
 	mawokPid,
 	openMawokTrayMenu,
 	requirePackage,
 	stopMawok,
 	waitDraftForeground,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -39,8 +38,7 @@ describe('トレイからの表示', () => {
 				const { hwnd } = await openMawokTrayMenu(await mawokPid());
 				await clickTrayMenuItem(hwnd, TRAY_MENU_JA.toggleDraft);
 				await waitDraftForeground('トレイから窓が出る');
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 				await target.waitForeground();
 			},
 			async () => {

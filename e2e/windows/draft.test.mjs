@@ -9,12 +9,11 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { sendKeySequence, VK } from '../lib/input.mjs';
+import { clickWindow, sendKeySequence, VK } from '../lib/input.mjs';
 import { getClipboard, getClipboardFormats, setClipboard } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { expectPasted, launchPasteTarget } from '../lib/paste-target.mjs';
 import { readWindow } from '../lib/window.mjs';
-import { clickWindow } from '../lib/input.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
@@ -24,6 +23,7 @@ import {
 	writeReplacements,
 	clickUia,
 	expectDraftStays,
+	hideDraft,
 	imeOff,
 	launch,
 	pressCopy,
@@ -93,8 +93,7 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 			await target.activate();
 			await showDraft();
 			await typeText('keep');
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 			await target.waitForeground('Esc の後の戻り先');
 			await showDraft('出し直す');
 			await typeText(' me');
@@ -121,8 +120,7 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 			await changeSettings(pkg, BASE_SETTINGS);
 			// 残った書きかけは、次のテストの前に Esc で隠す
 			await showDraft();
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 		});
 	});
 
@@ -131,21 +129,18 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 			let hwnd = await showDraft();
 			assert.equal((await readWindow(hwnd)).topmost, true, '既定はオン');
 			await screenshotWindow(hwnd, 'draft-light');
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 
 			await changeSettings(pkg, { ...BASE_SETTINGS, text_window_always_on_top: false });
 			hwnd = await showDraft();
 			assert.equal((await readWindow(hwnd)).topmost, false, 'オフにすると外れる');
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 
 			// 暗いテーマの見た目も撮る
 			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
 			hwnd = await showDraft();
 			await screenshotWindow(hwnd, 'draft-dark');
-			await sendKeySequence([[VK.ESCAPE]]);
-			await waitDraftHidden('Esc で隠れる');
+			await hideDraft();
 			await changeSettings(pkg, BASE_SETTINGS);
 		});
 	});

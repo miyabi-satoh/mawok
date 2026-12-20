@@ -7,6 +7,7 @@ import {
 	assertNoErrorLog,
 	captureOnFailure,
 	closeSettings,
+	hideDraft,
 	invokeUia,
 	isDraftWindowVisible,
 	launch,
@@ -17,7 +18,6 @@ import {
 	showSettingsCategory,
 	stopMawok,
 	waitDraftForeground,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -66,23 +66,20 @@ describe('ホットキーの変更', () => {
 				// 設定を閉じるときにも登録し直すので、記録での登録は閉じる前に見る
 				await sendKeySequence([NEW]);
 				await waitDraftForeground('設定を閉じる前に新しいキーで出る');
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 				await closeSettings();
 				await sendGlobalHotkey();
 				await expectStays(isDraftWindowVisible, false, { label: '元のキーでは出ない' });
 				await sendKeySequence([NEW]);
 				await waitDraftForeground('新しいキーで出る');
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 				hwnd = await openSettings();
 				await showSettingsCategory(hwnd, 'キー操作');
 				await record(hwnd, 'Ctrl+Shift+J', [VK.CONTROL, VK.SHIFT, VK.SPACE], 'Ctrl+Shift+Space');
 				await closeSettings();
 				await sendGlobalHotkey();
 				await waitDraftForeground('既定のキーで出る');
-				await sendKeySequence([[VK.ESCAPE]]);
-				await waitDraftHidden('Esc で隠れる');
+				await hideDraft();
 			},
 			async () => {
 				await stopMawok();

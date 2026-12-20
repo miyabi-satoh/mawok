@@ -15,24 +15,12 @@ pub trait OsHooks {
     fn copy(&mut self, text: &str, conceal: bool) -> Result<(), String>;
     fn capture_return_target(&mut self);
     fn return_focus(&mut self) -> Box<dyn FnOnce()>;
-    fn register_hotkey(&mut self, _key: &str) -> Result<(), String> {
-        Err("hotkey is not implemented".into())
-    }
-    fn unregister_hotkey(&mut self, _key: &str) -> Result<(), String> {
-        Err("hotkey is not implemented".into())
-    }
-    fn hotkey_registered(&self, _key: &str) -> bool {
-        false
-    }
-    fn autostart(&mut self) -> Result<bool, String> {
-        Err("autostart is not implemented".into())
-    }
-    fn set_autostart(&mut self, _enabled: bool) -> Result<(), String> {
-        Err("autostart is not implemented".into())
-    }
-    fn autostart_is_current(&mut self) -> bool {
-        false
-    }
+    fn register_hotkey(&mut self, key: &str) -> Result<(), String>;
+    fn unregister_hotkey(&mut self, key: &str) -> Result<(), String>;
+    fn hotkey_registered(&self, key: &str) -> bool;
+    fn autostart(&mut self) -> Result<bool, String>;
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), String>;
+    fn autostart_is_current(&mut self) -> bool;
     /// ホットキーをデスクトップ（XDG の portal）が付けるか。そのときは Mawok からホットキーを変えられない
     fn hotkey_by_desktop(&self) -> bool {
         false
@@ -47,13 +35,9 @@ pub trait OsHooks {
     fn set_component_language(&mut self, lang: mawok_core::i18n::Lang) {
         set_component_language(lang);
     }
-    fn open_url(&mut self, _url: &str) -> Result<(), String> {
-        Err("opening URLs is not implemented".into())
-    }
+    fn open_url(&mut self, url: &str) -> Result<(), String>;
     /// Finder・エクスプローラー・ファイルマネージャーで、パスを選んだ状態にする
-    fn reveal(&mut self, _path: &std::path::Path) -> Result<(), String> {
-        Err("revealing files is not implemented".into())
-    }
+    fn reveal(&mut self, path: &std::path::Path) -> Result<(), String>;
     fn now_ms(&self) -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -72,6 +56,11 @@ pub(crate) fn set_component_language(lang: mawok_core::i18n::Lang) {
 
 pub struct Hooks(pub Box<dyn OsHooks>);
 impl Global for Hooks {}
+
+/// 今の時刻（UNIX のミリ秒）
+pub(crate) fn now_ms(cx: &gpui_kit::App) -> u64 {
+    cx.global::<Hooks>().0.now_ms()
+}
 
 #[derive(Default)]
 pub struct RealOs {
@@ -206,15 +195,7 @@ impl OsHooks for RealOs {
     }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         #[cfg(target_os = "linux")]
-        let result = std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map(|mut child| {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            })
-            .map_err(|error| error.to_string());
+        let result = spawn_detached(std::process::Command::new("xdg-open").arg(url));
         // FIX: サンドボックスの版では、子の `open` が LaunchServices に頼めずに何も開かない。NSWorkspace に頼む
         #[cfg(target_os = "macos")]
         let result = {
@@ -393,16 +374,10 @@ fn reveal(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// MSIX 版では、AppData の下に作ったファイルがパッケージごとの場所に回されるので、エクスプローラーには回された先を渡す
 #[cfg(windows)]
 fn reveal(path: &std::path::Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt as _;
-    let path = match (dirs::config_dir(), dirs::data_local_dir()) {
-        (Some(roaming), Some(local)) => {
-            mawok_core::package::path_for_explorer(path.to_path_buf(), &roaming, &local)
-        }
-        _ => path.to_path_buf(),
-    };
+    let path = crate::settings_window::actions::shown_path(path);
     // FIX: explorer は /select, の後ろを引数の引用の決まりで読まないので、パスをそのまま続けて渡す
     let mut argument = std::ffi::OsString::from("/select,\"");
     argument.push(path.as_os_str());

@@ -2,51 +2,28 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, ElementInputHandler, Entity, Focusable as _, TestAppContext,
-    Window, WindowBackgroundAppearance, point, px,
+    AnyWindowHandle, ElementInputHandler, Entity, Focusable as _, TestAppContext,
+    WindowBackgroundAppearance, point, px,
     test::{TestEventExt, TestInput, TestWindowExt},
 };
-use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir, text::Replacement};
+use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
-use super::setup;
+use super::{
+    advance, click, config, configure, lang, on, press, primary, replacement, saved, setup,
+    snippet, text, text_window, texts,
+};
 use crate::{
     draft::{self, DraftState},
     draft_view::DraftView,
     palette::PaletteKind,
-    settings::{self, Settings},
+    settings::Settings,
 };
-
-/// OS の主な修飾キー（macOS は Cmd、ほかは Ctrl）を付けたキー
-fn primary(key: &str) -> String {
-    let modifier = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
-    format!("{modifier}-{key}")
-}
-
-fn lang(cx: &mut TestAppContext) -> mawok_core::i18n::Lang {
-    cx.update(|cx| settings::lang(cx))
-}
 
 /// テキストウィンドウを出す
 fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
     cx.update(draft::toggle);
     cx.run_until_parked();
-    cx.update(|cx| cx.global::<DraftState>().window.expect("window opened"))
-}
-
-fn on<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    f: impl FnOnce(&mut Window, &mut App) -> R,
-) -> R {
-    let result = cx
-        .update_window(handle, |_, window, cx| f(window, cx))
-        .unwrap();
-    cx.run_until_parked();
-    result
+    text_window(cx).expect("window opened")
 }
 
 fn view(cx: &mut TestAppContext) -> Entity<DraftView> {
@@ -56,18 +33,6 @@ fn view(cx: &mut TestAppContext) -> Entity<DraftView> {
             .clone()
             .and_then(|view| view.upgrade())
             .expect("text window is shown")
-    })
-}
-
-fn value(cx: &mut TestAppContext) -> String {
-    cx.update(|cx| {
-        cx.global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_string()
     })
 }
 
@@ -94,15 +59,6 @@ fn input_focused(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
         let input = cx.global::<DraftState>().input.clone().unwrap();
         input.read(cx).focus_handle(cx).is_focused(window)
     })
-}
-
-fn configure(cx: &mut TestAppContext, change: impl FnOnce(&mut mawok_core::config::Config)) {
-    cx.update(|cx| settings::update(cx, change).unwrap());
-    cx.run_until_parked();
-}
-
-fn config<R>(cx: &mut TestAppContext, read: impl FnOnce(&mawok_core::config::Config) -> R) -> R {
-    cx.update(|cx| read(&cx.global::<Settings>().config))
 }
 
 fn notice(cx: &mut TestAppContext) -> Option<String> {
@@ -132,26 +88,26 @@ fn history(cx: &mut TestAppContext) -> Vec<String> {
     cx.update(|cx| cx.global::<DraftState>().history.entries())
 }
 
+/// 起動し直したときと同じに、履歴をファイルから読む
+fn reload_history(cx: &mut TestAppContext) {
+    let size = config(cx, |c| c.text_history_size);
+    cx.update(|cx| {
+        cx.global_mut::<DraftState>().history =
+            mawok_core::ui::history::DraftHistory::new(size as usize);
+        crate::history_file::start(cx);
+    });
+}
+
 /// 書いてコピーのキーで隠し、出し直す。履歴に1件足すのに使う
 fn copy(cx: &mut TestAppContext, text: &str) -> AnyWindowHandle {
-    let handle = cx
-        .update(|cx| cx.global::<DraftState>().window)
-        .unwrap_or_else(|| open(cx));
+    let handle = text_window(cx).unwrap_or_else(|| open(cx));
     type_in(cx, handle, text);
     press(cx, handle, &primary("enter"));
     open(cx)
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
-    on(cx, handle, |window, cx| window.press(key, cx));
-}
-
 fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
     on(cx, handle, |window, cx| window.input(text, cx));
-}
-
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
-    on(cx, handle, |window, cx| window.click(id, cx));
 }
 
 fn compose(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
@@ -163,6 +119,7 @@ fn compose(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
     });
 }
 
+/// 描き直さずに、部品があるかを見る（`disabled` も同じ）。描き直すと、変更が描き直しを頼み忘れていても通るため
 fn exists(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) -> bool {
     on(cx, handle, |window, _| window.try_find(id).is_some())
 }
@@ -171,14 +128,6 @@ fn disabled(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) 
     on(cx, handle, |window, _| {
         window.find(id).disabled() == Some(true)
     })
-}
-
-fn snippet(name: &str, body: &str) -> Snippet {
-    Snippet {
-        name: name.into(),
-        body: body.into(),
-        enabled: true,
-    }
 }
 
 // --- 文字の大きさ ---
@@ -191,13 +140,7 @@ fn 文字の大きさのキーで変えて保存し_端では変えない(cx: &m
     press(cx, handle, &primary("="));
     assert_eq!(config(cx, |c| c.text_font_size), 17);
     // 保存したファイルから読み直しても同じ
-    let paths = crate::paths::Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
-    let saved = Settings::load(&paths).config.text_font_size;
-    assert_eq!(saved, 17);
+    assert_eq!(saved(&dir).text_font_size, 17);
     press(cx, handle, &primary("-"));
     press(cx, handle, &primary("-"));
     assert_eq!(config(cx, |c| c.text_font_size), 15);
@@ -211,7 +154,7 @@ fn 文字の大きさのキーで変えて保存し_端では変えない(cx: &m
     press(cx, handle, &primary("-"));
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
     assert_eq!(config(cx, |c| c.text_font_size), 31);
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
 }
 
 #[gpui_kit::test]
@@ -238,8 +181,7 @@ fn マウスを動かすと文字の大きさのボタンが出て_キーや2秒
         window.pointer_move(point(px(120.), px(100.)), None, cx)
     });
     assert!(exists(cx, handle, "draft-font-larger"));
-    cx.executor().advance_clock(Duration::from_millis(2100));
-    cx.run_until_parked();
+    advance(cx, Duration::from_millis(2100));
     assert!(!exists(cx, handle, "draft-font-larger"));
     // 「ボタンを表示」がオフなら出さない
     configure(cx, |c| c.show_text_window_buttons = false);
@@ -271,18 +213,13 @@ fn 背景の透過をキーとボタンで切り替えて保存する(cx: &mut T
     assert!(config(cx, |c| c.text_window_transparent));
     assert_eq!(appearance(cx), WindowBackgroundAppearance::Transparent);
     assert_eq!(pressed(cx), Some(true));
-    let paths = crate::paths::Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    };
-    assert!(Settings::load(&paths).config.text_window_transparent);
+    assert!(saved(&dir).text_window_transparent);
     // 書きかけとフォーカスはそのまま。ボタンでも戻せる
     click(cx, handle, "draft-transparent");
     assert!(!config(cx, |c| c.text_window_transparent));
     assert_eq!(appearance(cx), WindowBackgroundAppearance::Opaque);
     assert!(input_focused(cx, handle));
-    assert_eq!(value(cx), "a");
+    assert_eq!(text(cx), "a");
     // 不透明度を 100% にしたら、透過がオンでも透ける窓にしない
     configure(cx, |c| {
         c.text_window_transparent = true;
@@ -323,9 +260,7 @@ fn 背景を透かすと_窓と入力欄の塗りだけが薄くなる(cx: &mut 
             c.text_window_transparent = false;
             c.text_window_opacity = 40;
         });
-        let handle = cx
-            .update(|cx| cx.global::<DraftState>().window)
-            .unwrap_or_else(|| open(cx));
+        let handle = text_window(cx).unwrap_or_else(|| open(cx));
         assert_eq!(background_alpha(cx, handle), 1., "{theme:?}");
         configure(cx, |c| c.text_window_transparent = true);
         let alpha = background_alpha(cx, handle);
@@ -353,13 +288,7 @@ fn 空の入力欄の案内にデスクトップのキーを出す(cx: &mut Test
         "CommandOrControl+Shift+Space",
         mawok_core::draft_keys::Platform::current(),
     );
-    let shown = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        gpui_kit::base::test_support::texts(window)
-            .into_iter()
-            .map(|text| text.text().to_owned())
-            .collect::<Vec<_>>()
-    });
+    let shown = texts(cx, handle);
     assert!(shown.iter().any(|text| text.contains(&key)), "{shown:?}");
 }
 
@@ -413,7 +342,7 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
 }
 
 #[gpui_kit::test]
-fn コピーできなければエラーの帯を出して下書きとフォーカスを残す(
+fn コピーできなければエラーの帯を出してテキストとフォーカスを残す(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-copy-failed");
@@ -422,8 +351,8 @@ fn コピーできなければエラーの帯を出して下書きとフォー�
     let handle = open(cx);
     type_in(cx, handle, "keep");
     click(cx, handle, "draft-copy");
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
-    assert_eq!(value(cx), "keep");
+    assert!(text_window(cx).is_some());
+    assert_eq!(text(cx), "keep");
     let lang = lang(cx);
     // エラーの原文は出さない
     assert_eq!(
@@ -459,7 +388,7 @@ fn tab_はタブ文字を入れ_フォーカスを入力欄に残す(cx: &mut Te
     type_in(cx, handle, "a");
     press(cx, handle, "tab");
     type_in(cx, handle, "b");
-    assert_eq!(value(cx), "a\tb");
+    assert_eq!(text(cx), "a\tb");
     assert!(input_focused(cx, handle));
 }
 
@@ -487,7 +416,7 @@ fn 今は使えない操作のキーでは何もしない(cx: &mut TestAppContex
     press(cx, handle, &primary("alt-up"));
     // 履歴が空なら検索の一覧も開かない
     press(cx, handle, &primary("r"));
-    assert_eq!(value(cx), "draft");
+    assert_eq!(text(cx), "draft");
     assert_eq!(palette(cx), None);
 }
 
@@ -504,21 +433,21 @@ fn 先頭の上キーで古い方へ出し_末尾の下キーで打っていた�
     type_in(cx, handle, "draft");
     press(cx, handle, "home");
     press(cx, handle, "up");
-    assert_eq!(value(cx), "second");
+    assert_eq!(text(cx), "second");
     // 古い方へ出したときは先頭にカーソルを置き、続けて上キーで移れる
     assert_eq!(selection(cx), 0..0);
     press(cx, handle, "up");
-    assert_eq!(value(cx), "first");
+    assert_eq!(text(cx), "first");
     // 末尾でない所の下キーは、まず末尾へ移る
     press(cx, handle, "down");
-    assert_eq!(value(cx), "first");
+    assert_eq!(text(cx), "first");
     assert_eq!(selection(cx), 5..5);
     press(cx, handle, "down");
-    assert_eq!(value(cx), "second");
+    assert_eq!(text(cx), "second");
     // 新しい方へ戻したときは末尾にカーソルを置く
     assert_eq!(selection(cx), 6..6);
     press(cx, handle, "down");
-    assert_eq!(value(cx), "draft");
+    assert_eq!(text(cx), "draft");
 }
 
 #[gpui_kit::test]
@@ -532,20 +461,20 @@ fn 一行目の途中の上キーは先頭へ移り_二行目以降では履歴�
     // 2行目の上キーは行を移るだけ
     set_selection(cx, 4..4);
     press(cx, handle, "up");
-    assert_eq!(value(cx), "ab\ncd");
+    assert_eq!(text(cx), "ab\ncd");
     // 1行目の途中は先頭へ移り、もう一度で履歴を出す
     set_selection(cx, 1..1);
     press(cx, handle, "up");
-    assert_eq!(value(cx), "ab\ncd");
+    assert_eq!(text(cx), "ab\ncd");
     assert_eq!(selection(cx), 0..0);
     press(cx, handle, "up");
-    assert_eq!(value(cx), "old");
+    assert_eq!(text(cx), "old");
     // 最終行の途中の下キーは末尾へ移り、もう一度で戻る
     press(cx, handle, "down");
-    assert_eq!(value(cx), "old");
+    assert_eq!(text(cx), "old");
     assert_eq!(selection(cx), 3..3);
     press(cx, handle, "down");
-    assert_eq!(value(cx), "ab\ncd");
+    assert_eq!(text(cx), "ab\ncd");
 }
 
 #[gpui_kit::test]
@@ -554,7 +483,7 @@ fn 空の入力欄では上キー1回で履歴へ移る(cx: &mut TestAppContext)
     setup(cx, &dir);
     let handle = copy(cx, "old");
     press(cx, handle, "up");
-    assert_eq!(value(cx), "old");
+    assert_eq!(text(cx), "old");
 }
 
 #[gpui_kit::test]
@@ -564,7 +493,7 @@ fn 変換中の上キーでは履歴を出さない(cx: &mut TestAppContext) {
     let handle = copy(cx, "old");
     compose(cx, handle, "か");
     press(cx, handle, "up");
-    assert_eq!(value(cx), "か");
+    assert_eq!(text(cx), "か");
 }
 
 #[gpui_kit::test]
@@ -578,16 +507,16 @@ fn 前と次は_カーソルの行にかかわらず移り_入力欄にフォー
     type_in(cx, handle, "a\nb");
     set_selection(cx, 3..3);
     click(cx, handle, "draft-older");
-    assert_eq!(value(cx), "second");
+    assert_eq!(text(cx), "second");
     assert!(input_focused(cx, handle));
     assert!(!disabled(cx, handle, "draft-newer"));
     // 前の履歴のキーも、行にかかわらず移る
     press(cx, handle, &primary("alt-up"));
-    assert_eq!(value(cx), "first");
+    assert_eq!(text(cx), "first");
     assert!(disabled(cx, handle, "draft-older"));
     press(cx, handle, &primary("alt-down"));
     click(cx, handle, "draft-newer");
-    assert_eq!(value(cx), "a\nb");
+    assert_eq!(text(cx), "a\nb");
     assert!(disabled(cx, handle, "draft-newer"));
 }
 
@@ -601,7 +530,7 @@ fn 出した履歴を書き換えると_たどるのをやめる(cx: &mut TestAp
     press(cx, handle, "end");
     type_in(cx, handle, "er");
     press(cx, handle, "down");
-    assert_eq!(value(cx), "older");
+    assert_eq!(text(cx), "older");
     assert!(!cx.update(|cx| cx.global::<DraftState>().history.is_browsing()));
 }
 
@@ -612,13 +541,13 @@ fn 新規で書きかけを履歴に入れて空にし_前で戻せる(cx: &mut 
     let handle = open(cx);
     type_in(cx, handle, "draft");
     press(cx, handle, &primary("n"));
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
     assert!(input_focused(cx, handle));
     press(cx, handle, "up");
-    assert_eq!(value(cx), "draft");
+    assert_eq!(text(cx), "draft");
     // ボタンでも同じ
     click(cx, handle, "draft-new");
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
 }
 
 #[gpui_kit::test]
@@ -633,15 +562,10 @@ fn 履歴から削除で_その履歴を消して保存し_打っていた内容
     type_in(cx, handle, "draft");
     press(cx, handle, &primary("alt-up"));
     click(cx, handle, "draft-delete");
-    assert_eq!(value(cx), "draft");
+    assert_eq!(text(cx), "draft");
     assert_eq!(history(cx), vec!["keep".to_string()]);
     // 起動し直しても出ない
-    let size = config(cx, |c| c.text_history_size);
-    cx.update(|cx| {
-        cx.global_mut::<DraftState>().history =
-            mawok_core::ui::history::DraftHistory::new(size as usize);
-        crate::history_file::start(cx);
-    });
+    reload_history(cx);
     assert_eq!(history(cx), vec!["keep".to_string()]);
 }
 
@@ -670,12 +594,7 @@ fn ピン留めを切り替えて保存し_印を出す(cx: &mut TestAppContext)
     );
     // 件数を減らして読み直しても、ピン留めは残る
     configure(cx, |c| c.text_history_size = 1);
-    let size = config(cx, |c| c.text_history_size);
-    cx.update(|cx| {
-        cx.global_mut::<DraftState>().history =
-            mawok_core::ui::history::DraftHistory::new(size as usize);
-        crate::history_file::start(cx);
-    });
+    reload_history(cx);
     assert!(history(cx).contains(&"two".to_string()));
 }
 
@@ -697,12 +616,12 @@ fn 履歴を検索して選んだ履歴を出し_下キーで打っていた内�
     assert_eq!(palette_labels(cx), vec!["banana"]);
     press(cx, handle, "enter");
     assert_eq!(palette(cx), None);
-    assert_eq!(value(cx), "banana");
+    assert_eq!(text(cx), "banana");
     assert!(input_focused(cx, handle));
     press(cx, handle, "end");
     press(cx, handle, "down");
     press(cx, handle, "down");
-    assert_eq!(value(cx), "draft");
+    assert_eq!(text(cx), "draft");
     // 当たる履歴がなければ、その旨を出す
     click(cx, handle, "draft-history-search");
     type_in(cx, handle, "zzz");
@@ -755,7 +674,7 @@ fn 件数を0にすると_コピーしても覚えず_ファイルも消す(
     assert!(saved.is_ok_and(|history| history.entries.is_empty()));
     let handle = copy(cx, "new");
     press(cx, handle, "up");
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
 }
 
 #[gpui_kit::test]
@@ -801,11 +720,11 @@ fn 定型文の一覧を出し_絞り込んでカーソルの位置に差し込�
     type_in(cx, handle, "gree");
     press(cx, handle, "enter");
     assert_eq!(palette(cx), None);
-    assert_eq!(value(cx), "aHello\nworldb");
+    assert_eq!(text(cx), "aHello\nworldb");
     assert_eq!(selection(cx), 12..12);
     assert!(input_focused(cx, handle));
     press(cx, handle, &primary("z"));
-    assert_eq!(value(cx), "ab");
+    assert_eq!(text(cx), "ab");
 }
 
 #[gpui_kit::test]
@@ -821,7 +740,7 @@ fn 範囲を選んでいたら置き換え_下キーで次を選ぶ(cx: &mut Tes
     click(cx, handle, "draft-snippets");
     press(cx, handle, "down");
     press(cx, handle, "enter");
-    assert_eq!(value(cx), "xBBBz");
+    assert_eq!(text(cx), "xBBBz");
 }
 
 #[gpui_kit::test]
@@ -837,7 +756,7 @@ fn 絞り込みを変えたら先頭を選んだ状態に戻す(cx: &mut TestApp
     press(cx, handle, "down");
     type_in(cx, handle, "a");
     press(cx, handle, "enter");
-    assert_eq!(value(cx), "1");
+    assert_eq!(text(cx), "1");
 }
 
 #[gpui_kit::test]
@@ -853,7 +772,7 @@ fn 一覧はesc_もう一度のキー_外のクリックで閉じ_カーソル�
     press(cx, handle, &primary("k"));
     press(cx, handle, "escape");
     assert_eq!(palette(cx), None);
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(text_window(cx).is_some());
     assert_eq!(selection(cx), 1..3);
     assert!(input_focused(cx, handle));
     press(cx, handle, &primary("k"));
@@ -864,7 +783,7 @@ fn 一覧はesc_もう一度のキー_外のクリックで閉じ_カーソル�
         window.click_at("palette-backdrop", point(px(4.), px(4.)), cx)
     });
     assert_eq!(palette(cx), None);
-    assert_eq!(value(cx), "hello");
+    assert_eq!(text(cx), "hello");
 }
 
 #[gpui_kit::test]
@@ -882,7 +801,7 @@ fn 一覧を出している間は_コピーのキーも_tab_も一覧の外へ�
     press(cx, handle, "shift-tab");
     assert!(calls.borrow().copies.is_empty());
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
-    assert_eq!(value(cx), "text");
+    assert_eq!(text(cx), "text");
     assert!(!input_focused(cx, handle));
 }
 
@@ -901,10 +820,10 @@ fn 変換中の_enter_と_esc_では差し込みも閉じもしない(cx: &mut T
         window.press("enter", cx);
     });
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
     on(cx, handle, |window, cx| window.press("escape", cx));
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
-    assert_eq!(value(cx), "");
+    assert_eq!(text(cx), "");
 }
 
 #[gpui_kit::test]
@@ -923,7 +842,7 @@ fn 一致する定型文がなければその旨を_定型文がなければ登�
         lang,
     );
     assert_eq!(palette_status(cx), Some(empty.clone()));
-    // 下書きが空なら登録の項目は出さない
+    // テキストが空なら登録の項目は出さない
     assert!(palette_labels(cx).is_empty());
     press(cx, handle, "escape");
     type_in(cx, handle, "body");
@@ -944,7 +863,7 @@ fn 一致する定型文がなければその旨を_定型文がなければ登�
 }
 
 #[gpui_kit::test]
-fn 末尾の項目で下書きを登録して知らせ_同じ本文ならそう知らせる(
+fn 末尾の項目でテキストを登録して知らせ_同じ本文ならそう知らせる(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-snippets-register");
@@ -963,8 +882,8 @@ fn 末尾の項目で下書きを登録して知らせ_同じ本文ならそう�
         notice(cx),
         Some(Msg::DraftSnippetRegistered.text(lang).into())
     );
-    // 下書きとカーソルはそのまま
-    assert_eq!(value(cx), "my text");
+    // テキストとカーソルはそのまま
+    assert_eq!(text(cx), "my text");
     assert_eq!(selection(cx), 6..6);
     press(cx, handle, &primary("k"));
     press(cx, handle, "down");
@@ -975,8 +894,7 @@ fn 末尾の項目で下書きを登録して知らせ_同じ本文ならそう�
         Some(Msg::DraftSnippetAlreadyRegistered.text(lang).into())
     );
     // 知らせは少したつと消える
-    cx.executor().advance_clock(Duration::from_millis(3100));
-    cx.run_until_parked();
+    advance(cx, Duration::from_millis(3100));
     assert_eq!(notice(cx), None);
 }
 
@@ -1042,7 +960,7 @@ fn 差し込むと履歴をたどるのをやめる(cx: &mut TestAppContext) {
     press(cx, handle, "end");
     press(cx, handle, &primary("k"));
     press(cx, handle, "enter");
-    assert_eq!(value(cx), "oldAAA");
+    assert_eq!(text(cx), "oldAAA");
     assert!(!cx.update(|cx| cx.global::<DraftState>().history.is_browsing()));
 }
 
@@ -1104,7 +1022,7 @@ fn 開くキーで選んだファイルをテキストにし_書きかけは履�
     press(cx, handle, &primary("o"));
     cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
     cx.run_until_parked();
-    assert_eq!(value(cx), "line1\nline2");
+    assert_eq!(text(cx), "line1\nline2");
     assert_eq!(selection(cx), 0..0);
     assert!(input_focused(cx, handle));
     assert_eq!(history(cx), vec!["draft".to_string()]);
@@ -1112,9 +1030,9 @@ fn 開くキーで選んだファイルをテキストにし_書きかけは履�
     click(cx, handle, "draft-open");
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
-    assert_eq!(value(cx), "line1\nline2");
+    assert_eq!(text(cx), "line1\nline2");
     assert!(input_focused(cx, handle));
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(text_window(cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -1129,7 +1047,7 @@ fn utf8_でないファイルは開けない旨を出す(cx: &mut TestAppContext
     cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
     cx.run_until_parked();
     let lang = lang(cx);
-    assert_eq!(value(cx), "keep");
+    assert_eq!(text(cx), "keep");
     assert_eq!(
         error(cx).map(|(title, _)| title),
         Some(Msg::DraftOpenFailed.text(lang).into())
@@ -1156,7 +1074,7 @@ fn 保存のキーでテキストを書き出し_ファイルの名前を知ら�
         notice(cx),
         Some(Msg::DraftSaved.fmt(lang, &[("name", &"saved.txt")]))
     );
-    assert_eq!(value(cx), "a\nb");
+    assert_eq!(text(cx), "a\nb");
     assert!(input_focused(cx, handle));
 }
 
@@ -1166,18 +1084,12 @@ fn 保存のキーでテキストを書き出し_ファイルの名前を知ら�
 fn 置き換え辞書で書き換わる範囲をハイライトする(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-replacement-highlight");
     setup(cx, &dir);
-    configure(cx, |c| {
-        c.replacements = vec![Replacement {
-            from: "いう".into(),
-            to: "言う".into(),
-            enabled: true,
-        }]
-    });
+    configure(cx, |c| c.replacements = vec![replacement("いう", "言う")]);
     let handle = open(cx);
     type_in(cx, handle, "こうい う、という");
     let view = view(cx);
     let ranges = cx.update(|cx| view.read(cx).highlight_ranges());
-    let text = value(cx);
+    let text = text(cx);
     assert_eq!(ranges.len(), 1);
     assert_eq!(&text[ranges[0].0.clone()], "いう");
     assert_eq!(ranges[0].1, "言う");

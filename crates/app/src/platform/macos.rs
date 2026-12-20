@@ -2,6 +2,7 @@
 use gpui_kit::{App, Keystroke, Window};
 use objc2::{
     msg_send,
+    rc::Retained,
     runtime::{AnyClass, AnyObject, Sel},
     sel,
 };
@@ -117,30 +118,24 @@ pub fn holds_input_focus(_: &Window) -> bool {
     false
 }
 
-pub fn set_topmost(window: &Window, enabled: bool, _: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
+fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+    else {
+        return None;
     };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: GPUI の NSView は窓の生存中に読み取る。
+    // SAFETY: GPUI の NSView は窓が生きている間有効。
     let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-    if let Some(window) = view.window() {
+    view.window()
+}
+
+pub fn set_topmost(window: &Window, enabled: bool, _: &mut App) {
+    if let Some(window) = ns_window(window) {
         window.setLevel(if enabled { 3 } else { 0 });
     }
 }
 
 pub fn bring_to_front(window: &mut Window, cx: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: GPUI の NSView はウィンドウが生きている間有効。
-    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-    let Some(window) = view.window() else {
+    let Some(window) = ns_window(window) else {
         return;
     };
     cx.spawn(async move |_| {
@@ -151,15 +146,7 @@ pub fn bring_to_front(window: &mut Window, cx: &mut App) {
 }
 
 pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: GPUI の NSView は窓が生きている間有効。
-    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-    let Some(window) = view.window() else {
+    let Some(window) = ns_window(window) else {
         return;
     };
     // FIX: GPUI の PopUp は CanJoinAllSpaces を付けるが、MoveToActiveSpace と同時に付けると AppKit が
@@ -170,94 +157,41 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
     window.setLevel(if topmost { 3 } else { 0 });
-    // 拡大のボタンは押せなくする。GPUI の PopUp は最小化だけを外す
-    if let Some(zoom) = window.standardWindowButton(NSWindowButton::ZoomButton) {
-        zoom.setEnabled(false);
-    }
-    let name = NSString::from_str("main");
-    if !window.setFrameUsingName(&name) {
-        window.center();
-    }
-    if let Some(main) = objc2::MainThreadMarker::new() {
-        for other in NSApplication::sharedApplication(main).windows() {
-            if *other != *window && !other.isVisible() && *other.frameAutosaveName() == *name {
-                other.setFrameAutosaveName(&NSString::from_str(""));
-            }
-        }
-    }
-    if !window.setFrameAutosaveName(&name) {
-        log::warn!("couldn't track the text window frame");
-    }
-    if let Some(main) = objc2::MainThreadMarker::new() {
-        let rect = |frame: NSRect| mawok_core::placement::Rect {
-            x: frame.origin.x.round() as i32,
-            y: frame.origin.y.round() as i32,
-            width: frame.size.width.round() as i32,
-            height: frame.size.height.round() as i32,
-        };
-        let displays: Vec<_> = NSScreen::screens(main)
-            .iter()
-            .map(|screen| mawok_core::placement::Display {
-                bounds: rect(screen.frame()),
-                work_area: rect(screen.visibleFrame()),
-                scale: 1.0,
-            })
-            .collect();
-        let mut frame = rect(window.frame());
-        if pointer_display {
-            let mouse = NSEvent::mouseLocation();
-            if let Some((x, y)) = mawok_core::placement::move_to_display_at(
-                frame,
-                &displays,
-                (mouse.x.floor() as i32, mouse.y.floor() as i32),
-            ) {
-                frame.x = x;
-                frame.y = y;
-            }
-        }
-        let areas: Vec<_> = displays.iter().map(|display| display.work_area).collect();
-        let (x, y) = mawok_core::placement::fit(frame, &areas);
-        window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
-    }
+    track_frame(&window, "main", pointer_display);
 }
 
 /// 設定・使い方・第三者のソフトウェアの窓。前回の位置と大きさを AppKit の記録で戻して追い、
-/// 画面の外なら画面の中へ寄せる。拡大のボタンは押せなくする（spec/07-settings.md「設定画面」）
+/// 画面の外なら画面の中へ寄せる。拡大のボタンは押せなくする
 pub fn prepare_window(window: &Window, name: &str, _: &mut App) {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(window) = ns_window(window) else {
         return;
     };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: GPUI の NSView は窓が生きている間有効。
-    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-    let Some(window) = view.window() else {
-        return;
-    };
+    track_frame(&window, name, false);
+}
+
+/// 前回の位置と大きさを `name` の記録から戻して追い、画面の中へ寄せる。拡大のボタンは押せなくする
+/// （GPUI の PopUp は最小化だけを外す）。`pointer_display` なら、マウスポインターのあるディスプレイへ移す
+fn track_frame(window: &NSWindow, name: &str, pointer_display: bool) {
     if let Some(zoom) = window.standardWindowButton(NSWindowButton::ZoomButton) {
         zoom.setEnabled(false);
     }
-    let name = NSString::from_str(name);
-    if !window.setFrameUsingName(&name) {
+    let autosave = NSString::from_str(name);
+    if !window.setFrameUsingName(&autosave) {
         window.center();
     }
-    if let Some(main) = objc2::MainThreadMarker::new() {
+    let main = objc2::MainThreadMarker::new();
+    if let Some(main) = main {
         // 閉じた前の窓が同じ名前を持ったままだと、新しい窓に名前を付けられない
         for other in NSApplication::sharedApplication(main).windows() {
-            if *other != *window && !other.isVisible() && *other.frameAutosaveName() == *name {
+            if *other != *window && !other.isVisible() && *other.frameAutosaveName() == *autosave {
                 other.setFrameAutosaveName(&NSString::from_str(""));
             }
         }
     }
-    if !window.setFrameAutosaveName(&name) {
-        log::warn!("couldn't track the window frame");
+    if !window.setFrameAutosaveName(&autosave) {
+        log::warn!("couldn't track the frame of the {name} window");
     }
-    fit_on_screen(&window);
-}
-
-fn fit_on_screen(window: &NSWindow) {
-    let Some(main) = objc2::MainThreadMarker::new() else {
+    let Some(main) = main else {
         return;
     };
     let rect = |frame: NSRect| mawok_core::placement::Rect {
@@ -266,10 +200,27 @@ fn fit_on_screen(window: &NSWindow) {
         width: frame.size.width.round() as i32,
         height: frame.size.height.round() as i32,
     };
-    let areas: Vec<_> = NSScreen::screens(main)
+    let displays: Vec<_> = NSScreen::screens(main)
         .iter()
-        .map(|screen| rect(screen.visibleFrame()))
+        .map(|screen| mawok_core::placement::Display {
+            bounds: rect(screen.frame()),
+            work_area: rect(screen.visibleFrame()),
+            scale: 1.0,
+        })
         .collect();
-    let (x, y) = mawok_core::placement::fit(rect(window.frame()), &areas);
+    let mut frame = rect(window.frame());
+    if pointer_display {
+        let mouse = NSEvent::mouseLocation();
+        if let Some((x, y)) = mawok_core::placement::move_to_display_at(
+            frame,
+            &displays,
+            (mouse.x.floor() as i32, mouse.y.floor() as i32),
+        ) {
+            frame.x = x;
+            frame.y = y;
+        }
+    }
+    let areas: Vec<_> = displays.iter().map(|display| display.work_area).collect();
+    let (x, y) = mawok_core::placement::fit(frame, &areas);
     window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
 }

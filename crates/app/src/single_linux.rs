@@ -26,8 +26,7 @@ pub enum Claim {
 }
 
 pub fn claim(identifier: &str, commands: Sender<Command>) -> Result<Claim, String> {
-    let name = format!("{identifier}.SingleInstance");
-    let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
+    let (name, path) = mawok_core::toggle::single_instance_address(identifier);
     let builder = zbus::blocking::connection::Builder::session()
         .map_err(|e| e.to_string())?
         .serve_at(path.as_str(), Receiver(commands))

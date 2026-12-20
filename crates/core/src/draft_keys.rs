@@ -1,5 +1,5 @@
 //! 下書きウィンドウのキー操作。
-//! どの操作をどのキーで呼ぶかを決め、キーの重なりを見る。押したキーとの照らし合わせは画面側で行う
+//! どの操作をどのキーで呼ぶかを決め、キーの重なりを見る。押したキーとの照らし合わせは ui/keys.rs
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -89,8 +89,7 @@ impl DraftAction {
 }
 
 /// 操作ごとのキー。ホットキーと同じ書き方（`CommandOrControl+Enter`）で、空文字は割り当てなし
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftKeys {
     pub copy: String,
     pub settings: String,
@@ -169,7 +168,7 @@ impl DraftKeys {
     }
 }
 
-/// 画面が OS ごとにキーの表記や閉じるキーを変えるときも、この名前（`macos`・`windows`・`linux`）で渡す。
+/// 名前（`macos`・`windows`・`linux`）は、設定のファイルで OS ごとの表の名前に使う。
 /// Linux のキーの扱いは Windows と同じ（Ctrl を軸にし、Super はデスクトップが使う）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -191,7 +190,7 @@ impl Platform {
     }
 }
 
-/// キーを記録できない理由。画面側には `code` の符号で返し、何が重なっているかの案内にする
+/// キーを記録できない理由。画面には `code` の符号で返し、何が重なっているかの案内にする
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {
     /// 書き方が読めない、修飾キーがない
@@ -213,7 +212,7 @@ impl Rejection {
             Rejection::EditingKey => error_codes::KEYS_EDITING.to_string(),
             Rejection::FontSizeKey => error_codes::KEYS_FONT_SIZE.to_string(),
             Rejection::Hotkey => error_codes::KEYS_HOTKEY.to_string(),
-            // 画面とのやり取りでの名前（camelCase）。置き場の項目名（`DraftAction::name`）とは書き方が違う
+            // `DraftAction` の名前（camelCase）。置き場の項目名（`DraftAction::name`）とは書き方が違う
             Rejection::Action(action) => format!(
                 "{}{}",
                 error_codes::KEYS_ACTION_PREFIX,
@@ -225,7 +224,7 @@ impl Rejection {
 
 /// 記録できるキーの名前（KeyboardEvent.code）。global-hotkey（0.8.0 の parse_key）が受け付ける名前のうち、
 /// KeyboardEvent.code と同じ名前のもの。ホットキーと下書きの操作のキーで共通
-pub const SUPPORTED_CODES: &[&str] = &[
+const SUPPORTED_CODES: &[&str] = &[
     "Digit0",
     "Digit1",
     "Digit2",
@@ -345,15 +344,14 @@ pub const SUPPORTED_CODES: &[&str] = &[
     "MediaTrackPrevious",
 ];
 
-fn is_supported_code(code: &str) -> bool {
+pub fn is_supported_code(code: &str) -> bool {
     SUPPORTED_CODES.contains(&code)
 }
 
-/// 書く順。画面側の toAccelerator と同じ並び
+/// 書く順。ui/keys.rs の to_accelerator と同じ並び
 const MODIFIERS: [&str; 5] = ["CommandOrControl", "Control", "Super", "Alt", "Shift"];
 
-/// キーの書き方を揃える。修飾キーの並びを直し、テンキーの Enter は Enter とする（画面側の照らし合わせと同じ。
-/// main では event.key で見ていて、テンキーの Enter でもコピーできたため）。
+/// キーの書き方を揃える。修飾キーの並びを直し、テンキーの Enter は Enter とする（押したキーの照らし合わせ（ui/keys.rs の to_draft_key）と同じ）。
 /// この OS にない修飾キー（Windows の Control、macOS の Super）、Shift のほかに修飾キーがないもの（普段の文字の入力を奪う）、
 /// Esc を含むもの（下書きウィンドウでは修飾キーを見ずに隠す操作になり、設定画面では記録の中止になる）は読めないとして None。
 /// 空文字は割り当てなしとしてそのまま返す
@@ -444,7 +442,7 @@ fn is_editing_key(key: &str, platform: Platform) -> bool {
 }
 
 /// テキストウィンドウの文字の大きさのキー（Cmd/Ctrl と +・=・-・0）に当たるキー。
-/// 画面側は打った文字で見るので、JIS 配列と US 配列でその文字を出す位置と Shift の組み合わせを断る
+/// 照らし合わせ（ui/keys.rs の font_size_key_for）は打った文字で見るので、JIS 配列と US 配列でその文字を出す位置と Shift の組み合わせを断る
 /// （US: - は Minus、= は Equal、+ は Shift+Equal。JIS: - は Minus、= は Shift+Minus、+ は Shift+Semicolon。0 は Digit0）。
 /// 配列はアプリから分からないので、2つの配列の分を合わせて断る（JIS の Ctrl+Equal（^）や US の Ctrl+Shift+Minus（_）も断ることになる）。
 /// 割り当てても、文字の大きさのキーが先に受けて効かないため。ほかの配列（ドイツ語の + など）は、編集キーと同じく手当てしない
@@ -583,7 +581,9 @@ pub fn parse(item: Option<&Value>, platform: Platform) -> Parsed {
         return parsed;
     };
     let Some(table) = item.as_object() else {
-        parsed.repaired.push("text_window_keys".to_string());
+        parsed
+            .repaired
+            .push(config::key::TEXT_WINDOW_KEYS.to_string());
         return parsed;
     };
     for action in DraftAction::ALL {

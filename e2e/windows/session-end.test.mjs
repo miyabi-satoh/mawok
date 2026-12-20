@@ -1,6 +1,6 @@
 // サインアウト・シャットダウンの終了の知らせ (e2e/README.md「Windows の確認」)。
 // Restart Manager (RmShutdown、強制の終了なし) で WM_QUERYENDSESSION・WM_ENDSESSION を送り、終了の処理 (ログの exit) を通って終わることを見る。
-// 本物のサインアウトとの違いは lParam (ENDSESSION_CLOSEAPP) で、Mawok は読まない (e2e/lib/msix.mjs の requestSessionEnd と同じ)
+// 本物のサインアウトとの違いは lParam (ENDSESSION_CLOSEAPP) で、Mawok は読まない
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';

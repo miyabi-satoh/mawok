@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { runPowerShell } from './os.mjs';
+import { handleArg, runPowerShell } from './os.mjs';
 
 // ウィンドウの位置・大きさ・スタイル・重なり順を Win32 で読み、変える。座標は物理ピクセル (Per-Monitor V2) で扱う
 export const WINDOW_TYPE = `
@@ -38,14 +38,6 @@ public static class E2EWindow {
 
     // オーナーのウィンドウ (GW_OWNER)。なければ IntPtr.Zero
     public static IntPtr Owner(IntPtr hWnd) { return GetWindow(hWnd, 4); }
-
-    // upper が lower より重なり順で上にあるか (GW_HWNDPREV で上へたどる)
-    public static bool IsAbove(IntPtr upper, IntPtr lower) {
-        for (IntPtr h = GetWindow(lower, 3); h != IntPtr.Zero; h = GetWindow(h, 3)) {
-            if (h == upper) return true;
-        }
-        return false;
-    }
 }
 "@
 [E2EWindow]::BeDpiAware()
@@ -85,7 +77,7 @@ $exStyle = [E2EWindow]::GetWindowLong($h, -20)
     owned = [E2EWindow]::Owner($h) -ne [IntPtr]::Zero
 } | ConvertTo-Json -Compress
 `,
-		[String(BigInt(hwnd))]
+		[handleArg(hwnd)]
 	);
 	return JSON.parse(stdout.trim());
 }
@@ -107,50 +99,47 @@ export function appearsInAltTab(window) {
 export async function moveWindow(hwnd, { x, y, width, height }) {
 	await runPowerShell(
 		`${WINDOW_TYPE}\n[E2EWindow]::Move([IntPtr][long]$args[0], [int]$args[1], [int]$args[2], [int]$args[3], [int]$args[4])`,
-		[String(BigInt(hwnd)), Math.round(x), Math.round(y), Math.round(width), Math.round(height)]
+		[handleArg(hwnd), Math.round(x), Math.round(y), Math.round(width), Math.round(height)]
 	);
 }
 
 /** 前面にはせず、重なり順だけを通常のウィンドウの一番上に上げる (ほかのウィンドウに覆われていてクリックできないときに使う) */
 export async function raiseWindow(hwnd) {
 	await runPowerShell(`${WINDOW_TYPE}\n[E2EWindow]::Raise([IntPtr][long]$args[0])`, [
-		String(BigInt(hwnd))
+		handleArg(hwnd)
 	]);
 }
 
-const MONITOR_TYPE = `
+const CLOSE_TYPE = `
+if (-not ([System.Management.Automation.PSTypeName]'E2EClose').Type) {
 Add-Type @"
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class E2EMonitor {
-    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int Size; public RECT Monitor; public RECT Work; public uint Flags; }
-    delegate bool EnumProc(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
-    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumProc proc, IntPtr data);
-    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
-    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+public static class E2EClose {
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+}
+"@
+}
+`;
 
-    // 各ディスプレイの全体・作業領域 (物理ピクセル)・拡大率・メインか
-    public static string List() {
-        var rows = new List<string>();
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, dc, rect, data) => {
-            var info = new MONITORINFO { Size = Marshal.SizeOf(typeof(MONITORINFO)) };
-            GetMonitorInfo(monitor, ref info);
-            uint dpiX, dpiY;
-            GetDpiForMonitor(monitor, 0, out dpiX, out dpiY);
-            rows.Add(string.Format("{0},{1},{2},{3},{4},{5},{6},{7},{8},{9}",
-                info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom,
-                info.Work.Left, info.Work.Top, info.Work.Right, info.Work.Bottom, dpiX, info.Flags & 1));
-            return true;
-        }, IntPtr.Zero);
-        return string.Join(";", rows);
-    }
+/** ウィンドウに閉じるよう頼む (WM_CLOSE)。閉じるのを待たずに返す */
+export async function closeWindow(hwnd) {
+	await runPowerShell(
+		`${CLOSE_TYPE}\n[void][E2EClose]::PostMessage([IntPtr][long]$args[0], 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)`,
+		[handleArg(hwnd)]
+	);
+}
+
+const VISIBLE_FRAME_TYPE = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class E2EVisibleFrame {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out RECT value, int size);
 
     // 影を除いた、見えている枠 (DWMWA_EXTENDED_FRAME_BOUNDS)
-    public static string VisibleFrame(IntPtr hWnd) {
+    public static string Read(IntPtr hWnd) {
         RECT r;
         DwmGetWindowAttribute(hWnd, 9, out r, Marshal.SizeOf(typeof(RECT)));
         return string.Format("{0},{1},{2},{3}", r.Left, r.Top, r.Right, r.Bottom);
@@ -166,14 +155,29 @@ const rectOf = ([left, top, right, bottom]) => ({
 	height: bottom - top
 });
 
-/** 影を除いた、見えている枠 (物理ピクセル)。アプリが画面に収めるときに使う枠と同じ (lib.rs の fit_to_screen) */
+/** 影を除いた、見えている枠 (物理ピクセル)。アプリが画面に収めるときに使う枠と同じ (crates/app/src/platform/windows.rs の after_open) */
 export async function readVisibleFrame(hwnd) {
 	const stdout = await runPowerShell(
-		`${WINDOW_TYPE}${MONITOR_TYPE}\n[E2EMonitor]::VisibleFrame([IntPtr][long]$args[0])`,
-		[String(BigInt(hwnd))]
+		`${WINDOW_TYPE}${VISIBLE_FRAME_TYPE}\n[E2EVisibleFrame]::Read([IntPtr][long]$args[0])`,
+		[handleArg(hwnd)]
 	);
 	return rectOf(stdout.trim().split(',').map(Number));
 }
+
+/** UI Automation の前置き。`$args[0]` のハンドルの窓を `$window` に入れる */
+export const UIA_WINDOW = `
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
+`;
+
+/** UI Automation の要素 `$taskbar` の中のボタンの、名前と位置を JSON で出す */
+export const TASKBAR_BUTTONS_JSON = `
+$isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
+    $r = $_.Current.BoundingRectangle
+    @{ name = $_.Current.Name; rect = @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } }
+})
+`;
 
 /**
  * タスクバー (Shell_TrayWnd) のボタンの名前と、画面での位置 (物理ピクセル) を UI Automation で読む。
@@ -187,11 +191,6 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $isTaskbar = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
 $taskbar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $isTaskbar)
-$isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
-    $r = $_.Current.BoundingRectangle
-    @{ name = $_.Current.Name; rect = @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } }
-})
-`);
+${TASKBAR_BUTTONS_JSON}`);
 	return JSON.parse(stdout.trim() || '[]');
 }

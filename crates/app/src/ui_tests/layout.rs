@@ -7,8 +7,11 @@ use gpui_kit::{
 };
 use mawok_core::test_support::TempDir;
 
-use super::setup;
-use crate::{draft, draft::DraftState};
+use super::{info, open_settings, primary, resize, setup, text_window};
+use crate::{
+    draft::{self, DraftState},
+    info_window::InfoKind,
+};
 
 #[derive(Clone, Debug)]
 struct Part {
@@ -89,7 +92,7 @@ fn interactive(role: Role) -> bool {
 }
 
 /// その状態に届いていることの確認に使う、状態ごとの見込み
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Expect {
     /// 変えた後のウィンドウの大きさ
     size: (f32, f32),
@@ -194,11 +197,7 @@ fn collect(
 
 #[gpui_kit::test]
 fn 画面の部品の矩形(cx: &mut TestAppContext) {
-    use crate::{
-        settings::Settings,
-        settings_window::Category,
-        windows::{self, Windows},
-    };
+    use crate::{settings::Settings, settings_window::Category, windows};
     use mawok_core::config::{Language, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE, Snippet};
     let dir = TempDir::new("mawok-layout");
     setup(cx, &dir);
@@ -229,13 +228,12 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 draft::toggle(cx);
             });
             cx.run_until_parked();
-            let handle = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
+            let handle = text_window(cx).unwrap();
             for (size_name, size) in [
                 ("default", draft::DRAFT_SIZE),
                 ("minimum", draft::DRAFT_MIN_SIZE),
             ] {
-                gpui_kit::VisualTestContext::from_window(handle, cx)
-                    .simulate_resize(gpui_kit::size(gpui_kit::px(size.0), gpui_kit::px(size.1)));
+                resize(cx, handle, size);
                 let condition = format!("{language:?} {size_name} font={font}");
                 cx.update(|cx| {
                     crate::settings::update(cx, |c| c.show_text_window_buttons = false).unwrap()
@@ -247,8 +245,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     Expect {
                         size,
                         buttons: Some(false),
-                        palette: false,
-                        needs: &[],
+                        ..Default::default()
                     },
                 ));
                 cx.update(|cx| {
@@ -261,8 +258,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     Expect {
                         size,
                         buttons: Some(true),
-                        palette: false,
-                        needs: &[],
+                        ..Default::default()
                     },
                 ));
                 cx.update_window(handle, |_, w, cx| w.input("example", cx))
@@ -274,17 +270,11 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     Expect {
                         size,
                         buttons: Some(true),
-                        palette: false,
-                        needs: &[],
+                        ..Default::default()
                     },
                 ));
-                let modifier = if cfg!(target_os = "macos") {
-                    "cmd"
-                } else {
-                    "ctrl"
-                };
                 for (name, key) in [("history", "r"), ("snippets", "k")] {
-                    cx.update_window(handle, |_, w, cx| w.press(&format!("{modifier}-{key}"), cx))
+                    cx.update_window(handle, |_, w, cx| w.press(&primary(key), cx))
                         .unwrap();
                     found.extend(collect(
                         cx,
@@ -292,15 +282,14 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         &format!("text {name} {condition}"),
                         Expect {
                             size,
-                            buttons: None,
                             palette: true,
-                            needs: &[],
+                            ..Default::default()
                         },
                     ));
                     cx.update_window(handle, |_, w, cx| w.press("escape", cx))
                         .unwrap();
                 }
-                cx.update_window(handle, |_, w, cx| w.press(&format!("{modifier}-a"), cx))
+                cx.update_window(handle, |_, w, cx| w.press(&primary("a"), cx))
                     .unwrap();
                 cx.update_window(handle, |_, w, cx| w.press("backspace", cx))
                     .unwrap();
@@ -309,15 +298,12 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 .unwrap();
             cx.run_until_parked();
         }
-        cx.update(|cx| windows::open_settings(cx, None));
-        cx.run_until_parked();
-        let handle = cx.update(|cx| windows::settings_window(cx).unwrap());
+        let handle = open_settings(cx);
         for (size_name, size) in [
             ("default", windows::SETTINGS_SIZE),
             ("minimum", windows::SETTINGS_MIN_SIZE),
         ] {
-            gpui_kit::VisualTestContext::from_window(handle, cx)
-                .simulate_resize(gpui_kit::size(gpui_kit::px(size.0), gpui_kit::px(size.1)));
+            resize(cx, handle, size);
             for category in Category::ALL {
                 // 押した分類に替わっていなければ、同じページを見直しているだけになる
                 let selected = cx
@@ -339,8 +325,6 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     &format!("settings {category:?} {language:?} {size_name}"),
                     Expect {
                         size,
-                        buttons: None,
-                        palette: false,
                         // その分類にだけある部品
                         needs: match category {
                             Category::General => &["autostart"],
@@ -350,6 +334,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                             Category::Snippets => &["snippets-add"],
                             Category::About => &["terms"],
                         },
+                        ..Default::default()
                     },
                 ));
             }
@@ -358,47 +343,29 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
             .unwrap();
         cx.run_until_parked();
         for manual in [true, false] {
-            cx.update(|cx| {
-                if manual {
-                    windows::open_manual(cx)
-                } else {
-                    // 埋め込みの一覧は `just licenses` を実行した手元にしか無いので、テストのデータで開く
-                    cx.set_global(crate::info_window::LicenseData(Some(
-                        super::info::LICENSES.into(),
-                    )));
-                    windows::open_licenses(cx)
-                }
-            });
-            cx.run_until_parked();
-            let handle = cx.update(|cx| {
-                let windows = cx.global::<Windows>();
-                if manual {
-                    windows.manual.as_ref().unwrap().0
-                } else {
-                    windows.licenses.as_ref().unwrap().0
-                }
-            });
-            let default = if manual {
-                windows::MANUAL_SIZE
+            let (handle, default) = if manual {
+                (info::open(cx, InfoKind::Manual), windows::MANUAL_SIZE)
             } else {
-                windows::LICENSES_SIZE
+                // 埋め込みの一覧は `just licenses` を実行した手元にしか無いので、テストのデータで開く
+                (
+                    info::open_licenses(cx, info::LICENSES),
+                    windows::LICENSES_SIZE,
+                )
             };
             for (size_name, size) in [("default", default), ("minimum", windows::INFO_MIN_SIZE)] {
-                gpui_kit::VisualTestContext::from_window(handle, cx)
-                    .simulate_resize(gpui_kit::size(gpui_kit::px(size.0), gpui_kit::px(size.1)));
+                resize(cx, handle, size);
                 found.extend(collect(
                     cx,
                     handle,
                     &format!("info manual={manual} {language:?} {size_name}"),
                     Expect {
                         size,
-                        buttons: None,
-                        palette: false,
                         needs: if manual {
                             &["manual-toc-link"]
                         } else {
                             &["license-toggle"]
                         },
+                        ..Default::default()
                     },
                 ));
                 if !manual {
@@ -411,9 +378,8 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         &format!("info licenses expanded {language:?} {size_name}"),
                         Expect {
                             size,
-                            buttons: None,
-                            palette: false,
                             needs: &["license-toggle", "license-source"],
+                            ..Default::default()
                         },
                     ));
                     cx.update_window(handle, |_, w, cx| w.click(("license-toggle", 0usize), cx))

@@ -19,12 +19,7 @@ fn menu(model: &Model) -> Result<Menu, String> {
                     .then_some(model.shortcut.as_deref())
                     .flatten()
                     .and_then(|value| value.parse().ok());
-                menu.append(&MenuItem::with_id(
-                    item.id,
-                    &item.label,
-                    item.enabled,
-                    accelerator,
-                ))
+                menu.append(&MenuItem::with_id(item.id, &item.label, true, accelerator))
             }
         }
         .map_err(|error| error.to_string())?;

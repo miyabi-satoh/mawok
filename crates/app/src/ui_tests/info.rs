@@ -1,39 +1,15 @@
 //! 使い方と第三者のソフトウェアの窓のテスト。
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, TestAppContext, Window, test::TestWindowExt,
-};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 use mawok_core::{draft_keys::Platform, i18n::Lang, messages::Msg, test_support::TempDir};
 
-use super::setup;
+use super::{click, configure, exists, lang, press, primary, setup, snapshot, tab_to, texts};
 use crate::{
     info_window::{self, Block, InfoKind, LicenseData, Link},
     settings,
     windows::{self, Windows},
 };
 
-fn on<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    f: impl FnOnce(&mut Window, &mut App) -> R,
-) -> R {
-    let result = cx
-        .update_window(handle, |_, window, cx| f(window, cx))
-        .unwrap();
-    cx.run_until_parked();
-    result
-}
-
-fn texts(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
-    on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        gpui_kit::base::test_support::texts(window)
-            .into_iter()
-            .map(|text| text.text().to_owned())
-            .collect()
-    })
-}
-
-fn window(cx: &mut TestAppContext, kind: InfoKind) -> Option<AnyWindowHandle> {
+pub(super) fn window(cx: &mut TestAppContext, kind: InfoKind) -> Option<AnyWindowHandle> {
     cx.update(|cx| {
         let windows = cx.try_global::<Windows>()?;
         match kind {
@@ -43,17 +19,13 @@ fn window(cx: &mut TestAppContext, kind: InfoKind) -> Option<AnyWindowHandle> {
     })
 }
 
-fn open(cx: &mut TestAppContext, kind: InfoKind) -> AnyWindowHandle {
+pub(super) fn open(cx: &mut TestAppContext, kind: InfoKind) -> AnyWindowHandle {
     cx.update(|cx| match kind {
         InfoKind::Manual => windows::open_manual(cx),
         InfoKind::Licenses => windows::open_licenses(cx),
     });
     cx.run_until_parked();
     window(cx, kind).expect("window opened")
-}
-
-fn primary(key: &str) -> String {
-    super::settings::primary(key)
 }
 
 // --- 使い方 ---
@@ -134,7 +106,7 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
     let dir = TempDir::new("mawok-manual");
     setup(cx, &dir);
     let handle = open(cx, InfoKind::Manual);
-    let lang = cx.update(|cx| settings::lang(cx));
+    let lang = lang(cx);
     let manual = info_window::manual(lang, Platform::current());
     let shown = texts(cx, handle);
     assert!(shown.contains(&manual.title));
@@ -146,25 +118,20 @@ fn 使い方は目次と本文を出し_目次から節へ移り_esc_で閉じ�
     }
     let last = manual.sections.len() - 1;
     let top = |cx: &mut TestAppContext| {
-        on(cx, handle, |window, cx| {
-            window.render_frame(cx);
-            window.find(("manual-section", last)).bounds().origin.y
-        })
+        snapshot(cx, handle, ("manual-section", last))
+            .bounds()
+            .origin
+            .y
     };
     let before = top(cx);
-    on(cx, handle, |window, cx| {
-        window.click(("manual-toc-item", last), cx)
-    });
+    click(cx, handle, ("manual-toc-item", last));
     // 本文も、押した節まで動く
     assert!(top(cx) < before);
-    let selected = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.find(("manual-toc-item", last)).selected()
-    });
+    let selected = snapshot(cx, handle, ("manual-toc-item", last)).selected();
     assert_eq!(selected, Some(true));
     // もう一度開いても2つ目は出さない
     assert_eq!(open(cx, InfoKind::Manual), handle);
-    on(cx, handle, |window, cx| window.press("escape", cx));
+    press(cx, handle, "escape");
     assert!(window(cx, InfoKind::Manual).is_none());
 }
 
@@ -181,10 +148,7 @@ fn 開いたまま表示言語を変えると_本文と目次がその言語に�
     let ja = info_window::manual(Lang::Ja, Platform::current());
     let en = info_window::manual(Lang::En, Platform::current());
     assert!(texts(cx, handle).contains(&ja.sections[0]));
-    cx.update(|cx| {
-        settings::update(cx, |c| c.language = mawok_core::config::Language::En).unwrap()
-    });
-    cx.run_until_parked();
+    configure(cx, |c| c.language = mawok_core::config::Language::En);
     let shown = texts(cx, handle);
     assert!(shown.contains(&en.sections[0]));
     assert!(!shown.contains(&ja.sections[0]));
@@ -203,7 +167,7 @@ pub(super) const LICENSES: &str = r#"{
   ]
 }"#;
 
-fn open_licenses(cx: &mut TestAppContext, data: &str) -> AnyWindowHandle {
+pub(super) fn open_licenses(cx: &mut TestAppContext, data: &str) -> AnyWindowHandle {
     let data = data.to_owned();
     cx.update(|cx| cx.set_global(LicenseData(Some(data))));
     open(cx, InfoKind::Licenses)
@@ -217,7 +181,7 @@ fn パッケージごとに1行で名前_版_ライセンスの式を出し_本�
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     let shown = texts(cx, handle);
-    let lang = cx.update(|cx| settings::lang(cx));
+    let lang = lang(cx);
     assert!(shown.contains(&Msg::LicensesTitle.text(lang).to_owned()));
     for text in [
         "brotli",
@@ -228,10 +192,7 @@ fn パッケージごとに1行で名前_版_ライセンスの式を出し_本�
         assert!(shown.contains(&text.to_owned()), "{text}");
     }
     assert!(!shown.iter().any(|text| text.contains("Redistribution")));
-    let toggle = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.find(("license-toggle", 0usize))
-    });
+    let toggle = snapshot(cx, handle, ("license-toggle", 0usize));
     assert_eq!(toggle.expanded(), Some(false));
     assert_eq!(toggle.label(), Some("brotli 8.0.1 BSD-3-Clause AND MIT"));
 }
@@ -243,9 +204,7 @@ fn 行を開くと条文を見出し付きで全部出し_ソースの置き場�
     let dir = TempDir::new("mawok-licenses-open");
     let calls = setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
-    on(cx, handle, |window, cx| {
-        window.click(("license-toggle", 0usize), cx)
-    });
+    click(cx, handle, ("license-toggle", 0usize));
     let shown = texts(cx, handle);
     for text in [
         "BSD 3-Clause License",
@@ -255,9 +214,7 @@ fn 行を開くと条文を見出し付きで全部出し_ソースの置き場�
     ] {
         assert!(shown.contains(&text.to_owned()), "{text}");
     }
-    on(cx, handle, |window, cx| {
-        window.click(("license-source", 0usize), cx)
-    });
+    click(cx, handle, ("license-source", 0usize));
     assert!(
         calls
             .borrow()
@@ -265,14 +222,8 @@ fn 行を開くと条文を見出し付きで全部出し_ソースの置き場�
             .contains(&"url:https://github.com/dropbox/rust-brotli".to_owned())
     );
     // 置き場所を持たないパッケージは、開いてもリンクを出さない
-    on(cx, handle, |window, cx| {
-        window.click(("license-toggle", 1usize), cx)
-    });
-    let has_link = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.try_find(("license-source", 1usize)).is_some()
-    });
-    assert!(!has_link);
+    click(cx, handle, ("license-toggle", 1usize));
+    assert!(!exists(cx, handle, ("license-source", 1usize)));
 }
 
 #[gpui_kit::test]
@@ -280,7 +231,7 @@ fn 一覧を読み込めなければ_その旨だけを出す(cx: &mut TestAppCo
     let dir = TempDir::new("mawok-licenses-missing");
     setup(cx, &dir);
     let handle = open_licenses(cx, "");
-    let lang = cx.update(|cx| settings::lang(cx));
+    let lang = lang(cx);
     assert!(texts(cx, handle).contains(&Msg::LicensesUnavailable.text(lang).to_owned()));
 }
 
@@ -292,10 +243,10 @@ fn 第三者のソフトウェアは_esc_と閉じるキーで閉じ_もう一�
     setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
     assert_eq!(open(cx, InfoKind::Licenses), handle);
-    on(cx, handle, |window, cx| window.press("escape", cx));
+    press(cx, handle, "escape");
     assert!(window(cx, InfoKind::Licenses).is_none());
     let handle = open_licenses(cx, LICENSES);
-    on(cx, handle, |window, cx| window.press(&primary("w"), cx));
+    press(cx, handle, &primary("w"));
     assert!(window(cx, InfoKind::Licenses).is_none());
 }
 
@@ -306,12 +257,9 @@ fn 目次はtabで移り_enterでその節へ移る(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-manual-keyboard");
     setup(cx, &dir);
     let handle = open(cx, InfoKind::Manual);
-    assert!(super::tab_to(cx, handle, ("manual-toc-link", 2usize)));
-    on(cx, handle, |window, cx| window.press("enter", cx));
-    let item = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.find(("manual-toc-item", 2usize))
-    });
+    assert!(tab_to(cx, handle, ("manual-toc-link", 2usize)));
+    press(cx, handle, "enter");
+    let item = snapshot(cx, handle, ("manual-toc-item", 2usize));
     assert_eq!(item.selected(), Some(true));
 }
 
@@ -320,15 +268,12 @@ fn ライセンスの行と置き場所はtabで移り_enterで開く(cx: &mut T
     let dir = TempDir::new("mawok-licenses-keyboard");
     let calls = setup(cx, &dir);
     let handle = open_licenses(cx, LICENSES);
-    assert!(super::tab_to(cx, handle, ("license-toggle", 0usize)));
-    on(cx, handle, |window, cx| window.press("enter", cx));
-    let toggle = on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.find(("license-toggle", 0usize))
-    });
+    assert!(tab_to(cx, handle, ("license-toggle", 0usize)));
+    press(cx, handle, "enter");
+    let toggle = snapshot(cx, handle, ("license-toggle", 0usize));
     assert_eq!(toggle.expanded(), Some(true));
-    assert!(super::tab_to(cx, handle, ("license-source", 0usize)));
-    on(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(tab_to(cx, handle, ("license-source", 0usize)));
+    press(cx, handle, "enter");
     assert!(
         calls
             .borrow()

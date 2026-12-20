@@ -8,15 +8,14 @@ Rust と GPUI（gpui-kit・gpui-fast）を使う。ロジックと画面のル�
 
 ## セットアップ
 
-Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint と `e2e/` で使う。配布物のライセンス一覧には cargo-about、Linux の .deb 作成には cargo-deb、Windows の MSIX 作成には Windows SDK が必要。Ubuntu 24.04 以外で .deb を作るときは zig も使う。
+Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint と `e2e/` で使う。`just hooks-install` で push 前の整形確認を入れる。
 
-`just hooks-install` で push 前の整形確認を入れる。macOS のユニバーサル版には Rust の Apple シリコンと Intel のターゲットが必要。Windows の MSIX の試用には署名用の証明書が必要。
+配布物を作るときは、次のものも必要。
 
-必要なもの:
-
-- [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。Linux の .deb を作る）
-- Ubuntu 24.04 以外の Linux で .deb を作るときは [zig](https://ziglang.org/)（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「Linux の配布」）
-
+- cargo-about（どの OS でも、ライセンス一覧を作る。→ docs/third-party-licenses.md）
+- macOS: Rust の Apple シリコンと Intel のターゲット（ユニバーサル版）
+- Windows: Windows SDK（MSIX を作る）と、試用の署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）
+- Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。Ubuntu 24.04 以外では [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「Linux の配布」）
 
 ## 開発
 
@@ -32,6 +31,8 @@ Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint 
 
 ## ビルド
 
+`just` でコマンドの一覧を表示する。
+
 ```sh
 just dev        # 開発版を起動する
 just build      # リリースの設定でビルドする（target/release/mawok）
@@ -39,7 +40,7 @@ just licenses   # 配布物に入る Rust の依存のライセンス表示を�
 just icons      # macOS で、crates/app/assets の SVG からアイコンを作り直す
 just shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（target/shots）
 just deb        # Linux で .deb を作る（target/deb/Mawok_<版>_amd64.deb）
-just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows」）
+just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows の MSIX 版」）
 just bundle     # macOS で、ユニバーサルの Mawok.app を作る（target/bundle/local。→ docs/platform.md「macOS」）
 just release-mas  # macOS で、Store 版の pkg を作って上げる（--no-upload で作るだけ）
 just release-mac  # macOS で、Developer ID の DMG を作って公証する（--no-notarize で作るだけ）
@@ -65,7 +66,3 @@ Linux 版は、`crates/app/Cargo.toml` のバージョンと同じ `v<バージ�
 ## 設定とデータの置き場所
 
 [設定の保存先](docs/config.md) と [OS ごとの実装](docs/platform.md) を参照。
-
-## その他のコマンド
-
-`just` で一覧を表示する。`just licenses` はライセンス一覧、macOS の `just icons` はアイコンを生成する。Linux の `just shots` は画面を PNG に撮る。

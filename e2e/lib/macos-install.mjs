@@ -73,8 +73,7 @@ export async function assertBuildIsCurrent() {
 	const message = await staleBuildMessage(repoRoot, {
 		binary: BUILT_BINARY,
 		shownAs: BUILT_APP,
-		buildHint: '--no-build を外して回してください',
-		rebuildHint: '--no-build を外して回してください',
+		hint: '--no-build を外して回してください',
 		// アプリのソースと、束を作るスクリプト・権限・マニュアルを見る
 		isSource: (file) =>
 			/^(crates|packaging\/macos|docs\/manual|\.cargo)\//.test(file) ||

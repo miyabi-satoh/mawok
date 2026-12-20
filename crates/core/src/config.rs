@@ -78,7 +78,7 @@ impl ClearTextAfter {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Snippet {
-    /// 一覧で選ぶときの見出し。空なら、画面側で本文の最初の空でない行を代わりに出す
+    /// 一覧で選ぶときの見出し。空なら、本文の最初の空でない行を代わりに出す
     pub name: String,
     /// 登録した文。選ぶと挿入する
     pub body: String,
@@ -144,7 +144,7 @@ pub struct Config {
     pub text_color_light: String,
     /// 下書きの入力欄の文字色（ダーク）。小文字の #rrggbb。空なら標準の文字色
     pub text_color_dark: String,
-    /// 下書きの入力欄に出す案内。None なら既定の案内（画面側で今の言語とホットキーから作る）、空文字なら出さない。
+    /// 下書きの入力欄に出す案内。None なら既定の案内（今の言語とホットキーから作る）、空文字なら出さない。
     /// 既定のままのときは、置き場に書かない
     pub input_guidance: Option<String>,
 }
@@ -152,7 +152,7 @@ pub struct Config {
 /// 文字色を小文字の #rrggbb に揃える。#rgb も受け付ける。空は空（標準の色）のまま。
 /// 色として読めなければ None
 pub fn normalize_text_color(value: &str) -> Option<String> {
-    // 取り除くのは ASCII の空白だけ。Rust の trim は U+0085 を、JS の trim は BOM を取り除き、画面側と結果が食い違うため
+    // 取り除くのは ASCII の空白だけ。見えない文字や全角の空白まで黙って取り除かないため
     let value = value.trim_matches(|c: char| c.is_ascii_whitespace());
     if value.is_empty() {
         return Some(String::new());

@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use serde::Serialize;
-
 use crate::{
     config::{key, ClearTextAfter, Config, Language, Snippet, TextWindowDisplay, Theme},
     draft_keys::DraftKeys,
@@ -11,8 +9,7 @@ use crate::{
 };
 
 /// 戻すと変わる1項目の値。種類は設定の項目名と、行の種類。戻す画面が、設定の画面と同じ言い方で出す
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BackupValue {
     Language(Language),
     Theme(Theme),
@@ -48,8 +45,7 @@ pub enum BackupValue {
 }
 
 /// 戻すと変わる1項目
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BackupDifference {
     /// 項目を見分ける名前。設定は項目名、行は種類と行の名前
     pub id: String,
@@ -58,11 +54,10 @@ pub struct BackupDifference {
 }
 
 /// 戻す画面に並べるバックアップ。名前は UTC の作成日時で、画面は今との違いを選ぶ手がかりとして出す
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Backup {
     pub name: String,
-    /// 作った時刻（UNIX 時刻のミリ秒）。名前から読めなければ null
+    /// 作った時刻（UNIX 時刻のミリ秒）。名前から読めなければ None
     pub created_at: Option<u64>,
     pub changes: Vec<BackupDifference>,
 }

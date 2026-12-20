@@ -28,7 +28,7 @@ async function changedSinceBuild(repoRoot, builtAt, isSource) {
 	);
 	let newest = null;
 	for (const file of stdout.split('\0')) {
-		if (!file || notBuilt(file) || (isSource && !isSource(file))) continue;
+		if (!file || notBuilt(file) || !isSource(file)) continue;
 		const stat = await fs.stat(path.join(repoRoot, file)).catch(() => null);
 		if (stat && stat.mtimeMs > builtAt && (!newest || stat.mtimeMs > newest.mtimeMs)) {
 			newest = { file, mtimeMs: stat.mtimeMs };
@@ -39,16 +39,13 @@ async function changedSinceBuild(repoRoot, builtAt, isSource) {
 
 /**
  * `binary` のビルドが無いか、そのビルドの後にアプリのソースが変わっていれば、そのことを伝える文を返す。どちらでもなければ null。
- * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`buildHint`・`rebuildHint` は
- * 無いとき・古いときに添える直し方。`isSource` を渡すと、それが true を返すファイルだけを見る
+ * 古い版で回さないよう、回す前に見る。`shownAs` は無いときの文で示す名前、`hint` は
+ * 添える直し方。`isSource` が true を返すファイルだけを見る
  */
-export async function staleBuildMessage(
-	repoRoot,
-	{ binary, shownAs = binary, buildHint, rebuildHint, isSource }
-) {
+export async function staleBuildMessage(repoRoot, { binary, shownAs, hint, isSource }) {
 	const built = await fs.stat(binary).catch(() => null);
-	if (!built) return `${shownAs} がありません。${buildHint}`;
+	if (!built) return `${shownAs} がありません。${hint}`;
 	const changed = await changedSinceBuild(repoRoot, built.mtimeMs, isSource);
 	if (!changed) return null;
-	return `ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${rebuildHint}`;
+	return `ビルド (${built.mtime.toLocaleString()}) の後に ${changed.file} (${new Date(changed.mtimeMs).toLocaleString()}) が変わっています。古い版で回さないよう止めます。${hint}`;
 }

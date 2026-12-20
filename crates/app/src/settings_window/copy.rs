@@ -19,7 +19,8 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, description, general::choices, general::modified, lang, row, section, text,
+    SettingsView, add_button, description, general::choices, general::modified, lang, no_match,
+    row, section, text,
 };
 use crate::settings::Settings;
 
@@ -280,10 +281,8 @@ impl SettingsView {
                             .checked(row_item.item.enabled)
                             .accessibility_label(enabled_label)
                             .on_change(cx.listener(move |this, enabled: &bool, _, cx| {
-                                if let Some(row) =
-                                    this.replacements.rows.iter_mut().find(|row| row.key == key)
-                                {
-                                    row.item.enabled = *enabled;
+                                if let Some(item) = this.replacements.get_mut(key) {
+                                    item.enabled = *enabled;
                                     this.save_replacements(cx);
                                 }
                             })),
@@ -295,9 +294,7 @@ impl SettingsView {
                             .icon(Icon::new(Lucide::Trash))
                             .accessibility_label(remove_label)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(index) =
-                                    this.replacements.rows.iter().position(|row| row.key == key)
-                                {
+                                if let Some(index) = this.replacements.position(key) {
                                     this.replacements.remove(index);
                                     this.save_replacements(cx);
                                     this.sync_row_inputs(window, cx);
@@ -324,15 +321,7 @@ impl SettingsView {
             })
             .map(|this| {
                 if matched.is_some() && shown.is_empty() {
-                    this.child(
-                        div()
-                            .id("replacements-no-match")
-                            .test_support()
-                            .px_1()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(text(Msg::SettingsFilterNoMatch.text(lang))),
-                    )
+                    this.child(no_match("replacements-no-match", cx))
                 } else if !shown.is_empty() {
                     this.child(rows)
                 } else {
@@ -342,11 +331,7 @@ impl SettingsView {
             .child(
                 div().child(crate::reveal::target(
                     "reveal-replacements-add",
-                    Button::new("replacements-add")
-                        .outline()
-                        .small()
-                        .icon(Icon::new(IconName::Plus))
-                        .child(text(Msg::SettingsReplacementsAdd.text(lang)))
+                    add_button("replacements-add", Msg::SettingsReplacementsAdd.text(lang))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.add_replacement(window, cx)),
                         ),

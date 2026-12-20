@@ -33,8 +33,8 @@ impl Problem {
 pub struct Item {
     pub id: &'static str,
     pub label: String,
+    /// メニューに出すホットキー
     pub accelerator: Option<String>,
-    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +49,6 @@ pub fn menu(lang: Lang, platform: Platform, hotkey: &str, problems: &[Problem]) 
             id,
             label,
             accelerator,
-            enabled: true,
         })
     };
     let mut entries: Vec<_> = problems

@@ -5,7 +5,6 @@
 // linux-hyprland.mjs (hyprctl) と linux-gnome.mjs (GNOME 拡張と gsettings) に分けてある。入れ方は e2e/README.md「Linux の確認」
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
@@ -13,7 +12,13 @@ import { recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
-import { isMawokRunning, mawokPids, PROCESS_NAME } from './posix.mjs';
+import {
+	isMawokRunning,
+	mawokPids,
+	PROCESS_NAME,
+	XDG_CONFIG_HOME,
+	XDG_DATA_HOME
+} from './posix.mjs';
 import { writeSettings } from './settings-files.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
@@ -21,18 +26,16 @@ const execFileAsync = promisify(execFile);
 
 /** 回す Mawok。ビルドはせず、入れてある版で回す */
 export const APP_PATH = '/usr/bin/mawok';
-const CONFIG_HOME = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config');
-const DATA_HOME = process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share');
 /** プロファイルを分けた Mawok の設定のフォルダー */
-export const CONFIG_DIR = path.join(CONFIG_HOME, PROFILE_IDENTIFIER);
-const DATA_DIR = path.join(DATA_HOME, PROFILE_IDENTIFIER);
+export const CONFIG_DIR = path.join(XDG_CONFIG_HOME, PROFILE_IDENTIFIER);
+const DATA_DIR = path.join(XDG_DATA_HOME, PROFILE_IDENTIFIER);
 export const LOG_PATH = path.join(DATA_DIR, 'logs', 'Mawok.log');
 /** ログイン時の起動の .desktop。名前はアプリ名で、プロファイルでは分かれない (docs/platform.md「プロファイル」) */
-export const AUTOSTART_FILE = path.join(CONFIG_HOME, 'autostart', 'Mawok.desktop');
+export const AUTOSTART_FILE = path.join(XDG_CONFIG_HOME, 'autostart', 'Mawok.desktop');
 // portal は、名乗ったアプリ ID の .desktop が無いと登録を断る (`App info not found`)。常用の版はパッケージが入れるが、
 // プロファイルを分けた ID には無いので、回している間だけ置く。アプリの一覧からの起動 (launchFromAppList) もこれを使う
 const DESKTOP_ID = PROFILE_IDENTIFIER;
-export const DESKTOP_FILE = path.join(DATA_HOME, 'applications', `${DESKTOP_ID}.desktop`);
+export const DESKTOP_FILE = path.join(XDG_DATA_HOME, 'applications', `${DESKTOP_ID}.desktop`);
 /** パッケージが入れる .desktop (packaging/linux/com.amiiby.mawok.desktop) */
 const PACKAGED_DESKTOP_FILE = path.resolve(
 	import.meta.dirname,
@@ -157,7 +160,7 @@ export async function preflight() {
 				`sudo ydotoold --socket-path=${YDOTOOL_SOCKET} --socket-own=$(id -u):$(id -g) を動かしてください`
 		);
 	}
-	await desktop.preflight({ ydotool, sleep });
+	await desktop.preflight({ ydotool });
 }
 
 /** PATH から実行ファイルを探す (`which` が入っていない環境があるので自分で探す)。無ければ null */
@@ -296,7 +299,7 @@ export async function dragPosition(x, y, dx, dy) {
 	await ydotool(['click', '0x80']);
 }
 
-function ydotool(args) {
+export function ydotool(args) {
 	return execFileAsync('ydotool', args, { env: { ...process.env, YDOTOOL_SOCKET } });
 }
 
@@ -503,6 +506,7 @@ export async function pressTrayItem(label) {
 
 export { mawokPids };
 
+/** Mawok が動いていれば終了し、終わるまで待つ */
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;
 	await execFileAsync('pkill', ['-x', PROCESS_NAME]).catch(() => {});
@@ -580,7 +584,7 @@ export async function restoreUserState() {
 	return true;
 }
 
-/** 設定を書き、Mawok を起動する。 */
+/** 設定を書き、Mawok を起動する */
 export async function launchApp(settings = {}) {
 	await quitMawok();
 	await writeTestSettings(settings);
@@ -590,13 +594,7 @@ export async function launchApp(settings = {}) {
 	return { mark };
 }
 
-/**
- * テストの設定を書く。`settings` は camelCase の名前で書いた設定で、置き場をそっくり置き換える (settings-files.mjs)。
- * ログイン時の起動は、指定しなければオフ (利用者の .desktop を書き換えないため)。設定があるので、初めての起動の扱いにはならない
- */
-/**
- * アプリを直接起動する。起動を待たずに返す
- */
+/** アプリを直接起動する。起動を待たずに返す */
 export function launchDirect(args = []) {
 	const child = spawn(APP_PATH, args, {
 		detached: true,
@@ -606,6 +604,10 @@ export function launchDirect(args = []) {
 	child.unref();
 }
 
+/**
+ * テストの設定を書く。`settings` は camelCase の名前で書いた設定で、置き場をそっくり置き換える (settings-files.mjs)。
+ * ログイン時の起動は、指定しなければオフ (利用者の .desktop を書き換えないため)。設定があるので、初めての起動の扱いにはならない
+ */
 export function writeTestSettings(settings = {}) {
 	return writeSettings(CONFIG_DIR, { autostart: false, language: 'ja', ...settings });
 }
@@ -673,11 +675,6 @@ export async function stopUnitOf(pid) {
 	return unit;
 }
 
-/** Mawok が残っていれば終了する */
-export async function closeApp() {
-	await quitMawok();
-}
-
 /** 起動してからのログ */
 export function logSince(mark) {
 	return readLogSince(LOG_PATH, mark);
@@ -696,7 +693,12 @@ export function waitLog(mark, text, label = `ログの「${text}」`) {
 	);
 }
 
-/** テキストウィンドウが前面にあるか。 */
+/** `app` のアプリ (`mawok` か、launchOtherWindow の `app`) の窓にフォーカスが移るまで待つ */
+export function waitActiveApp(app, label) {
+	return waitFor(activeWindow, (w) => w?.app === app, { label });
+}
+
+/** テキストウィンドウが前面にあるか */
 export async function draftFocused() {
 	const active = await activeWindow();
 	return active?.app === 'mawok' && active?.title === 'Mawok';
@@ -711,6 +713,18 @@ export function waitDraftVisible(visible, label) {
 	return waitFor(isDraftVisible, (v) => v === visible, {
 		timeout: 5_000,
 		label: label ?? (visible ? '下書きの窓が出る' : '下書きの窓が隠れる')
+	});
+}
+
+/** `mawok --toggle` でテキストウィンドウを出し、フォーカスが入るまで待つ。ラベルは、出るのと、フォーカスが入るのを待つときのもの */
+export async function showDraft(
+	label = 'テキストウィンドウを出す',
+	focusLabel = `${label}とフォーカスが入る`
+) {
+	launchDirect(['--toggle']);
+	await waitDraftVisible(true, label);
+	await waitFor(activeWindow, (w) => w?.app === 'mawok' && w?.title === 'Mawok', {
+		label: focusLabel
 	});
 }
 

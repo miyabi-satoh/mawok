@@ -39,7 +39,7 @@ gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }
 # macOS・Windows・X11 のホットキー。crates/core と同じ版
 global-hotkey = "0.8.0"
 log = "0.4.34"
-# ログをファイルに書く（log.rs）
+# ログをファイルに書く（logging.rs）
 simplelog = "0.12.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"

@@ -1,12 +1,10 @@
-// `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す。
+// `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す (e2e/README.md「macOS の確認」)。
 //
-// VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
+// 手元で作った版 (scripts/bundle-macos.sh local が作るユニバーサル・サンドボックスの版) で、VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
 // ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
 // 利用者がたどる道を確かめられないため。
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
-// 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`。
-// `just macos-check-vm` は、VM の中で呼ぶ。手元で作った版 (scripts/bundle-macos.sh local が作る
-// ユニバーサル・サンドボックスの版) を入れ、macos/*.test.mjs を回す (e2e/README.md「macOS の確認」)
+// 引数でテストファイルを選べる。`draft` のように名前だけなら `macos/<名前>.test.mjs`
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -64,7 +62,7 @@ try {
 try {
 	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
-		// .app だけを作る。DMG は確かめに使わず、作るのに時間がかかる。CI=true は just bundle と同じく、DMG の Finder の操作を省くため
+		// .app だけを作る
 		const code = await run('bash', ['scripts/bundle-macos.sh', 'local'], repoRoot);
 		if (code !== 0) {
 			console.error('[macos-check] ビルドに失敗しました');

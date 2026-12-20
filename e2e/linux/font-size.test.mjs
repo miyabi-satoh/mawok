@@ -3,16 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-	activeWindow,
 	clipboardText,
 	CONFIG_DIR,
 	ensureSessionEnv,
 	KEY,
 	launchApp,
-	launchDirect,
 	pressKeys,
 	quitMawok,
 	setKeyboardLayout,
+	showDraft,
 	waitDraftVisible
 } from '../lib/linux.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -30,17 +29,9 @@ async function savedFontSize() {
 	return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? DEFAULT_SIZE);
 }
 
-async function showDraft() {
-	launchDirect(['--toggle']);
-	await waitDraftVisible(true, 'mawok --toggle で出る');
-	await waitFor(activeWindow, (w) => w?.app === 'mawok' && w?.title === 'Mawok', {
-		label: 'テキストウィンドウにフォーカス'
-	});
-}
-
 /** テキストウィンドウに Shift+; を打ってコピーし、打てた文字を返す */
 async function typedShiftSemicolon() {
-	await showDraft();
+	await showDraft('mawok --toggle で出る', 'テキストウィンドウにフォーカス');
 	await pressKeys(KEY.ctrl, KEY.a);
 	await pressKeys(KEY.shift, KEY.semicolon);
 	await pressKeys(KEY.ctrl, KEY.enter);
@@ -73,7 +64,7 @@ test.describe('Linux: 文字の大きさのキー', () => {
 			label: 'JIS 配列で Shift+; が「+」を打つ'
 		});
 		assert.equal(await savedFontSize(), DEFAULT_SIZE, '始めは既定の大きさ');
-		await showDraft();
+		await showDraft('mawok --toggle で出る', 'テキストウィンドウにフォーカス');
 		await pressKeys(KEY.ctrl, KEY.shift, KEY.semicolon);
 		await waitFor(savedFontSize, (size) => size === DEFAULT_SIZE + 1, {
 			label: `文字の大きさが ${DEFAULT_SIZE + 1} に保存される`

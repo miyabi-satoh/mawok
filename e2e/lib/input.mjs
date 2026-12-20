@@ -1,4 +1,4 @@
-import { runPowerShell } from './os.mjs';
+import { handleArg, runPowerShell } from './os.mjs';
 
 // SendInput でマウスとキーを入力し、フォーカスや貼り付けを OS の操作として試す。
 //
@@ -106,40 +106,6 @@ public static class E2EInput {
         Click(point.X, point.Y);
     }
 
-    // タイトルバー (ウィンドウの上端からクライアント領域の上端まで) の真ん中を左クリックする
-    public static void ClickTitleBar(IntPtr hWnd) {
-        BeDpiAware();
-        RECT rect;
-        if (!GetWindowRect(hWnd, out rect)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        POINT client = new POINT();
-        if (!ClientToScreen(hWnd, ref client)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        if (client.Y - rect.Top < 8) throw new InvalidOperationException("タイトルバーがありません");
-        Click((rect.Left + rect.Right) / 2, (rect.Top + client.Y) / 2);
-    }
-
-    // タイトルバーの閉じるボタンを左クリックする。ボタンの位置は、タイトルバーの高さで右端から左へ
-    // WM_NCHITTEST を送り、HTCLOSE が返る点で見つける
-    public static void ClickCloseButton(IntPtr hWnd) {
-        BeDpiAware();
-        RECT rect;
-        if (!GetWindowRect(hWnd, out rect)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        POINT client = new POINT();
-        if (!ClientToScreen(hWnd, ref client)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        int y = (rect.Top + client.Y) / 2;
-        const uint WM_NCHITTEST = 0x0084;
-        const long HTCLOSE = 20;
-        for (int x = rect.Right - 1; x > rect.Left; x -= 2) {
-            // lParam はスクリーン座標の x と y を下位と上位の 16 ビットに詰めたもの
-            long lParam = ((long)(short)y << 16) | ((long)(short)x & 0xFFFF);
-            if (SendMessage(hWnd, WM_NCHITTEST, IntPtr.Zero, new IntPtr(lParam)).ToInt64() == HTCLOSE) {
-                // ボタンの端ではなく、少し内側を押す
-                Click(x - 6, y);
-                return;
-            }
-        }
-        throw new InvalidOperationException("タイトルバーに閉じるボタンが見つかりません");
-    }
-
     // ウィンドウの右下の角を、本物のマウス入力でドラッグして (dx, dy) だけ動かす (物理ピクセル)。
     // 角の位置は、右下から内側へ WM_NCHITTEST が HTBOTTOMRIGHT を返す点を探して見つける。
     // SetWindowPos は最小の大きさ (WM_GETMINMAXINFO) を通り抜けるので、大きさの下限を見るときはこちら
@@ -169,12 +135,17 @@ public static class E2EInput {
         throw new InvalidOperationException("ウィンドウの右下の角が見つかりません");
     }
 
-    static void MoveTo(int x, int y) {
+    // 画面の点へポインターを動かす入力。絶対座標は、仮想デスクトップ全体を 0〜65535 に割り当てた値で渡す
+    static INPUT Move(int x, int y) {
         int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
         INPUT move = Mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
         move.u.mi.dx = (int)(((long)(x - left) * 65535) / (width - 1));
         move.u.mi.dy = (int)(((long)(y - top) * 65535) / (height - 1));
-        Send(new INPUT[] { move });
+        return move;
+    }
+
+    static void MoveTo(int x, int y) {
+        Send(new INPUT[] { Move(x, y) });
     }
 
     // "17+86,65" のように、続けて送る組み合わせを , で、同時に押すキーを + で区切って送る。
@@ -211,13 +182,9 @@ public static class E2EInput {
         throw new InvalidOperationException("ウィンドウがほかのウィンドウに覆われていて、クリックできる点がありません");
     }
 
+    // 動かす・押す・離すを1回で送り、間にほかの入力を挟ませない
     static void Click(int x, int y) {
-        // 絶対座標は、仮想デスクトップ全体を 0〜65535 に割り当てた値で渡す
-        int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
-        INPUT move = Mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
-        move.u.mi.dx = (int)(((long)(x - left) * 65535) / (width - 1));
-        move.u.mi.dy = (int)(((long)(y - top) * 65535) / (height - 1));
-        Send(new INPUT[] { move, Mouse(MOUSEEVENTF_LEFTDOWN), Mouse(MOUSEEVENTF_LEFTUP) });
+        Send(new INPUT[] { Move(x, y), Mouse(MOUSEEVENTF_LEFTDOWN), Mouse(MOUSEEVENTF_LEFTUP) });
     }
 
     // 並べたキーを順に押し、逆の順に離す (Ctrl+V なら Ctrl↓ V↓ V↑ Ctrl↑)
@@ -235,37 +202,25 @@ public static class E2EInput {
 
 /** 仮想キーコード。英字と数字は 'A'.charCodeAt(0)・'0'.charCodeAt(0) と同じ値 */
 export const VK = Object.freeze({
-	TAB: 0x09,
 	ENTER: 0x0d,
 	SHIFT: 0x10,
 	CONTROL: 0x11,
-	ALT: 0x12,
 	IME_ON: 0x16,
 	IME_OFF: 0x1a,
 	ESCAPE: 0x1b,
 	SPACE: 0x20,
+	DELETE: 0x2e,
 	A: 0x41,
-	UP: 0x26,
-	DOWN: 0x28,
 	J: 0x4a,
 	K: 0x4b,
-	L: 0x4c,
-	M: 0x4d,
-	N: 0x4e,
 	O: 0x4f,
 	R: 0x52,
 	S: 0x53,
 	V: 0x56,
-	W: 0x57,
-	X: 0x58,
-	Z: 0x5a,
-	F5: 0x74,
 	DIGIT0: 0x30,
 	/** US 配列の「=」（Shift で「+」）。JIS 配列では「;」（Shift で「+」）のキー */
 	OEM_PLUS: 0xbb,
-	COMMA: 0xbc,
-	/** US 配列・JIS 配列とも「-」のキー */
-	OEM_MINUS: 0xbd
+	COMMA: 0xbc
 });
 
 /**
@@ -278,9 +233,6 @@ export async function sendKeySequence(combos) {
 	const spec = combos.map((combo) => combo.join('+')).join(',');
 	await runPowerShell(`${INPUT_TYPE}\n[E2EInput]::KeySequence([string]$args[0])`, [spec]);
 }
-
-// ハンドル (10 進の文字列) は、PowerShell の側で [IntPtr][long]$args[0] として受け取る
-const handleArg = (hwnd) => String(BigInt(hwnd));
 
 /**
  * 画面の点 (物理ピクセル) を、本物のマウス入力で左クリックする。

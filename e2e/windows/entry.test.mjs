@@ -6,12 +6,13 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { runPowerShell } from '../lib/os.mjs';
+import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { readLogSince } from '../lib/files.mjs';
+import { findVisibleMawokWindow, getClipboard, handleArg, runPowerShell } from '../lib/os.mjs';
 import { clickTrayMenuItem, closeLeftoverTrayMenu, readTrayMenu } from '../lib/tray.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
-import { findVisibleMawokWindow } from '../lib/os.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
@@ -40,9 +41,6 @@ import {
 	openMawokTrayMenu,
 	openSettings
 } from './lib.mjs';
-import { getClipboard } from '../lib/os.mjs';
-import { readLogSince } from '../lib/files.mjs';
-import path from 'node:path';
 
 const QUIT_REPEATS = 3;
 
@@ -50,11 +48,11 @@ const QUIT_REPEATS = 3;
 async function hasWindowIcon(hwnd) {
 	const stdout = await runPowerShell(
 		`
-if (-not ([System.Management.Automation.PSTypeName]'GpuiCheckIcon').Type) {
+if (-not ([System.Management.Automation.PSTypeName]'E2EWindowIcon').Type) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class GpuiCheckIcon {
+public static class E2EWindowIcon {
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern IntPtr GetClassLongPtrW(IntPtr hWnd, int index);
     public static bool Has(IntPtr hWnd) {
@@ -67,9 +65,9 @@ public static class GpuiCheckIcon {
 }
 "@
 }
-[GpuiCheckIcon]::Has([IntPtr][long]$args[0])
+[E2EWindowIcon]::Has([IntPtr][long]$args[0])
 `,
-		[String(BigInt(hwnd))]
+		[handleArg(hwnd)]
 	);
 	return stdout.trim() === 'True';
 }
@@ -182,7 +180,7 @@ describe('入れた MSIX 版の起動', () => {
 			({ hwnd } = await openMawokTrayMenu(pid));
 			await clickTrayMenuItem(hwnd, TRAY_MENU_JA.settings);
 			const settings = await waitFor(
-				() => findVisibleMawokWindow('設定'),
+				() => findVisibleMawokWindow(SETTINGS_TITLE),
 				(found) => found !== null,
 				{ label: 'トレイの「設定…」で設定ウィンドウが出る' }
 			);

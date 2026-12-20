@@ -1,6 +1,6 @@
 //! テキストのフォントと文字の大きさを扱う。
 
-use crate::config::{DEFAULT_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE};
+use crate::config::{clamp_draft_font_size, DEFAULT_DRAFT_FONT_SIZE};
 
 /// テキストウィンドウで文字の大きさを変える操作（文字の大きさのキーとボタン）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub fn next_font_size(current: u16, change: FontSizeChange) -> u16 {
         FontSizeChange::Smaller => current.saturating_sub(1),
         FontSizeChange::Reset => DEFAULT_DRAFT_FONT_SIZE,
     };
-    value.clamp(MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE)
+    clamp_draft_font_size(value)
 }
 
 /// CSS が用意している総称ファミリー。具体的な名前と区別して OS のフォントへ対応付ける。

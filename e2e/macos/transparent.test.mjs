@@ -2,7 +2,6 @@ import test from 'node:test';
 import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
 	hideDraft,
@@ -15,7 +14,7 @@ import {
 	showDraftWith
 } from '../lib/macos.mjs';
 import { assertOpaque, assertTransparent } from '../lib/transparency.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
 

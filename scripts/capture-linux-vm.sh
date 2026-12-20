@@ -9,14 +9,13 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$ROOT/scripts/linux-vm-prepare.sh"
 
 if [[ "${1:-}" == --in-vm ]]; then
 	DEB=${2:?".deb"}
 	ARCHIVE=${3:?"場面のアーカイブ"}
 	shift 3
-	read -ra SSH_OPTS <<<"$VM_SSH_OPTS"
-	SSH=(ssh "${SSH_OPTS[@]}" -p "$VM_SSH_PORT" "$VM_SSH_USER@$VM_SSH_HOST")
-	scp_to() { scp -q "${SSH_OPTS[@]}" -P "$VM_SSH_PORT" "$1" "$VM_SSH_USER@$VM_SSH_HOST:$2"; }
+	connect_linux_vm
 
 	scp_to "$DEB" mawok.deb
 	scp_to "$ARCHIVE" mawok-capture.tar
@@ -27,8 +26,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./mawok.deb xclip >/dev/null
 		rm -rf ~/mawok && mkdir -p ~/mawok && tar -xf ~/mawok-capture.tar -C ~/mawok' </dev/null
 
-	# ssh にはデスクトップのセッションの環境が無いので、systemd に渡っているものを足す (linux-vm-check.sh と同じ)
-	SESSION_ENV='eval "$(systemctl --user show-environment | grep -E "^(WAYLAND_DISPLAY|DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|XAUTHORITY)=" | sed "s/^/export /")"; [[ -n "${XAUTHORITY:-}" ]] || export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* 2>/dev/null | head -1)'
+	set_session_env
 	# 撮影の VM には、窓を読む拡張が入っている。D-Bus に出るまで待つ
 	for _ in $(seq 1 60); do
 		"${SSH[@]}" 'busctl --user status org.yorozuya.VmChecks >/dev/null 2>&1' </dev/null && break
@@ -83,27 +81,11 @@ for scene in "$@"; do
 		;;
 	esac
 done
-RUNNER=${VM_CHECKS_HOME:-$HOME/.claude/skills/vm-checks}/scripts/linux/vm.sh
-if [[ ! -f "$RUNNER" ]]; then
-	echo "vm-checks の流し手がありません: $RUNNER (VM_CHECKS_HOME で場所を変えられます)" >&2
-	exit 1
-fi
-
-cd "$ROOT"
-VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
-DEB="$ROOT/target/deb/Mawok_${VERSION}_amd64.deb"
-if [[ ! -f "$DEB" ]]; then
-	echo "$DEB がありません。just deb で作ってください" >&2
-	exit 1
-fi
-# VM の中には pnpm が無いので、手元で入れた e2e/node_modules を写す
-pnpm -C e2e install --frozen-lockfile --silent
+find_linux_runner
+find_deb
 
 OUT="$ROOT/target/vm-captures/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
-mkdir -p "$OUT"
-ARCHIVE="$OUT/mawok-capture.tar"
-tar -c -f "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.*backup*' \
-	e2e scripts/capture/linux-scenes.mjs scripts/capture/scene-data.mjs \
+pack_for_linux_vm mawok-capture.tar scripts/capture/linux-scenes.mjs scripts/capture/scene-data.mjs \
 	packaging/linux/com.amiiby.mawok.desktop
 echo "== $NAME の撮影の状態で撮ります (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --staging --minutes 30 --out "$OUT" -- bash "$ROOT/scripts/capture-linux-vm.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

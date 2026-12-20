@@ -6,19 +6,18 @@
 #   scripts/linux-vm-check.sh arch-hyprland [テスト...]   Hyprland (Wayland)。.deb を展開し、依存は pacman で入れる (AUR と同じ依存)
 #   scripts/linux-vm-check.sh ubuntu-2604 [テスト...]     GNOME 50 の Wayland。.deb を apt で入れる
 #   scripts/linux-vm-check.sh ubuntu-2404 [テスト...]     GNOME 46 の Wayland と、Xorg のセッション (X11 の「常に最前面に表示」)
-# 記録 (テストの出力・落ちた時点の画面・Mawok のログ・テキストウィンドウと設定の画面) は target/vm-checks/<VM>/<日時>/ に置く
+# 記録 (テストの出力・落ちた時点の画面・Mawok のログ・テキストウィンドウと設定の画面) は target/vm-checks/<VM>/<日時>-linux/ に置く
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$ROOT/scripts/linux-vm-prepare.sh"
 
 if [[ "${1:-}" == --in-vm ]]; then
 	DEB=${2:?".deb"}
 	ARCHIVE=${3:?"確かめの仕組みのアーカイブ"}
 	shift 3
 	TESTS=("$@")
-	read -ra SSH_OPTS <<<"$VM_SSH_OPTS"
-	SSH=(ssh "${SSH_OPTS[@]}" -p "$VM_SSH_PORT" "$VM_SSH_USER@$VM_SSH_HOST")
-	scp_to() { scp -q "${SSH_OPTS[@]}" -P "$VM_SSH_PORT" "$1" "$VM_SSH_USER@$VM_SSH_HOST:$2"; }
+	connect_linux_vm
 
 	scp_to "$DEB" mawok.deb
 	scp_to "$ARCHIVE" mawok-checks.tar
@@ -51,9 +50,9 @@ if [[ "${1:-}" == --in-vm ]]; then
 	"${SSH[@]}" 'test -x /usr/bin/mawok && ldd /usr/bin/mawok | (! grep "not found")' </dev/null
 	"${SSH[@]}" 'rm -rf ~/mawok && mkdir -p ~/mawok && tar -xf ~/mawok-checks.tar -C ~/mawok' </dev/null
 
-	# ssh からはデスクトップのセッションの環境が無いので、systemd に渡っているものを足してから動かす。
 	# systemd のユーザーの環境は、ログインし直しても前のセッションの値が残るので、Xorg のセッションでは Wayland の値を外す
-	SESSION_ENV='eval "$(systemctl --user show-environment | grep -E "^(WAYLAND_DISPLAY|DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|XAUTHORITY|HYPRLAND_INSTANCE_SIGNATURE)=" | sed "s/^/export /")"; [[ -n "${XAUTHORITY:-}" ]] || export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* 2>/dev/null | head -1); [[ "${XDG_SESSION_TYPE:-}" != x11 ]] || unset WAYLAND_DISPLAY'
+	set_session_env HYPRLAND_INSTANCE_SIGNATURE
+	SESSION_ENV+='; [[ "${XDG_SESSION_TYPE:-}" != x11 ]] || unset WAYLAND_DISPLAY'
 
 	# GNOME のセッションが立ち上がり、窓を読む拡張が D-Bus に出るまで待つ。$1 はセッションの種類 (wayland・x11)
 	wait_gnome() {
@@ -171,27 +170,11 @@ arch-hyprland | ubuntu-2404 | ubuntu-2604) ;;
 	exit 2
 	;;
 esac
-RUNNER=${VM_CHECKS_HOME:-$HOME/.claude/skills/vm-checks}/scripts/linux/vm.sh
-if [[ ! -f "$RUNNER" ]]; then
-	echo "vm-checks の流し手がありません: $RUNNER (VM_CHECKS_HOME で場所を変えられます)" >&2
-	exit 1
-fi
-
-cd "$ROOT"
-VERSION=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "mawok-app"))')
-DEB="$ROOT/target/deb/Mawok_${VERSION}_amd64.deb"
-if [[ ! -f "$DEB" ]]; then
-	echo "$DEB がありません。just deb で作ってください" >&2
-	exit 1
-fi
-# VM の中には pnpm が無いので、手元で入れた e2e/node_modules を写す
-pnpm -C e2e install --frozen-lockfile --silent
+find_linux_runner
+find_deb
 
 OUT="$ROOT/target/vm-checks/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
-mkdir -p "$OUT"
-ARCHIVE="$OUT/mawok-checks.tar"
-tar -c -f "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.*backup*' \
-	e2e packaging/linux/com.amiiby.mawok.desktop packaging/aur/PKGBUILD.in \
+pack_for_linux_vm mawok-checks.tar packaging/linux/com.amiiby.mawok.desktop packaging/aur/PKGBUILD.in \
 	-C "$(dirname "$RUNNER")" gnome-extension
 echo "== $DEB を $NAME で確かめます (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --minutes 45 --out "$OUT" -- bash "$ROOT/scripts/linux-vm-check.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

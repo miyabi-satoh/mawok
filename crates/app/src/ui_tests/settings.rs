@@ -1,110 +1,37 @@
 //! 設定の窓の画面のテスト。
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, TestAppContext, Window,
-    test::TestWindowExt,
-};
+use gpui_kit::{AnyWindowHandle, App, Entity, Focusable as _, TestAppContext, test::TestWindowExt};
 use mawok_core::{
-    config::{Config, Snippet},
+    config::Config,
     draft_keys::DraftAction,
     messages::Msg,
     test_support::TempDir,
-    text::{PunctuationStyle, Replacement, WidthStyle},
+    text::{PunctuationStyle, WidthStyle},
 };
 
-use super::setup;
+use super::{
+    click, config, configure, exists, lang, on, open_settings, press, primary, replacement, resize,
+    saved, setup, snapshot, snippet, tab_to, text, text_window, texts,
+};
 use crate::hooks::DesktopHotkey;
 use crate::{
     draft::{self, DraftState},
-    paths::Paths,
     settings::{self, Settings},
     settings_window::SettingsView,
     windows,
 };
 
-pub(super) fn primary(key: &str) -> String {
-    let modifier = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
-    format!("{modifier}-{key}")
-}
-
-fn lang(cx: &mut TestAppContext) -> mawok_core::i18n::Lang {
-    cx.update(|cx| settings::lang(cx))
-}
-
 /// 設定の窓を開く
 fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(|cx| windows::open_settings(cx, None));
-    cx.run_until_parked();
-    let handle = cx.update(|cx| windows::settings_window(cx).expect("settings window opened"));
+    let handle = open_settings(cx);
     // 長い分類も、スクロールせずに全部の行を押せる高さにする
-    gpui_kit::VisualTestContext::from_window(handle, cx)
-        .simulate_resize(gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(4000.)));
+    resize(cx, handle, (900., 4000.));
     // 欄から離れた知らせは、前面の窓でだけ届く
     on(cx, handle, |window, _| window.activate_window());
     handle
 }
 
-fn on<R>(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    f: impl FnOnce(&mut Window, &mut App) -> R,
-) -> R {
-    let result = cx
-        .update_window(handle, |_, window, cx| f(window, cx))
-        .unwrap();
-    cx.run_until_parked();
-    result
-}
-
 fn view(cx: &mut TestAppContext) -> Entity<SettingsView> {
     cx.update(|cx| windows::settings_view(cx).expect("settings window is open"))
-}
-
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
-    let id = id.into();
-    on(cx, handle, |window, cx| window.click(id, cx));
-}
-
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
-    on(cx, handle, |window, cx| window.press(key, cx));
-}
-
-fn exists(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    id: impl Into<gpui_kit::ElementId>,
-) -> bool {
-    let id = id.into();
-    on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.try_find(id).is_some()
-    })
-}
-
-fn snapshot(
-    cx: &mut TestAppContext,
-    handle: AnyWindowHandle,
-    id: impl Into<gpui_kit::ElementId>,
-) -> gpui_kit::base::test_support::ElementSnapshot {
-    let id = id.into();
-    on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        window.find(id)
-    })
-}
-
-/// 窓に描いた文字（ラベル・キーキャップ・知らせ）
-fn texts(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
-    on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        gpui_kit::base::test_support::texts(window)
-            .into_iter()
-            .map(|text| text.text().to_owned())
-            .collect()
-    })
 }
 
 fn shows(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> bool {
@@ -194,43 +121,8 @@ fn value(cx: &mut TestAppContext, input: impl FnOnce(&SettingsView, &App) -> Str
     cx.update(|cx| input(view.read(cx), cx))
 }
 
-fn config<R>(cx: &mut TestAppContext, read: impl FnOnce(&Config) -> R) -> R {
-    cx.update(|cx| read(&cx.global::<Settings>().config))
-}
-
-fn configure(cx: &mut TestAppContext, change: impl FnOnce(&mut Config)) {
-    cx.update(|cx| settings::update(cx, change).unwrap());
-    cx.run_until_parked();
-}
-
-/// 設定の保存先のファイルから読み直した設定（保存できたかを見る）
-fn saved(dir: &TempDir) -> Config {
-    Settings::load(&Paths {
-        config: dir.join("config"),
-        local_data: dir.join("local"),
-        logs: dir.join("logs"),
-    })
-    .config
-}
-
 fn category(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
     click(cx, handle, id);
-}
-
-fn snippet(name: &str, body: &str) -> Snippet {
-    Snippet {
-        name: name.into(),
-        body: body.into(),
-        enabled: true,
-    }
-}
-
-fn replacement(from: &str, to: &str) -> Replacement {
-    Replacement {
-        from: from.into(),
-        to: to.into(),
-        enabled: true,
-    }
 }
 
 // --- サイドバーと窓 ---
@@ -597,12 +489,7 @@ fn 背景の不透明度は透かすときだけ出し_動かし終えたら保�
     let dir = TempDir::new("mawok-settings-opacity");
     setup(cx, &dir);
     let handle = open(cx);
-    let shown = |cx: &mut TestAppContext| {
-        on(cx, handle, |window, cx| {
-            window.render_frame(cx);
-            window.try_find("draft-opacity").is_some()
-        })
-    };
+    let shown = |cx: &mut TestAppContext| exists(cx, handle, "draft-opacity");
     assert!(!shown(cx));
     click(cx, handle, "draft-transparent-switch");
     assert!(shown(cx));
@@ -770,6 +657,12 @@ fn 句読点と全角半角は選ぶと保存し_カタカナには半角を出�
     assert!(!exists(cx, handle, ("katakana", 2usize)));
 }
 
+fn replacement_key(cx: &mut TestAppContext, index: usize) -> usize {
+    value(cx, move |v, _| v.replacements.rows[index].key.to_string())
+        .parse()
+        .unwrap()
+}
+
 fn replacement_rows(cx: &mut TestAppContext) -> Vec<(String, String)> {
     let view = view(cx);
     cx.update(|cx| {
@@ -804,13 +697,9 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
         vec![("よろ".to_owned(), "よろしくお願いします".to_owned())]
     );
     // 置き換え元を行の操作名に含める
-    let key = value(cx, |v, _| v.replacements.rows[0].key.to_string());
+    let key = replacement_key(cx, 0);
     let lang = lang(cx);
-    let switch = snapshot(
-        cx,
-        handle,
-        ("replacement-enabled", key.parse::<usize>().unwrap()),
-    );
+    let switch = snapshot(cx, handle, ("replacement-enabled", key));
     assert_eq!(
         switch.label(),
         Some(
@@ -835,9 +724,7 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
     on(cx, handle, |window, cx| window.input("tks", cx));
     assert_eq!(saved(&dir).replacements[1].from, "tks");
     // 空白だけの置き換え元は共通の名前を使う
-    let second = value(cx, |v, _| v.replacements.rows[1].key.to_string())
-        .parse::<usize>()
-        .unwrap();
+    let second = replacement_key(cx, 1);
     clear(cx, handle, |v| {
         let row = &v.replacements.rows[1];
         Field::Line(v.replacement_inputs[&row.key].from.clone())
@@ -859,20 +746,12 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
         Some(Msg::SettingsReplacementsEnabledUnnamed.text(lang))
     );
     // スイッチを切ると、その行だけを無効にする
-    click(
-        cx,
-        handle,
-        ("replacement-enabled", key.parse::<usize>().unwrap()),
-    );
+    click(cx, handle, ("replacement-enabled", key));
     let stored = saved(&dir).replacements;
     assert!(!stored[0].enabled);
     assert!(stored[1].enabled);
     // 削除すると、その行を除いて保存する
-    click(
-        cx,
-        handle,
-        ("replacement-remove", key.parse::<usize>().unwrap()),
-    );
+    click(cx, handle, ("replacement-remove", key));
     let stored = saved(&dir).replacements;
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].from, " ");
@@ -898,13 +777,7 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
     assert!(exists(cx, handle, "replacements-filter"));
     type_into(cx, handle, filter, "k3");
     assert_eq!(replacement_rows(cx).len(), 6);
-    let keys: Vec<usize> = (0..6)
-        .map(|index| {
-            value(cx, move |v, _| v.replacements.rows[index].key.to_string())
-                .parse()
-                .unwrap()
-        })
-        .collect();
+    let keys: Vec<usize> = (0..6).map(|index| replacement_key(cx, index)).collect();
     let shown_id = keys[3];
     for (index, key) in keys.into_iter().enumerate() {
         assert_eq!(
@@ -1638,12 +1511,7 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
 ) {
     let dir = TempDir::new("mawok-settings-restore");
     let calls = setup(cx, &dir);
-    calls.borrow_mut().now = 1_800_000_000_000;
-    configure(cx, |c| c.replacements = vec![replacement("old", "x")]);
-    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
-    calls.borrow_mut().now += 60_000;
-    configure(cx, |c| c.replacements = vec![replacement("new", "y")]);
-    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    two_backups(cx, &calls);
     let handle = open(cx);
     category(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
@@ -1686,6 +1554,16 @@ fn バックアップが無ければ_無いことを出す(cx: &mut TestAppConte
     assert!(shows(cx, handle, Msg::BackupRestoreEmpty.text(lang)));
 }
 
+/// 置き換え辞書の違う2つのバックアップを書く。新しいほうが今の設定
+fn two_backups(cx: &mut TestAppContext, calls: &std::cell::RefCell<super::Calls>) {
+    calls.borrow_mut().now = 1_800_000_000_000;
+    configure(cx, |c| c.replacements = vec![replacement("old", "x")]);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    calls.borrow_mut().now += 60_000;
+    configure(cx, |c| c.replacements = vec![replacement("new", "y")]);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+}
+
 /// 起動のときに書いた定期のバックアップを消す
 fn remove_backups(cx: &mut TestAppContext) {
     let dir = cx.update(|cx| crate::settings_window::actions::backups_dir(cx));
@@ -1693,6 +1571,18 @@ fn remove_backups(cx: &mut TestAppContext) {
 }
 
 // --- 設定の保存先 ---
+
+/// フォルダーの窓で dir を選んだときと同じに、保存先を替える
+fn pick_folder(cx: &mut TestAppContext, handle: AnyWindowHandle, dir: &std::path::Path) {
+    let view = view(cx);
+    on(cx, handle, |window, cx| {
+        let pending = crate::settings_window::PendingFolder {
+            picked: crate::settings_window::actions::picked_dir(Some(dir.to_owned()), cx),
+            bookmark: None,
+        };
+        view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
+    });
+}
 
 #[gpui_kit::test]
 fn 今の保存先を出し_既定のままなら既定に戻すを出さない(
@@ -1716,14 +1606,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     let handle = open(cx);
     let empty = dir.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    let view = view(cx);
-    on(cx, handle, |window, cx| {
-        let pending = crate::settings_window::PendingFolder {
-            picked: crate::settings_window::actions::picked_dir(Some(empty.clone()), cx),
-            bookmark: None,
-        };
-        view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
-    });
+    pick_folder(cx, handle, &empty);
     assert!(!exists(cx, handle, "settings-folder-pending"));
     assert_eq!(
         cx.update(|cx| cx.global::<Settings>().directory.clone()),
@@ -1736,13 +1619,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     let other = dir.join("other");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("settings.toml"), "language = \"en\"\n").unwrap();
-    on(cx, handle, |window, cx| {
-        let pending = crate::settings_window::PendingFolder {
-            picked: crate::settings_window::actions::picked_dir(Some(other.clone()), cx),
-            bookmark: None,
-        };
-        view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
-    });
+    pick_folder(cx, handle, &other);
     let lang = lang(cx);
     assert!(asks(
         cx,
@@ -1758,7 +1635,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
 }
 
-// --- テキストウィンドウとのつながり（e2e/tests/settings-window） ---
+// --- テキストウィンドウとのつながり ---
 
 #[gpui_kit::test]
 fn 書きかけのテキストウィンドウで設定のキーを押すと_設定が開いてテキストウィンドウが隠れ_閉じると書きかけのまま出し直す(
@@ -1768,31 +1645,17 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_設�
     let calls = setup(cx, &dir);
     cx.update(draft::toggle);
     cx.run_until_parked();
-    let text_window = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    on(cx, text_window, |window, cx| window.input("書きかけ", cx));
-    on(cx, text_window, |window, cx| {
-        window.press(&primary(","), cx)
-    });
+    let draft_window = text_window(cx).unwrap();
+    on(cx, draft_window, |window, cx| window.input("書きかけ", cx));
+    press(cx, draft_window, &primary(","));
     let settings_window = cx
         .update(|cx| windows::settings_window(cx))
         .expect("settings opened");
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     assert!(calls.borrow().copies.is_empty());
     press(cx, settings_window, "escape");
-    let text_window = cx
-        .update(|cx| cx.global::<DraftState>().window)
-        .expect("shown again");
-    let text = cx.update(|cx| {
-        cx.global::<DraftState>()
-            .input
-            .as_ref()
-            .unwrap()
-            .read(cx)
-            .value()
-            .to_string()
-    });
-    assert_eq!(text, "書きかけ");
-    let _ = text_window;
+    assert!(text_window(cx).is_some());
+    assert_eq!(text(cx), "書きかけ");
 }
 
 #[gpui_kit::test]
@@ -1803,7 +1666,7 @@ fn テキストウィンドウを隠した状態でトレイから開くと_閉�
     setup(cx, &dir);
     let handle = open(cx);
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -1812,26 +1675,25 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
 ) {
     let dir = TempDir::new("mawok-settings-hotkey-after");
     setup(cx, &dir);
-    let handle = open(cx);
+    open(cx);
     cx.update(draft::toggle);
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(text_window(cx).is_some());
     cx.update(windows::close_settings);
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
-    let _ = handle;
+    assert!(text_window(cx).is_some());
     // 書きかけのテキストウィンドウを開いたまま設定を開くと隠れる。ホットキーで出してから隠したら、設定を閉じても出し直さない
     let handle = open(cx);
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     cx.update(draft::toggle);
     cx.run_until_parked();
-    let text_window = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    on(cx, text_window, |window, cx| window.press("escape", cx));
+    let draft_window = text_window(cx).unwrap();
+    press(cx, draft_window, "escape");
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
     press(cx, handle, "escape");
     cx.run_until_parked();
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_none()));
+    assert!(text_window(cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -1843,12 +1705,10 @@ fn 設定を開いたままテキストウィンドウで設定のキーを押�
     open(cx);
     cx.update(draft::toggle);
     cx.run_until_parked();
-    let text_window = cx.update(|cx| cx.global::<DraftState>().window.unwrap());
-    on(cx, text_window, |window, cx| {
-        window.press(&primary(","), cx)
-    });
+    let draft_window = text_window(cx).unwrap();
+    press(cx, draft_window, &primary(","));
     assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
-    assert!(cx.update(|cx| cx.global::<DraftState>().window.is_some()));
+    assert!(text_window(cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -1872,7 +1732,7 @@ fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-keyboard-category");
     setup(cx, &dir);
     let handle = open(cx);
-    assert!(super::tab_to(cx, handle, "category-keys"));
+    assert!(tab_to(cx, handle, "category-keys"));
     press(cx, handle, "enter");
     assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
     assert!(exists(cx, handle, "text-window-keys"));
@@ -1895,7 +1755,7 @@ fn 入力欄にいる間に分類をマウスで切り替えると_欄からフ�
     assert!(!left_in_field);
     // 離れたときに打った値は保存してある
     assert_eq!(saved(&dir).text_font_family, "Mono");
-    assert!(super::tab_to(cx, handle, "category-general"));
+    assert!(tab_to(cx, handle, "category-general"));
 }
 
 #[gpui_kit::test]
@@ -1906,7 +1766,7 @@ fn このアプリについてのリンクはtabで移り_enterでブラウザ�
     let calls = setup(cx, &dir);
     let handle = open(cx);
     category(cx, handle, "about");
-    assert!(super::tab_to(cx, handle, "terms"));
+    assert!(tab_to(cx, handle, "terms"));
     press(cx, handle, "enter");
     assert!(
         calls
@@ -1927,7 +1787,7 @@ fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出�
     let handle = open(cx);
     category(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
-    assert!(super::tab_to(cx, handle, ("snippet-toggle", key)));
+    assert!(tab_to(cx, handle, ("snippet-toggle", key)));
     assert_eq!(
         snapshot(cx, handle, ("snippet-toggle", key)).expanded(),
         Some(false)
@@ -1944,12 +1804,7 @@ fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出�
 fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-keyboard-backup");
     let calls = setup(cx, &dir);
-    calls.borrow_mut().now = 1_800_000_000_000;
-    configure(cx, |c| c.replacements = vec![replacement("old", "x")]);
-    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
-    calls.borrow_mut().now += 60_000;
-    configure(cx, |c| c.replacements = vec![replacement("new", "y")]);
-    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    two_backups(cx, &calls);
     let handle = open(cx);
     category(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
@@ -1957,7 +1812,7 @@ fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestApp
         snapshot(cx, handle, "backup-restore").disabled(),
         Some(true)
     );
-    assert!(super::tab_to(cx, handle, ("backup", 1usize)));
+    assert!(tab_to(cx, handle, ("backup", 1usize)));
     press(cx, handle, "space");
     assert_eq!(
         snapshot(cx, handle, ("backup", 1usize)).checked(),

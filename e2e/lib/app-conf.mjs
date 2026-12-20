@@ -11,7 +11,7 @@ export const PROFILE_IDENTIFIER = `${APP_IDENTIFIER}.${PROFILE}`;
 
 /** 下書きウィンドウのタイトル */
 export const DRAFT_TITLE = 'Mawok';
-// crates/app/src/draft.rs の window_min_size の写し
+// crates/app/src/draft.rs の DRAFT_MIN_SIZE の写し
 /** 下書きウィンドウの最小の大きさ (中身の大きさ、論理ピクセル) */
 export const DRAFT_MIN_SIZE = { width: 480, height: 300 };
 

@@ -87,7 +87,7 @@ pub fn history_direction(event: &KeyEvent) -> Option<HistoryDirection> {
     }
 }
 
-/// 下書きの履歴。コピーして隠した下書きを覚え、履歴の本文は Rust 側でディスクにも保存する。
+/// 下書きの履歴。コピーして隠した下書きを覚え、履歴の本文は history_file.rs がディスクにも保存する。
 pub struct DraftHistory {
     entries: Vec<String>,
     index: Option<usize>,
@@ -240,35 +240,14 @@ impl DraftHistory {
         Some(draft)
     }
 
-    /// まだ保存していない操作があるか。
-    pub fn has_pending_ops(&self) -> bool {
-        !self.ops.is_empty()
-    }
-
-    /// まだ保存していない操作を取り出す。保存に失敗したら restore_ops で前に戻す。
+    /// まだ保存していない操作を取り出す。保存に失敗したら、呼んだ側（history_file.rs）が預かって書き直す。
     pub fn take_ops(&mut self) -> Vec<HistoryOp> {
         std::mem::take(&mut self.ops)
-    }
-
-    /// 保存に失敗した操作を、まだ保存していない操作の前に戻す。
-    pub fn restore_ops(&mut self, mut ops: Vec<HistoryOp>) {
-        ops.append(&mut self.ops);
-        self.ops = ops;
-    }
-
-    /// ほかのデバイスの履歴を混ぜて替わった履歴を読み直している途中か。読み直しが終わるまで保存を待つ。
-    pub fn is_reloading(&self) -> bool {
-        self.recorded.is_some()
     }
 
     /// ほかのデバイスの履歴を混ぜて替わった履歴の読み直しを始める。
     pub fn begin_reload(&mut self) {
         self.recorded.get_or_insert_with(Vec::new);
-    }
-
-    /// 読み直せなかった。今の一覧のまま続ける。
-    pub fn cancel_reload(&mut self) {
-        self.recorded = None;
     }
 
     /// 読み直した履歴に入れ替える。読み直している間に覚えたものは、新しい方として後ろに残す。
@@ -503,18 +482,13 @@ mod tests {
         assert!(!h.toggle_pin());
         h.jump(0, "");
         assert!(h.toggle_pin());
-        let ops = h.take_ops();
-        h.restore_ops(ops);
         assert_eq!(h.take_ops(), vec![HistoryOp::Pin { text: "P".into() }]);
         h.record("C");
         assert_eq!(h.entries(), strings(&["P", "B", "C"]));
         h.take_ops();
         h.jump(0, "");
         h.delete();
-        let ops = h.take_ops();
-        assert_eq!(ops, vec![HistoryOp::Delete { text: "P".into() }]);
-        h.restore_ops(ops.clone());
-        assert_eq!(h.take_ops(), ops);
+        assert_eq!(h.take_ops(), vec![HistoryOp::Delete { text: "P".into() }]);
     }
 
     #[test]
@@ -828,9 +802,7 @@ mod tests {
     fn reload_replaces_entries() {
         let mut h = rec(&["git status"]);
         h.begin_reload();
-        assert!(h.is_reloading());
         assert!(!h.finish_reload(strings(&["git log", "git status", "git diff"]), vec![]));
-        assert!(!h.is_reloading());
         assert_eq!(h.entries(), strings(&["git log", "git status", "git diff"]));
     }
 
@@ -917,16 +889,6 @@ mod tests {
         h.clear();
         assert!(h.entries().is_empty());
         assert!(!h.has_entries());
-    }
-
-    #[test]
-    fn cancelled_reload_keeps_current_entries() {
-        let mut h = rec(&["git status"]);
-        h.begin_reload();
-        h.record("git push");
-        h.cancel_reload();
-        assert!(!h.is_reloading());
-        assert_eq!(h.entries(), strings(&["git status", "git push"]));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! ホットキーの差し替え。新しいキーを登録できたときだけ古いキーを解除し、登録できなければ元のキーのまま使い続ける。
 //! 空文字はホットキーを外した状態で、何も登録しない
 
-/// ホットキーを登録・解除する役。アプリでは global-shortcut プラグイン、テストでは偽物を使う
+/// ホットキーを登録・解除する役。アプリでは OS への登録（hooks.rs）、テストでは偽物を使う
 pub trait Registrar {
     fn register(&mut self, hotkey: &str) -> Result<(), String>;
     fn unregister(&mut self, hotkey: &str) -> Result<(), String>;
@@ -42,30 +42,6 @@ pub fn ensure_registered(registrar: &mut impl Registrar, hotkey: &str) -> bool {
         .register(hotkey)
         .inspect_err(|error| log::warn!("couldn't register the hotkey {hotkey}: {error}"))
         .is_ok()
-}
-
-/// 設定のホットキーを `current` から `new` に変える。登録できたら `save` で保存し、保存できなければ登録も `current` に戻す。
-/// 記録のために `current` を止めていることがあるので、成否にかかわらず、最後に設定に残ったキーを登録し直す。
-/// 変えた結果と、終わった時点で設定に残ったキーが登録されているかを返す
-pub fn change(
-    registrar: &mut impl Registrar,
-    current: &str,
-    new: &str,
-    save: impl FnOnce() -> Result<(), String>,
-) -> (Result<(), String>, bool) {
-    let result = replace(registrar, current, new)
-        .inspect_err(|error| log::warn!("couldn't register the hotkey {new}: {error}"))
-        .and_then(|()| {
-            save().inspect_err(|_| {
-                // 保存できなければ設定は元のキーのままなので、登録も元に戻す
-                if let Err(error) = replace(registrar, new, current) {
-                    log::warn!("couldn't restore the hotkey {current}: {error}");
-                }
-            })
-        });
-    let saved = if result.is_ok() { new } else { current };
-    let registered = ensure_registered(registrar, saved);
-    (result, registered)
 }
 
 /// 置かれる文字が配列で変わるキーの、位置の名前（設定に残す形）・US 配列での走査コード・US 配列で出す仮想キー。
@@ -125,7 +101,6 @@ const LAYOUT_KEYS: [(&str, u32, u32); 47] = [
 /// （JIS 配列の Ctrl+Alt+; が : のキーになる、ドイツ語の配列の Z と Y が入れ替わる など）。
 /// `vk_at` は走査コードから今の配列の仮想キーを返す。その仮想キーを登録する名前に替える。
 /// 押した位置のキーの仮想キーを登録できる名前が無ければ（JIS の半角/全角のキーなど）、別のキーを登録しないよう `None` を返す
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn for_layout(hotkey: &str, vk_at: impl Fn(u32) -> u32) -> Option<String> {
     let (modifiers, key) = hotkey.rsplit_once('+').unwrap_or(("", hotkey));
     let Some(&(_, scan_code, us_vk)) = LAYOUT_KEYS.iter().find(|(name, ..)| *name == key) else {
@@ -353,154 +328,20 @@ mod tests {
         );
     }
 
-    // 以下の change は、設定画面でキーを記録している間（今のキーを止めて、どれも登録されていない状態）から呼ばれる
-
-    #[test]
-    fn change_registers_and_saves_the_new_hotkey() {
-        let mut registrar = FakeRegistrar::default();
-        let mut saved = false;
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Alt+KeyK",
-            || {
-                saved = true;
-                Ok(())
-            },
-        );
-        assert_eq!(result, Ok(()));
-        assert!(saved);
-        assert!(registered);
-        assert_eq!(registrar.registered, keys(&["CommandOrControl+Alt+KeyK"]));
-    }
-
-    #[test]
-    fn change_registers_the_current_hotkey_again_when_the_new_one_is_taken() {
-        let mut registrar = FakeRegistrar {
-            taken: keys(&["CommandOrControl+Alt+KeyK"]),
-            ..Default::default()
-        };
-        let mut saved = false;
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Alt+KeyK",
-            || {
-                saved = true;
-                Ok(())
-            },
-        );
-        assert!(result.is_err());
-        assert!(!saved);
-        assert!(registered);
-        assert_eq!(
-            registrar.registered,
-            keys(&["CommandOrControl+Shift+Space"])
-        );
-    }
-
-    #[test]
-    fn change_goes_back_to_the_current_hotkey_when_saving_fails() {
-        let mut registrar = FakeRegistrar::default();
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Alt+KeyK",
-            || Err("disk full".to_string()),
-        );
-        assert_eq!(result, Err("disk full".to_string()));
-        assert!(registered);
-        assert_eq!(
-            registrar.registered,
-            keys(&["CommandOrControl+Shift+Space"])
-        );
-    }
-
-    #[test]
-    fn change_keeps_the_current_hotkey_registered_even_when_the_new_one_cannot_be_undone() {
-        // 保存に失敗して戻そうとしたが、新しいキーを解除できなかった。新しいキーが残るのは避けられないが、
-        // 設定に残った今のキーは使える状態にしておく
-        let mut registrar = FakeRegistrar {
-            stuck: keys(&["CommandOrControl+Alt+KeyK"]),
-            ..Default::default()
-        };
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Alt+KeyK",
-            || Err("disk full".to_string()),
-        );
-        assert_eq!(result, Err("disk full".to_string()));
-        assert!(registered);
-        assert_eq!(
-            registrar.registered,
-            keys(&["CommandOrControl+Shift+Space", "CommandOrControl+Alt+KeyK"])
-        );
-    }
-
-    #[test]
-    fn change_to_the_current_hotkey_registers_it_again() {
-        let mut registrar = FakeRegistrar::default();
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Shift+Space",
-            || Ok(()),
-        );
-        assert_eq!(result, Ok(()));
-        assert!(registered);
-        assert_eq!(
-            registrar.registered,
-            keys(&["CommandOrControl+Shift+Space"])
-        );
-    }
-
-    #[test]
-    fn change_tells_when_no_hotkey_could_be_registered() {
-        // 記録している間に、今のキーまでほかのアプリに取られた
-        let mut registrar = FakeRegistrar {
-            taken: keys(&["CommandOrControl+Shift+Space", "CommandOrControl+Alt+KeyK"]),
-            ..Default::default()
-        };
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "CommandOrControl+Alt+KeyK",
-            || Ok(()),
-        );
-        assert!(result.is_err());
-        assert!(!registered);
-        assert!(registrar.registered.is_empty());
-    }
-
     #[test]
     fn clearing_the_hotkey_unregisters_it_and_registers_nothing() {
         let mut registrar = FakeRegistrar {
             registered: keys(&["CommandOrControl+Shift+Space"]),
             ..Default::default()
         };
-        let (result, registered) = change(
-            &mut registrar,
-            "CommandOrControl+Shift+Space",
-            "",
-            || Ok(()),
-        );
-        assert_eq!(result, Ok(()));
-        assert!(registered);
+        replace(&mut registrar, "CommandOrControl+Shift+Space", "").unwrap();
         assert!(registrar.registered.is_empty());
     }
 
     #[test]
     fn setting_a_hotkey_after_clearing_registers_only_the_new_one() {
         let mut registrar = FakeRegistrar::default();
-        let (result, registered) = change(
-            &mut registrar,
-            "",
-            "CommandOrControl+Shift+Space",
-            || Ok(()),
-        );
-        assert_eq!(result, Ok(()));
-        assert!(registered);
+        replace(&mut registrar, "", "CommandOrControl+Shift+Space").unwrap();
         assert_eq!(
             registrar.registered,
             keys(&["CommandOrControl+Shift+Space"])

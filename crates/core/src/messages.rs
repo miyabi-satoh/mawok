@@ -210,7 +210,6 @@ messages! {
     SettingsBackupRestoreOpen = "settings_backup_restore_open" => "バックアップから戻す...", "Restore from backup...";
     SettingsBackupDone = "settings_backup_done" => "バックアップしました。", "Backed up the settings.";
     SettingsBackupUnchanged = "settings_backup_unchanged" => "今の設定は、もうバックアップしてあります。", "The current settings are already backed up.";
-    BackupLoading = "backup_loading" => "読み込んでいます...", "Loading...";
     BackupRestoreTitle = "backup_restore_title" => "バックアップから戻す", "Restore from backup";
     BackupRestoreDescription = "backup_restore_description" => "戻す前に、今の設定もバックアップします。", "Your current settings are backed up before restoring.";
     BackupRestoreEmpty = "backup_restore_empty" => "バックアップはまだありません。", "There are no backups yet.";
@@ -246,11 +245,10 @@ messages! {
     SettingsLicensesShow = "settings_licenses_show" => "ライセンスを表示", "Show licenses";
     LicensesTitle = "licenses_title" => "第三者のソフトウェア", "Third-party software";
     LicensesSource = "licenses_source" => "ソース", "Source";
-    LicensesSectionApp = "licenses_section_app" => "アプリ本体", "App";
-    LicensesSectionFrontend = "licenses_section_frontend" => "画面", "Interface";
     LicensesOpenFailed = "licenses_open_failed" => "ページを開けませんでした。", "Couldn't open the page.";
     LicensesUnavailable = "licenses_unavailable" => "一覧を読み込めませんでした。", "Couldn't load the list.";
     SettingsFailed = "settings_failed" => "設定を変更できませんでした。", "Couldn't change the setting.";
+    HistoryPinned = "history_pinned" => "ピン留め", "Pinned";
     KeyHint = "key_hint" => "{label} ({keys})", "{label} ({keys})";
     DraftHistoryOlderHintKey = "draft_history_older_hint_key" => "前にコピーしたテキストを表示 ({keys}、入力欄の先頭で ↑)", "Show earlier text you copied ({keys}, or ↑ at the start of the text box)";
     DraftHistoryNewerHintKey = "draft_history_newer_hint_key" => "新しい方のテキストに戻る ({keys}、入力欄の末尾で ↓)", "Go back to newer text ({keys}, or ↓ at the end of the text box)";
@@ -326,7 +324,6 @@ messages! {
     DraftPinsFull = "draft_pins_full" => "ピン留めできるのは、履歴の件数と同じ {count}\u{a0}件までです。", "You can pin up to {count} items, the history size.";
     SettingsHistorySizePinnedError = "settings_history_size_pinned_error" => "ピン留めした履歴が {count}\u{a0}件あるので、{count}\u{a0}件以上にしてください。", "{count} items are pinned. Enter {count} or more.";
     SettingsKeyPin = "settings_key_pin" => "ピン留め", "Pin";
-    HistoryPinned = "history_pinned" => "ピン留め", "Pinned";
 }
 
 #[cfg(test)]
@@ -352,27 +349,12 @@ mod tests {
     }
 
     /// 数字と単位の間は、そこで折り返さないようノーブレークスペースにする。
-    /// 見る形は i18n.rs の no_breakable_space_between_number_and_unit と同じ
     #[test]
     fn no_breakable_space_between_number_and_unit() {
-        const UNITS: [&str; 17] = [
-            "秒", "分", "時間", "日", "週", "か月", "年", "件", "回", "文字", "行", "個", "つ",
-            "KB", "MB", "GB", "TB",
-        ];
-        let is_japanese = |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ');
         let breakable: Vec<Msg> = Msg::ALL
             .iter()
             .copied()
-            .filter(|msg| {
-                let text = msg.text(Lang::Ja);
-                text.match_indices(' ').any(|(at, _)| {
-                    let (before, after) = (&text[..at], &text[at + 1..]);
-                    let unit_follows = UNITS.iter().any(|unit| after.starts_with(unit));
-                    (before.ends_with(|c: char| c.is_ascii_digit())
-                        && (unit_follows || after.starts_with(is_japanese)))
-                        || (before.ends_with('}') && unit_follows)
-                })
-            })
+            .filter(|msg| crate::test_support::has_breakable_unit(msg.text(Lang::Ja)))
             .collect();
         assert!(breakable.is_empty(), "{breakable:#?}");
     }

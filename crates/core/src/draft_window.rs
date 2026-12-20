@@ -42,7 +42,7 @@ pub struct BlurCheck {
 }
 
 /// 出ていて、フォーカスが外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではない
-pub fn left_for_elsewhere(check: BlurCheck) -> bool {
+fn left_for_elsewhere(check: BlurCheck) -> bool {
     check.visible
         && !check.focused
         && !check.settings_focused
@@ -54,11 +54,6 @@ pub fn left_for_elsewhere(check: BlurCheck) -> bool {
 /// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではないときだけ
 pub fn should_hide_on_blur(check: BlurCheck) -> bool {
     check.enabled && check.focused_since_shown && left_for_elsewhere(check)
-}
-
-/// 隠さない設定で、ほかへ移ったか。自分のほかの窓へ移ったかどうかは見ない（呼ぶ側が確かめる）
-pub fn kept_while_elsewhere(check: BlurCheck) -> bool {
-    !check.enabled && left_for_elsewhere(check)
 }
 
 #[cfg(test)]
@@ -145,49 +140,6 @@ mod tests {
             moving_window: true,
             ..blurred()
         }));
-    }
-
-    #[test]
-    fn counts_a_kept_draft_as_elsewhere_only_when_the_setting_is_off_and_focus_moved_away() {
-        let kept = BlurCheck {
-            enabled: false,
-            ..blurred()
-        };
-        assert!(kept_while_elsewhere(kept));
-        // 一度もフォーカスが入っていなくても、ほかへ移ったとみる
-        assert!(kept_while_elsewhere(BlurCheck {
-            focused_since_shown: false,
-            ..kept
-        }));
-        assert!(!kept_while_elsewhere(blurred()));
-        for check in [
-            BlurCheck {
-                visible: false,
-                ..kept
-            },
-            BlurCheck {
-                focused: true,
-                ..kept
-            },
-            BlurCheck {
-                settings_focused: true,
-                ..kept
-            },
-            BlurCheck {
-                settings_opening: true,
-                ..kept
-            },
-            BlurCheck {
-                file_dialog_open: true,
-                ..kept
-            },
-            BlurCheck {
-                moving_window: true,
-                ..kept
-            },
-        ] {
-            assert!(!kept_while_elsewhere(check));
-        }
     }
 
     #[test]

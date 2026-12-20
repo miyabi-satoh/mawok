@@ -12,6 +12,7 @@ pub struct ManualError {
 }
 
 /// 目次に載せる節（見出し2）。
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualSection {
     /// 目次から移るための、並びの番号による ID。
@@ -22,7 +23,8 @@ pub struct ManualSection {
     pub slug: String,
 }
 
-/// マニュアルの題名と目次。HTML は作らない。
+/// マニュアルの題名と目次。日本語と英語で節の数が揃い、節へのリンクが切れていないことを見るテストに使う。
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualOutline {
     /// 見出しの文。
@@ -164,7 +166,7 @@ pub fn is_key_combo(code: &str) -> bool {
         })
 }
 
-/// キーの組み合わせを、組とキーの並びに分ける。キーキャップの HTML は作らない。
+/// キーの組み合わせを、組とキーの並びに分ける。
 pub fn key_combo_keys(code: &str) -> Vec<Vec<String>> {
     code.split(" / ")
         .map(|combo| combo.split('+').map(str::to_string).collect())
@@ -172,6 +174,7 @@ pub fn key_combo_keys(code: &str) -> Vec<Vec<String>> {
 }
 
 /// 見出し1を題名、見出し2を番号付きの目次にする。本文の節へのリンクに対応する見出しが無ければエラーにする。
+#[cfg(test)]
 pub fn manual_outline(markdown: &str) -> Result<ManualOutline, ManualError> {
     let mut title = String::new();
     let mut sections = Vec::new();
@@ -231,24 +234,12 @@ mod tests {
     #[test]
     fn japanese_manual_keeps_numbers_and_units_together() {
         let manual = include_str!("../../../../docs/manual/ja.md");
-        let units = [
-            "秒", "分", "時間", "日", "週", "か月", "年", "件", "回", "文字", "行", "個", "つ",
-            "KB", "MB", "GB", "TB",
-        ];
         for (index, line) in manual.lines().enumerate() {
-            for (at, _) in line.match_indices(' ') {
-                let (before, after) = (&line[..at], &line[at + 1..]);
-                let unit = units.iter().any(|unit| after.starts_with(unit));
-                let japanese = after.starts_with(
-                    |c: char| matches!(c, '一'..='龠' | '々' | 'ぁ'..='ん' | 'ァ'..='ヶ'),
-                );
-                assert!(
-                    !(before.ends_with(|c: char| c.is_ascii_digit()) && (unit || japanese)
-                        || before.ends_with('}') && unit),
-                    "{}: {line}",
-                    index + 1
-                );
-            }
+            assert!(
+                !crate::test_support::has_breakable_unit(line),
+                "{}: {line}",
+                index + 1
+            );
         }
     }
     #[test]

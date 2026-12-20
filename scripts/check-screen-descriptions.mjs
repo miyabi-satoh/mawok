@@ -20,11 +20,9 @@ const allowed = {
 	settings_exclude_history_description: '結果が見えにくい設定'
 };
 
-// 説明文として出る所: 部品の Description の中、description に渡す値、設定の行の部品 (switchRow) の6つ目の引数、
-// `_description` で終わる名前の文言
 const violations = [];
 
-// 画面（crates/app）。description に渡す文言と、Description で終わる名前の文言。
+// 説明文として出る所: 画面（crates/app）の、description に渡す文言と、Description で終わる名前の文言。
 // 名前（Msg の CamelCase）は、crates/core/src/messages.rs の表で文言の ID に読み替える
 const ids = new Map(
 	[

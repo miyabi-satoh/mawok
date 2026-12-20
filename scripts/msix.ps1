@@ -1,5 +1,5 @@
 #Requires -Version 7
-# MSIX を作る (`just msix` から呼ぶ。→ docs/platform.md「Windows」)。haruka の scripts/msix.ps1 と同じ作り。
+# MSIX を作る (`just msix` から呼ぶ。→ docs/platform.md「Windows の MSIX 版」)。haruka の scripts/msix.ps1 と同じ作り。
 # リリースでビルドした mawok.exe をロゴと並べ、Windows SDK の makepri で resources.pri を作り、makeappx で固めて、
 # 試しに入れるための自己署名の証明書 (packaging/windows/new-test-cert.ps1) で署名する。宣言は packaging/windows/AppxManifest.xml。
 # 識別子は旧版と互換にし、Store の同じ製品の次の版として出す。

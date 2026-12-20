@@ -4,10 +4,7 @@ use std::{path::PathBuf, time::SystemTime};
 use gpui_kit::{App, Global};
 use mawok_core::history_store::{self, History, HistoryOp, LoadError};
 
-use crate::{
-    draft::DraftState,
-    settings::{ConfigProblem, Settings},
-};
+use crate::{draft::DraftState, hooks::now_ms, settings::Settings};
 
 /// 保存先が見つからない間に預かった操作と、それを受けた時刻。現れたら、届いた順に書く
 #[derive(Default)]
@@ -17,10 +14,6 @@ pub struct Pending {
     cleared_at: Option<u64>,
 }
 impl Global for Pending {}
-
-fn now(cx: &App) -> u64 {
-    cx.global::<crate::hooks::Hooks>().0.now_ms()
-}
 
 fn path(cx: &App) -> PathBuf {
     let settings = cx.global::<Settings>();
@@ -32,10 +25,7 @@ fn size(cx: &App) -> usize {
 }
 
 fn folder_ready(cx: &App) -> bool {
-    !matches!(
-        cx.global::<Settings>().problems.config,
-        Some(ConfigProblem::Unavailable(_))
-    )
+    !cx.global::<Settings>().problems.folder_unavailable()
 }
 
 /// 起動したときに、保存した履歴をテキストウィンドウの履歴へ読む。件数が 0 なら、読まずに保存した履歴を消す
@@ -90,7 +80,7 @@ fn set_aside(path: &std::path::Path) {
 /// テキストウィンドウで行った履歴の操作（覚えた・消した・ピン留め）を保存する。
 /// 画面の一覧そのものは書かず、ほかのデバイスの履歴と混ぜた今の履歴に操作を当てて書く
 pub fn save(cx: &mut App) {
-    let at = now(cx);
+    let at = now_ms(cx);
     let ops = cx.global_mut::<DraftState>().history.take_ops();
     cx.global_mut::<Pending>()
         .ops
@@ -152,7 +142,7 @@ fn write(cx: &App, ops: &[(HistoryOp, u64)]) -> Result<(), String> {
 /// 履歴を消し、消した時刻を置く。`always` が false なら、消す履歴があるときだけ置く（件数が 0 のデバイスが起動のたびに
 /// 時刻を置くと、ほかのデバイスがその後に覚えた履歴まで消すため。docs/config.md「履歴」）
 pub fn clear_file(cx: &mut App, always: bool) {
-    let at = now(cx);
+    let at = now_ms(cx);
     if !folder_ready(cx) {
         let pending = cx.global_mut::<Pending>();
         // 消す前に届いた操作は、消した履歴に当てるものなので書かない

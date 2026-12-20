@@ -82,7 +82,7 @@ test.describe('macOS: 起動と終了の入口', () => {
 		});
 		await waitFor(isInDock, Boolean, { label: 'Dock にアイコンが出る' });
 
-		// ほかのアプリに移ってから Dock のアイコンを押すと、出ている設定が前に戻り、下書きは出さない (RunEvent::Reopen)
+		// ほかのアプリに移ってから Dock のアイコンを押すと、出ている設定が前に戻り、下書きは出さない (crates/app/src/lib.rs の on_reopen)
 		other = await launchOtherApp();
 		await waitFor(frontmostApp, (name) => name === other.name, { label: 'ほかのアプリに移る' });
 		await pressDockIcon();

@@ -8,13 +8,17 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { INTRO as INTRO_DATA, STORE as STORE_DATA } from './scene-data.mjs';
+import { INTRO as INTRO_DATA, STORE as STORE_DATA, storeSettings } from './scene-data.mjs';
 import { SETTINGS_TITLES } from '../../e2e/lib/app-conf.mjs';
 import { clickClientPoint, sendKeySequence, VK } from '../../e2e/lib/input.mjs';
-import { findVisibleMawokWindow, isDraftWindowVisible, runPowerShell } from '../../e2e/lib/os.mjs';
-import { moveWindow, readVisibleFrame, readWindow } from '../../e2e/lib/window.mjs';
-import { waitFor } from '../../e2e/lib/wait.mjs';
+import {
+	findVisibleMawokWindow,
+	handleArg,
+	isDraftWindowVisible,
+	runPowerShell
+} from '../../e2e/lib/os.mjs';
+import { closeWindow, moveWindow, readVisibleFrame, readWindow } from '../../e2e/lib/window.mjs';
+import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 import {
 	dataDirs,
 	dumpUia,
@@ -205,24 +209,10 @@ public static class CaptureClientOrigin {
 "@
 }
 [CaptureClientOrigin]::Origin([IntPtr][long]$args[0])`,
-		[String(BigInt(hwnd))]
+		[handleArg(hwnd)]
 	);
 	const [x, y] = stdout.trim().split(',').map(Number);
 	return { x, y };
-}
-
-async function closeWindow(hwnd) {
-	await runPowerShell(
-		`
-if (-not ([System.Management.Automation.PSTypeName]'CapturePost').Type) {
-Add-Type @"
-using System; using System.Runtime.InteropServices;
-public static class CapturePost { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l); }
-"@
-}
-[void][CapturePost]::PostMessage([IntPtr][long]$args[0], 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)`,
-		[String(BigInt(hwnd))]
-	);
 }
 
 // --- Mawok ---
@@ -281,7 +271,7 @@ async function relaunch(pkg, settingsDir) {
 	fs.rmSync(path.join(settingsDir, 'history'), { recursive: true, force: true });
 	await launch(pkg);
 	await freshDraft('テキストを消すために出す');
-	await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
+	await sendKeySequence([[VK.CONTROL, VK.A], [VK.DELETE]]);
 	await sendKeySequence([[VK.ESCAPE]]);
 	await waitDraftHidden('テキストを消して隠す');
 }
@@ -353,7 +343,7 @@ async function intro(pkg) {
 	await placeVisibleFrame(draft, { x: 400, y: 300, ...INTRO.draftSize });
 	await typeText(INTRO.draftText);
 	await saveWindow('draft', draft);
-	await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
+	await sendKeySequence([[VK.CONTROL, VK.A], [VK.DELETE]]);
 
 	// settings-keys.png: 設定の「キー操作」
 	const settings = await openSettings('キー操作');
@@ -426,7 +416,7 @@ async function intro(pkg) {
 			await relaunch(pkg, dir);
 			// チャットの入力欄を空にしてフォーカスを置く
 			await clickClientPoint(edgeHwnd, 600, 527 + INTRO.edgeCaption);
-			await sendKeySequence([[VK.CONTROL, VK.A], [0x2e]]);
+			await sendKeySequence([[VK.CONTROL, VK.A], [VK.DELETE]]);
 			await sleep(800);
 			// 録るのは Edge の窓の枠の範囲。仕上げで切り抜く範囲 (枠の左上からの位置) を、動画と並べて書く
 			const frame = await readVisibleFrame(edgeHwnd);
@@ -489,12 +479,7 @@ async function store(pkg) {
 	for (const lang of ['ja', 'en']) {
 		const d = STORE[lang];
 		writeSettingsFiles(dir, {
-			settings: {
-				language: lang,
-				theme: 'light',
-				show_text_window_buttons: true,
-				hide_text_window_on_blur: false
-			},
+			settings: storeSettings(lang),
 			replacements: d.replacements,
 			snippets: d.snippets
 		});

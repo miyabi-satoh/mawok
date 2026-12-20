@@ -5,17 +5,17 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { powerShellArgs } from '../lib/os.mjs';
 import { assertOpaque, assertTransparent } from '../lib/transparency.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { sleep, waitFor } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	changeSettings,
 	dataDirs,
+	hideDraft,
 	imeOff,
 	launch,
 	requirePackage,
@@ -23,7 +23,6 @@ import {
 	showDraft,
 	stopMawok,
 	typeText,
-	waitDraftHidden,
 	writeSettings
 } from './lib.mjs';
 
@@ -86,7 +85,7 @@ describe('テキストウィンドウの背景の透過', () => {
 
 	/** 透過を切り替えるキーを押し、保存されるまで待つ */
 	const toggle = async (expected) => {
-		await sendKeySequence([[VK.CONTROL, VK.SHIFT, 'O'.charCodeAt(0)]]);
+		await sendKeySequence([[VK.CONTROL, VK.SHIFT, VK.O]]);
 		await waitFor(
 			() =>
 				/^text_window_transparent = true/m.test(
@@ -95,11 +94,6 @@ describe('テキストウィンドウの背景の透過', () => {
 			(value) => value === expected,
 			{ label: `text_window_transparent が ${expected} になる` }
 		);
-	};
-
-	const hide = async () => {
-		await sendKeySequence([[VK.ESCAPE]]);
-		await waitDraftHidden('Esc で隠れる');
 	};
 
 	test('Ctrl+Shift+O で背後が透け、もう一度押すと不透明に戻る', async (t) => {
@@ -113,7 +107,7 @@ describe('テキストウィンドウの背景の透過', () => {
 			const transparent = await shoot('light-on');
 			await toggle(false);
 			const back = await shoot('light-back');
-			await hide();
+			await hideDraft();
 			const hidden = await shoot('light-hidden');
 			assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
 			assertOpaque({ opaque, transparent: back, hidden });
@@ -132,7 +126,7 @@ describe('テキストウィンドウの背景の透過', () => {
 			const transparent = await shoot('dark-on');
 			await toggle(false);
 			const opaque = await shoot('dark-opaque');
-			await hide();
+			await hideDraft();
 			const hidden = await shoot('dark-hidden');
 			assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
 		});

@@ -135,7 +135,36 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(crate) fn render_general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// 並べたボタンから1つを選ぶ設定の行
+    fn choice_row<T: Copy + PartialEq + 'static>(
+        (id, choices_id): (&'static str, &'static str),
+        name: &str,
+        label: Msg,
+        (values, current): (&[T], T),
+        value_name: impl Fn(T) -> String,
+        set: fn(&mut Config, T),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let view = cx.entity().downgrade();
+        row(id, modified(&cx.global::<Settings>().config, name), cx)
+            .child(field(
+                label.text(lang(cx)),
+                choices(
+                    choices_id,
+                    values,
+                    current,
+                    value_name,
+                    move |value, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.save(cx, move |config| set(config, value));
+                        });
+                    },
+                ),
+            ))
+            .into_any_element()
+    }
+
+    pub(crate) fn render_general(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Div {
         let lang = lang(cx);
         let settings = cx.global::<Settings>();
         let config = settings.config.clone();
@@ -189,29 +218,15 @@ impl SettingsView {
         window_rows.push(self.render_transparent_row(&config, cx));
         // Linux では窓の位置をアプリが決められない（Wayland）ので、出すディスプレイは選べない
         if !cfg!(target_os = "linux") {
-            let view = weak.clone();
-            window_rows.push(
-                row(
-                    "draft-display",
-                    modified(&config, "text_window_display"),
-                    cx,
-                )
-                .child(field(
-                    Msg::SettingsDraftDisplay.text(lang),
-                    choices(
-                        "draft-display-choices",
-                        &DISPLAYS,
-                        config.text_window_display,
-                        |value| display_name(value, lang).into(),
-                        move |display, _, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                this.save(cx, move |config| config.text_window_display = display);
-                            });
-                        },
-                    ),
-                ))
-                .into_any_element(),
-            );
+            window_rows.push(Self::choice_row(
+                ("draft-display", "draft-display-choices"),
+                "text_window_display",
+                Msg::SettingsDraftDisplay,
+                (&DISPLAYS, config.text_window_display),
+                |value| display_name(value, lang).into(),
+                |config, display| config.text_window_display = display,
+                cx,
+            ));
         }
         let view = weak.clone();
         let opened = weak.clone();
@@ -255,43 +270,27 @@ impl SettingsView {
             ))
             .into_any_element(),
         );
-        window_rows.push(self.render_history_row(&config, window, cx));
+        window_rows.push(self.render_history_row(&config, cx));
 
-        let view = weak.clone();
-        let view2 = weak.clone();
         let appearance_rows = vec![
-            row("language", modified(&config, "language"), cx)
-                .child(field(
-                    Msg::SettingsLanguage.text(lang),
-                    choices(
-                        "language-choices",
-                        &LANGUAGES,
-                        config.language,
-                        |value| language_name(value, lang),
-                        move |language, _, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                this.save(cx, move |config| config.language = language);
-                            });
-                        },
-                    ),
-                ))
-                .into_any_element(),
-            row("theme", modified(&config, "theme"), cx)
-                .child(field(
-                    Msg::SettingsTheme.text(lang),
-                    choices(
-                        "theme-choices",
-                        &THEMES,
-                        config.theme,
-                        |value| theme_name(value, lang).into(),
-                        move |theme, _, cx| {
-                            let _ = view2.update(cx, |this, cx| {
-                                this.save(cx, move |config| config.theme = theme);
-                            });
-                        },
-                    ),
-                ))
-                .into_any_element(),
+            Self::choice_row(
+                ("language", "language-choices"),
+                "language",
+                Msg::SettingsLanguage,
+                (&LANGUAGES, config.language),
+                |value| language_name(value, lang),
+                |config, language| config.language = language,
+                cx,
+            ),
+            Self::choice_row(
+                ("theme", "theme-choices"),
+                "theme",
+                Msg::SettingsTheme,
+                (&THEMES, config.theme),
+                |value| theme_name(value, lang).into(),
+                |config, theme| config.theme = theme,
+                cx,
+            ),
         ];
 
         div()
@@ -365,12 +364,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    fn render_history_row(
-        &mut self,
-        config: &Config,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_history_row(&mut self, config: &Config, cx: &mut Context<Self>) -> AnyElement {
         let lang = lang(cx);
         row(
             "draft-history-size",

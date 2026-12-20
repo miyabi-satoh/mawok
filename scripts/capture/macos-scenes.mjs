@@ -4,10 +4,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { APP_IDENTIFIER, PROFILE_IDENTIFIER, DRAFT_TITLE } from '../../e2e/lib/app-conf.mjs';
+import { DRAFT_TITLE } from '../../e2e/lib/app-conf.mjs';
 import { writeSettings, HISTORY_DIR } from '../../e2e/lib/settings-files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 import {
+	DATA_DIR,
 	KEY,
 	launchMawok,
 	quitMawok,
@@ -22,19 +23,9 @@ import {
 	pressWindowElement,
 	windowNames
 } from '../../e2e/lib/macos.mjs';
-import { INTRO, STORE } from './scene-data.mjs';
+import { INTRO, replacementRows, snippetRows, STORE, storeSettings } from './scene-data.mjs';
 
 const exec = promisify(execFile);
-const data = path.join(
-	os.homedir(),
-	'Library',
-	'Containers',
-	APP_IDENTIFIER,
-	'Data',
-	'Library',
-	'Application Support',
-	PROFILE_IDENTIFIER
-);
 const shots = path.join(os.homedir(), 'mawok', 'shots');
 const cmd = ['command down'];
 
@@ -95,11 +86,11 @@ async function settings(title, name, width, height) {
 	await category(title, name);
 }
 async function write(settings, replacements = [], snippets = []) {
-	await writeSettings(data, {
+	await writeSettings(DATA_DIR, {
 		autostart: false,
 		...settings,
-		replacements: replacements.map(([from, to]) => ({ enabled: true, from, to })),
-		snippets: snippets.map(([name, body]) => ({ enabled: true, name, body }))
+		replacements: replacementRows(replacements),
+		snippets: snippetRows(snippets)
 	});
 }
 async function intro() {
@@ -119,17 +110,8 @@ async function store() {
 		const d = STORE[lang];
 		const title = lang === 'ja' ? '設定' : 'Settings';
 		await quitMawok();
-		await fs.rm(path.join(data, HISTORY_DIR), { recursive: true, force: true });
-		await write(
-			{
-				language: lang,
-				theme: 'light',
-				show_text_window_buttons: true,
-				hide_text_window_on_blur: false
-			},
-			d.replacements,
-			d.snippets
-		);
+		await fs.rm(path.join(DATA_DIR, HISTORY_DIR), { recursive: true, force: true });
+		await write(storeSettings(lang), d.replacements, d.snippets);
 		await launchMawok();
 		for (const text of d.history) {
 			await showDraft();
