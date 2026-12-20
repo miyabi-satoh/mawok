@@ -19,7 +19,7 @@ pub trait OsHooks {
     fn unregister_hotkey(&mut self, key: &str) -> Result<(), String>;
     fn hotkey_registered(&self, key: &str) -> bool;
     fn autostart(&mut self) -> Result<bool, String>;
-    fn set_autostart(&mut self, enabled: bool) -> Result<(), String>;
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), crate::autostart::AutostartError>;
     fn autostart_is_current(&mut self) -> bool;
     /// ホットキーをデスクトップ（XDG の portal）が付けるか。そのときは Mawok からホットキーを変えられない
     fn hotkey_by_desktop(&self) -> bool {
@@ -237,7 +237,7 @@ impl OsHooks for RealOs {
     fn autostart(&mut self) -> Result<bool, String> {
         crate::autostart::enabled()
     }
-    fn set_autostart(&mut self, enabled: bool) -> Result<(), String> {
+    fn set_autostart(&mut self, enabled: bool) -> Result<(), crate::autostart::AutostartError> {
         crate::autostart::set(enabled)
     }
     fn autostart_is_current(&mut self) -> bool {

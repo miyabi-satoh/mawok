@@ -434,9 +434,17 @@ impl Render for Palette {
                                             let icon_color = theme.muted_foreground;
                                             if row.pinned {
                                                 this.child(
-                                                    Icon::new(Lucide::Pin)
-                                                        .size_4()
-                                                        .text_color(icon_color),
+                                                    div()
+                                                        .id(("palette-pinned", index))
+                                                        .test_support()
+                                                        .role(Role::Image)
+                                                        .aria_label(Msg::HistoryPinned.text(lang))
+                                                        .flex_none()
+                                                        .child(
+                                                            Icon::new(Lucide::Pin)
+                                                                .size_4()
+                                                                .text_color(icon_color),
+                                                        ),
                                                 )
                                             } else if row.action {
                                                 this.child(

@@ -1,7 +1,53 @@
 //! ログイン時の起動と、起動時に OS の状態へ設定を合わせる判断。
 use crate::{hooks::Hooks, settings::Settings};
 use gpui_kit::App;
-use mawok_core::launch::{AutostartAtLaunch, autostart_at_launch};
+use mawok_core::{
+    i18n::Lang,
+    launch::{AutostartAtLaunch, autostart_at_launch},
+    messages::Msg,
+};
+
+/// ログイン項目を読めなかった・変えられなかった理由
+#[derive(Clone, Debug, PartialEq)]
+pub enum AutostartError {
+    /// OS が返した失敗。文はログにだけ残し、画面には出さない
+    Os(String),
+    /// 利用者がタスクマネージャーや Windows の設定（スタートアップ アプリ）でオフにしていて、アプリからは戻せない（MSIX 版）
+    #[cfg_attr(not(windows), allow(dead_code))]
+    TurnedOffInWindows,
+    /// 組織のポリシーで決められていて、アプリからは変えられない（MSIX 版）
+    #[cfg_attr(not(windows), allow(dead_code))]
+    SetByPolicy,
+}
+
+impl From<String> for AutostartError {
+    fn from(text: String) -> Self {
+        Self::Os(text)
+    }
+}
+
+/// ログに残す形
+impl std::fmt::Display for AutostartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Os(text) => text,
+            Self::TurnedOffInWindows => "turned off in Startup apps in Windows Settings",
+            Self::SetByPolicy => "set by policy",
+        })
+    }
+}
+
+impl AutostartError {
+    /// 設定画面の行に出す文。理由を判別できたときだけ添える
+    pub fn message(&self, lang: Lang) -> String {
+        let reason = match self {
+            Self::Os(_) => return Msg::SettingsAutostartFailed.text(lang).into(),
+            Self::TurnedOffInWindows => lang.autostart_turned_off_in_windows(),
+            Self::SetByPolicy => lang.autostart_set_by_policy(),
+        };
+        Msg::SettingsAutostartFailedReason.fmt(lang, &[("reason", &reason)])
+    }
+}
 
 pub fn settle(cx: &mut App, first_launch: bool) {
     if cfg!(debug_assertions) {
@@ -16,7 +62,7 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
         Ok(value) => value,
         Err(error) => {
             log::warn!("couldn't read autostart: {error}");
-            cx.global_mut::<Settings>().problems.autostart = true;
+            cx.global_mut::<Settings>().problems.autostart = Some(error.into());
             return;
         }
     };
@@ -38,7 +84,7 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
     if let Err(error) = &result {
         log::warn!("couldn't change autostart: {error}");
     }
-    cx.global_mut::<Settings>().problems.autostart = result.is_err();
+    cx.global_mut::<Settings>().problems.autostart = result.err();
     crate::tray::refresh(cx);
 }
 
@@ -157,6 +203,7 @@ mod macos {
 }
 #[cfg(windows)]
 mod windows {
+    use super::AutostartError;
     use ::windows::{
         ApplicationModel::{StartupTask, StartupTaskState},
         Win32::{
@@ -240,7 +287,7 @@ mod windows {
     pub fn current() -> bool {
         mawok_core::package::packaged()
     }
-    pub fn set(enabled: bool) -> Result<(), String> {
+    pub fn set(enabled: bool) -> Result<(), AutostartError> {
         if mawok_core::package::packaged() {
             let task = task()?;
             if enabled {
@@ -261,15 +308,17 @@ mod windows {
                             ::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
                         );
                     }
-                    Err("startup task was disabled by the user".into())
+                    Err(AutostartError::TurnedOffInWindows)
+                } else if state == StartupTaskState::DisabledByPolicy {
+                    Err(AutostartError::SetByPolicy)
                 } else {
-                    Err("startup task is controlled by policy".into())
+                    Err(format!("startup task was not enabled: {state:?}").into())
                 };
             }
             task.Disable().map_err(|e| e.to_string())?;
             return if task.State().map_err(|e| e.to_string())? == StartupTaskState::EnabledByPolicy
             {
-                Err("startup task is enabled by policy".into())
+                Err(AutostartError::SetByPolicy)
             } else {
                 Ok(())
             };
@@ -277,7 +326,7 @@ mod windows {
         let mut key = HKEY::default();
         let status = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, RUN, &raw mut key) };
         if status != ERROR_SUCCESS {
-            return Err(format!("registry open failed: {status:?}"));
+            return Err(format!("registry open failed: {status:?}").into());
         }
         let status = if enabled {
             let path = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -293,7 +342,7 @@ mod windows {
             let _ = RegCloseKey(key);
         }
         if status != ERROR_SUCCESS && !(status == ERROR_FILE_NOT_FOUND && !enabled) {
-            return Err(format!("registry write failed: {status:?}"));
+            return Err(format!("registry write failed: {status:?}").into());
         }
         if enabled {
             let mut approved = HKEY::default();
@@ -320,18 +369,27 @@ mod windows {
                     let _ = RegCloseKey(approved);
                 }
                 if status != ERROR_SUCCESS {
-                    return Err(format!("startup approval write failed: {status:?}"));
+                    return Err(format!("startup approval write failed: {status:?}").into());
                 }
             } else if status != ERROR_FILE_NOT_FOUND {
-                return Err(format!("startup approval open failed: {status:?}"));
+                return Err(format!("startup approval open failed: {status:?}").into());
             }
         }
         Ok(())
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::{current, enabled, set};
+pub use linux::{current, enabled};
 #[cfg(target_os = "macos")]
-pub use macos::{current, enabled, set};
+pub use macos::{current, enabled};
 #[cfg(windows)]
 pub use windows::{current, enabled, set};
+
+#[cfg(target_os = "linux")]
+pub fn set(enabled: bool) -> Result<(), AutostartError> {
+    Ok(linux::set(enabled)?)
+}
+#[cfg(target_os = "macos")]
+pub fn set(enabled: bool) -> Result<(), AutostartError> {
+    Ok(macos::set(enabled)?)
+}

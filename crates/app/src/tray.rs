@@ -52,7 +52,7 @@ pub fn model(cx: &App) -> Model {
     if state.problems.hotkey {
         problems.push(Problem::Hotkey);
     }
-    if state.problems.autostart {
+    if state.problems.autostart.is_some() {
         problems.push(Problem::Autostart);
     }
     let shortcut = (!state.problems.hotkey && !state.config.hotkey.is_empty())

@@ -8,12 +8,15 @@ on:
   pull_request:
     paths:
       - .github/workflows/release-linux.yml
+      - .github/actions/linux-deps/**
       - packaging/**
+      - vendor/**
       - Cargo.toml
       - Cargo.lock
       - crates/app/Cargo.toml
       - crates/app/build.rs
       - crates/app/about.toml
+      - crates/app/license-texts/**
       - scripts/generate-rust-licenses.mjs
       - scripts/license-display.mjs
       - justfile

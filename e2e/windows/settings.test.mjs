@@ -39,8 +39,9 @@ import {
 } from './lib.mjs';
 
 const AUTOSTART = 'ログイン時に起動';
-/** crates/core/src/messages.rs の SettingsAutostartFailed */
-const AUTOSTART_PROBLEM = 'ログイン時の起動を設定できません。';
+/** crates/core/src/messages.rs の SettingsAutostartFailedReason に、i18n.rs の autostart_turned_off_in_windows を入れた文 */
+const AUTOSTART_PROBLEM =
+	'ログイン時の起動を設定できません。Windows の設定の「スタートアップ アプリ」でオフになっています。そこでオンにしてください。';
 
 describe('設定ウィンドウから OS に頼む所', () => {
 	let pkg;
