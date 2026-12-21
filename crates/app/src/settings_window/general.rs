@@ -791,10 +791,11 @@ impl SettingsView {
 }
 
 /// symlink の先を読む許可を求める窓。macOS では先の入っているフォルダーを最初の場所にし、利用者は「開く」を
-/// 押すだけで済むようにする。選んだフォルダーを返し、取り消されたら None
+/// 押すだけで済むようにする。案内（`message`）は窓の上に出し、ボタンの名前は「開く」のまま変えない。選んだフォルダーを
+/// 返し、取り消されたら None
 fn prompt_for_grant(
     target: &std::path::Path,
-    prompt: &str,
+    message: &str,
     cx: &mut App,
 ) -> impl std::future::Future<Output = Option<std::path::PathBuf>> + 'static {
     #[cfg(target_os = "macos")]
@@ -802,19 +803,19 @@ fn prompt_for_grant(
         let _ = cx;
         let receiver = crate::platform::prompt_for_folder(
             &mawok_core::folder_access::grant_start(target),
-            prompt,
+            message,
         );
         async move { receiver.recv().await.ok().flatten() }
     }
     // サンドボックスは macOS だけなので、ほかの OS では許可を求めない（denied_target が None）。型を揃えるために残す
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = target;
+        let _ = (target, message);
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(prompt.to_owned().into()),
+            prompt: None,
         });
         async move {
             match receiver.await {

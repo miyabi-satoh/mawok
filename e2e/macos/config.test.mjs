@@ -114,8 +114,18 @@ test.describe('macOS: 設定の置き場', () => {
 				timeout: 10_000,
 				label: 'フォルダーの窓が出る'
 			});
-			console.log(JSON.stringify(panel.filter((e) => e.name || e.value)));
-			// 窓が先のフォルダーで開いていれば、押すのは「開く」だけ。ほかの場所で開くと、先を含まないと伝えて出し直す
+			const shown = (role, name) => panel.find((e) => e.role === role && e.name === name);
+			assert.equal(
+				shown('AXPopUpButton', '場所:')?.value,
+				path.basename(outside),
+				'先のフォルダーで開く'
+			);
+			assert.ok(
+				panel.some(
+					(e) => e.role === 'AXStaticText' && e.value === '「開く」でアクセスを許可します。'
+				),
+				`窓の上に案内が出る: ${JSON.stringify(panel.filter((e) => e.role === 'AXStaticText'))}`
+			);
 			await pressFolderPanelButton('開く');
 			await waitFor(
 				() => elementName(SETTINGS_TITLE, 'AXButton', 'アクセスを許可'),

@@ -225,12 +225,13 @@ fn track_frame(window: &NSWindow, name: &str, pointer_display: bool) {
     window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
 }
 
-/// フォルダーを1つ選ぶ窓を、`start` を最初の場所にして出す。選んだフォルダーを送り、取り消されたら None を送る。
+/// フォルダーを1つ選ぶ窓を、`start` を最初の場所にし、`message` を窓の上の案内にして出す。ボタンは OS の既定の
+/// 「開く」のまま。選んだフォルダーを送り、取り消されたら None を送る。
 /// FIX: gpui の `PathPromptOptions` には最初の場所が無いので、NSOpenPanel を直接出す（出し方は gpui-fast-macos の
 /// `prompt_for_paths` に合わせる）
 pub fn prompt_for_folder(
     start: &std::path::Path,
-    prompt: &str,
+    message: &str,
 ) -> gpui_kit::base::async_util::Receiver<Option<std::path::PathBuf>> {
     use block2::RcBlock;
     use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
@@ -250,7 +251,7 @@ pub fn prompt_for_folder(
     panel.setAllowsMultipleSelection(false);
     panel.setCanCreateDirectories(true);
     panel.setResolvesAliases(false);
-    panel.setPrompt(Some(&NSString::from_str(prompt)));
+    panel.setMessage(Some(&NSString::from_str(message)));
     let url =
         NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&start.to_string_lossy()), true);
     panel.setDirectoryURL(Some(&url));
