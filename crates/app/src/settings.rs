@@ -298,6 +298,7 @@ pub fn wait(cx: &mut App) {
                     )
                 });
             let looked = directory.clone();
+            let snapshot = current.clone();
             let (device, unavailable, loaded) = cx
                 .background_executor()
                 .spawn(async move {
@@ -327,8 +328,10 @@ pub fn wait(cx: &mut App) {
                     state.device.settings_dir_bookmark = device.settings_dir_bookmark;
                     state.device.granted_folders = device.granted_folders;
                 }
+                // 読んでいる間に画面から設定を変えたら、読んだ分は古いので入れず、次の回に読み直す
                 if settle(cx, unavailable, was_unavailable)
                     && let Some((read_from, loaded)) = loaded
+                    && cx.global::<Settings>().config == snapshot
                     && matches!(
                         cx.global::<Settings>().problems.config,
                         Some(ConfigProblem::NotRead(_))
