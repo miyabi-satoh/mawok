@@ -79,12 +79,42 @@ pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
 
 include!("macos_codes.rs");
 
+/// テキストウィンドウを出す前の、前面のアプリのプロセス ID。0 は分からない
 pub fn capture_return_target() -> isize {
-    0
+    objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map_or(0, |app| app.processIdentifier() as isize)
 }
-pub fn return_focus(_: isize) {
-    if let Some(main) = objc2::MainThreadMarker::new() {
-        NSApplication::sharedApplication(main).hide(None);
+
+/// 出す前のアプリへフォーカスを戻す。ほかの Mawok の窓（設定・使い方など）が出ていなければ、アプリごと隠し、
+/// 前のアプリを AppKit に前へ出させる。出ていれば、隠すとその窓まで消えるので、隠さずに前のアプリ（`target`）を前に出す。
+/// 前のアプリが Mawok なら（設定の窓から出した）、何もせず、その窓をキーウィンドウに残す
+pub fn return_focus(target: isize) {
+    let Some(main) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(main);
+    // テキストウィンドウ（パネル）とメニューバーのアイコンの窓は、メインウィンドウにならないので数えない
+    let others = app
+        .windows()
+        .iter()
+        .any(|window| window.isVisible() && window.canBecomeMainWindow());
+    if !others {
+        app.hide(None);
+        return;
+    }
+    let own = std::process::id() as isize;
+    if target == 0 || target == own {
+        return;
+    }
+    if let Some(previous) =
+        objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(target as i32)
+    {
+        // ADR: macOS 13 も支えるので、14 から無視される ActivateIgnoringOtherApps を付けたままにする
+        #[allow(deprecated)]
+        previous.activateWithOptions(
+            objc2_app_kit::NSApplicationActivationOptions::ActivateIgnoringOtherApps,
+        );
     }
 }
 
@@ -274,4 +304,21 @@ pub fn prompt_for_folder(
     });
     panel.beginWithCompletionHandler(&handler);
     receiver
+}
+
+/// iCloud Drive のファイルを落とし始める（`super::download_settings`）
+pub fn download(paths: impl Iterator<Item = std::path::PathBuf>) {
+    let manager = objc2_foundation::NSFileManager::defaultManager();
+    for path in paths {
+        let url =
+            objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+        match manager.startDownloadingUbiquitousItemAtURL_error(&url) {
+            Ok(()) => log::info!("started downloading {} from iCloud Drive", path.display()),
+            Err(error) => log::warn!(
+                "couldn't start downloading {} from iCloud Drive: {}",
+                path.display(),
+                error.localizedDescription()
+            ),
+        }
+    }
 }

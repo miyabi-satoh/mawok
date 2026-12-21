@@ -113,3 +113,14 @@ license = "MIT"
 path = "LICENSE"
 license = "MIT"
 checksum = "1954992a2b32e8a2af24a4c11b726902e344c1934b947a77f04d404908f8db30"
+
+# テキストウィンドウと設定のアイコンは Lucide（ISC）と、その元の Feather（MIT）の絵で、この crate に入っている。
+# Cargo.toml の license は Apache-2.0 だけなので、指さないと、Lucide と Feather の条文と著作権表示を拾わない。
+# LICENSE-LUCIDE は、ISC の条文に、Feather から来た絵の一覧と MIT の条文が続く
+[gpui-kit-assets.clarify]
+license = "Apache-2.0 AND ISC"
+
+[[gpui-kit-assets.clarify.files]]
+path = "LICENSE-LUCIDE"
+license = "ISC"
+checksum = "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"

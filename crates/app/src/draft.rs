@@ -287,8 +287,10 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         set_aside(&current, cx);
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
-    // 前に出していたときの知らせは、出し直したら要らない
+    // 前に出していたときの知らせとエラーの帯は、出し直したら要らない。帯は閉じるボタンを持たず、残すと
+    // 次にコピー・開く・保存がうまくいくまで消えない
     clear_notice(cx);
+    cx.global_mut::<DraftState>().error = None;
     let state = cx.global_mut::<DraftState>();
     state.input = Some(input.clone());
     // ファイルの窓を出したまま前の窓を閉じると、窓が返ったときに下ろす画面がもう無い。残すと、開く・保存が効かなくなる
@@ -501,8 +503,10 @@ fn open(cx: &mut App, capture: bool) {
             state.window = Some(handle);
             state.view = Some(view.downgrade());
             let topmost = cx.global::<Settings>().config.text_window_always_on_top;
-            let pointer_display = cx.global::<Settings>().config.text_window_display
-                == mawok_core::config::TextWindowDisplay::Pointer;
+            // 設定を閉じて出し直すときは移さない。利用者が出したのでなく、隠す前の続きのため
+            let pointer_display = capture
+                && cx.global::<Settings>().config.text_window_display
+                    == mawok_core::config::TextWindowDisplay::Pointer;
             if cx.global::<Hooks>().0.use_native_window() {
                 let _ = handle.update(cx, |_, window, cx| {
                     crate::platform::after_open(window, topmost, pointer_display, cx);

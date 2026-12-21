@@ -435,3 +435,41 @@ fn set_keymap(keymap: &xkb::Keymap, layouts: std::ops::Range<u32>) {
             .collect();
     }
 }
+
+/// 登録に渡すホットキーを、X11 の今のキー配列に合わせて書き換える（`mawok_core::hotkey::for_x11_layout`）。
+/// X に繋がらなければ、そのまま渡す
+pub fn hotkey_for_layout(hotkey: &str) -> Option<String> {
+    use x11rb::{connection::Connection as _, protocol::xproto::ConnectionExt as _};
+    let mapping = (|| -> Result<_, Box<dyn std::error::Error>> {
+        let (connection, _) = x11rb::connect(None)?;
+        let setup = connection.setup();
+        let (min, max) = (setup.min_keycode, setup.max_keycode);
+        let reply = connection
+            .get_keyboard_mapping(min, max - min + 1)?
+            .reply()?;
+        Ok((min, reply))
+    })();
+    let (min, reply) = match mapping {
+        Ok(mapping) => mapping,
+        Err(error) => {
+            log::warn!("couldn't read the X keyboard mapping: {error}");
+            return Some(hotkey.to_string());
+        }
+    };
+    let per_keycode = usize::from(reply.keysyms_per_keycode).max(1);
+    mawok_core::hotkey::for_x11_layout(
+        hotkey,
+        |name| {
+            CODES
+                .iter()
+                .find_map(|(code, code_name)| (*code_name == name).then_some(code + 8))
+        },
+        |keysym| {
+            reply
+                .keysyms
+                .chunks(per_keycode)
+                .position(|keysyms| keysyms.contains(&keysym))
+                .map(|index| u32::from(min) + index as u32)
+        },
+    )
+}

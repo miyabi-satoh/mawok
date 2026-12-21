@@ -13,7 +13,21 @@
 
 ## 入れ方
 
-どの OS も、配布の準備中です。公開後は、Windows 版は Microsoft Store、Mac 版は Mac App Store から入れられるようになります。
+- Mac 版: [Mac App Store](https://apps.apple.com/app/id6834759338) からインストールします。
+- Windows 版: [Microsoft Store](https://apps.microsoft.com/detail/9P2K2K3XK74H) からインストールします。
+- Linux 版（Ubuntu）: 次のコマンドで Mawok の apt リポジトリを追加してインストールします。更新は、ほかのアプリと一緒に「ソフトウェアの更新」か `sudo apt upgrade` で届きます。
+
+  ```sh
+  sudo install -d -m 0755 /etc/apt/keyrings
+  wget -qO- https://miyabi-satoh.github.io/mawok/mawok.gpg | sudo tee /etc/apt/keyrings/mawok.gpg > /dev/null
+  printf 'Types: deb\nURIs: https://miyabi-satoh.github.io/mawok\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/mawok.gpg\n' | sudo tee /etc/apt/sources.list.d/mawok.sources > /dev/null
+  sudo apt update
+  sudo apt install mawok
+  ```
+
+## 送らないもの
+
+Mawok は、使われ方の統計やエラーの報告を送りません。テキストと設定も外へ送りません。保存先をクラウドストレージのフォルダーにすると、設定と履歴はそのクラウドストレージが送ります。
 
 ## 使い方
 

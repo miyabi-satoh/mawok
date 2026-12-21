@@ -159,7 +159,32 @@ pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
         .set_time_format_rfc3339()
         .build();
     simplelog::WriteLogger::init(log::LevelFilter::Info, config, file)?;
+    record_panics();
     Ok(())
+}
+
+/// 落ちた場所をログに残す。リリースのビルドは panic で止まり（`panic = "abort"`）、panic の文は標準エラーにだけ出るので、
+/// 残さないと、マニュアルが添えるよう頼むログに落ちた理由が無い。止まる前に呼ばれるので、ここで書く。
+/// panic の文は書かない。文字列を切り分ける所の panic は、文にその文字列（テキストの中身）を入れるため
+/// （マニュアルの「ログにテキストの中身は残していません」）。リリースのビルドは記号を外すので、バックトレースも書かない
+fn record_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info.location().map_or_else(
+            || "an unknown location".to_string(),
+            |location| {
+                format!(
+                    "{}:{}:{}",
+                    location.file(),
+                    location.line(),
+                    location.column()
+                )
+            },
+        );
+        log::error!("panicked at {location}");
+        log::logger().flush();
+        default(info);
+    }));
 }
 
 #[cfg(test)]

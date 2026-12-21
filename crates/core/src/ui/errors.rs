@@ -7,6 +7,8 @@ use crate::{error_codes as codes, i18n::Lang, messages::Msg};
 pub enum SettingsProblem {
     /// 読めなかった設定のファイルの名前
     Unreadable { files: Vec<String> },
+    /// 今は読み出せない設定のファイルの名前（クラウドストレージがまだ落としていない など）。読めるようになると読み直す
+    NotRead { files: Vec<String> },
     /// 見つからない、選んだ置き場のフォルダーか symlink の先。置き場そのものなら、画面は settings_dir と同じ書き方で
     /// 受け取り、パスを繰り返さずに出す
     FolderMissing { path: String },
@@ -19,6 +21,7 @@ pub enum SettingsProblem {
 pub fn settings_save_problem(code: &str, lang: Lang) -> Option<&'static str> {
     let msg = match code {
         codes::SETTINGS_FILE_UNREADABLE => Msg::SettingsFileUnreadable,
+        codes::SETTINGS_FILE_NOT_READ => Msg::SettingsFileNotRead,
         codes::SETTINGS_FOLDER_UNAVAILABLE => Msg::SettingsFolderUnavailable,
         codes::SETTINGS_ACCESS_DENIED => Msg::SettingsAccessDenied,
         _ => return None,
@@ -39,6 +42,7 @@ pub fn settings_failure(code: &str, lang: Lang) -> String {
 pub fn settings_folder_problem(code: &str, lang: Lang) -> String {
     let msg = match code {
         codes::SETTINGS_FILE_UNREADABLE => Msg::SettingsFolderUnreadable,
+        codes::SETTINGS_FILE_NOT_READ => Msg::SettingsFolderNotRead,
         codes::SETTINGS_FOLDER_UNAVAILABLE => Msg::SettingsFolderLinkMissing,
         codes::SETTINGS_ACCESS_DENIED => Msg::SettingsFolderAccessDenied,
         _ => {
@@ -58,6 +62,9 @@ pub fn settings_problem_notice(
     match problem {
         SettingsProblem::Unreadable { files } => {
             Msg::SettingsFileUnreadableNotice.fmt(lang, &[("files", &files.join(", "))])
+        }
+        SettingsProblem::NotRead { files } => {
+            Msg::SettingsFileNotReadNotice.fmt(lang, &[("files", &files.join(", "))])
         }
         SettingsProblem::FolderMissing { path } if path == settings_dir => {
             Msg::SettingsFolderDirMissing.text(lang).into()

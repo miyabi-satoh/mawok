@@ -251,7 +251,10 @@ impl OsHooks for RealOs {
         #[cfg(windows)]
         let key_for_layout = mawok_core::hotkey::for_current_layout(key)
             .ok_or_else(|| "key is unavailable in the current layout".to_string())?;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        let key_for_layout = crate::platform::hotkey_for_layout(key)
+            .ok_or_else(|| "key is unavailable in the current layout".to_string())?;
+        #[cfg(target_os = "macos")]
         let key_for_layout = key.to_string();
         let parsed = key_for_layout
             .parse::<global_hotkey::hotkey::HotKey>()

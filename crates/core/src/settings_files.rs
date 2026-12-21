@@ -35,8 +35,56 @@ const PER_OS: [&str; 2] = [key::HOTKEY, key::TEXT_WINDOW_KEYS];
 pub struct Read {
     /// 項目名と値。設定の型への入れ方は config::from_entries
     pub entries: BTreeMap<String, Value>,
-    /// 読めなかったファイルの名前と理由。読めないファイルの項目は entries に入らない
+    /// 中身を読めなかった（書き間違い・形が合わない）ファイルの名前と理由。読めないファイルの項目は entries に入らない
     pub unreadable: Vec<(&'static str, String)>,
+    /// 今は読み出せなかった（クラウドストレージがまだ落としていない・OS が読み出しに失敗した）ファイルの名前と理由。
+    /// 中身は正しいかもしれないので、書き間違いと分けて、読めるようになるまで読み直す（docs/config.md「読むとき」）
+    pub not_read: Vec<(&'static str, String)>,
+}
+
+/// 置き場のファイルを読めなかった理由
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LoadError {
+    /// 中身が TOML として読めない
+    Invalid(String),
+    /// 読み出せない。理由はログに出す OS の文
+    Io(String),
+}
+
+/// macOS 13 までの iCloud Drive が、まだ落としていないファイルの代わりに置く `.<名前>.icloud`。
+/// 元の名前のファイルは無いので、無いと見て既定の設定で書くと、ほかのデバイスの設定を上書きする（docs/config.md「保存先」）
+pub fn icloud_placeholder(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    Some(path.with_file_name(format!(".{name}.icloud")))
+}
+
+/// `path` が無く、その代わりに iCloud の置き換えがあるか
+pub fn is_not_downloaded(path: &Path) -> bool {
+    icloud_placeholder(path).is_some_and(|placeholder| placeholder.exists()) && !path.exists()
+}
+
+/// 置き場の設定のファイルのうち、まだ落としていないもの（`is_not_downloaded`）
+pub fn not_downloaded_in(dir: &Path) -> Vec<PathBuf> {
+    FILE_NAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .filter(|path| is_not_downloaded(path))
+        .collect()
+}
+
+/// ファイルを読む。無ければ None。まだ落としていない iCloud のファイルは、無いのでなく読み出せないものとして扱う
+fn read_text(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if is_not_downloaded(path) {
+                Err("not downloaded from iCloud Drive yet".into())
+            } else {
+                Ok(None)
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 /// 置き場のファイルを読む。無いファイルは、書いていない（既定のまま）として扱う
@@ -46,8 +94,12 @@ pub fn read(dir: &Path, os: &str) -> Read {
         let document = match load(&dir.join(name)) {
             Ok(Some(document)) => document,
             Ok(None) => continue,
-            Err(error) => {
+            Err(LoadError::Invalid(error)) => {
                 read.unreadable.push((name, error));
+                continue;
+            }
+            Err(LoadError::Io(error)) => {
+                read.not_read.push((name, error));
                 continue;
             }
         };
@@ -89,8 +141,12 @@ pub fn file_of(item_name: &str) -> &'static str {
 }
 
 /// 置き場に、設定のどれかのファイルがあるか。置き場を替えるときに、そちらの設定を使うかを聞くのに使う
+/// まだ落としていない iCloud のファイル（`is_not_downloaded`）も、あるとみる
 pub fn exists_in(dir: &Path) -> bool {
-    FILE_NAMES.iter().any(|name| dir.join(name).exists())
+    FILE_NAMES.iter().any(|name| {
+        let path = dir.join(name);
+        path.exists() || is_not_downloaded(&path)
+    })
 }
 
 /// どの項目を書くか
@@ -141,10 +197,13 @@ pub fn write(
             continue;
         }
         let path = dir.join(name);
-        let before_text = match fs::read_to_string(target(&path)) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("{name}: {error}")),
+        // まだ落としていないファイルを無いとみて書くと、ほかのデバイスの設定を上書きするので書かない
+        let before_text = match read_text(&target(&path)) {
+            Ok(text) => text,
+            Err(error) => {
+                log::warn!("couldn't read the settings file {name} before writing: {error}");
+                return Err(crate::error_codes::SETTINGS_FILE_NOT_READ.to_string());
+            }
         };
         let mut document = match before_text.as_deref().map(str::parse::<DocumentMut>) {
             Some(Ok(document)) => document,
@@ -255,15 +314,13 @@ fn target(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn load(path: &Path) -> Result<Option<DocumentMut>, String> {
-    match fs::read_to_string(path) {
-        Ok(text) => text
-            .parse::<DocumentMut>()
-            .map(Some)
-            .map_err(|error| parse_error(&text, &error)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.to_string()),
-    }
+fn load(path: &Path) -> Result<Option<DocumentMut>, LoadError> {
+    let Some(text) = read_text(path).map_err(LoadError::Io)? else {
+        return Ok(None);
+    };
+    text.parse::<DocumentMut>()
+        .map(Some)
+        .map_err(|error| LoadError::Invalid(parse_error(&text, &error)))
 }
 
 /// 読めない理由。ログに出すので、行と桁と理由だけにする。toml_edit の文はその行の中身を引き、
@@ -659,8 +716,10 @@ pub fn unavailable_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
 /// 置き場のファイルから読んだ設定（`load_config`）
 pub struct LoadedConfig {
     pub config: Config,
-    /// 読めなかった設定のファイルの名前。その項目は `fallback` のまま
+    /// 中身を読めなかった設定のファイルの名前。その項目は `fallback` のまま
     pub unreadable: Vec<String>,
+    /// 今は読み出せなかった設定のファイルの名前（`Read::not_read`）。その項目は `fallback` のまま
+    pub not_read: Vec<String>,
 }
 
 /// 置き場のファイルから設定を読む（docs/config.md「読むとき」）。読めない項目は既定のままにしてログにだけ出す。
@@ -669,17 +728,25 @@ pub struct LoadedConfig {
 pub fn load_config(dir: &Path, os: &str, device: &Device, fallback: &Config) -> LoadedConfig {
     let read = read(dir, os);
     let mut entries = read.entries;
-    let unreadable: Vec<String> = read
-        .unreadable
-        .iter()
-        .map(|(name, error)| {
-            log::warn!("couldn't read the settings file {name}: {error}");
-            name.to_string()
-        })
-        .collect();
-    if !unreadable.is_empty() {
+    let names = |failed: &[(&str, String)]| -> Vec<String> {
+        failed
+            .iter()
+            .map(|(name, error)| {
+                log::warn!("couldn't read the settings file {name}: {error}");
+                name.to_string()
+            })
+            .collect()
+    };
+    let unreadable = names(&read.unreadable);
+    let not_read = names(&read.not_read);
+    if !unreadable.is_empty() || !not_read.is_empty() {
         for (name, value) in config::stored_entries(fallback) {
-            if unreadable.iter().any(|file| file == file_of(&name)) {
+            let file = file_of(&name);
+            if unreadable
+                .iter()
+                .chain(&not_read)
+                .any(|failed| failed == file)
+            {
                 entries.insert(name, value);
             }
         }
@@ -698,6 +765,7 @@ pub fn load_config(dir: &Path, os: &str, device: &Device, fallback: &Config) -> 
     LoadedConfig {
         config: loaded.config,
         unreadable,
+        not_read,
     }
 }
 
@@ -942,6 +1010,39 @@ mod tests {
             ),
             "{written}"
         );
+    }
+
+    #[test]
+    fn treats_a_file_not_downloaded_from_icloud_as_not_read_yet() {
+        let dir = TempDir::new("settings-files-icloud");
+        assert!(!exists_in(dir.path()));
+        fs::write(dir.path().join(".snippets.toml.icloud"), "").unwrap();
+        // 置き場を替えるときに、そちらの設定を使うかを聞く
+        assert!(exists_in(dir.path()));
+        assert_eq!(not_downloaded_in(dir.path()), [dir.path().join(SNIPPETS)]);
+        let first = read(dir.path(), "macos");
+        assert!(first.unreadable.is_empty());
+        assert_eq!(first.not_read.len(), 1);
+        assert_eq!(first.not_read[0].0, SNIPPETS);
+        let loaded = load_config(dir.path(), "macos", &Device::default(), &Config::default());
+        assert_eq!(loaded.not_read, [SNIPPETS]);
+        assert!(loaded.unreadable.is_empty());
+        // 無いとみて、ほかのデバイスの定型文を上書きしない
+        let next = entries(&[(
+            "snippets",
+            json!([{ "name": "a", "body": "b", "enabled": true }]),
+        )]);
+        for scope in [Scope::All, Scope::Changed(&entries(&[]))] {
+            assert_eq!(
+                write(dir.path(), "macos", MANAGED, scope, &next),
+                Err(crate::error_codes::SETTINGS_FILE_NOT_READ.to_string())
+            );
+            assert!(!dir.path().join(SNIPPETS).exists());
+        }
+        // 落とし終えたら、ふつうに読む
+        fs::write(dir.path().join(SNIPPETS), "").unwrap();
+        fs::remove_file(dir.path().join(".snippets.toml.icloud")).unwrap();
+        assert!(read(dir.path(), "macos").not_read.is_empty());
     }
 
     #[test]

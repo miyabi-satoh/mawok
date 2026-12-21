@@ -239,7 +239,14 @@ impl SettingsView {
                 Button::new("clear-text-after-select")
                     .outline()
                     .small()
-                    .accessibility_label(Msg::SettingsClearTextAfter.text(lang))
+                    // 名前を付けると見えている値が読み上げられないので、選んでいる値も入れる（spec の 07-settings.md）
+                    .accessibility_label(Msg::SettingsSelectValue.fmt(
+                        lang,
+                        &[
+                            ("label", &Msg::SettingsClearTextAfter.text(lang)),
+                            ("value", &clear_after_name(current_after, lang)),
+                        ],
+                    ))
                     .child(text(clear_after_name(current_after, lang)))
                     .child(gpui_kit::component::Icon::new(IconName::ChevronDown).size_4())
                     .dropdown_menu(move |mut menu, _, _| {
@@ -459,6 +466,7 @@ impl SettingsView {
             .clone()
             .map(|problem| match problem {
                 ConfigProblem::Unreadable(files) => SettingsProblem::Unreadable { files },
+                ConfigProblem::NotRead(files) => SettingsProblem::NotRead { files },
                 ConfigProblem::Unavailable(Unreachable::Missing(path)) => {
                     SettingsProblem::FolderMissing {
                         path: actions::shown_path(&path).display().to_string(),

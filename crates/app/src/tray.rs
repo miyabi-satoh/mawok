@@ -45,7 +45,9 @@ pub fn model(cx: &App) -> Model {
     let lang = state.lang();
     let mut problems = Vec::new();
     match state.problems.config {
-        Some(ConfigProblem::Unreadable(_)) => problems.push(Problem::SettingsUnreadable),
+        Some(ConfigProblem::Unreadable(_) | ConfigProblem::NotRead(_)) => {
+            problems.push(Problem::SettingsUnreadable)
+        }
         Some(ConfigProblem::Unavailable(_)) => problems.push(Problem::Settings),
         None => {}
     }

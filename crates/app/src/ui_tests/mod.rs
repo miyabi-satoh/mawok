@@ -611,6 +611,73 @@ fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn 起動のときに見失っていた保存先が戻ったら_それまでの履歴を出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-resume-history");
+    setup(cx, &dir);
+    let chosen = dir.join("missing");
+    cx.update(|cx| {
+        let state = cx.global_mut::<Settings>();
+        state.directory = chosen.clone();
+        state.device.settings_dir = Some(chosen.clone());
+        assert!(!crate::settings::check_folder(cx));
+    });
+    let id = cx.update(|cx| cx.global::<Settings>().device.id.clone());
+    let history = mawok_core::history_store::History::default().apply(
+        &mawok_core::history_store::HistoryOp::Record {
+            text: "前に書いた".into(),
+        },
+        1,
+    );
+    std::fs::create_dir_all(&chosen).unwrap();
+    mawok_core::history_store::save(&mawok_core::history_store::path_in(&chosen, &id), &history)
+        .unwrap();
+    cx.run_until_parked();
+    advance(cx, Duration::from_secs(5));
+    cx.update(|cx| {
+        assert!(cx.global::<Settings>().problems.config.is_none());
+        assert_eq!(
+            cx.global::<DraftState>().history.entries(),
+            ["前に書いた".to_string()]
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn 今は読み出せない設定のファイルは_読めるまで読み直す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-not-read");
+    setup(cx, &dir);
+    let config = dir.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    // macOS 13 の iCloud Drive が、まだ落としていないファイルの代わりに置くもの
+    std::fs::write(config.join(".snippets.toml.icloud"), "").unwrap();
+    send(cx, crate::Command::SettingsChanged);
+    cx.update(|cx| {
+        assert_eq!(
+            cx.global::<Settings>().problems.config,
+            Some(crate::settings::ConfigProblem::NotRead(vec![
+                "snippets.toml".into()
+            ]))
+        );
+        assert!(tray_item(cx, "problem-settings-unreadable").is_some());
+    });
+    std::fs::write(
+        config.join("snippets.toml"),
+        "[[snippets]]\nname = \"a\"\nbody = \"b\"\n",
+    )
+    .unwrap();
+    std::fs::remove_file(config.join(".snippets.toml.icloud")).unwrap();
+    advance(cx, Duration::from_secs(5));
+    cx.update(|cx| {
+        assert!(cx.global::<Settings>().problems.config.is_none());
+        assert_eq!(cx.global::<Settings>().config.snippets.len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 fn バックアップは一日経ってから変更を残す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-daily-backup");
     let calls = setup(cx, &dir);

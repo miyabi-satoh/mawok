@@ -210,7 +210,8 @@ pub fn reload_after_move(cx: &mut App) {
     }
 }
 
-/// ほかのデバイスの履歴のファイルが変わった。混ぜた履歴を自分のファイルにも入れ、テキストウィンドウの履歴を読み直す
+/// ほかのデバイスの履歴のファイルが変わったか、見失った保存先が戻った。混ぜた履歴を自分のファイルにも入れ、
+/// テキストウィンドウの履歴を読み直す
 pub fn merge_from_other_devices(cx: &mut App) {
     if !folder_ready(cx) || size(cx) == 0 {
         return;
@@ -227,18 +228,23 @@ pub fn merge_from_other_devices(cx: &mut App) {
             return;
         }
     };
-    if merged == own {
-        return;
+    if merged != own {
+        if let Err(error) = history_store::save(&path, &merged) {
+            log::warn!("couldn't save the merged draft history: {error}");
+            return;
+        }
+        log::info!(
+            "merged draft history of the other devices: {} entries",
+            merged.entries.len()
+        );
     }
-    if let Err(error) = history_store::save(&path, &merged) {
-        log::warn!("couldn't save the merged draft history: {error}");
-        return;
+    // 自分のファイルが変わらなくても、テキストウィンドウの履歴は古いことがある（起動したときに保存先を見失っていて、
+    // 履歴を読んでいない・見失っている間にほかのデバイスが足した）。テキストウィンドウの履歴と比べて読み直す
+    let state = &cx.global::<DraftState>().history;
+    let pinned = merged.pinned_texts();
+    if state.entries() != merged.texts() || pinned.iter().any(|text| !state.is_pinned(text)) {
+        reload(cx, &merged);
     }
-    log::info!(
-        "merged draft history of the other devices: {} entries",
-        merged.entries.len()
-    );
-    reload(cx, &merged);
 }
 
 /// 読み直した履歴を入れる。たどっている途中なら、たどり終えるまで今の並びを保つ（DraftHistory::finish_reload）

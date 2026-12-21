@@ -251,7 +251,14 @@ impl SettingsView {
         for action in DRAFT_ACTIONS_IN_SETTINGS {
             let key = config.text_window_keys.get(action).to_owned();
             let label = draft_action_label(action, lang);
-            let modified = modified(&config, &format!("text_window_keys.{}", action.name()));
+            // 変えた項目の一覧は画面の書き方（`historyOlder`）で名前を作るので、同じ書き方で照らす
+            let modified = modified(
+                &config,
+                &format!(
+                    "text_window_keys.{}",
+                    mawok_core::config::choice_name(&action)
+                ),
+            );
             let recording = self.recording == Some(Recording::Action(action));
             let control: AnyElement = if recording {
                 let default_key = defaults.get(action).to_owned();
