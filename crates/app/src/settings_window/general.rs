@@ -634,24 +634,15 @@ impl SettingsView {
         self.folder_busy = true;
         cx.notify();
         let lang = lang(cx);
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(lang.grant_access_prompt().into()),
-        });
+        let receiver = prompt_for_grant(&target, lang.grant_access_prompt());
         cx.spawn_in(window, async move |this, cx| {
             let picked = receiver.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.folder_busy = false;
                 cx.notify();
-                let Ok(Ok(Some(mut paths))) = picked else {
+                let Some(folder) = picked else {
                     return;
                 };
-                if paths.is_empty() {
-                    return;
-                }
-                let folder = paths.remove(0);
                 if mawok_core::folder_access::contains(&folder, &target) {
                     actions::remember_granted_folder(cx, folder);
                     // 許可しても読めない先に、窓を出し続けない
@@ -796,6 +787,29 @@ impl SettingsView {
         self.grant_then(dir, chosen, window, cx, |_, _, cx| {
             actions::access_granted(cx)
         });
+    }
+}
+
+/// symlink の先を読む許可を求める窓。macOS では先の入っているフォルダーを最初の場所にし、利用者は「開く」を
+/// 押すだけで済むようにする。案内（`message`）は窓の上に出し、ボタンの名前は「開く」のまま変えない。選んだフォルダーを
+/// 返し、取り消されたら None
+fn prompt_for_grant(
+    target: &std::path::Path,
+    message: &str,
+) -> impl std::future::Future<Output = Option<std::path::PathBuf>> + 'static {
+    #[cfg(target_os = "macos")]
+    {
+        let receiver = crate::platform::prompt_for_folder(
+            &mawok_core::folder_access::grant_start(target),
+            message,
+        );
+        async move { receiver.recv().await.ok().flatten() }
+    }
+    // サンドボックスは macOS だけで、ほかの OS では denied_target が None なので呼ばれない。窓は出さない
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (target, message);
+        std::future::ready(None)
     }
 }
 

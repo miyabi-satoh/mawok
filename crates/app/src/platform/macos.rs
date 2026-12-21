@@ -224,3 +224,54 @@ fn track_frame(window: &NSWindow, name: &str, pointer_display: bool) {
     let (x, y) = mawok_core::placement::fit(frame, &areas);
     window.setFrameOrigin(NSPoint::new(f64::from(x), f64::from(y)));
 }
+
+/// フォルダーを1つ選ぶ窓を、`start` を最初の場所にし、`message` を窓の上の案内にして出す。ボタンは OS の既定の
+/// 「開く」のまま。選んだフォルダーを送り、取り消されたら None を送る。
+/// FIX: gpui の `PathPromptOptions` には最初の場所が無いので、NSOpenPanel を直接出す（出し方は gpui-fast-macos の
+/// `prompt_for_paths` に合わせる）
+pub fn prompt_for_folder(
+    start: &std::path::Path,
+    message: &str,
+) -> gpui_kit::base::async_util::Receiver<Option<std::path::PathBuf>> {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::NSURL;
+
+    let (sender, receiver) = gpui_kit::base::async_util::unbounded();
+    // AppKit の窓は主スレッドでしか触れない。設定の画面のボタンから呼ぶので、ふつうは主スレッドにいる
+    if objc2::MainThreadMarker::new().is_none() {
+        log::warn!("the open panel was requested off the main thread");
+        let _ = sender.try_send(None);
+        return receiver;
+    }
+    // FIX: openPanel は nonnull の注釈に反して nil を返すことがある（gpui-fast-macos と同じ扱い）
+    let panel: Option<Retained<NSOpenPanel>> =
+        unsafe { msg_send![objc2::class!(NSOpenPanel), openPanel] };
+    let Some(panel) = panel else {
+        log::warn!("macOS couldn't create the open panel");
+        let _ = sender.try_send(None);
+        return receiver;
+    };
+    panel.setCanChooseDirectories(true);
+    panel.setCanChooseFiles(false);
+    panel.setAllowsMultipleSelection(false);
+    panel.setCanCreateDirectories(true);
+    panel.setResolvesAliases(false);
+    panel.setMessage(Some(&NSString::from_str(message)));
+    let url =
+        NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&start.to_string_lossy()), true);
+    panel.setDirectoryURL(Some(&url));
+    let handler = RcBlock::new({
+        let panel = panel.clone();
+        move |response: NSModalResponse| {
+            let picked = (response == NSModalResponseOK)
+                .then(|| panel.URLs().firstObject())
+                .flatten()
+                .and_then(|url| url.path())
+                .map(|path| std::path::PathBuf::from(path.to_string()));
+            let _ = sender.try_send(picked);
+        }
+    });
+    panel.beginWithCompletionHandler(&handler);
+    receiver
+}
