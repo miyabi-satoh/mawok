@@ -645,6 +645,50 @@ export function isFileDialogOpen() {
 	);
 }
 
+/**
+ * 設定・テキストウィンドウでない Mawok の窓 (フォルダーの窓) の要素を `windowElements` と同じ形で並べる。
+ * 出ていなければ null。サンドボックスの版でも、フォルダーの窓はアプリの窓としてアクセシビリティに出る
+ */
+export function folderPanelElements() {
+	return jxa(
+		`${AX_PRELUDE}
+	const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
+	for (let i = 0; windows !== null && i < windows.count; i++) {
+		const w = windows.objectAtIndex(i);
+		if (args.skip.includes(axPlain(w, 'AXTitle'))) continue;
+		const out = [];
+		axWalk(w, (el) => {
+			out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue') });
+		});
+		return out;
+	}
+	return null;
+`,
+		{ skip: [SETTINGS_TITLE, DRAFT_TITLE] }
+	);
+}
+
+/** フォルダーの窓の、名前が `name` のボタンを押す */
+export function pressFolderPanelButton(name) {
+	return jxa(
+		`${AX_PRELUDE}
+	const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
+	for (let i = 0; windows !== null && i < windows.count; i++) {
+		const w = windows.objectAtIndex(i);
+		if (args.skip.includes(axPlain(w, 'AXTitle'))) continue;
+		const found = axWalk(w, (el) => {
+			if (axPlain(el, 'AXRole') !== 'AXButton' || axName(el) !== args.name) return false;
+			$.AXUIElementPerformAction(el, $('AXPress'));
+			return true;
+		});
+		if (found) return true;
+	}
+	throw new Error('フォルダーの窓のボタンがありません: ' + args.name);
+`,
+		{ skip: [SETTINGS_TITLE, DRAFT_TITLE], name }
+	);
+}
+
 /** 下書きウィンドウが出ているか */
 export async function isDraftVisible() {
 	return (await draftState()).visible;

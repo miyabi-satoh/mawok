@@ -1,14 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { PROFILE_IDENTIFIER } from '../lib/app-conf.mjs';
+import { SETTINGS_FILE } from '../lib/settings-files.mjs';
 import {
+	DATA_DIR,
 	closeFinderWindow,
+	elementName,
+	folderPanelElements,
 	finderSelection,
 	finderWindowNames,
 	frontmostApp,
 	holdUserState,
 	launchMawok,
 	openSettings,
+	pressFolderPanelButton,
 	pressInSettings,
 	quitMawok,
 	readTrayMenu,
@@ -16,6 +24,7 @@ import {
 	restoreUserState,
 	writeConfigBytes
 } from '../lib/macos.mjs';
+import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
 // 設定のファイルを読めないときにメニューバーのメニューに出る警告と、設定のファイルとログを Finder で表示することを
@@ -83,6 +92,44 @@ test.describe('macOS: 設定の置き場', () => {
 			);
 		} finally {
 			if (!openedBefore) await closeFinderWindow(PROFILE_IDENTIFIER);
+		}
+	});
+
+	test('設定のファイルがサンドボックスの外への symlink なら、「アクセスを許可...」の窓が先のフォルダーで開き、「開く」だけで読める', async () => {
+		// 先はホームの下に置く。コンテナの外で、窓で許可されるまでサンドボックスが読ませない。毎回新しい名前にし、
+		// 窓が前に開いた場所 (macOS が覚える) で開いて通ってしまわないようにする
+		const outside = await fs.realpath(
+			await fs.mkdtemp(path.join(os.homedir(), 'mawok-e2e-grant-'))
+		);
+		const link = path.join(DATA_DIR, SETTINGS_FILE);
+		try {
+			await relaunchWithTestConfig({ language: 'ja' });
+			await quitMawok();
+			await fs.rename(link, path.join(outside, SETTINGS_FILE));
+			await fs.symlink(path.join(outside, SETTINGS_FILE), link);
+			await launchMawok();
+			await openSettings('一般', 'アクセスを許可');
+			await pressInSettings('AXButton', 'アクセスを許可');
+			const panel = await waitFor(folderPanelElements, (elements) => elements !== null, {
+				timeout: 10_000,
+				label: 'フォルダーの窓が出る'
+			});
+			console.log(JSON.stringify(panel.filter((e) => e.name || e.value)));
+			// 窓が先のフォルダーで開いていれば、押すのは「開く」だけ。ほかの場所で開くと、先を含まないと伝えて出し直す
+			await pressFolderPanelButton('開く');
+			await waitFor(
+				() => elementName(SETTINGS_TITLE, 'AXButton', 'アクセスを許可'),
+				(name) => name === null,
+				{
+					label: '許可されて、「アクセスを許可...」のボタンが消える'
+				}
+			);
+			assert.deepEqual(await readWarnings(), []);
+		} finally {
+			await quitMawok();
+			// symlink を消してから戻す。残すと、控えを戻すときに先のファイルへ書き込む
+			await fs.rm(link, { force: true });
+			await fs.rm(outside, { recursive: true, force: true });
 		}
 	});
 });
