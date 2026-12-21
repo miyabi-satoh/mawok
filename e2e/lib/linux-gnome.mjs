@@ -348,6 +348,35 @@ export async function setIme(on) {
 	if (process.env.XDG_SESSION_TYPE === 'x11') await sleep(500);
 }
 
+/** 今の ibus-x11 が、英語のロケール (restartImeInEnglish) で動いているか */
+export async function imeIsEnglish() {
+	const { stdout } = await execFileAsync('pgrep', ['-n', 'ibus-x11']).catch(() => ({ stdout: '' }));
+	if (!stdout.trim()) return false;
+	const environ = await fs.readFile(`/proc/${stdout.trim()}/environ`, 'utf8').catch(() => '');
+	return environ.split('\0').includes('LC_ALL=en_US.UTF-8');
+}
+
+/**
+ * (Xorg) IBus を英語のロケールで起動し直す。XIM で送る文字の符号は ibus-x11 のロケールで決まる。
+ * 動いているアプリは前の ibus-x11 につながったままなので、この後に起動し直す。元のロケールには戻さない (VM は捨てる)
+ */
+export async function restartImeInEnglish() {
+	const { stdout } = await execFileAsync('locale', ['-a']);
+	if (!/^en_US\.utf8$/m.test(stdout)) throw new Error('en_US.UTF-8 のロケールがありません');
+	const child = spawn('ibus-daemon', ['--daemonize', '--replace', '--xim'], {
+		detached: true,
+		stdio: 'ignore',
+		env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }
+	});
+	child.unref();
+	await waitFor(imeIsEnglish, Boolean, {
+		timeout: 20_000,
+		label: 'ibus-x11 が英語のロケールで起動する'
+	});
+	// 起動した ibus-x11 が XIM の受け口を開いたかは外から読めない
+	await sleep(2000);
+}
+
 export async function endIme() {
 	if (heldMozcConfig === undefined) return;
 	if (heldMozcConfig === null) await fs.rm(MOZC_IBUS_CONFIG, { force: true });

@@ -235,6 +235,16 @@ export function setIme(on) {
 	return desktop.setIme(on);
 }
 
+/** (GNOME の Xorg) 日本語入力を英語のロケールで起動し直す。アプリはこの後に起動し直す */
+export function restartImeInEnglish() {
+	return desktop.restartImeInEnglish();
+}
+
+/** (GNOME の Xorg) 日本語入力が英語のロケールで動いているか */
+export function imeIsEnglish() {
+	return desktop.imeIsEnglish();
+}
+
 /** prepareIme が始めたものを片付ける */
 export function endIme() {
 	return desktop.endIme();
