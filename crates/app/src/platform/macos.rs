@@ -238,6 +238,12 @@ pub fn prompt_for_folder(
     use objc2_foundation::NSURL;
 
     let (sender, receiver) = gpui_kit::base::async_util::unbounded();
+    // AppKit の窓は主スレッドでしか触れない。設定の画面のボタンから呼ぶので、ふつうは主スレッドにいる
+    if objc2::MainThreadMarker::new().is_none() {
+        log::warn!("the open panel was requested off the main thread");
+        let _ = sender.try_send(None);
+        return receiver;
+    }
     // FIX: openPanel は nonnull の注釈に反して nil を返すことがある（gpui-fast-macos と同じ扱い）
     let panel: Option<Retained<NSOpenPanel>> =
         unsafe { msg_send![objc2::class!(NSOpenPanel), openPanel] };

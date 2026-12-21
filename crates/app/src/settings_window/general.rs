@@ -634,7 +634,7 @@ impl SettingsView {
         self.folder_busy = true;
         cx.notify();
         let lang = lang(cx);
-        let receiver = prompt_for_grant(&target, lang.grant_access_prompt(), cx);
+        let receiver = prompt_for_grant(&target, lang.grant_access_prompt());
         cx.spawn_in(window, async move |this, cx| {
             let picked = receiver.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -796,33 +796,20 @@ impl SettingsView {
 fn prompt_for_grant(
     target: &std::path::Path,
     message: &str,
-    cx: &mut App,
 ) -> impl std::future::Future<Output = Option<std::path::PathBuf>> + 'static {
     #[cfg(target_os = "macos")]
     {
-        let _ = cx;
         let receiver = crate::platform::prompt_for_folder(
             &mawok_core::folder_access::grant_start(target),
             message,
         );
         async move { receiver.recv().await.ok().flatten() }
     }
-    // サンドボックスは macOS だけなので、ほかの OS では許可を求めない（denied_target が None）。型を揃えるために残す
+    // サンドボックスは macOS だけで、ほかの OS では denied_target が None なので呼ばれない。窓は出さない
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (target, message);
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        async move {
-            match receiver.await {
-                Ok(Ok(Some(mut paths))) if !paths.is_empty() => Some(paths.remove(0)),
-                _ => None,
-            }
-        }
+        std::future::ready(None)
     }
 }
 
