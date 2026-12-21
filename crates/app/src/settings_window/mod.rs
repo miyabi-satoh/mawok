@@ -178,7 +178,9 @@ pub struct SettingsView {
     /// 記録の途中に Tab で、記録の行のボタン（キャンセル・既定に戻す・割り当てを解除）へ移ったか。移った後の修飾キーなしの
     /// Enter と Space は、記録せずにボタンへ通す
     pub(crate) tabbed_while_recording: bool,
-    /// 色見本で選んだ文字色を、まとめて保存するための番号。スライダーは動かす1歩ごとに知らせるので、止まってから保存する
+    /// 色見本で選んで、まだ保存していない文字色と、まとめて保存するための番号。スライダーは動かす1歩ごとに知らせるので、
+    /// 止まってから保存する。保存する前に窓を閉じたら、閉じるときに保存する
+    pending_color: Option<(ColorTheme, String)>,
     color_pick_generation: u64,
     pub(crate) hotkey_error: Option<String>,
     /// テキストウィンドウの操作のキーを割り当てられなかった理由。出すのはその操作の行の下
@@ -440,6 +442,22 @@ impl SettingsView {
         }));
         // キーの記録と、Esc・Cmd+W で閉じるキーは、入力欄より先に受ける
         subscriptions.push(crate::keys::intercept(window, cx, Self::key_down));
+        // 色見本で選んだ文字色を保存する前に閉じたら、ここで保存する
+        subscriptions.push(cx.on_release(|this, cx| {
+            if let Some((theme, hex)) = this.pending_color.take() {
+                let saved = if hex == theme.default_color() {
+                    String::new()
+                } else {
+                    hex
+                };
+                if let Err(error) = crate::settings::update(cx, move |config| match theme {
+                    ColorTheme::Light => config.text_color_light = saved,
+                    ColorTheme::Dark => config.text_color_dark = saved,
+                }) {
+                    log::warn!("couldn't save the picked text color: {error}");
+                }
+            }
+        }));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
         subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.recording.is_some() {
@@ -456,6 +474,7 @@ impl SettingsView {
             category: Category::General,
             recording: None,
             tabbed_while_recording: false,
+            pending_color: None,
             color_pick_generation: 0,
             hotkey_error: None,
             key_error: None,
@@ -754,6 +773,8 @@ impl SettingsView {
     ) {
         let index = theme as usize;
         let lang = lang(cx);
+        // 色見本の分を待たずに欄から直したら、待っている分は保存しない
+        self.pending_color = None;
         let color = if value.trim().is_empty() {
             Some(String::new())
         } else {
@@ -799,6 +820,7 @@ impl SettingsView {
     ) {
         let index = theme as usize;
         self.set_input(&self.colors[index].input.clone(), hex.clone(), window, cx);
+        self.pending_color = Some((theme, hex));
         self.color_pick_generation += 1;
         let generation = self.color_pick_generation;
         cx.spawn_in(window, async move |this, cx| {
@@ -806,7 +828,9 @@ impl SettingsView {
                 .timer(std::time::Duration::from_millis(300))
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.color_pick_generation == generation {
+                if this.color_pick_generation == generation
+                    && let Some((theme, hex)) = this.pending_color.take()
+                {
                     this.set_text_color(theme, &hex, false, window, cx);
                 }
             });

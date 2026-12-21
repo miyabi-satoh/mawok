@@ -871,7 +871,7 @@ fn resolves_to_itself(text_system: &gpui_kit::TextSystem, name: &str) -> bool {
     let id = text_system.resolve_font(&font(name.to_string()));
     text_system
         .get_font_for_id(id)
-        .is_some_and(|resolved| resolved.family.as_ref() == name)
+        .is_some_and(|resolved| resolved.family.eq_ignore_ascii_case(name))
 }
 
 /// 入っている書体の名前。窓を作るたびに引くと遅いので、初めの1回だけ引く

@@ -58,8 +58,12 @@ fn read(cx: &App) -> Option<History> {
         }
         Err(error) => {
             log::warn!("couldn't read draft history: {error}");
-            if let LoadError::Invalid(_) = error {
-                set_aside(&path);
+            match error {
+                LoadError::Invalid(_) => set_aside(&path),
+                // まだ落としていない iCloud のファイルなら落とし始める。落ちたら、見張りが混ぜて読み直す
+                LoadError::Io(_) => {
+                    crate::platform::download_settings(&cx.global::<Settings>().directory);
+                }
             }
             None
         }
@@ -217,6 +221,8 @@ pub fn merge_from_other_devices(cx: &mut App) {
         return;
     }
     flush(cx);
+    // ほかのデバイスの、まだ落としていない iCloud のファイルは、混ぜるときに読み飛ばすので、落とし始める
+    crate::platform::download_settings(&cx.global::<Settings>().directory);
     let path = path(cx);
     let (own, merged) = match (
         history_store::load(&path),
@@ -242,7 +248,11 @@ pub fn merge_from_other_devices(cx: &mut App) {
     // 履歴を読んでいない・見失っている間にほかのデバイスが足した）。テキストウィンドウの履歴と比べて読み直す
     let state = &cx.global::<DraftState>().history;
     let pinned = merged.pinned_texts();
-    if state.entries() != merged.texts() || pinned.iter().any(|text| !state.is_pinned(text)) {
+    let texts = merged.texts();
+    let pins_differ = texts
+        .iter()
+        .any(|text| state.is_pinned(text) != pinned.contains(text));
+    if state.entries() != texts || pins_differ {
         reload(cx, &merged);
     }
 }

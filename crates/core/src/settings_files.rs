@@ -72,18 +72,22 @@ pub fn not_downloaded_in(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// ファイルを読む。無ければ None。まだ落としていない iCloud のファイルは、無いのでなく読み出せないものとして扱う
-fn read_text(path: &Path) -> Result<Option<String>, String> {
+/// ファイルを読む。無ければ None。まだ落としていない iCloud のファイルは、無いのでなく読み出せないものとして扱う。
+/// UTF-8 でないファイルは、待っても読めるようにならないので、書き間違いと同じく中身の問題とする
+fn read_text(path: &Path) -> Result<Option<String>, LoadError> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if is_not_downloaded(path) {
-                Err("not downloaded from iCloud Drive yet".into())
+                Err(LoadError::Io("not downloaded from iCloud Drive yet".into()))
             } else {
                 Ok(None)
             }
         }
-        Err(error) => Err(error.to_string()),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            Err(LoadError::Invalid("not UTF-8 text".into()))
+        }
+        Err(error) => Err(LoadError::Io(error.to_string())),
     }
 }
 
@@ -198,16 +202,22 @@ pub fn write(
         }
         let path = dir.join(name);
         // まだ落としていないファイルを無いとみて書くと、ほかのデバイスの設定を上書きするので書かない
-        let before_text = match read_text(&target(&path)) {
-            Ok(text) => text,
-            Err(error) => {
+        let (before_text, parsed) = match read_text(&target(&path)) {
+            Ok(None) => (None, Some(DocumentMut::new())),
+            Ok(Some(text)) => {
+                let parsed = text.parse::<DocumentMut>().ok();
+                (Some(text), parsed)
+            }
+            Err(LoadError::Invalid(_)) => (None, None),
+            Err(LoadError::Io(error)) => {
                 log::warn!("couldn't read the settings file {name} before writing: {error}");
                 return Err(crate::error_codes::SETTINGS_FILE_NOT_READ.to_string());
             }
         };
-        let mut document = match before_text.as_deref().map(str::parse::<DocumentMut>) {
-            Some(Ok(document)) => document,
-            Some(Err(_)) => match scope {
+        let broken = parsed.is_none();
+        let mut document = match parsed {
+            Some(document) => document,
+            None => match scope {
                 Scope::All => {
                     match atomic_file::back_up(&target(&path), std::time::SystemTime::now()) {
                         Ok(copy) => log::warn!(
@@ -224,7 +234,6 @@ pub fn write(
                     continue;
                 }
             },
-            None => DocumentMut::new(),
         };
         match name {
             SETTINGS => update_settings(&mut document, os, &in_file, before, entries),
@@ -241,7 +250,7 @@ pub fn write(
         }
         let after = document.to_string();
         if before_text.as_deref() == Some(after.as_str())
-            || (before_text.is_none() && after.trim().is_empty())
+            || (before_text.is_none() && !broken && after.trim().is_empty())
         {
             continue;
         }
@@ -315,7 +324,7 @@ fn target(path: &Path) -> PathBuf {
 }
 
 fn load(path: &Path) -> Result<Option<DocumentMut>, LoadError> {
-    let Some(text) = read_text(path).map_err(LoadError::Io)? else {
+    let Some(text) = read_text(path)? else {
         return Ok(None);
     };
     text.parse::<DocumentMut>()
@@ -720,6 +729,8 @@ pub struct LoadedConfig {
     pub unreadable: Vec<String>,
     /// 今は読み出せなかった設定のファイルの名前（`Read::not_read`）。その項目は `fallback` のまま
     pub not_read: Vec<String>,
+    /// `not_read` の、ファイルの名前と理由。ログに出す
+    pub not_read_errors: Vec<String>,
 }
 
 /// 置き場のファイルから設定を読む（docs/config.md「読むとき」）。読めない項目は既定のままにしてログにだけ出す。
@@ -728,17 +739,25 @@ pub struct LoadedConfig {
 pub fn load_config(dir: &Path, os: &str, device: &Device, fallback: &Config) -> LoadedConfig {
     let read = read(dir, os);
     let mut entries = read.entries;
-    let names = |failed: &[(&str, String)]| -> Vec<String> {
-        failed
-            .iter()
-            .map(|(name, error)| {
-                log::warn!("couldn't read the settings file {name}: {error}");
-                name.to_string()
-            })
-            .collect()
-    };
-    let unreadable = names(&read.unreadable);
-    let not_read = names(&read.not_read);
+    let unreadable: Vec<String> = read
+        .unreadable
+        .iter()
+        .map(|(name, error)| {
+            log::warn!("couldn't read the settings file {name}: {error}");
+            name.to_string()
+        })
+        .collect();
+    // 今は読み出せないファイルは、読めるまで 5 秒ごとに読み直すので、ここではログに出さない。呼ぶ側が、変わったときに出す
+    let not_read: Vec<String> = read
+        .not_read
+        .iter()
+        .map(|(name, _)| name.to_string())
+        .collect();
+    let not_read_errors = read
+        .not_read
+        .iter()
+        .map(|(name, error)| format!("{name}: {error}"))
+        .collect();
     if !unreadable.is_empty() || !not_read.is_empty() {
         for (name, value) in config::stored_entries(fallback) {
             let file = file_of(&name);
@@ -766,6 +785,7 @@ pub fn load_config(dir: &Path, os: &str, device: &Device, fallback: &Config) -> 
         config: loaded.config,
         unreadable,
         not_read,
+        not_read_errors,
     }
 }
 
@@ -1043,6 +1063,23 @@ mod tests {
         fs::write(dir.path().join(SNIPPETS), "").unwrap();
         fs::remove_file(dir.path().join(".snippets.toml.icloud")).unwrap();
         assert!(read(dir.path(), "macos").not_read.is_empty());
+    }
+
+    #[test]
+    fn treats_a_file_that_is_not_utf8_as_unreadable_not_as_not_read_yet() {
+        let dir = TempDir::new("settings-files-not-utf8");
+        // Shift_JIS の「あ」
+        fs::write(dir.path().join(SNIPPETS), [0x82, 0xa0]).unwrap();
+        let first = read(dir.path(), "macos");
+        assert!(first.not_read.is_empty());
+        assert_eq!(first.unreadable.len(), 1);
+        // 全部を書くときは、写してから書き直す
+        let next = entries(&[(
+            "snippets",
+            json!([{ "name": "a", "body": "b", "enabled": true }]),
+        )]);
+        write(dir.path(), "macos", MANAGED, Scope::All, &next).unwrap();
+        assert!(read(dir.path(), "macos").unreadable.is_empty());
     }
 
     #[test]

@@ -25,8 +25,9 @@ pub enum ConfigProblem {
 }
 
 impl ConfigProblem {
-    /// 読んだ設定のファイルの問題。今は読み出せないものを先に出す。読み直して残った書き間違いは、その後に出す
-    fn of(loaded: settings_files::LoadedConfig) -> (Config, Option<Self>) {
+    /// 読んだ設定のファイルの問題。今は読み出せないものを先に出す。読み直して残った書き間違いは、その後に出す。
+    /// 今は読み出せないファイルは 5 秒ごとに読み直すので、その理由は、問題が変わったとき（`previous` と違うとき）だけログに出す
+    fn of(loaded: settings_files::LoadedConfig, previous: Option<&Self>) -> (Config, Option<Self>) {
         let problem = if !loaded.not_read.is_empty() {
             Some(Self::NotRead(loaded.not_read))
         } else if !loaded.unreadable.is_empty() {
@@ -34,6 +35,11 @@ impl ConfigProblem {
         } else {
             None
         };
+        if problem.as_ref() != previous {
+            for error in &loaded.not_read_errors {
+                log::warn!("couldn't load the settings file {error}");
+            }
+        }
         (loaded.config, problem)
     }
 }
@@ -98,12 +104,10 @@ impl Settings {
         let unavailable =
             settings_files::unavailable_place(&directory, device.settings_dir.is_some());
         let read_from = seen(&directory);
-        let (config, file_problem) = ConfigProblem::of(settings_files::load_config(
-            &directory,
-            &os_name(),
-            &device,
-            &Config::default(),
-        ));
+        let (config, file_problem) = ConfigProblem::of(
+            settings_files::load_config(&directory, &os_name(), &device, &Config::default()),
+            None,
+        );
         let problem = unavailable.map(ConfigProblem::Unavailable).or(file_problem);
         Self {
             config,
@@ -202,15 +206,21 @@ pub fn reload(cx: &mut App) {
         return;
     }
     let read_from = seen(&cx.global::<Settings>().directory);
+    let state = cx.global::<Settings>();
+    let loaded =
+        settings_files::load_config(&state.directory, &os_name(), &state.device, &state.config);
+    if !loaded.not_read.is_empty() {
+        crate::platform::download_settings(&cx.global::<Settings>().directory);
+    }
+    reload_from(cx, read_from, loaded);
+}
+
+/// 読んだ設定（`loaded`。読む直前の控えが `read_from`）を入れる
+fn reload_from(cx: &mut App, read_from: Seen, loaded: settings_files::LoadedConfig) {
     reading_from(cx, read_from);
     let state = cx.global::<Settings>();
     let current = state.config.clone();
-    let (mut next, problem) = ConfigProblem::of(settings_files::load_config(
-        &state.directory,
-        &os_name(),
-        &state.device,
-        &current,
-    ));
+    let (mut next, problem) = ConfigProblem::of(loaded, state.problems.config.as_ref());
     next.autostart = current.autostart;
     let not_read = matches!(problem, Some(ConfigProblem::NotRead(_)));
     if cx.global::<Settings>().problems.config != problem {
@@ -218,7 +228,6 @@ pub fn reload(cx: &mut App) {
         crate::tray::refresh(cx);
     }
     if not_read {
-        crate::platform::download_settings(&cx.global::<Settings>().directory);
         wait(cx);
     }
     if next.hotkey != current.hotkey
@@ -275,18 +284,21 @@ pub fn wait(cx: &mut App) {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(5))
                 .await;
-            let (directory, chosen, mut device, device_path, was_unavailable) = cx.update(|cx| {
-                let state = cx.global::<Settings>();
-                (
-                    state.directory.clone(),
-                    state.device.settings_dir.is_some(),
-                    state.device.clone(),
-                    state.device_path.clone(),
-                    state.problems.folder_unavailable(),
-                )
-            });
+            let (directory, chosen, mut device, device_path, was_unavailable, current, not_read) =
+                cx.update(|cx| {
+                    let state = cx.global::<Settings>();
+                    (
+                        state.directory.clone(),
+                        state.device.settings_dir.is_some(),
+                        state.device.clone(),
+                        state.device_path.clone(),
+                        state.problems.folder_unavailable(),
+                        state.config.clone(),
+                        matches!(state.problems.config, Some(ConfigProblem::NotRead(_))),
+                    )
+                });
             let looked = directory.clone();
-            let (device, unavailable) = cx
+            let (device, unavailable, loaded) = cx
                 .background_executor()
                 .spawn(async move {
                     if was_unavailable {
@@ -294,7 +306,15 @@ pub fn wait(cx: &mut App) {
                         restore_bookmarks(&mut device, &device_path, |_, _| {});
                     }
                     let unavailable = settings_files::unavailable_place(&looked, chosen);
-                    (device, unavailable)
+                    // 今は読み出せないファイルを読み直すのも、ここで行う。同じく、つながらないと返らないため
+                    let loaded = (not_read && unavailable.is_none()).then(|| {
+                        crate::platform::download_settings(&looked);
+                        let read_from = seen(&looked);
+                        let loaded =
+                            settings_files::load_config(&looked, &os_name(), &device, &current);
+                        (read_from, loaded)
+                    });
+                    (device, unavailable, loaded)
                 })
                 .await;
             let done = cx.update(|cx| {
@@ -308,12 +328,13 @@ pub fn wait(cx: &mut App) {
                     state.device.granted_folders = device.granted_folders;
                 }
                 if settle(cx, unavailable, was_unavailable)
+                    && let Some((read_from, loaded)) = loaded
                     && matches!(
                         cx.global::<Settings>().problems.config,
                         Some(ConfigProblem::NotRead(_))
                     )
                 {
-                    reload(cx);
+                    reload_from(cx, read_from, loaded);
                 }
                 let done = !cx.global::<Settings>().problems.needs_watching();
                 if done {
@@ -363,6 +384,7 @@ fn settle(cx: &mut App, unavailable: Option<Unreachable>, was_unavailable: bool)
         watch(cx);
         // 見失っている間に預かった履歴の操作を書き、ほかのデバイスの履歴と混ぜた履歴をテキストウィンドウに読み直す。
         // 起動したときに見失っていたら、それまでの履歴をまだ読んでいないため
+        crate::history_file::flush(cx);
         crate::history_file::merge_from_other_devices(cx);
     }
     true

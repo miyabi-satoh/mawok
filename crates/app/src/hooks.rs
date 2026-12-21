@@ -311,7 +311,14 @@ impl OsHooks for RealOs {
                 .and_then(|value| value.parse::<global_hotkey::hotkey::HotKey>().ok());
             self.hotkeys.borrow().registered.get(key).copied() == current && current.is_some()
         }
-        #[cfg(not(windows))]
+        // 登録した後にキー配列が変わったら、登録し直す（Linux は X11 の配列。`register_hotkey`）
+        #[cfg(target_os = "linux")]
+        {
+            let current = crate::platform::hotkey_for_layout(key)
+                .and_then(|value| value.parse::<global_hotkey::hotkey::HotKey>().ok());
+            self.hotkeys.borrow().registered.get(key).copied() == current && current.is_some()
+        }
+        #[cfg(target_os = "macos")]
         {
             self.hotkeys.borrow().registered.contains_key(key)
         }
