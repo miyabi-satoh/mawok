@@ -1,9 +1,9 @@
 //! AppKit の入力イベントとパネルの操作。
 use gpui_kit::{App, Keystroke, Window};
 use objc2::{
-    msg_send,
+    ClassType, msg_send,
     rc::Retained,
-    runtime::{AnyClass, AnyObject, Sel},
+    runtime::{AnyClass, AnyObject, NSObjectProtocol, Sel},
     sel,
 };
 use objc2_app_kit::{
@@ -94,11 +94,13 @@ pub fn return_focus(target: isize) {
         return;
     };
     let app = NSApplication::sharedApplication(main);
-    // テキストウィンドウ（パネル）とメニューバーのアイコンの窓は、メインウィンドウにならないので数えない
-    let others = app
-        .windows()
-        .iter()
-        .any(|window| window.isVisible() && window.canBecomeMainWindow());
+    // メニューバーのアイコンの窓は、メインウィンドウにならないので数えない。テキストウィンドウ（GPUI の
+    // PopUp は NSPanel）は、閉じた直後もまだ見えていて、メインウィンドウにもなれると返すので、NSPanel で外す
+    let others = app.windows().iter().any(|window| {
+        window.isVisible()
+            && window.canBecomeMainWindow()
+            && !window.isKindOfClass(objc2_app_kit::NSPanel::class())
+    });
     if !others {
         app.hide(None);
         return;
