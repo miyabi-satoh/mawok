@@ -137,7 +137,6 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .rounded_md()
-                        .text_sm()
                         .font_weight(FontWeight::NORMAL)
                         // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
                         .child(

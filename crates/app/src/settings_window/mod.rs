@@ -1340,7 +1340,6 @@ impl Render for SettingsView {
                                 .ghost()
                                 .w_full()
                                 .rounded_md()
-                                .text_sm()
                                 .font_weight(FontWeight::NORMAL)
                                 .when(active, |this| {
                                     this.bg(theme.sidebar_accent)
