@@ -45,6 +45,10 @@ pub fn apply(window: &mut Window, cx: &mut App) {
             colors.title_bar_border = colors.border;
         }
         colors.caret = colors.foreground;
+        // ADR: 選んだ範囲の地の色は、gpui-kit のテーマの色を透かさずに使う。gpui-kit は濃さを 0.3 までに抑え（theme/schema.rs の
+        // clamp_alpha）、そのままでは地との明暗比がライト 1.3・ダーク 1.2 で、範囲を見分けにくいため。
+        // 入力欄は選んだ範囲を文字より先に塗るので、透かさなくても文字は隠れない
+        colors.selection = colors.selection.alpha(1.);
     });
     #[cfg(windows)]
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {

@@ -294,3 +294,97 @@ fn テキストウィンドウと設定の各分類() {
         }
     }
 }
+
+/// 選んだ範囲の地の色を、文字を選べる欄の地ごと（テキストウィンドウ・置き換えのハイライトの上・一覧・設定の欄）に見る
+#[test]
+#[ignore = "just shots で撮る"]
+fn 選んだ文字() {
+    use crate::draft::DraftState;
+    use gpui_kit::Focusable as _;
+    use mawok_core::{config::Snippet, text::Replacement};
+    for (mode, theme) in MODES {
+        let dir = TempDir::new("mawok-shots-selection");
+        let mut cx = app(&dir, mode, Language::Ja);
+        cx.update(|cx| {
+            let config = &mut cx.global_mut::<Settings>().config;
+            config.snippets = vec![Snippet {
+                name: "挨拶".into(),
+                body: "よろしくお願いします".into(),
+                enabled: true,
+            }];
+            config.replacements = vec![Replacement {
+                from: "よろ".into(),
+                to: "よろしくお願いします".into(),
+                enabled: true,
+            }];
+        });
+        cx.update(crate::draft::show);
+        cx.run_until_parked();
+        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        on(&mut cx, draft, |window, cx| {
+            window.activate_window();
+            window.input("選んだ文字とよろの範囲、選んでいない文字とよろ", cx)
+        });
+        settle(&mut cx, draft);
+        on(&mut cx, draft, |window, cx| {
+            for _ in 0..12 {
+                window.press("shift-left", cx);
+            }
+        });
+        save(&mut cx, draft, &format!("selection-text-window-{theme}"));
+        on(&mut cx, draft, |window, cx| {
+            window.click("draft-snippets", cx)
+        });
+        settle(&mut cx, draft);
+        on(&mut cx, draft, |window, cx| {
+            window.input("挨拶", cx);
+            window.press(&super::primary("a"), cx)
+        });
+        save(&mut cx, draft, &format!("selection-palette-{theme}"));
+
+        let handle = settings_window(&mut cx, None);
+        on(&mut cx, handle, |window, _| window.activate_window());
+        let view = cx.update(|cx| windows::settings_view(cx).expect("settings window"));
+        for id in ["copy", "draft", "snippets"] {
+            on(&mut cx, handle, |window, cx| window.click(id, cx));
+            settle(&mut cx, handle);
+            if id == "snippets" {
+                let key = cx.update(|cx| {
+                    *view
+                        .read(cx)
+                        .snippet_inputs
+                        .keys()
+                        .next()
+                        .expect("snippet row")
+                });
+                on(&mut cx, handle, |window, cx| {
+                    window.click(("snippet-toggle", key), cx)
+                });
+                settle(&mut cx, handle);
+            }
+            on(&mut cx, handle, |window, cx| {
+                let view = view.read(cx);
+                let focus = match id {
+                    "copy" => view
+                        .replacement_inputs
+                        .values()
+                        .next()
+                        .expect("replacement row")
+                        .to
+                        .focus_handle(cx),
+                    "draft" => view.font_family.focus_handle(cx),
+                    _ => view
+                        .snippet_inputs
+                        .values()
+                        .next()
+                        .expect("snippet row")
+                        .body
+                        .focus_handle(cx),
+                };
+                window.focus(&focus, cx);
+                window.press(&super::primary("a"), cx)
+            });
+            save(&mut cx, handle, &format!("selection-settings-{id}-{theme}"));
+        }
+    }
+}
