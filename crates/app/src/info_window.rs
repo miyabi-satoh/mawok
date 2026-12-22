@@ -637,6 +637,7 @@ impl InfoView {
                 .test_support()
                 .when(*index > 0, |this| this.mt_10())
                 .when(*index == 0, |this| this.mt_4())
+                // 見出しの大きさは gpui-kit の TextView の比（text/compat.rs。h2 は 1.5rem、h3 は 1.25rem）にする
                 .text_2xl()
                 .font_weight(FontWeight::BOLD)
                 .child(title.clone())
@@ -820,6 +821,7 @@ impl InfoView {
             .px_6()
             .py_6()
             .child(
+                // 題は、使い方の節の見出しと同じ大きさ（TextView の h2）にする
                 div()
                     .text_2xl()
                     .font_weight(FontWeight::SEMIBOLD)

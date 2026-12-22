@@ -1249,6 +1249,7 @@ impl Render for DraftView {
                             .border_color(theme.border)
                             .bg(theme.popover)
                             .text_color(theme.popover_foreground)
+                            // 余白と文字の大きさは gpui-kit の Tooltip（tooltip.rs）と同じにする
                             .px_2()
                             .py_0p5()
                             .text_sm()

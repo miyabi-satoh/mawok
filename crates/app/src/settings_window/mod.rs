@@ -1159,6 +1159,7 @@ pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) ->
             this.child(
                 div()
                     .px_1()
+                    // 大きさは指定せず本文の大きさにする。gpui-kit の GroupBox の題（group_box.rs）と同じで、下の行の名前（text_sm）より大きい
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(text(title)),
@@ -1393,6 +1394,7 @@ impl Render for SettingsView {
                                 div()
                                     .id("category-title")
                                     .test_support()
+                                    // 大きさは指定せず本文の大きさにする。gpui-kit の設定のページの題（setting/page.rs）と同じ
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(text(current.label().text(lang))),
                             )

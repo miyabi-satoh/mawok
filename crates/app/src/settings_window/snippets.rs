@@ -246,6 +246,7 @@ impl SettingsView {
                                 .flex_col()
                                 .gap_1p5()
                                 .child(
+                                    // 欄の名前の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
                                     div()
                                         .text_sm()
                                         .text_color(theme.muted_foreground)
