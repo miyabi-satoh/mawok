@@ -292,7 +292,8 @@ impl SettingsView {
                             .ghost()
                             .small()
                             .icon(Icon::new(Lucide::Trash))
-                            .accessibility_label(remove_label)
+                            .accessibility_label(remove_label.clone())
+                            .tooltip(remove_label)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(index) = this.replacements.position(key) {
                                     this.replacements.remove(index);

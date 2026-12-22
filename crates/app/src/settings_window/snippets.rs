@@ -319,7 +319,8 @@ impl SettingsView {
             .ghost()
             .small()
             .icon(Icon::new(IconName::Ellipsis))
-            .accessibility_label(label)
+            .accessibility_label(label.clone())
+            .tooltip(label)
             .track_focus(&focus)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 let last = count.saturating_sub(1);

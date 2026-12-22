@@ -822,6 +822,31 @@ fn 辞書が空のときは行を出さない(cx: &mut TestAppContext) {
     assert!(exists(cx, handle, "replacements-add"));
 }
 
+/// アイコンだけのボタンは、読み上げ名と同じ文言をポインターを合わせたときにも出す（ツールチップは読み上げでは説明として届く）
+#[gpui_kit::test]
+fn 行のアイコンだけのボタンは_名前をツールチップにも出す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-settings-icon-tooltips");
+    setup(cx, &dir);
+    configure(cx, |c| {
+        c.replacements = vec![replacement("よろ", "よろしくお願いします")];
+        c.snippets = vec![snippet("a", "1")];
+    });
+    let handle = open(cx);
+    let lang = lang(cx);
+    category(cx, handle, "copy");
+    let key = replacement_key(cx, 0);
+    let remove = snapshot(cx, handle, ("replacement-remove", key));
+    let name = Msg::SettingsReplacementsRemove.fmt(lang, &[("from", &"よろ")]);
+    assert_eq!(remove.label(), Some(name.as_str()));
+    assert_eq!(remove.description(), Some(name.as_str()));
+    category(cx, handle, "snippets");
+    let key = snippet_key(cx, 0);
+    let menu = snapshot(cx, handle, ("snippet-menu", key));
+    let name = Msg::SettingsRowMenu.fmt(lang, &[("name", &"a")]);
+    assert_eq!(menu.label(), Some(name.as_str()));
+    assert_eq!(menu.description(), Some(name.as_str()));
+}
+
 // --- 定型文 ---
 
 fn snippet_key(cx: &mut TestAppContext, index: usize) -> usize {
