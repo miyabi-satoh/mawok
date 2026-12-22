@@ -8,19 +8,17 @@ import { markLog, readLogSince } from '../lib/files.mjs';
 import { isMawokRunning } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
-	BASE_SETTINGS,
 	captureOnFailure,
 	imeOff,
 	isDraftWindowVisible,
 	launch,
 	logFile,
 	mawokPid,
+	preparePackage,
 	requestSessionEnd,
-	requirePackage,
 	showDraft,
 	stopMawok,
-	typeText,
-	writeSettings
+	typeText
 } from './lib.mjs';
 
 describe('サインアウト・シャットダウンの終了の知らせ', () => {
@@ -41,9 +39,7 @@ describe('サインアウト・シャットダウンの終了の知らせ', () =
 	}
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 	});
 
 	after(async () => {

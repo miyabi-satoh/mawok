@@ -4,25 +4,21 @@ import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
 import { clickTrayMenuItem } from '../lib/tray.mjs';
 import {
-	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	hideDraft,
 	launch,
 	mawokPid,
 	openMawokTrayMenu,
-	requirePackage,
+	preparePackage,
 	stopMawok,
-	waitDraftForeground,
-	writeSettings
+	waitDraftForeground
 } from './lib.mjs';
 
 describe('トレイからの表示', () => {
 	let pkg, mark, target;
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 		target = await launchPasteTarget();
 	});

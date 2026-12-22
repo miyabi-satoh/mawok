@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { PROFILE_IDENTIFIER } from '../lib/app-conf.mjs';
+import { PROFILE_IDENTIFIER, SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { SETTINGS_FILE } from '../lib/settings-files.mjs';
 import {
 	DATA_DIR,
@@ -24,7 +24,6 @@ import {
 	restoreUserState,
 	writeConfigBytes
 } from '../lib/macos.mjs';
-import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
 // 設定のファイルを読めないときにメニューバーのメニューに出る警告と、設定のファイルとログを Finder で表示することを

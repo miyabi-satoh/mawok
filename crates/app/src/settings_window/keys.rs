@@ -3,7 +3,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,
     component::{
-        ActiveTheme as _, Disableable as _, Icon,
+        ActiveTheme as _, Disableable as _,
         button::{Button, ButtonVariants as _},
         kbd::Kbd,
     },
@@ -18,8 +18,8 @@ use mawok_core::{
 };
 
 use super::{
-    Recording, SettingsView, actions, description, field_error, general::modified, lang,
-    modified_mark, problem_alert, row, section, text,
+    Recording, SettingsView, actions, description, field_error, general::modified, icon_button,
+    lang, modified_mark, outline_button, problem_alert, row, section, text,
 };
 use crate::settings::Settings;
 
@@ -122,22 +122,22 @@ impl SettingsView {
                     .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
             )
             .child(
-                Button::new(SharedString::from(format!("{id}-reset")))
-                    .ghost()
-                    .icon(Icon::new(Lucide::RotateCcw))
-                    .accessibility_label(Msg::SettingsKeyResetAction.text(lang))
-                    .tooltip(Msg::SettingsKeyResetAction.text(lang))
-                    .disabled(!can_reset)
-                    .on_click(cx.listener(move |this, _, _, cx| reset(this, cx))),
+                icon_button(
+                    SharedString::from(format!("{id}-reset")),
+                    Lucide::RotateCcw,
+                    Msg::SettingsKeyResetAction.text(lang),
+                )
+                .disabled(!can_reset)
+                .on_click(cx.listener(move |this, _, _, cx| reset(this, cx))),
             )
             .child(
-                Button::new(SharedString::from(format!("{id}-clear")))
-                    .ghost()
-                    .icon(Icon::new(Lucide::Eraser))
-                    .accessibility_label(Msg::SettingsKeyClearAction.text(lang))
-                    .tooltip(Msg::SettingsKeyClearAction.text(lang))
-                    .disabled(!can_clear)
-                    .on_click(cx.listener(move |this, _, _, cx| clear(this, cx))),
+                icon_button(
+                    SharedString::from(format!("{id}-clear")),
+                    Lucide::Eraser,
+                    Msg::SettingsKeyClearAction.text(lang),
+                )
+                .disabled(!can_clear)
+                .on_click(cx.listener(move |this, _, _, cx| clear(this, cx))),
             )
     }
 
@@ -161,14 +161,15 @@ impl SettingsView {
             row("hotkey", false, cx)
                 .child(hotkey_line(keys, lang).when(hotkey.configurable, |this| {
                     this.child(
-                        Button::new("hotkey-configure-desktop")
-                            .outline()
-                            .child(text(Msg::SettingsHotkeyConfigureDesktop.text(lang)))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.global_mut::<crate::hooks::Hooks>()
-                                    .0
-                                    .configure_desktop_hotkey();
-                            })),
+                        outline_button(
+                            "hotkey-configure-desktop",
+                            Msg::SettingsHotkeyConfigureDesktop.text(lang),
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.global_mut::<crate::hooks::Hooks>()
+                                .0
+                                .configure_desktop_hotkey();
+                        })),
                     )
                 }))
                 .when(!hotkey.configurable, |this| {

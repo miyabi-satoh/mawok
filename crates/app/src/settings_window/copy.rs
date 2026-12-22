@@ -2,12 +2,7 @@
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,
-    component::{
-        ActiveTheme as _, Icon, IconName,
-        button::{Button, ButtonVariants as _},
-        input::Input,
-        switch::Switch,
-    },
+    component::{ActiveTheme as _, Icon, IconName, input::Input, switch::Switch},
     prelude::FluentBuilder as _,
     *,
 };
@@ -19,8 +14,8 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, add_button, description, general::choices, general::modified, lang, no_match,
-    row, section, text,
+    SettingsView, add_button, description, general::choices, general::modified, icon_button, lang,
+    no_match, row, section, text,
 };
 use crate::settings::Settings;
 
@@ -282,11 +277,7 @@ impl SettingsView {
                             })),
                     )
                     .child(
-                        Button::new(("replacement-remove", key))
-                            .ghost()
-                            .icon(Icon::new(Lucide::Trash))
-                            .accessibility_label(remove_label.clone())
-                            .tooltip(remove_label)
+                        icon_button(("replacement-remove", key), Lucide::Trash, remove_label)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(index) = this.replacements.position(key) {
                                     this.replacements.remove(index);

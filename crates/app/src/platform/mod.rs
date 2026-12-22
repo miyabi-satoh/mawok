@@ -35,25 +35,8 @@ pub fn download_settings(dir: &std::path::Path) {
     macos::download(
         mawok_core::settings_files::not_downloaded_in(dir)
             .into_iter()
-            .chain(not_downloaded_history(dir)),
+            .chain(mawok_core::history_store::not_downloaded_in(dir)),
     );
     #[cfg(not(target_os = "macos"))]
     let _ = dir;
-}
-
-/// 履歴のフォルダーの、まだ落としていないファイル
-#[cfg(target_os = "macos")]
-fn not_downloaded_history(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let history = dir.join(mawok_core::history_store::DIR_NAME);
-    std::fs::read_dir(&history)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let real = name.strip_prefix('.')?.strip_suffix(".icloud")?;
-            Some(history.join(real))
-        })
-        .filter(|path| mawok_core::settings_files::is_not_downloaded(path))
-        .collect()
 }

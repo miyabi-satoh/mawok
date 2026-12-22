@@ -13,8 +13,9 @@ use mawok_core::{
     test_support::TempDir,
 };
 
-use super::{Calls, Fake, paths};
+use super::{Calls, Fake, paths, replacement, snippet};
 use crate::{
+    draft::DraftState,
     info_window::LicenseData,
     settings::Settings,
     windows::{self, SettingsCategory},
@@ -78,6 +79,20 @@ fn settings_window(
     let handle = cx.update(|cx| windows::settings_window(cx).expect("settings window opened"));
     settle(cx, handle);
     handle
+}
+
+/// 出ているテキストウィンドウ
+fn text_window(cx: &mut HeadlessAppContext) -> AnyWindowHandle {
+    cx.update(|cx| cx.global::<DraftState>().window.expect("text window"))
+}
+
+/// 定型文と置き換え辞書を1行ずつ入れる
+fn add_rows(cx: &mut HeadlessAppContext) {
+    cx.update(|cx| {
+        let config = &mut cx.global_mut::<Settings>().config;
+        config.snippets = vec![snippet("挨拶", "よろしくお願いします")];
+        config.replacements = vec![replacement("よろ", "よろしくお願いします")];
+    });
 }
 
 fn on<R>(
@@ -180,10 +195,7 @@ fn 設定のあるフォルダーを選んだときのダイアログ() {
         let other = dir.join("other");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("settings.toml"), "").unwrap();
-        let view = cx
-            .update(|cx| cx.global::<windows::Windows>().settings.clone())
-            .and_then(|(_, view)| view.upgrade())
-            .unwrap();
+        let view = cx.update(|cx| windows::settings_view(cx).expect("settings window"));
         on(&mut cx, handle, |window, cx| {
             let pending = crate::settings_window::PendingFolder {
                 picked: crate::settings_window::actions::picked_dir(Some(other.clone()), cx),
@@ -245,29 +257,15 @@ fn 第三者のソフトウェアの行を開いたところ() {
 #[test]
 #[ignore = "just shots で撮る"]
 fn テキストウィンドウと設定の各分類() {
-    use crate::draft::DraftState;
     use crate::settings_window::Category;
-    use mawok_core::{config::Snippet, text::Replacement};
     for (mode, theme) in MODES {
         let dir = TempDir::new("mawok-shots-screens");
         let mut cx = app(&dir, mode, Language::Ja);
-        cx.update(|cx| {
-            let config = &mut cx.global_mut::<Settings>().config;
-            config.snippets = vec![Snippet {
-                name: "挨拶".into(),
-                body: "よろしくお願いします".into(),
-                enabled: true,
-            }];
-            config.replacements = vec![Replacement {
-                from: "よろ".into(),
-                to: "よろしくお願いします".into(),
-                enabled: true,
-            }];
-        });
+        add_rows(&mut cx);
         // 履歴のボタンを出すため、1件コピーしてから出し直す
         cx.update(crate::draft::show);
         cx.run_until_parked();
-        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        let draft = text_window(&mut cx);
         on(&mut cx, draft, |window, cx| {
             window.input("一つ目のテキスト", cx)
         });
@@ -276,7 +274,7 @@ fn テキストウィンドウと設定の各分類() {
         });
         cx.update(crate::draft::show);
         cx.run_until_parked();
-        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        let draft = text_window(&mut cx);
         on(&mut cx, draft, |window, cx| {
             window.input("書きかけの文", cx)
         });
@@ -299,28 +297,14 @@ fn テキストウィンドウと設定の各分類() {
 #[test]
 #[ignore = "just shots で撮る"]
 fn 選んだ文字() {
-    use crate::draft::DraftState;
     use gpui_kit::Focusable as _;
-    use mawok_core::{config::Snippet, text::Replacement};
     for (mode, theme) in MODES {
         let dir = TempDir::new("mawok-shots-selection");
         let mut cx = app(&dir, mode, Language::Ja);
-        cx.update(|cx| {
-            let config = &mut cx.global_mut::<Settings>().config;
-            config.snippets = vec![Snippet {
-                name: "挨拶".into(),
-                body: "よろしくお願いします".into(),
-                enabled: true,
-            }];
-            config.replacements = vec![Replacement {
-                from: "よろ".into(),
-                to: "よろしくお願いします".into(),
-                enabled: true,
-            }];
-        });
+        add_rows(&mut cx);
         cx.update(crate::draft::show);
         cx.run_until_parked();
-        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        let draft = text_window(&mut cx);
         on(&mut cx, draft, |window, cx| {
             window.activate_window();
             window.input("選んでいない文字とよろ、選んだ文字とよろ", cx)

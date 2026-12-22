@@ -26,9 +26,9 @@ import {
 	logFile,
 	mawokPid,
 	OUT_DIR,
+	preparePackage,
 	pressCopy,
 	readMawokParentName,
-	requirePackage,
 	screenshotWindow,
 	sendGlobalHotkey,
 	showDraft,
@@ -77,9 +77,7 @@ describe('入れた MSIX 版の起動', () => {
 	let mark;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 	});
 
 	after(async () => {

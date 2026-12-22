@@ -85,7 +85,7 @@ pub fn start(
                 move |token| {
                     // FIX: 受け取った activation token は使えない。gpui-fast-linux は、起動時の環境変数のトークンしか窓に渡さず、
                     // 実行中に受けたトークンを渡す口がない。窓を毎回作成し直すので、トークンがなくてもフォーカスが入る
-                    // （GNOME と Hyprland で確認。knowledge の mawok の decisions.md）
+                    // （GNOME と Hyprland で確認）
                     if token.is_some() {
                         log::info!("received an activation token");
                     }

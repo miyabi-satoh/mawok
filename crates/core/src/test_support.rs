@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::text::Replacement;
+
 /// テストごとの一時フォルダー。落ちたテストでも残さないよう、手放すときにフォルダーごと消す
 pub struct TempDir(PathBuf);
 
@@ -37,6 +39,15 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 置き換え辞書の、オンの1行
+pub fn replacement(from: &str, to: &str) -> Replacement {
+    Replacement {
+        from: from.into(),
+        to: to.into(),
+        ..Replacement::default()
     }
 }
 

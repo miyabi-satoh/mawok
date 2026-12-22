@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { waitFileText } from '../lib/files.mjs';
 import {
 	activeWindow,
 	bindHotkey,
@@ -153,11 +154,7 @@ test.describe('Linux: ファイルを開く・保存', () => {
 		await expectDialogInFront();
 		await saveAs(name);
 		await expectDialogClosed();
-		await waitFor(
-			() => fs.readFile(file, 'utf8').catch(() => null),
-			(v) => v === 'to-save',
-			{ label: '保存したファイルの中身' }
-		);
+		await waitFileText(file, 'to-save', '保存したファイルの中身');
 		await expectTextAfterTyping('to-saveZ');
 	});
 

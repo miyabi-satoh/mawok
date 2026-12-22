@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { powerShellArgs } from '../lib/os.mjs';
-import { assertOpaque, assertTransparent } from '../lib/transparency.mjs';
+import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
@@ -18,7 +18,7 @@ import {
 	hideDraft,
 	imeOff,
 	launch,
-	requirePackage,
+	preparePackage,
 	screenshot,
 	showDraft,
 	stopMawok,
@@ -65,9 +65,11 @@ $form.Add_Shown({ $form.TopMost = $false; [Console]::Out.WriteLine('shown'); [Co
 describe('テキストウィンドウの背景の透過', () => {
 	let pkg, mark, backdrop;
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, { ...BASE_SETTINGS, theme: 'light', text_window_opacity: OPACITY });
+		pkg = await preparePackage({
+			...BASE_SETTINGS,
+			theme: 'light',
+			text_window_opacity: OPACITY
+		});
 		mark = await launch(pkg);
 		backdrop = await openBackdrop();
 	});
@@ -102,15 +104,7 @@ describe('テキストウィンドウの背景の透過', () => {
 			// 文字の見え方を、人が画面で見るために入れる。書きかけは残るので、ダークの画面にも写る
 			await imeOff();
 			await typeText('transparent background');
-			const opaque = await shoot('light-opaque');
-			await toggle(true);
-			const transparent = await shoot('light-on');
-			await toggle(false);
-			const back = await shoot('light-back');
-			await hideDraft();
-			const hidden = await shoot('light-hidden');
-			assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
-			assertOpaque({ opaque, transparent: back, hidden });
+			await checkToggling({ shoot, toggle, hideDraft }, OPACITY / 100);
 		});
 	});
 
@@ -123,12 +117,7 @@ describe('テキストウィンドウの背景の透過', () => {
 				text_window_opacity: OPACITY
 			});
 			await showDraft();
-			const transparent = await shoot('dark-on');
-			await toggle(false);
-			const opaque = await shoot('dark-opaque');
-			await hideDraft();
-			const hidden = await shoot('dark-hidden');
-			assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
+			await checkInitiallyTransparent({ shoot, toggle, hideDraft }, OPACITY / 100);
 		});
 		assertNoErrorLog(pkg, mark, '透過の切り替えの後');
 	});

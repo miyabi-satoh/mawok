@@ -37,6 +37,11 @@ pub fn start(cx: &mut App) {
         clear_file(cx, false);
         return;
     }
+    load(cx);
+}
+
+/// 保存した履歴をテキストウィンドウの履歴へ読む。読めなければ、そのままにする
+fn load(cx: &mut App) {
     if let Some(history) = read(cx) {
         cx.global_mut::<DraftState>()
             .history
@@ -196,11 +201,7 @@ pub fn resize(cx: &mut App) {
 /// 「履歴を削除…」で消した。テキストウィンドウの履歴を消し、残ったピン留めを、消した後のファイルから読み直す
 pub fn cleared(cx: &mut App) {
     cx.global_mut::<DraftState>().history.clear();
-    if let Some(history) = read(cx) {
-        cx.global_mut::<DraftState>()
-            .history
-            .load(history.texts(), history.pinned_texts());
-    }
+    load(cx);
     crate::draft::refresh(cx);
 }
 

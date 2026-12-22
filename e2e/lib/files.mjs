@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitFor } from './wait.mjs';
 
 // OS によらないファイルの読み書き (3つの OS の確認で共通)。
 
@@ -30,6 +31,15 @@ export async function readTextIfExists(file) {
 		if (error.code === 'ENOENT') return null;
 		throw error;
 	}
+}
+
+/** ファイルの中身が `text` になるまで待つ。無い間・読めない間も待つ */
+export function waitFileText(file, text, label) {
+	return waitFor(
+		() => fsp.readFile(file, 'utf8').catch(() => null),
+		(value) => value === text,
+		{ label }
+	);
 }
 
 export async function fileExists(file) {

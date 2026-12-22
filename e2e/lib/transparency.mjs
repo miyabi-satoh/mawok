@@ -101,7 +101,7 @@ function measureTransparency({ opaque, transparent, hidden }, opacity) {
 }
 
 /** 窓の背景が `opacity` (0〜1) で背後と混ざっていることを見る */
-export function assertTransparent(files, opacity) {
+function assertTransparent(files, opacity) {
 	const result = measureTransparency(files, opacity);
 	// 文字・ボタン・点滅するカーソルの分は混ざらないが、数えているのは不透明のときに背景の色だった所だけなので、わずか
 	assert.ok(
@@ -111,9 +111,35 @@ export function assertTransparent(files, opacity) {
 }
 
 /** `transparent` の1枚も不透明のままであることを見る */
-export function assertOpaque(files) {
+function assertOpaque(files) {
 	const result = measureTransparency(files, 1);
 	assert.ok(result.solid > 0.9, `背景が不透明でない: ${JSON.stringify(result)}`);
+}
+
+/**
+ * ライトで不透明に出しているテキストウィンドウの透過をオンにすると背後が透け、オフにすると不透明に戻ることを見る。
+ * `shoot(名前)` は画面を撮って PNG の場所を返し、`toggle(オンか)` は切り替えて保存されるまで待つ
+ */
+export async function checkToggling({ shoot, toggle, hideDraft }, opacity) {
+	const opaque = await shoot('light-opaque');
+	await toggle(true);
+	const transparent = await shoot('light-transparent');
+	await toggle(false);
+	const back = await shoot('light-back');
+	await hideDraft();
+	const hidden = await shoot('light-hidden');
+	assertTransparent({ opaque, transparent, hidden }, opacity);
+	assertOpaque({ opaque, transparent: back, hidden });
+}
+
+/** 透過がオンの設定で、ダークで出したテキストウィンドウが、初めから透けていることを見る (引数は `checkToggling` と同じ) */
+export async function checkInitiallyTransparent({ shoot, toggle, hideDraft }, opacity) {
+	const transparent = await shoot('dark-transparent');
+	await toggle(false);
+	const opaque = await shoot('dark-opaque');
+	await hideDraft();
+	const hidden = await shoot('dark-hidden');
+	assertTransparent({ opaque, transparent, hidden }, opacity);
 }
 
 // Linux の確認は、画面を VM の外から撮るので、外のスクリプト (scripts/linux-vm-check.sh) が撮った3枚を渡して呼ぶ。

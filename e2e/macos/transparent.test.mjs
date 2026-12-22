@@ -13,7 +13,7 @@ import {
 	restoreUserState,
 	showDraftWith
 } from '../lib/macos.mjs';
-import { assertOpaque, assertTransparent } from '../lib/transparency.mjs';
+import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -56,15 +56,7 @@ test.describe('macOS: テキストウィンドウの背景の透過', () => {
 	test('⌘⇧O で背後が透け、もう一度押すと不透明に戻る', async () => {
 		await relaunchWithTestConfig({ language: 'ja', theme: 'light', textWindowOpacity: OPACITY });
 		await showDraftWith('Transparent 123\n2行目の文字', { paste: true });
-		const opaque = await shoot('light-opaque');
-		await toggle(true);
-		const transparent = await shoot('light-transparent');
-		await toggle(false);
-		const back = await shoot('light-back');
-		await hideDraft();
-		const hidden = await shoot('light-hidden');
-		assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
-		assertOpaque({ opaque, transparent: back, hidden });
+		await checkToggling({ shoot, toggle, hideDraft }, OPACITY / 100);
 	});
 
 	test('透過をオンにして起動すると、初めから透ける', async () => {
@@ -75,11 +67,6 @@ test.describe('macOS: テキストウィンドウの背景の透過', () => {
 			textWindowOpacity: OPACITY
 		});
 		await showDraftWith('Transparent 123\n2行目の文字', { paste: true });
-		const transparent = await shoot('dark-transparent');
-		await toggle(false);
-		const opaque = await shoot('dark-opaque');
-		await hideDraft();
-		const hidden = await shoot('dark-hidden');
-		assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
+		await checkInitiallyTransparent({ shoot, toggle, hideDraft }, OPACITY / 100);
 	});
 });

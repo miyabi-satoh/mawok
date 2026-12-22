@@ -379,17 +379,17 @@ mod windows {
     }
 }
 #[cfg(target_os = "linux")]
+use linux::set as set_login_item;
+#[cfg(target_os = "linux")]
 pub use linux::{current, enabled};
+#[cfg(target_os = "macos")]
+use macos::set as set_login_item;
 #[cfg(target_os = "macos")]
 pub use macos::{current, enabled};
 #[cfg(windows)]
 pub use windows::{current, enabled, set};
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 pub fn set(enabled: bool) -> Result<(), AutostartError> {
-    Ok(linux::set(enabled)?)
-}
-#[cfg(target_os = "macos")]
-pub fn set(enabled: bool) -> Result<(), AutostartError> {
-    Ok(macos::set(enabled)?)
+    Ok(set_login_item(enabled)?)
 }

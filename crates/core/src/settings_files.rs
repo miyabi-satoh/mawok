@@ -53,9 +53,16 @@ enum LoadError {
 
 /// macOS 13 までの iCloud Drive が、まだ落としていないファイルの代わりに置く `.<名前>.icloud`。
 /// 元の名前のファイルは無いので、無いと見て既定の設定で書くと、ほかのデバイスの設定を上書きする（docs/config.md「保存先」）
-pub fn icloud_placeholder(path: &Path) -> Option<PathBuf> {
+fn icloud_placeholder(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
     Some(path.with_file_name(format!(".{name}.icloud")))
+}
+
+/// 置き換え（`icloud_placeholder`）の、元の名前のファイル。置き換えの名前でなければ None
+pub(crate) fn icloud_original(placeholder: &Path) -> Option<PathBuf> {
+    let name = placeholder.file_name()?.to_str()?;
+    let original = name.strip_prefix('.')?.strip_suffix(".icloud")?;
+    Some(placeholder.with_file_name(original))
 }
 
 /// `path` が無く、その代わりに iCloud の置き換えがあるか

@@ -11,8 +11,8 @@ use gpui_kit::{
 use mawok_core::messages::Msg;
 
 use super::{
-    ColorTheme, SettingsView, description, field_error, general::modified, lang, outline_button,
-    row, section, text,
+    ColorTheme, SettingsView, description, field_error, field_label, general::modified, lang,
+    outline_button, row, section, text,
 };
 use crate::settings::Settings;
 
@@ -20,7 +20,6 @@ impl SettingsView {
     pub(crate) fn render_text(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Div {
         let lang = lang(cx);
         let config = cx.global::<Settings>().config.clone();
-        let muted = cx.theme().muted_foreground;
         let font = row("text-font", modified(&config, "text_font"), cx)
             .child(
                 div()
@@ -41,13 +40,7 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(
-                                // 欄の名前の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
-                                div()
-                                    .text_sm()
-                                    .text_color(muted)
-                                    .child(text(Msg::SettingsDraftFontSize.text(lang))),
-                            )
+                            .child(field_label(Msg::SettingsDraftFontSize.text(lang), cx))
                             .child(
                                 div().w(px(80.)).child(
                                     Input::new(&self.font_size)

@@ -287,10 +287,11 @@ fn initialize_with_channel(
     } else {
         settings::watch(cx);
         // 今は読み出せない設定のファイルがあれば、読めるまで見回る
-        if matches!(
-            cx.global::<settings::Settings>().problems.config,
-            Some(settings::ConfigProblem::NotRead(_))
-        ) {
+        if cx
+            .global::<settings::Settings>()
+            .problems
+            .settings_not_read()
+        {
             platform::download_settings(&cx.global::<settings::Settings>().directory);
             settings::wait(cx);
         }

@@ -18,20 +18,18 @@ import { sendKeySequence, VK } from '../lib/input.mjs';
 import { getClipboard, getForegroundWindowHandle } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
-	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	expectDraftStays,
 	imeOff,
 	launch,
+	preparePackage,
 	pressCopy,
-	requirePackage,
 	screenshot,
 	showDraft,
 	stopMawok,
 	typeText,
-	waitDraftHidden,
-	writeSettings
+	waitDraftHidden
 } from './lib.mjs';
 
 describe('開く・保存のファイルの窓', () => {
@@ -41,9 +39,7 @@ describe('開く・保存のファイルの窓', () => {
 	const saved = path.join(os.tmpdir(), 'mawok-save.txt');
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 		fs.rmSync(saved, { force: true });
 	});

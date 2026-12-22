@@ -383,6 +383,7 @@ pub fn lf_line_endings(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::replacement;
 
     #[test]
     fn removes_trailing_newlines_and_spaces() {
@@ -415,14 +416,6 @@ mod tests {
     #[test]
     fn keeps_text_without_trailing_whitespace() {
         assert_eq!(trim_trailing_whitespace("git status"), "git status");
-    }
-
-    fn replacement(from: &str, to: &str) -> Replacement {
-        Replacement {
-            from: from.to_string(),
-            to: to.to_string(),
-            ..Replacement::default()
-        }
     }
 
     #[test]

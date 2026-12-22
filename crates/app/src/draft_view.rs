@@ -351,9 +351,7 @@ impl DraftView {
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.palette = None;
-        draft::clear_notice(cx);
-        // 前の書きかけで起きた失敗の帯は、新しく書き始めたら要らない
-        cx.global_mut::<DraftState>().error = None;
+        draft::clear_messages(cx);
         self.focus_input(window, cx);
         cx.notify();
     }
@@ -542,8 +540,7 @@ impl DraftView {
                         // 読んだ文の頭から読めるよう、先頭に置く
                         input.update(cx, |input, cx| input.set_value(text, window, cx));
                         this.palette = None;
-                        draft::clear_notice(cx);
-                        cx.global_mut::<DraftState>().error = None;
+                        draft::clear_messages(cx);
                     }
                     Some(Err(code)) => {
                         draft::clear_notice(cx);
@@ -830,7 +827,7 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
 }
 
 /// テキストのフォントの設定を、GPUI の書体にする。先頭から入っている書体を使い、総称は OS 標準の書体に読み替え、
-/// 後ろに OS 標準の受け皿を付ける（knowledge の mawok の decisions.md）。入っているかは、入っている書体の一覧の名前に
+/// 後ろに OS 標準の受け皿を付ける。入っているかは、入っている書体の一覧の名前に
 /// 無ければ、`resolves`（書体を OS に引かせる）で決める。Windows の一覧は利用者の言語の名前だけを返し、日本語の Windows では
 /// `Meiryo` が一覧に無いが、DirectWrite はどの言語の名前でも引けるため
 fn draft_font(setting: &str, installed: &[String], resolves: impl Fn(&str) -> bool) -> Font {

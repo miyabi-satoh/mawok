@@ -11,21 +11,19 @@ import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { appearsInAltTab, moveWindow, near, readWindow, WINDOW_TYPE } from '../lib/window.mjs';
 import {
-	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	hideDraft,
 	launch,
 	openSettings,
 	closeSettings,
+	preparePackage,
 	writeReplacements,
 	changeReplacements,
 	readUiaElements,
 	showSettingsCategory,
-	requirePackage,
 	showDraft,
 	stopMawok,
-	writeSettings,
 	LOCAL_REDIRECTED,
 	readMawokTaskbarButtons,
 	screenshot
@@ -78,9 +76,7 @@ describe('窓の形と位置', () => {
 	let mark;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		writeReplacements(pkg, []);
 		mark = await launch(pkg);
 	});

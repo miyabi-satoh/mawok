@@ -228,14 +228,7 @@ fn row_differences<T: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn replacement(from: &str, to: &str) -> Replacement {
-        Replacement {
-            from: from.to_string(),
-            to: to.to_string(),
-            ..Replacement::default()
-        }
-    }
+    use crate::test_support::replacement;
 
     #[test]
     fn row_ids_stay_distinct_from_the_order_change() {
