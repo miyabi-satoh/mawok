@@ -572,7 +572,7 @@ async function scrollIntoWindow(hwnd, name, readRect) {
 	}
 	const middle = rect.y + rect.height / 2;
 	assert.ok(
-		middle > window.y && middle < bottom,
+		middle > top && middle < bottom,
 		`「${name}」をウィンドウの見える所まで送れません: ${JSON.stringify({ rect, window })}`
 	);
 	return rect;
