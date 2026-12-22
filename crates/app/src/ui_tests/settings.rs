@@ -824,7 +824,9 @@ fn 辞書が空のときは行を出さない(cx: &mut TestAppContext) {
 
 /// アイコンだけのボタンは、読み上げ名と同じ文言をポインターを合わせたときにも出す（ツールチップは読み上げでは説明として届く）
 #[gpui_kit::test]
-fn 行のアイコンだけのボタンは_名前をツールチップにも出す(cx: &mut TestAppContext) {
+fn 行のアイコンだけのボタンは_名前をツールチップにも出す(
+    cx: &mut TestAppContext,
+) {
     let dir = TempDir::new("mawok-settings-icon-tooltips");
     setup(cx, &dir);
     configure(cx, |c| {
