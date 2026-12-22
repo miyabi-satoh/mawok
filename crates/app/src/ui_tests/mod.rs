@@ -725,6 +725,54 @@ fn システムの明暗が変わると窓の配色も変わる(cx: &mut TestApp
     );
 }
 
+/// 重ねた後の色の相対輝度（WCAG 2 の式）
+fn luminance(color: gpui_kit::Hsla) -> f32 {
+    let color = gpui_kit::Rgba::from(color);
+    let linear = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+fn contrast(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[gpui_kit::test]
+fn 選んだ範囲の地の色は_どの入力欄の地とも文字とも見分けられる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-selection-color");
+    setup(cx, &dir);
+    cx.update(crate::draft::toggle);
+    for dark in [false, true] {
+        cx.update(|cx| crate::theme::system_changed(Some(dark), cx));
+        cx.update(|cx| {
+            let theme = gpui_kit::component::Theme::global(cx);
+            assert_eq!(theme.is_dark(), dark);
+            // 入力欄は窓の地に、一覧の絞り込みの欄は一覧の地に載る
+            for (name, ground) in [
+                ("window", theme.background),
+                ("input", theme.background.blend(theme.input_background())),
+                ("palette", theme.background.blend(theme.popover)),
+            ] {
+                let selected = ground.blend(theme.selection);
+                // 2.5 は macOS のダークの選択の色（#3f638b、2.9）に近い、範囲がひと目で分かる濃さ。
+                // 4.5 は WCAG 2 の本文の文字の下限
+                let edge = contrast(selected, ground);
+                assert!(edge >= 2.5, "{name} dark={dark}: {edge}");
+                let text = contrast(selected, theme.foreground);
+                assert!(text >= 4.5, "{name} dark={dark}: {text}");
+            }
+        });
+    }
+}
+
 #[test]
 fn 初回起動と次の起動をデバイス設定で見分ける() {
     let dir = TempDir::new("mawok-first-launch");
