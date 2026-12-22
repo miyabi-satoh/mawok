@@ -21,6 +21,10 @@ import { waitFor } from './wait.mjs';
 // 終わったかを見て、終わっていたら自分で閉じる
 const TEXT_BOX_AUTOMATION_ID = 'pasteTargetText';
 
+// 起動からウィンドウが出るまで待つ上限。VM が遅くなっている間は、PowerShell の起動と WPF の読み込みだけで 15 秒を
+// 超えることがあるので、長めにとる。出ればすぐ先へ進み、プロセスが先に終わればすぐ失敗する
+const LAUNCH_TIMEOUT_MS = 60_000;
+
 function pasteTargetScript({ parentPid, title, left, top }) {
 	return `
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -83,7 +87,7 @@ export async function launchPasteTarget({
 		};
 		const timeout = setTimeout(
 			() => fail(new Error('貼り付け先のウィンドウがタイムアウト内に出ませんでした')),
-			15_000
+			LAUNCH_TIMEOUT_MS
 		);
 		child.stdout.on('data', (chunk) => {
 			buffered += chunk.toString();
