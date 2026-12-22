@@ -1,7 +1,7 @@
 //! 設定の「テキストの見た目」。フォント・文字の大きさ・文字色・入力欄の案内
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _,
         color_picker::ColorPicker,
         input::{Input, Textarea},
     },
@@ -33,13 +33,9 @@ impl SettingsView {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div().min_w(px(160.)).flex_1().child(
-                            Input::new(&self.font_family)
-                                .small()
-                                .aria_label(Msg::SettingsDraftFont.text(lang)),
-                        ),
-                    )
+                    .child(div().min_w(px(160.)).flex_1().child(
+                        Input::new(&self.font_family).aria_label(Msg::SettingsDraftFont.text(lang)),
+                    ))
                     .child(
                         div()
                             .flex()
@@ -47,14 +43,13 @@ impl SettingsView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_sm()
                                     .text_color(muted)
                                     .child(text(Msg::SettingsDraftFontSize.text(lang))),
                             )
                             .child(
                                 div().w(px(80.)).child(
                                     Input::new(&self.font_size)
-                                        .small()
                                         .aria_label(Msg::SettingsDraftFontSize.text(lang)),
                                 ),
                             ),
@@ -94,13 +89,11 @@ impl SettingsView {
                             // 色見本は #rrggbb しか扱えないので、既定のときは標準の色を見せる
                             .child(
                                 ColorPicker::new(&self.colors[index].picker)
-                                    .small()
                                     .accessibility_label(pick.text(lang)),
                             )
                             .child(
                                 div().w(px(112.)).flex_none().child(
                                     Input::new(&self.colors[index].input)
-                                        .small()
                                         .font_family(cx.theme().mono_font_family.clone())
                                         .aria_label(label.text(lang)),
                                 ),
@@ -148,13 +141,9 @@ impl SettingsView {
                         ),
                     ),
             )
-            .child(
-                div().h(px(96.)).child(
-                    Textarea::new(&self.guidance)
-                        .small()
-                        .aria_label(Msg::SettingsDraftGuidance.text(lang)),
-                ),
-            );
+            .child(div().h(px(96.)).child(
+                Textarea::new(&self.guidance).aria_label(Msg::SettingsDraftGuidance.text(lang)),
+            ));
 
         div().child(section(
             None,

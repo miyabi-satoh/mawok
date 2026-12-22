@@ -14,7 +14,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
+        ActiveTheme as _, Icon, IconName, WindowExt as _,
         alert::Alert,
         button::{Button, ButtonVariants as _},
         color_picker::{ColorPickerEvent, ColorPickerState},
@@ -1159,7 +1159,6 @@ pub(crate) fn section(title: Option<String>, rows: Vec<AnyElement>, cx: &App) ->
             this.child(
                 div()
                     .px_1()
-                    .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(text(title)),
@@ -1218,7 +1217,6 @@ pub(crate) fn modified_mark(cx: &App) -> ObservedElement<Stateful<Div>> {
 pub(crate) fn add_button(id: &'static str, label: &'static str) -> Button {
     Button::new(id)
         .outline()
-        .small()
         .icon(Icon::new(IconName::Plus))
         .child(text(label))
 }
@@ -1247,7 +1245,8 @@ pub(crate) fn field(label: impl Into<SharedString>, control: impl IntoElement) -
         .child(control)
 }
 
-/// 行の下の説明（状態と事実だけ）
+/// 行の下の説明（状態と事実だけ）。
+/// ADR: 文字の大きさは、gpui-kit の Form の欄の説明（form/field.rs の text_xs）に揃える
 pub(crate) fn description(value: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_xs()
@@ -1285,7 +1284,7 @@ pub(crate) fn problem_alert(
 }
 
 pub(crate) fn outline_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id).outline().small().child(text(label))
+    Button::new(id).outline().child(text(label))
 }
 
 impl Render for SettingsView {
@@ -1339,8 +1338,6 @@ impl Render for SettingsView {
                                 )))
                                 .ghost()
                                 .w_full()
-                                .h_8()
-                                .px_2()
                                 .rounded_md()
                                 .text_sm()
                                 .font_weight(FontWeight::NORMAL)
@@ -1396,7 +1393,6 @@ impl Render for SettingsView {
                                 div()
                                     .id("category-title")
                                     .test_support()
-                                    .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(text(current.label().text(lang))),
                             )

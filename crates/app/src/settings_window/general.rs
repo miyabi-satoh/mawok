@@ -2,8 +2,7 @@
 use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{
-        ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _,
-        WindowExt as _,
+        ActiveTheme as _, Disableable as _, IconName, Selectable as _, WindowExt as _,
         button::{Button, ButtonGroup, ButtonVariants as _},
         input::Input,
         menu::{DropdownMenu as _, PopupMenuItem},
@@ -93,7 +92,7 @@ pub(crate) fn choices<T: Copy + PartialEq + 'static>(
     select: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> ButtonGroup {
     let values = values.to_vec();
-    let mut group = ButtonGroup::new(id).outline().small();
+    let mut group = ButtonGroup::new(id).outline();
     for (index, value) in values.iter().enumerate() {
         group = group.child(
             Button::new((id, index))
@@ -238,7 +237,6 @@ impl SettingsView {
                 Msg::SettingsClearTextAfter.text(lang),
                 Button::new("clear-text-after-select")
                     .outline()
-                    .small()
                     // 名前を付けると見えている値が読み上げられないので、選んでいる値も入れる（spec の 07-settings.md）
                     .accessibility_label(Msg::SettingsSelectValue.fmt(
                         lang,
@@ -378,9 +376,7 @@ impl SettingsView {
         .child(field(
             Msg::SettingsDraftHistorySize.text(lang),
             div().w(px(80.)).child(
-                Input::new(&self.history_size)
-                    .small()
-                    .aria_label(Msg::SettingsDraftHistorySize.text(lang)),
+                Input::new(&self.history_size).aria_label(Msg::SettingsDraftHistorySize.text(lang)),
             ),
         ))
         .when_some(self.history_size_error.clone(), |this, error| {
@@ -390,7 +386,6 @@ impl SettingsView {
             div().child(
                 Button::new("clear-history")
                     .danger()
-                    .small()
                     .icon(gpui_kit::component::Icon::new(
                         gpui_kit::assets::IconName::Trash,
                     ))

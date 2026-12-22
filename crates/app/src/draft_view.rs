@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::{TestSupportExt as _, TestTextExt as _},
     component::{
-        ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _,
         alert::Alert,
         button::{Button, ButtonVariants as _},
         input::{InputEvent, Textarea, TextareaState},
@@ -927,7 +927,6 @@ fn register_snippet(name: &str, body: &str, cx: &mut App) {
 fn icon_button(id: &'static str, icon: impl Into<Icon>, label: &str, tooltip: String) -> Button {
     Button::new(id)
         .ghost()
-        .small()
         .tab_stop(false)
         .icon(icon)
         .accessibility_label(label.to_owned())
@@ -988,7 +987,6 @@ impl Render for DraftView {
                     this.child(
                         Button::new("draft-older")
                             .ghost()
-                            .small()
                             .tab_stop(false)
                             .icon(IconName::ChevronLeft)
                             .label(Msg::DraftHistoryOlder.text(lang))
@@ -1008,7 +1006,6 @@ impl Render for DraftView {
                     .child(
                         Button::new("draft-newer")
                             .ghost()
-                            .small()
                             .tab_stop(false)
                             .label(Msg::DraftHistoryNewer.text(lang))
                             .child(Icon::new(IconName::ChevronRight))
@@ -1077,7 +1074,6 @@ impl Render for DraftView {
                         .child({
                             let button = Button::new("draft-snippets")
                                 .ghost()
-                                .small()
                                 .tab_stop(false)
                                 .icon(Icon::new(Lucide::TextQuote))
                                 .accessibility_label(Msg::DraftSnippets.text(lang))
@@ -1254,8 +1250,8 @@ impl Render for DraftView {
                             .bg(theme.popover)
                             .text_color(theme.popover_foreground)
                             .px_2()
-                            .py_1()
-                            .text_xs()
+                            .py_0p5()
+                            .text_sm()
                             .shadow_md()
                             .child(text),
                     ),
@@ -1309,7 +1305,6 @@ impl Render for DraftView {
                     .child(
                         Button::new("draft-copy")
                             .primary()
-                            .small()
                             .tab_stop(false)
                             .ml_auto()
                             .label(Msg::DraftCopy.text(lang))
