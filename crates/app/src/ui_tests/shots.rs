@@ -323,11 +323,11 @@ fn 選んだ文字() {
         let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
         on(&mut cx, draft, |window, cx| {
             window.activate_window();
-            window.input("選んだ文字とよろの範囲、選んでいない文字とよろ", cx)
+            window.input("選んでいない文字とよろ、選んだ文字とよろ", cx)
         });
         settle(&mut cx, draft);
         on(&mut cx, draft, |window, cx| {
-            for _ in 0..12 {
+            for _ in 0..8 {
                 window.press("shift-left", cx);
             }
         });
@@ -372,7 +372,7 @@ fn 選んだ文字() {
                         .expect("replacement row")
                         .to
                         .focus_handle(cx),
-                    "draft" => view.font_family.focus_handle(cx),
+                    "draft" => view.guidance.focus_handle(cx),
                     _ => view
                         .snippet_inputs
                         .values()
