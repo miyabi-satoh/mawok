@@ -118,6 +118,59 @@ pub fn for_layout(hotkey: &str, vk_at: impl Fn(u32) -> u32) -> Option<String> {
     })
 }
 
+/// global-hotkey（X11）が、位置の名前から決め打ちで読み替える US 配列の keysym。global-hotkey 0.8.0 の
+/// `keycode_to_x11_keysym` と同じ値（Quote は apostrophe でなく leftsinglequotemark）
+fn us_keysym(name: &str) -> Option<u32> {
+    if let Some(letter) = name.strip_prefix("Key") {
+        return letter.bytes().next().map(u32::from);
+    }
+    if let Some(digit) = name.strip_prefix("Digit") {
+        return digit.bytes().next().map(u32::from);
+    }
+    Some(match name {
+        "Minus" => 0x2d,
+        "Equal" => 0x3d,
+        "BracketLeft" => 0x5b,
+        "BracketRight" => 0x5d,
+        "Backslash" => 0x5c,
+        "Semicolon" => 0x3b,
+        "Quote" => 0xad0,
+        "Backquote" => 0x60,
+        "Comma" => 0x2c,
+        "Period" => 0x2e,
+        "Slash" => 0x2f,
+        _ => return None,
+    })
+}
+
+/// [`for_layout`] の X11 の版。global-hotkey は位置の名前を US 配列の keysym にし、今の配列でその keysym を持つ
+/// 最初の keycode を登録するので、配列によっては別の位置のキーになる（ドイツ語の配列の Z と Y など）。
+/// `keycode_at` は位置の名前の keycode、`first_keycode_with` は keysym を持つ最初の keycode（global-hotkey と同じ探し方）を返す。
+/// 押した位置の keycode に行き着く名前に替え、無ければ、別のキーを登録しないよう `None` を返す
+pub fn for_x11_layout(
+    hotkey: &str,
+    keycode_at: impl Fn(&str) -> Option<u32>,
+    first_keycode_with: impl Fn(u32) -> Option<u32>,
+) -> Option<String> {
+    let (modifiers, key) = hotkey.rsplit_once('+').unwrap_or(("", hotkey));
+    let lands_on =
+        |name: &str, target: u32| us_keysym(name).and_then(&first_keycode_with) == Some(target);
+    let (Some(_), Some(target)) = (us_keysym(key), keycode_at(key)) else {
+        return Some(hotkey.to_string());
+    };
+    if lands_on(key, target) {
+        return Some(hotkey.to_string());
+    }
+    let &(name, ..) = LAYOUT_KEYS
+        .iter()
+        .find(|(name, ..)| lands_on(name, target))?;
+    Some(if modifiers.is_empty() {
+        name.to_string()
+    } else {
+        format!("{modifiers}+{name}")
+    })
+}
+
 /// [`for_layout`] を、このスレッドの今のキー配列で行う
 #[cfg(windows)]
 pub fn for_current_layout(hotkey: &str) -> Option<String> {
@@ -134,6 +187,54 @@ pub fn for_current_layout(hotkey: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// ドイツ語の配列の X11 の keycode と keysym（Y と Z の入れ替わり）。ほかは US 配列と同じ位置に同じ文字
+    fn german_x11(name: &str) -> Option<u32> {
+        // 位置の keycode（evdev の番号 + 8）
+        Some(match name {
+            "KeyY" => 29,
+            "KeyZ" => 52,
+            "KeyQ" => 24,
+            "Semicolon" => 47,
+            _ => return None,
+        })
+    }
+    fn german_first_keycode(keysym: u32) -> Option<u32> {
+        Some(match keysym {
+            0x7a | 0x5a => 29, // z
+            0x79 | 0x59 => 52, // y
+            0x71 | 0x51 => 24, // q
+            _ => return None,  // ; は Shift+, で出すので、走査には別の位置で現れない
+        })
+    }
+
+    #[test]
+    fn registers_the_key_at_the_pressed_position_on_x11() {
+        // Y の刻印の位置（US の Z の位置）を押して記録した Ctrl+Alt+KeyZ は、ドイツ語の配列では KeyY として登録する
+        assert_eq!(
+            for_x11_layout("Control+Alt+KeyZ", german_x11, german_first_keycode).as_deref(),
+            Some("Control+Alt+KeyY")
+        );
+        assert_eq!(
+            for_x11_layout("Control+Alt+KeyY", german_x11, german_first_keycode).as_deref(),
+            Some("Control+Alt+KeyZ")
+        );
+        // 同じ位置に同じ文字があれば替えない
+        assert_eq!(
+            for_x11_layout("Control+KeyQ", german_x11, german_first_keycode).as_deref(),
+            Some("Control+KeyQ")
+        );
+        // 位置の文字を登録できる名前が無ければ、別のキーを登録しない
+        assert_eq!(
+            for_x11_layout("Control+Semicolon", german_x11, german_first_keycode),
+            None
+        );
+        // 配列で変わらないキーはそのまま
+        assert_eq!(
+            for_x11_layout("Control+Shift+Space", german_x11, german_first_keycode).as_deref(),
+            Some("Control+Shift+Space")
+        );
+    }
 
     /// JIS 配列（kbd106）の、記号のキーの走査コードから仮想キー。ほかは US 配列と同じ
     fn jis(scan_code: u32) -> u32 {

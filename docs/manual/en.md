@@ -63,7 +63,7 @@ Copied text is kept in history.
 - Press {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} or the “Search history” button to list your history. Type to filter it, select one, and press `Enter` to put it in the text box.
 - Delete the text shown from history with the trash button at the top. If the buttons are hidden, assign a key to “Delete from history” under “Keyboard shortcuts” in Settings.
 - Show an entry and press “Pin” at the top to keep it past the size limit and show it first in search. Press it again to unpin. Pinned entries count toward the history size and remain when you use “Clear history...”.
-- Change how many are kept under “General” in Settings. Set it to 0 to keep no history; text cleared by “New” or “Clear text box after hiding” then can’t be brought back.
+- Change how many are kept under “General” in Settings. Set it to 0 to keep no history; pinned entries are deleted too, also on other devices that use the same settings folder, and text cleared by “New” or “Clear text box after hiding” can’t be brought back.
 
 ## Use snippets
 
@@ -130,8 +130,10 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 - **The hotkey doesn't work only while Japanese input is on**: On GNOME, the Mozc input method uses `Ctrl+Shift+Space` to enter a full-width space. Change the hotkey to another key, such as `Ctrl+Alt+Space`. While converting text, commit it first, then press the hotkey.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
 - **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar).
+- **Mawok doesn't start at login on Hyprland**: “Launch at login” has no effect unless Hyprland is started through uwsm. Add `hl.on("hyprland.start", function() hl.exec_cmd("mawok") end)` to `hyprland.lua`, or `exec-once = mawok` to `hyprland.conf`.
 :::
-- **“Couldn't read the settings file ...” appears**: There is a mistake from editing it in a text editor. The log shows the number of the line that can't be read. Fix it and save, and Mawok reads it again right away. If you can't fix it, delete the file, or select “Restore from backup...” under “About” in Settings to go back to your earlier settings.
+- **“Couldn't read the settings file ...” appears**: The file has a mistake in it. The log shows the number of the line that can't be read. Fix it and save, and Mawok reads it again right away. If you can't fix it, select “Restore from backup...” under “About” in Settings to go back to your earlier settings.
+- **“Can't load the settings file ... yet” appears**: Your cloud storage app hasn't downloaded the file yet. Mawok loads it as soon as the download finishes. If this continues, check that your cloud storage app is running and how it's syncing.
 - **“Couldn't find ...” appears**: The drive with the folder you chose isn't connected, or the folder was deleted. Once it's connected, Mawok reads it again right away. If you deleted the folder, choose it again under “Settings folder” in “General” in Settings. If your settings files are symlinks, this also appears when the file a link points to is missing.
 ::: macos
 - **“Mawok doesn't have permission to read ...” appears**: Your settings files are symlinks to a folder outside Mawok. Select “Allow access...” under “Settings folder” in “General” in Settings, then select “Open” in the window that appears.

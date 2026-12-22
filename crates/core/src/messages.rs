@@ -249,6 +249,7 @@ messages! {
     LicensesUnavailable = "licenses_unavailable" => "一覧を読み込めませんでした。", "Couldn't load the list.";
     SettingsFailed = "settings_failed" => "設定を変更できませんでした。", "Couldn't change the setting.";
     HistoryPinned = "history_pinned" => "ピン留め", "Pinned";
+    SettingsSelectValue = "settings_select_value" => "{label}、{value}", "{label}, {value}";
     KeyHint = "key_hint" => "{label} ({keys})", "{label} ({keys})";
     DraftHistoryOlderHintKey = "draft_history_older_hint_key" => "前にコピーしたテキストを表示 ({keys}、入力欄の先頭で ↑)", "Show earlier text you copied ({keys}, or ↑ at the start of the text box)";
     DraftHistoryNewerHintKey = "draft_history_newer_hint_key" => "新しい方のテキストに戻る ({keys}、入力欄の末尾で ↓)", "Go back to newer text ({keys}, or ↓ at the end of the text box)";
@@ -315,6 +316,9 @@ messages! {
     SettingsFolderDirMissing = "settings_folder_dir_missing" => "設定の保存先が見つかりません。", "Couldn't find the settings folder.";
     SettingsFolderMissing = "settings_folder_missing" => "{path} が見つかりません。", "Couldn't find {path}.";
     SettingsFileUnreadableNotice = "settings_file_unreadable_notice" => "設定のファイル {files} を読めません。", "Couldn't read the settings file {files}.";
+    SettingsFileNotReadNotice = "settings_file_not_read_notice" => "設定のファイル {files} をまだ読み込めません。読み込めるようになると、すぐに読み直します。", "Can't load the settings file {files} yet. Mawok will load it as soon as it can.";
+    SettingsFileNotRead = "settings_file_not_read" => "設定のファイルをまだ読み込めないため、保存できませんでした。", "Couldn't save because a settings file can't be loaded yet.";
+    SettingsFolderNotRead = "settings_folder_not_read" => "このフォルダーにある設定のファイルをまだ読み込めないため、変更できませんでした。少し待ってから選び直してください。", "Couldn't change the folder because a settings file in it can't be loaded yet. Wait a moment, then choose it again.";
     SettingsFolderGrantAccess = "settings_folder_grant_access" => "アクセスを許可...", "Allow access...";
     SettingsFolderAccessDenied = "settings_folder_access_denied" => "このフォルダーにある symlink の先を読む許可が無いため、変更できませんでした。", "Couldn't change the folder because Mawok doesn't have permission to read where a symlink in it points to.";
     SettingsAccessDenied = "settings_access_denied" => "設定を読む許可が無いため、保存できませんでした。", "Couldn't save because Mawok doesn't have permission to read the settings.";

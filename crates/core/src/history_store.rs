@@ -59,8 +59,9 @@ pub struct History {
     pub entries: Vec<Entry>,
     /// 履歴を消した時刻。消していなければ 0
     pub cleared_at: u64,
-    /// 1件ずつ消した本文と、消した時刻。その時刻までに覚えた同じ本文を、どのデバイスの分も見せない。
-    /// 消した時刻を残さないと、ほかのデバイスのファイルから同じ本文が戻るため
+    /// 1件ずつ消した本文の墓標（`text` は本文のハッシュ。`tomb_key`）と、消した時刻。その時刻までに覚えた同じ本文を、
+    /// どのデバイスの分も見せない。消した時刻を残さないと、ほかのデバイスのファイルから同じ本文が戻るため。
+    /// 本文そのものを残すと、パスワードなどをコピーして消しても、ファイルとクラウドストレージに平文で残るため、ハッシュにする
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deleted: Vec<Entry>,
     /// ピン留めした本文と時刻。ほかのデバイスの解除と新しい方を選ぶため残す
@@ -69,6 +70,32 @@ pub struct History {
     /// ピン留めを外した本文と時刻。古いピン留めがほかのデバイスから戻るのを防ぐ
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unpinned: Vec<Entry>,
+}
+
+/// 墓標に残す、本文のハッシュ。前の版が本文のまま残した墓標は、読むときにハッシュに直す（`tomb_key_of`）
+pub fn tomb_key(text: &str) -> String {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(text.as_bytes());
+    let mut key = String::with_capacity(TOMB_PREFIX.len() + 64);
+    key.push_str(TOMB_PREFIX);
+    for byte in digest.iter() {
+        key.push_str(&format!("{byte:02x}"));
+    }
+    key
+}
+
+const TOMB_PREFIX: &str = "sha256:";
+
+/// 墓標の `text` を、ハッシュの形にする。前の版が残した本文の墓標もハッシュに直す
+fn tomb_key_of(tomb: &str) -> String {
+    let hashed = tomb
+        .strip_prefix(TOMB_PREFIX)
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    if hashed {
+        tomb.to_string()
+    } else {
+        tomb_key(tomb)
+    }
 }
 
 impl History {
@@ -144,13 +171,18 @@ impl History {
                 if !self.entries.iter().any(|entry| entry.text == *text) {
                     return self.clone();
                 }
+                let key = tomb_key(text);
                 let latest = newest_at(
                     self.entries
                         .iter()
                         .chain(&self.pinned)
                         .chain(&self.unpinned)
-                        .chain(&self.deleted)
-                        .filter(|entry| entry.text == *text),
+                        .filter(|entry| entry.text == *text)
+                        .chain(
+                            self.deleted
+                                .iter()
+                                .filter(|entry| tomb_key_of(&entry.text) == key),
+                        ),
                 );
                 let mark = Entry {
                     text: text.clone(),
@@ -207,7 +239,7 @@ impl History {
         };
         let mut deleted = self.deleted.clone();
         deleted.push(Entry {
-            text: text.to_string(),
+            text: tomb_key(text),
             at: now.max(newest),
         });
         Self {
@@ -272,7 +304,7 @@ pub fn merge(local: &History, remote: &History) -> History {
         .collect();
     let kept = |entry: &Entry| {
         deleted_at
-            .get(entry.text.as_str())
+            .get(tomb_key(&entry.text).as_str())
             .is_none_or(|at| entry.at > *at)
     };
     let marks = |a: &[Entry], b: &[Entry]| {
@@ -315,8 +347,17 @@ pub fn merge(local: &History, remote: &History) -> History {
 
 /// 1件ずつ消した記録を合わせる。同じ本文は消した時刻の新しい方を残し、履歴を消した時刻までのものは落とす
 /// （それより前に覚えた本文は、履歴を消した時刻で見せなくなっている）。並びは本文の順で、渡す順に依らない
+/// 前の版が本文のまま残した墓標は、ハッシュに直す
 fn merge_deleted(local: &[Entry], remote: &[Entry], cleared_at: u64) -> Vec<Entry> {
-    let mut deleted = newest_per_text(local.iter().chain(remote), cleared_at);
+    let keyed: Vec<Entry> = local
+        .iter()
+        .chain(remote)
+        .map(|entry| Entry {
+            text: tomb_key_of(&entry.text),
+            at: entry.at,
+        })
+        .collect();
+    let mut deleted = newest_per_text(keyed.iter(), cleared_at);
     deleted.sort_by(|a, b| a.text.cmp(&b.text));
     deleted
 }
@@ -403,6 +444,13 @@ pub fn format(history: &History) -> String {
 pub fn load(path: &Path) -> Result<History, LoadError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
+        // まだ落としていない iCloud のファイルを空の履歴とみて書くと、ほかのデバイスの写しを上書きする
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && crate::settings_files::is_not_downloaded(path) =>
+        {
+            return Err(LoadError::Io(io::ErrorKind::NotFound))
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(History::default()),
         // 文字コードが壊れたファイルも、書き方の壊れたファイルと同じく、写して退けられるようにする
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
@@ -533,6 +581,14 @@ mod tests {
 
     fn texts(texts: &[&str]) -> Vec<String> {
         texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    #[test]
+    fn does_not_take_a_file_not_downloaded_from_icloud_as_empty() {
+        let dir = TempDir::new("history-icloud");
+        let path = dir.path().join("device.json");
+        fs::write(dir.path().join(".device.json.icloud"), "").unwrap();
+        assert!(matches!(load(&path), Err(LoadError::Io(_))));
     }
 
     #[test]
@@ -735,16 +791,39 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_plain_tombstones_of_the_earlier_version_as_hashes() {
+        // 前の版は、消した本文をそのまま墓標に残していた
+        let earlier = History {
+            deleted: vec![Entry {
+                text: "a".into(),
+                at: 10,
+            }],
+            ..History::default()
+        };
+        let merged = merge(&earlier, &history(&[("a", 5), ("b", 6)], 0));
+        assert_eq!(merged.texts(), texts(&["b"]));
+        assert_eq!(
+            merged.deleted,
+            [Entry {
+                text: tomb_key("a"),
+                at: 10
+            }]
+        );
+    }
+
+    #[test]
     fn deleting_drops_every_entry_of_the_text_and_records_when() {
         let deleted = history(&[("a", 1), ("b", 2), ("a", 3)], 0).without("a", 10);
         assert_eq!(deleted.texts(), texts(&["b"]));
         assert_eq!(
             deleted.deleted,
             [Entry {
-                text: "a".to_string(),
+                text: tomb_key("a"),
                 at: 10
             }]
         );
+        // 墓標に本文を残さない
+        assert!(!serde_json::to_string(&deleted).unwrap().contains("\"a\""));
         // 時計が戻っていても、消した本文を覚えた時刻より前にはしない
         assert_eq!(history(&[("a", 50)], 0).without("a", 10).deleted[0].at, 50);
     }

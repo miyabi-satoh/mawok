@@ -58,8 +58,12 @@ fn read(cx: &App) -> Option<History> {
         }
         Err(error) => {
             log::warn!("couldn't read draft history: {error}");
-            if let LoadError::Invalid(_) = error {
-                set_aside(&path);
+            match error {
+                LoadError::Invalid(_) => set_aside(&path),
+                // まだ落としていない iCloud のファイルなら落とし始める。落ちたら、見張りが混ぜて読み直す
+                LoadError::Io(_) => {
+                    crate::platform::download_settings(&cx.global::<Settings>().directory);
+                }
             }
             None
         }
@@ -210,12 +214,15 @@ pub fn reload_after_move(cx: &mut App) {
     }
 }
 
-/// ほかのデバイスの履歴のファイルが変わった。混ぜた履歴を自分のファイルにも入れ、テキストウィンドウの履歴を読み直す
+/// ほかのデバイスの履歴のファイルが変わったか、見失った保存先が戻った。混ぜた履歴を自分のファイルにも入れ、
+/// テキストウィンドウの履歴を読み直す
 pub fn merge_from_other_devices(cx: &mut App) {
     if !folder_ready(cx) || size(cx) == 0 {
         return;
     }
     flush(cx);
+    // ほかのデバイスの、まだ落としていない iCloud のファイルは、混ぜるときに読み飛ばすので、落とし始める
+    crate::platform::download_settings(&cx.global::<Settings>().directory);
     let path = path(cx);
     let (own, merged) = match (
         history_store::load(&path),
@@ -227,18 +234,27 @@ pub fn merge_from_other_devices(cx: &mut App) {
             return;
         }
     };
-    if merged == own {
-        return;
+    if merged != own {
+        if let Err(error) = history_store::save(&path, &merged) {
+            log::warn!("couldn't save the merged draft history: {error}");
+            return;
+        }
+        log::info!(
+            "merged draft history of the other devices: {} entries",
+            merged.entries.len()
+        );
     }
-    if let Err(error) = history_store::save(&path, &merged) {
-        log::warn!("couldn't save the merged draft history: {error}");
-        return;
+    // 自分のファイルが変わらなくても、テキストウィンドウの履歴は古いことがある（起動したときに保存先を見失っていて、
+    // 履歴を読んでいない・見失っている間にほかのデバイスが足した）。テキストウィンドウの履歴と比べて読み直す
+    let state = &cx.global::<DraftState>().history;
+    let pinned = merged.pinned_texts();
+    let texts = merged.texts();
+    let pins_differ = texts
+        .iter()
+        .any(|text| state.is_pinned(text) != pinned.contains(text));
+    if state.entries() != texts || pins_differ {
+        reload(cx, &merged);
     }
-    log::info!(
-        "merged draft history of the other devices: {} entries",
-        merged.entries.len()
-    );
-    reload(cx, &merged);
 }
 
 /// 読み直した履歴を入れる。たどっている途中なら、たどり終えるまで今の並びを保つ（DraftHistory::finish_reload）

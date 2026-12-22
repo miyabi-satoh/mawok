@@ -175,6 +175,13 @@ pub(crate) struct PendingFolder {
 pub struct SettingsView {
     pub(crate) category: Category,
     pub(crate) recording: Option<Recording>,
+    /// 記録の途中に Tab で、記録の行のボタン（キャンセル・既定に戻す・割り当てを解除）へ移ったか。移った後の修飾キーなしの
+    /// Enter と Space は、記録せずにボタンへ通す
+    pub(crate) tabbed_while_recording: bool,
+    /// 色見本で選んで、まだ保存していない文字色と、まとめて保存するための番号。スライダーは動かす1歩ごとに知らせるので、
+    /// 止まってから保存する。保存する前に窓を閉じたら、閉じるときに保存する
+    pending_color: Option<(ColorTheme, String)>,
+    color_pick_generation: u64,
     pub(crate) hotkey_error: Option<String>,
     /// テキストウィンドウの操作のキーを割り当てられなかった理由。出すのはその操作の行の下
     pub(crate) key_error: Option<(DraftAction, String)>,
@@ -399,7 +406,7 @@ impl SettingsView {
                         return;
                     };
                     let hex = color_hex(*color);
-                    this.set_text_color(theme, &hex, false, window, cx);
+                    this.picked_text_color(theme, hex, window, cx);
                 },
             ));
         }
@@ -435,6 +442,22 @@ impl SettingsView {
         }));
         // キーの記録と、Esc・Cmd+W で閉じるキーは、入力欄より先に受ける
         subscriptions.push(crate::keys::intercept(window, cx, Self::key_down));
+        // 色見本で選んだ文字色を保存する前に閉じたら、ここで保存する
+        subscriptions.push(cx.on_release(|this, cx| {
+            if let Some((theme, hex)) = this.pending_color.take() {
+                let saved = if hex == theme.default_color() {
+                    String::new()
+                } else {
+                    hex
+                };
+                if let Err(error) = crate::settings::update(cx, move |config| match theme {
+                    ColorTheme::Light => config.text_color_light = saved,
+                    ColorTheme::Dark => config.text_color_dark = saved,
+                }) {
+                    log::warn!("couldn't save the picked text color: {error}");
+                }
+            }
+        }));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
         subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.recording.is_some() {
@@ -450,6 +473,9 @@ impl SettingsView {
         let mut this = Self {
             category: Category::General,
             recording: None,
+            tabbed_while_recording: false,
+            pending_color: None,
+            color_pick_generation: 0,
             hotkey_error: None,
             key_error: None,
             error: None,
@@ -747,6 +773,8 @@ impl SettingsView {
     ) {
         let index = theme as usize;
         let lang = lang(cx);
+        // 色見本の分を待たずに欄から直したら、待っている分は保存しない
+        self.pending_color = None;
         let color = if value.trim().is_empty() {
             Some(String::new())
         } else {
@@ -779,6 +807,35 @@ impl SettingsView {
             ColorTheme::Light => config.text_color_light = saved,
             ColorTheme::Dark => config.text_color_dark = saved,
         });
+    }
+
+    /// 色見本で選んだ文字色。欄にはすぐ出し、保存は動きが止まってから 1 回だけにする。1 歩ごとに保存すると、
+    /// クラウドストレージの保存先では同期が続き、ほかのデバイスも読み直しを繰り返すため（「背景の不透明度」は放したときに保存する）
+    fn picked_text_color(
+        &mut self,
+        theme: ColorTheme,
+        hex: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = theme as usize;
+        self.set_input(&self.colors[index].input.clone(), hex.clone(), window, cx);
+        self.pending_color = Some((theme, hex));
+        self.color_pick_generation += 1;
+        let generation = self.color_pick_generation;
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(300))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.color_pick_generation == generation
+                    && let Some((theme, hex)) = this.pending_color.take()
+                {
+                    this.set_text_color(theme, &hex, false, window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// 入力欄の案内を既定に戻す
@@ -889,6 +946,7 @@ impl SettingsView {
         self.hotkey_error = None;
         self.key_error = None;
         self.recording = Some(target);
+        self.tabbed_while_recording = false;
         // 押したキーでテキストウィンドウが出ないように、今のホットキーを止める。
         // テキストウィンドウの操作の記録でも止め、ホットキーと同じキーを押したら重なりとして知らせる
         if let Err(error) = crate::hotkey::pause(cx) {
@@ -916,9 +974,18 @@ impl SettingsView {
             if is_ime_key(&key) {
                 return;
             }
-            // 記録中に出る「既定に戻す」「割り当てを解除」「キャンセル」へ、キーボードだけでも移れるようにする。
-            // 修飾キーなしの Tab は、記録できるキーではないので通す
-            if mawok_core::ui::keys::has_no_modifiers(&key) && key.key == "Tab" {
+            // 記録中に出る「既定に戻す」「割り当てを解除」「キャンセル」へ、キーボードだけでも移って押せるようにする。
+            // 修飾キーなしの Tab と Shift+Tab は、記録できるキーではないので通す。移った後の修飾キーなしの Enter と Space も、
+            // ボタンを押すキーとして通す（どちらも、修飾キーなしではホットキーにもテキストウィンドウの操作にもできない）
+            let only_shift = !key.meta && !key.ctrl && !key.alt;
+            if key.key == "Tab" && only_shift {
+                self.tabbed_while_recording = true;
+                return;
+            }
+            if self.tabbed_while_recording
+                && mawok_core::ui::keys::has_no_modifiers(&key)
+                && (key.key == "Enter" || key.key == " ")
+            {
                 return;
             }
             cx.stop_propagation();

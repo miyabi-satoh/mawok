@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { MANUAL_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	ACTIVATION_POLICY,
 	KEY,
 	activationPolicy,
 	focusedWindowName,
+	frontmostApp,
+	hideDraft,
 	holdUserState,
 	closeSettings,
 	keyCode,
@@ -14,6 +18,7 @@ import {
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
 	restoreUserState,
+	showDraft,
 	windowElements,
 	windowNames
 } from '../lib/macos.mjs';
@@ -40,6 +45,14 @@ async function waitManualShown(label) {
 	});
 }
 
+/** 使い方の窓を前に出して Esc で閉じる */
+async function raiseManualAndClose() {
+	await pressTrayMenuItem(TRAY_MENU_JA.manual);
+	await waitManualShown('前に出す');
+	await keyCode(KEY.escape);
+	await waitFor(isManualOpen, (open) => !open, { label: 'Esc で閉じる' });
+}
+
 const waitPolicy = (policy, label) =>
 	waitFor(activationPolicy, (current) => current === policy, { label });
 
@@ -61,6 +74,20 @@ test.describe('macOS: 使い方', () => {
 		await keyCode(KEY.escape);
 		await waitFor(isManualOpen, (open) => !open, { label: 'Esc で閉じる' });
 		await waitPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
+	});
+
+	test('使い方を開いたまま、ほかのアプリからテキストウィンドウを出して Esc で閉じると、使い方は残り、前のアプリへ戻る', async () => {
+		await pressTrayMenuItem(TRAY_MENU_JA.manual);
+		await waitManualShown('メニューから開く');
+		// 前のアプリを Finder にしてから出す。アプリごと隠すと、使い方の窓まで消える
+		await promisify(execFile)('osascript', ['-e', 'tell application "Finder" to activate']);
+		await waitFor(frontmostApp, (name) => name === 'Finder', { label: 'Finder が前面' });
+		await showDraft();
+		await hideDraft('Esc で隠す');
+		await waitFor(frontmostApp, (name) => name === 'Finder', { label: '前のアプリへ戻る' });
+		assert.ok(await isManualOpen(), 'テキストウィンドウを閉じても使い方は残る');
+
+		await raiseManualAndClose();
 	});
 
 	test('設定の「使い方を表示」で開くと、設定を閉じても残り、Cmd+W で閉じると Dock から外れる', async () => {

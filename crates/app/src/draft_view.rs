@@ -352,6 +352,8 @@ impl DraftView {
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.palette = None;
         draft::clear_notice(cx);
+        // 前の書きかけで起きた失敗の帯は、新しく書き始めたら要らない
+        cx.global_mut::<DraftState>().error = None;
         self.focus_input(window, cx);
         cx.notify();
     }
@@ -828,8 +830,10 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
 }
 
 /// テキストのフォントの設定を、GPUI の書体にする。先頭から入っている書体を使い、総称は OS 標準の書体に読み替え、
-/// 後ろに OS 標準の受け皿を付ける（knowledge の mawok の decisions.md）
-fn draft_font(setting: &str, installed: &[String]) -> Font {
+/// 後ろに OS 標準の受け皿を付ける（knowledge の mawok の decisions.md）。入っているかは、入っている書体の一覧の名前に
+/// 無ければ、`resolves`（書体を OS に引かせる）で決める。Windows の一覧は利用者の言語の名前だけを返し、日本語の Windows では
+/// `Meiryo` が一覧に無いが、DirectWrite はどの言語の名前でも引けるため
+fn draft_font(setting: &str, installed: &[String], resolves: impl Fn(&str) -> bool) -> Font {
     let system = ".SystemUIFont".to_string();
     let monospace = if cfg!(target_os = "macos") {
         "Menlo"
@@ -848,7 +852,9 @@ fn draft_font(setting: &str, installed: &[String]) -> Font {
             FontFamily::Generic(_) => system.clone(),
         })
         .filter(|name| {
-            name.starts_with('.') || installed.iter().any(|font| font.eq_ignore_ascii_case(name))
+            name.starts_with('.')
+                || installed.iter().any(|font| font.eq_ignore_ascii_case(name))
+                || resolves(name)
         })
         .collect();
     names.push(system);
@@ -858,6 +864,14 @@ fn draft_font(setting: &str, installed: &[String]) -> Font {
         fallbacks: Some(FontFallbacks::from_fonts(names)),
         ..font(".SystemUIFont")
     }
+}
+
+/// `name` の書体を OS が引けるか。引けなければ GPUI は受け皿の書体を返すので、返った書体の名前で見分ける
+fn resolves_to_itself(text_system: &gpui_kit::TextSystem, name: &str) -> bool {
+    let id = text_system.resolve_font(&font(name.to_string()));
+    text_system
+        .get_font_for_id(id)
+        .is_some_and(|resolved| resolved.family.eq_ignore_ascii_case(name))
 }
 
 /// 入っている書体の名前。窓を作るたびに引くと遅いので、初めの1回だけ引く
@@ -945,7 +959,10 @@ impl Render for DraftView {
         let guidance = crate::settings_window::guidance_text(config.input_guidance.as_deref(), cx);
         let font_setting = config.text_font_family.clone();
         let installed = installed_fonts(window, cx);
-        let font = draft_font(&font_setting, &installed);
+        let text_system = window.text_system().clone();
+        let font = draft_font(&font_setting, &installed, |name| {
+            resolves_to_itself(&text_system, name)
+        });
         let state = cx.global::<DraftState>();
         let history = &state.history;
         let has_entries = history.has_entries();

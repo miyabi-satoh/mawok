@@ -220,6 +220,8 @@ pub struct PickedDir {
 
 pub fn picked_dir(path: Option<PathBuf>, cx: &App) -> PickedDir {
     let dir = path.clone().unwrap_or_else(|| default_dir(cx));
+    // 確かめを出している間に、まだ落としていない iCloud のファイルを落とし始める
+    crate::platform::download_settings(&dir);
     PickedDir {
         has_settings: settings_files::exists_in(&dir),
         shown: shown_path(&dir).display().to_string(),
@@ -267,6 +269,10 @@ pub fn set_folder(
     let read_from = settings::seen(&next_dir);
     let adopted = if use_existing {
         let loaded = settings_files::load_config(&next_dir, &os_name(), &device, &current);
+        if !loaded.not_read.is_empty() {
+            crate::platform::download_settings(&next_dir);
+            return Err(error_codes::SETTINGS_FILE_NOT_READ.into());
+        }
         if !loaded.unreadable.is_empty() {
             return Err(error_codes::SETTINGS_FILE_UNREADABLE.into());
         }
