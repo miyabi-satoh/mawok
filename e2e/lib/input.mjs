@@ -35,6 +35,7 @@ public static class E2EInput {
     const uint MOUSEEVENTF_MOVE = 0x0001;
     const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    const uint MOUSEEVENTF_WHEEL = 0x0800;
     const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
@@ -94,6 +95,14 @@ public static class E2EInput {
     public static void ClickScreenPoint(int x, int y) {
         BeDpiAware();
         Click(x, y);
+    }
+
+    // 画面の点 (物理ピクセル) の上で、ホイールを notches 目盛り回す。正で上へ、負で下へ
+    public static void WheelScreenPoint(int x, int y, int notches) {
+        BeDpiAware();
+        INPUT wheel = Mouse(MOUSEEVENTF_WHEEL);
+        wheel.u.mi.mouseData = unchecked((uint)(notches * 120)); // WHEEL_DELTA
+        Send(new INPUT[] { Move(x, y), wheel });
     }
 
     // クライアント領域の点 (物理ピクセル) を左クリックする
@@ -243,6 +252,14 @@ export async function clickScreenPoint(x, y) {
 		`${INPUT_TYPE}
 [E2EInput]::ClickScreenPoint([int]$args[0], [int]$args[1])`,
 		[Math.round(x), Math.round(y)]
+	);
+}
+
+/** 画面の点 (物理ピクセル) の上で、本物のホイールを `notches` 目盛り回す (正で上へ、負で下へ) */
+export async function wheelScreenPoint(x, y, notches) {
+	await runPowerShell(
+		`${INPUT_TYPE}\n[E2EInput]::WheelScreenPoint([int]$args[0], [int]$args[1], [int]$args[2])`,
+		[Math.round(x), Math.round(y), notches]
 	);
 }
 

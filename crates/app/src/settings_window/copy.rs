@@ -3,7 +3,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _,
+        ActiveTheme as _, Icon, IconName,
         button::{Button, ButtonVariants as _},
         input::Input,
         switch::Switch,
@@ -80,7 +80,6 @@ pub(crate) fn list_filter(
 ) -> impl IntoElement + use<> {
     div().id(id).test_support().child(
         Input::new(input)
-            .small()
             .prefix(Icon::new(IconName::Search).size_4())
             .aria_label(label.to_owned()),
     )
@@ -264,18 +263,13 @@ impl SettingsView {
                     .child(
                         div().flex_1().min_w_0().child(
                             Input::new(&inputs.from)
-                                .small()
                                 .aria_label(Msg::SettingsReplacementsFrom.text(lang)),
                         ),
                     )
                     .child(Icon::new(Lucide::ArrowRight).size_4().text_color(muted))
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&inputs.to)
-                                .small()
-                                .aria_label(Msg::SettingsReplacementsTo.text(lang)),
-                        ),
-                    )
+                    .child(div().flex_1().min_w_0().child(
+                        Input::new(&inputs.to).aria_label(Msg::SettingsReplacementsTo.text(lang)),
+                    ))
                     .child(
                         Switch::new(("replacement-enabled", key))
                             .checked(row_item.item.enabled)
@@ -290,7 +284,6 @@ impl SettingsView {
                     .child(
                         Button::new(("replacement-remove", key))
                             .ghost()
-                            .small()
                             .icon(Icon::new(Lucide::Trash))
                             .accessibility_label(remove_label.clone())
                             .tooltip(remove_label)

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { markLog, readLogSince } from '../lib/files.mjs';
-import { clickScreenPoint, sendKeySequence, VK } from '../lib/input.mjs';
+import { clickScreenPoint, sendKeySequence, VK, wheelScreenPoint } from '../lib/input.mjs';
 import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	getDraftWindowHandle,
@@ -542,17 +542,54 @@ ConvertTo-Json -InputObject $elements -Depth 4 -Compress
 	return JSON.parse(stdout.trim());
 }
 
-/** 種類が `type` で名前が `name` の要素が出るまで待ち、その真ん中を本物のマウスで押す */
+/**
+ * 要素がウィンドウの見える範囲の外にあれば、見える所までホイールで送り、その矩形を返す。UI Automation は、
+ * スクロールの外にある要素の矩形も切り取らずに返すので、そのまま押すとウィンドウの外を押す
+ */
+async function scrollIntoWindow(hwnd, name, readRect) {
+	const { window, scale } = await readWindow(hwnd);
+	// 上はタイトルバー、下はウィンドウの枠の分を除く
+	const top = window.y + 40 * scale;
+	const bottom = window.y + window.height - 8 * scale;
+	let rect = await readRect();
+	for (let i = 0; i < 40; i++) {
+		const below = rect.y + rect.height > bottom;
+		if (!below && rect.y >= top) return rect;
+		await wheelScreenPoint(
+			window.x + window.width * 0.65,
+			window.y + window.height / 2,
+			below ? -1 : 1
+		);
+		// 描き直しが遅れることがあるので、動くまで1秒ほど待つ
+		let next = rect;
+		for (let wait = 0; wait < 10 && next.y === rect.y; wait++) {
+			await sleep(100);
+			next = await readRect();
+		}
+		// 動かなければ、端まで送ったか、スクロールしない所にある
+		if (next.y === rect.y) break;
+		rect = next;
+	}
+	const middle = rect.y + rect.height / 2;
+	assert.ok(
+		middle > top && middle < bottom,
+		`「${name}」をウィンドウの見える所まで送れません: ${JSON.stringify({ rect, window })}`
+	);
+	return rect;
+}
+
+/** 種類が `type` で名前が `name` の要素が出るまで待ち、見える所まで送ってから、その真ん中を本物のマウスで押す */
 export async function clickUia(hwnd, type, name) {
-	const element = await waitFor(
-		async () => (await readUiaElements(hwnd, name)).find((item) => item.type === type) ?? null,
-		(item) => item !== null && item.rect.width > 0 && item.rect.height > 0,
-		{ label: `「${name}」が出る` }
-	);
-	await clickScreenPoint(
-		Math.round(element.rect.x + element.rect.width / 2),
-		Math.round(element.rect.y + element.rect.height / 2)
-	);
+	const readRect = async () => {
+		const element = await waitFor(
+			async () => (await readUiaElements(hwnd, name)).find((item) => item.type === type) ?? null,
+			(item) => item !== null && item.rect.width > 0 && item.rect.height > 0,
+			{ label: `「${name}」が出る` }
+		);
+		return element.rect;
+	};
+	const rect = await scrollIntoWindow(hwnd, name, readRect);
+	await clickScreenPoint(Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2));
 }
 
 /** 設定ウィンドウの分類 (「キー操作」など) を出す。開いた直後は UI Automation の木がまだ無いので、押せるまで待つ */

@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _,
+        ActiveTheme as _, Icon, IconName,
         button::{Button, ButtonVariants as _},
         input::{Input, Textarea},
         menu::{DropdownMenu as _, PopupMenuItem},
@@ -115,6 +115,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .justify_center()
+                        // ADR: 並ぶボタンと同じ大きさにする（gpui-kit のアイコンだけの Button の既定の Medium は size_8）
                         .size_8()
                         .rounded_md()
                         .cursor_grab()
@@ -135,10 +136,7 @@ impl SettingsView {
                         .aria_expanded(open)
                         .flex_1()
                         .min_w_0()
-                        .h_8()
-                        .px_2()
                         .rounded_md()
-                        .text_sm()
                         .font_weight(FontWeight::NORMAL)
                         // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
                         .child(
@@ -239,7 +237,6 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             Input::new(&inputs.name)
-                                .small()
                                 .aria_label(Msg::SettingsSnippetsName.text(lang)),
                         )
                         .child(
@@ -248,15 +245,15 @@ impl SettingsView {
                                 .flex_col()
                                 .gap_1p5()
                                 .child(
+                                    // 欄の名前の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
                                     div()
-                                        .text_xs()
+                                        .text_sm()
                                         .text_color(theme.muted_foreground)
                                         .child(text(Msg::SettingsSnippetsBody.text(lang))),
                                 )
                                 .child(
                                     div().h(px(96.)).child(
                                         Textarea::new(&inputs.body)
-                                            .small()
                                             .aria_label(Msg::SettingsSnippetsBody.text(lang)),
                                     ),
                                 ),
@@ -317,7 +314,6 @@ impl SettingsView {
         let opened = view.clone();
         Button::new(("snippet-menu", key))
             .ghost()
-            .small()
             .icon(Icon::new(IconName::Ellipsis))
             .accessibility_label(label.clone())
             .tooltip(label)

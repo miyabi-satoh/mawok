@@ -3,7 +3,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
     base::TestSupportExt as _,
     component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon,
         button::{Button, ButtonVariants as _},
         kbd::Kbd,
     },
@@ -78,7 +78,6 @@ impl SettingsView {
         let lang = lang(cx);
         Button::new(id)
             .outline()
-            .small()
             .accessibility_label(label)
             .child(key_caps(key, lang, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.start_recording(target, cx)))
@@ -106,6 +105,7 @@ impl SettingsView {
                     .test_support()
                     .flex()
                     .items_center()
+                    // ADR: 並ぶボタンと同じ高さにする（gpui-kit の Button の既定の Medium は h_8）
                     .h_8()
                     .px_2p5()
                     .rounded_lg()
@@ -118,14 +118,12 @@ impl SettingsView {
             .child(
                 Button::new(SharedString::from(format!("{id}-cancel")))
                     .ghost()
-                    .small()
                     .child(text(Msg::CommonCancel.text(lang)))
                     .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
             )
             .child(
                 Button::new(SharedString::from(format!("{id}-reset")))
                     .ghost()
-                    .small()
                     .icon(Icon::new(Lucide::RotateCcw))
                     .accessibility_label(Msg::SettingsKeyResetAction.text(lang))
                     .tooltip(Msg::SettingsKeyResetAction.text(lang))
@@ -135,7 +133,6 @@ impl SettingsView {
             .child(
                 Button::new(SharedString::from(format!("{id}-clear")))
                     .ghost()
-                    .small()
                     .icon(Icon::new(Lucide::Eraser))
                     .accessibility_label(Msg::SettingsKeyClearAction.text(lang))
                     .tooltip(Msg::SettingsKeyClearAction.text(lang))
@@ -166,7 +163,6 @@ impl SettingsView {
                     this.child(
                         Button::new("hotkey-configure-desktop")
                             .outline()
-                            .small()
                             .child(text(Msg::SettingsHotkeyConfigureDesktop.text(lang)))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.global_mut::<crate::hooks::Hooks>()

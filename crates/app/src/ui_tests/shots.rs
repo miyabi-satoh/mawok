@@ -240,3 +240,57 @@ fn 第三者のソフトウェアの行を開いたところ() {
     });
     save(&mut cx, handle, "licenses-open");
 }
+
+/// 大きさの見直しの前後を並べて見るため、主な画面（テキストウィンドウと設定の各分類）を撮る
+#[test]
+#[ignore = "just shots で撮る"]
+fn テキストウィンドウと設定の各分類() {
+    use crate::draft::DraftState;
+    use crate::settings_window::Category;
+    use mawok_core::{config::Snippet, text::Replacement};
+    for (mode, theme) in MODES {
+        let dir = TempDir::new("mawok-shots-screens");
+        let mut cx = app(&dir, mode, Language::Ja);
+        cx.update(|cx| {
+            let config = &mut cx.global_mut::<Settings>().config;
+            config.snippets = vec![Snippet {
+                name: "挨拶".into(),
+                body: "よろしくお願いします".into(),
+                enabled: true,
+            }];
+            config.replacements = vec![Replacement {
+                from: "よろ".into(),
+                to: "よろしくお願いします".into(),
+                enabled: true,
+            }];
+        });
+        // 履歴のボタンを出すため、1件コピーしてから出し直す
+        cx.update(crate::draft::show);
+        cx.run_until_parked();
+        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        on(&mut cx, draft, |window, cx| {
+            window.input("一つ目のテキスト", cx)
+        });
+        on(&mut cx, draft, |window, cx| {
+            window.press(&super::primary("enter"), cx)
+        });
+        cx.update(crate::draft::show);
+        cx.run_until_parked();
+        let draft = cx.update(|cx| cx.global::<DraftState>().window.expect("text window"));
+        on(&mut cx, draft, |window, cx| {
+            window.input("書きかけの文", cx)
+        });
+        save(&mut cx, draft, &format!("text-window-{theme}"));
+        let handle = settings_window(&mut cx, None);
+        for category in Category::ALL {
+            on(&mut cx, handle, |window, cx| {
+                window.click(category.id(), cx)
+            });
+            save(
+                &mut cx,
+                handle,
+                &format!("settings-{}-{theme}", category.id()),
+            );
+        }
+    }
+}

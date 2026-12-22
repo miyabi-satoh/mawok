@@ -637,7 +637,8 @@ impl InfoView {
                 .test_support()
                 .when(*index > 0, |this| this.mt_10())
                 .when(*index == 0, |this| this.mt_4())
-                .text_xl()
+                // 見出しの大きさは gpui-kit の TextView の比（text/compat.rs。h2 は 1.5rem、h3 は 1.25rem）にする
+                .text_2xl()
                 .font_weight(FontWeight::BOLD)
                 .child(title.clone())
                 .test_text(title.clone())
@@ -648,7 +649,7 @@ impl InfoView {
                 .aria_level(3)
                 .aria_label(plain(runs))
                 .mt_6()
-                .text_lg()
+                .text_xl()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(self.rich_text(runs, id, cx))
                 .into_any_element(),
@@ -666,7 +667,8 @@ impl InfoView {
                 let mut list = div().mt_3().flex().flex_col().gap_1();
                 for (index, item) in items.iter().enumerate() {
                     let marker = if *ordered {
-                        // 手順の番号は、丸の中の数字にして本文から離す
+                        // 手順の番号は、丸の中の数字にして本文から離す。
+                        // ADR: 丸は本文の1行目（16px・行の高さ 1.75 で 28px）の中ほどに来る大きさと位置にする。ライブラリの文書表示（TextView）に丸の番号は無く、揃える既定が無い
                         div()
                             .flex_none()
                             .mt(px(4.))
@@ -819,8 +821,9 @@ impl InfoView {
             .px_6()
             .py_6()
             .child(
+                // 題は、使い方の節の見出しと同じ大きさ（TextView の h2）にする
                 div()
-                    .text_lg()
+                    .text_2xl()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(prose(Msg::LicensesTitle.text(lang))),
             )

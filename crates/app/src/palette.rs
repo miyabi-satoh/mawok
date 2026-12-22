@@ -358,7 +358,6 @@ impl Render for Palette {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .h_9()
                             .px_3()
                             .border_b_1()
                             .border_color(theme.border)
