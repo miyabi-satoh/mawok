@@ -112,7 +112,7 @@ const stopWatching = watchSystemDialogs((windows) => {
 waitForChildOnInterrupt();
 try {
 	// 控えるのと戻すのは、すべてのファイルを通して1回だけにする。戻すときはログイン項目を外すために起動もするので、
-	// ファイルごとに行うと、その分の起動と終了がファイルの数だけ増える。控えの途中で落ちても、取れた分は finally で戻す
+	// ファイルごとに行うと、その分の起動と終了がファイルの数だけ増える。控えが揃う前に落ちたときは、まだ何も変えていないので、restoreUserState は控えを捨てるだけになる
 	try {
 		await holdUserState();
 		process.exitCode = await runTests(
