@@ -443,7 +443,7 @@ pub fn toggle(cx: &mut App) {
     open(cx, true);
 }
 
-/// `gpui_kit::open_window` と同じ形で、窓の土台（Root）の塗りだけを外す。背景は draft_view.rs が塗る。
+/// ほかの窓と同じ土台（windows.rs の `root`）で、塗りだけを外す。背景は draft_view.rs が塗る。
 /// 土台はテーマの背景の色で窓の全体を塗るので、そのままでは背景を透かしても背後が見えない
 fn open_window(
     options: WindowOptions,
@@ -452,7 +452,7 @@ fn open_window(
 ) -> Task<Result<WindowHandle<gpui_kit::base::Root>>> {
     cx.open_window(options, |window, cx| {
         let view = build(window, cx);
-        cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(transparent_black()))
+        cx.new(|cx| crate::windows::root(view, window, cx).bg(transparent_black()))
     })
 }
 

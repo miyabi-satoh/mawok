@@ -211,6 +211,22 @@ pub(crate) fn on_open_failed<T: 'static, E: 'static>(
     .detach();
 }
 
+/// 窓の土台。`gpui_kit::open_window` が作るものに、Linux の日本語の書体を足す。
+/// FIX: Noto Sans CJK には太さ 600（SEMIBOLD）の書体が無い。補う書体を決めておかないと、cosmic-text は太さの合う書体だけから
+/// 選び、600 のある Noto Serif CJK で見出しやダイアログの題を描く（docs/platform.md「Linux のそのほか」）
+pub(crate) fn root(
+    view: impl Into<AnyView>,
+    window: &mut Window,
+    cx: &mut Context<gpui_kit::base::Root>,
+) -> gpui_kit::base::Root {
+    let mut root = gpui_kit::base::Root::new(view, window, cx);
+    if cfg!(target_os = "linux") {
+        root.text_style().font_fallbacks =
+            Some(FontFallbacks::from_fonts(vec!["Noto Sans CJK JP".into()]));
+    }
+    root
+}
+
 fn ensure_global(cx: &mut App) {
     if !cx.has_global::<Windows>() {
         cx.set_global(Windows::default());
@@ -244,7 +260,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         SETTINGS_MIN_SIZE,
         cx,
     );
-    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             close_settings_requested(window, cx);
             false
@@ -262,7 +278,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
             windows.settings = Some(entry);
             opened(handle, "settings", cx);
         });
-        view
+        cx.new(|cx| root(view, window, cx))
     });
     on_open_failed(opening, cx, |error, cx| {
         log::error!("couldn't open the settings window: {error:#}");
@@ -479,7 +495,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
         INFO_MIN_SIZE,
         cx,
     );
-    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
             close_info_requested(kind, window, cx);
             false
@@ -501,7 +517,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
             *info_slot(kind, windows) = Some(entry);
             opened(handle, info_name(kind), cx);
         });
-        view
+        cx.new(|cx| root(view, window, cx))
     });
     on_open_failed(opening, cx, move |error, cx| {
         log::error!("couldn't open the {} window: {error:#}", info_name(kind));
