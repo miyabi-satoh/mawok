@@ -15,7 +15,7 @@ import {
 	assertInstalledIsBuild,
 	installBuild
 } from './lib/macos-install.mjs';
-import { parseArgs, run, runTests, testFiles } from './lib/runner.mjs';
+import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -46,6 +46,7 @@ const {
 	assertGuiSession,
 	assertPermissions,
 	assertScreenUnlocked,
+	holdUserState,
 	quitMawok,
 	restoreUserState,
 	watchSystemDialogs
@@ -107,12 +108,21 @@ const stopWatching = watchSystemDialogs((windows) => {
 			);
 	}
 });
+// 中断されたら、テスト側の後始末を待ってから、利用者の状態を戻す
+waitForChildOnInterrupt();
 try {
-	process.exitCode = await runTests(
-		testFiles('macos', options.tests, e2eDir),
-		e2eDir,
-		FAILURE_CAPTURE_ARGS
-	);
+	// 控えるのと戻すのは、すべてのファイルを通して1回だけにする。戻すときはログイン項目を外すために起動もするので、
+	// ファイルごとに行うと、その分の起動と終了がファイルの数だけ増える。控えの途中で落ちても、取れた分は finally で戻す
+	try {
+		await holdUserState();
+		process.exitCode = await runTests(
+			testFiles('macos', options.tests, e2eDir),
+			e2eDir,
+			FAILURE_CAPTURE_ARGS
+		);
+	} finally {
+		await restoreUserState();
+	}
 } finally {
 	await stopWatching();
 	await writes;

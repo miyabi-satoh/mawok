@@ -11,7 +11,7 @@ import {
 	isSettingsVisible,
 	frontmostApp,
 	getClipboard,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	keystroke,
 	launchOtherApp,
@@ -21,7 +21,7 @@ import {
 	pressTrayMenuItem,
 	pressWindowElement,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	setWindowFrame,
 	showDraftWith,
@@ -48,36 +48,34 @@ test.describe('macOS: 設定ウィンドウ', () => {
 
 	test.before(async () => {
 		other = await launchOtherApp();
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
 	});
 
 	test.after(async () => {
 		await other?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
-	test('4. の 1.: 下書きに書いて Cmd+, を押すと、設定が開いて下書きウィンドウが隠れ、クリップボードは変わらない', async () => {
+	test('4. の 1.・2.: 下書きに書いて Cmd+, を押すと、設定が開いて下書きウィンドウが隠れ、クリップボードは変わらない。設定を Esc で閉じても Cmd+W で閉じても、下書きウィンドウが書きかけのまま出し直され、入力欄にフォーカスがある', async () => {
 		await setClipboard('before-settings');
 		await openSettingsFromDraft('kakikake');
 		await waitDraftHidden('設定を開くと、下書きウィンドウが隠れる');
 		assert.equal(await getClipboard(), 'before-settings');
-	});
 
-	test('4. の 2.: 設定を Esc で閉じると、下書きウィンドウが書きかけのまま出し直され、入力欄にフォーカスがある', async () => {
 		await keyCode(KEY.escape);
 		await waitSettingsWindow(false);
-		const shown = await waitDraftFocused('設定を閉じると、下書きウィンドウが出し直される');
-		assert.equal(shown.value, 'kakikake');
-	});
+		const afterEscape = await waitDraftFocused(
+			'Esc で設定を閉じると、下書きウィンドウが出し直される'
+		);
+		assert.equal(afterEscape.value, 'kakikake');
 
-	test('4. の 2.: Cmd+W で閉じても同じ', async () => {
 		await keyCode(KEY.comma, ['command down']);
 		await waitSettingsWindow(true);
 		await waitDraftHidden();
 		await keyCode(KEY.w, ['command down']);
 		await waitSettingsWindow(false);
-		const shown = await waitDraftFocused('設定を閉じると、下書きウィンドウが出し直される');
+		const shown = await waitDraftFocused('Cmd+W で設定を閉じると、下書きウィンドウが出し直される');
 		assert.equal(shown.value, 'kakikake');
 		await hideDraft();
 	});

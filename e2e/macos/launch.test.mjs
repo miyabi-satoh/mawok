@@ -5,13 +5,13 @@ import {
 	KEY,
 	activationPolicy,
 	draftWindowLayer,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	mawokPids,
 	openAgain,
 	hideDraft,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraft,
 	waitDraftFocused,
 	watchLog,
@@ -25,12 +25,12 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 
 test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig();
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('9.: 動いている Mawok を open で開き直すと、プロセスは増えず、下書きウィンドウが出る', async () => {

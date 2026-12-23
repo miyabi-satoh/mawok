@@ -6,7 +6,7 @@ import {
 	frontmostApp,
 	getClipboard,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	isTrayMenuOpen,
 	keyCode,
@@ -18,32 +18,43 @@ import {
 	pressHotkey,
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	showDraft,
 	trayMenuKeys,
 	waitDraftFocused,
 	waitDraftHidden,
 	waitDraftValue,
-	waitSettingsWindow
+	waitSettingsWindow,
+	withTestConfig,
+	ensureLaunched,
+	hideLeftoverDraft
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // メニューバーのアイコンのメニューを macOS で見る。トレイは OS ごとに別の作り (Windows はシステムトレイ) なので、
 // Windows の E2E とは別に見る。項目の名前で押すので、日本語で起動する
 
+const BASE = { language: 'ja' };
+
 test.describe('macOS: メニューバー', () => {
 	let other;
 
 	test.before(async () => {
 		other = await launchOtherApp();
-		await holdUserState();
-		await relaunchWithTestConfig({ language: 'ja' });
+		await resetTestState();
+		await relaunchWithTestConfig(BASE);
+	});
+
+	// 起動は共有する。「終了」を見るケースの後でも始められるよう、動いていなければ起動する
+	test.beforeEach(async () => {
+		await ensureLaunched(BASE);
+		await hideLeftoverDraft();
 	});
 
 	test.after(async () => {
 		await other?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('アイコンを押すとメニューが出て、「テキストウィンドウを表示／非表示」に ⇧⌘Space が添えてあり、押すと下書きウィンドウが出る', async () => {
@@ -131,20 +142,20 @@ test.describe('macOS: メニューバー', () => {
 	});
 
 	test('ほかのアプリに移っても隠さない設定で、出したままほかのアプリに移ってからメニューで隠すと、そのアプリが前面のまま', async () => {
-		await relaunchWithTestConfig({ language: 'ja', hideTextWindowOnBlur: false });
-		await showDraft();
-		await other.clickWindow();
-		assert.equal(
-			await isDraftVisible(),
-			true,
-			'ほかのアプリに移っても、下書きウィンドウは出たまま'
-		);
-		await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
-		await waitDraftHidden('メニューから隠す');
-		await expectStays(frontmostApp, other.name, {
-			label: '隠した後も、ほかのアプリが前面のままか'
+		await withTestConfig(BASE, { hideTextWindowOnBlur: false }, async () => {
+			await showDraft();
+			await other.clickWindow();
+			assert.equal(
+				await isDraftVisible(),
+				true,
+				'ほかのアプリに移っても、下書きウィンドウは出たまま'
+			);
+			await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
+			await waitDraftHidden('メニューから隠す');
+			await expectStays(frontmostApp, other.name, {
+				label: '隠した後も、ほかのアプリが前面のままか'
+			});
 		});
-		await relaunchWithTestConfig({ language: 'ja' });
 	});
 
 	test('メニューの「設定…」で設定ウィンドウが出て、「終了」で終了する', async () => {

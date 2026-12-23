@@ -3,8 +3,9 @@
 // (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
-// macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードを控えて、
-// 終わったら戻す (`holdUserState`・`restoreUserState`)
+// macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードは、
+// macos-run.mjs がすべてのテストファイルの前に1回だけ控えて、最後に戻す (`holdUserState`・`restoreUserState`)。
+// 各テストファイルは、始めに `resetTestState` で控えたときの状態に戻す
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -1643,11 +1644,14 @@ async function turnOnAutostartInSettings() {
 	await waitFor(autostartSwitch, (value) => value === 1, { label: `「${name}」がオンになる` });
 }
 
+/** `holdUserState` が控えたファイル (`{ 相対パス: 中身 }`) */
+async function heldFiles() {
+	return JSON.parse(await fs.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8'));
+}
+
 /** 控えた設定から、テストで使う設定を作る。ログイン時の起動だけは、利用者の値を引き継ぐ */
 async function testConfig(extra = {}) {
-	const held = await fs
-		.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8')
-		.then(JSON.parse, () => ({}));
+	const held = await heldFiles();
 	const device = held[DEVICE_FILE] ? JSON.parse(held[DEVICE_FILE]) : {};
 	// 控えた値のまま起動する。macOS の既定はオフで、オフで起動すると登録を外すが、終わったら restoreUserState が戻す
 	return { autostart: device.autostart ?? undefined, ...extra };
@@ -1656,6 +1660,69 @@ async function testConfig(extra = {}) {
 /** `testConfig(extra)` の設定で起動し直す。`extra` は camelCase の名前で書く。`opts` は `relaunchWithConfig` と同じ */
 export async function relaunchWithTestConfig(extra = {}, opts) {
 	await relaunchWithConfig(await testConfig(extra), opts);
+}
+
+/** `testConfig(extra)` の設定を書くだけで、起動しない。Mawok を止めてから呼ぶ */
+export async function writeTestConfig(extra = {}) {
+	await writeSettings(DATA_DIR, await testConfig(extra));
+}
+
+/**
+ * 動いている Mawok の設定を `testConfig(extra)` に書き換え、読み直したログが出るまで待つ (crates/core/src/settings_watch.rs)。
+ * 使うたびに設定を読む項目は、起動し直すより軽いこちらで替える。起動や、窓を作るときにだけ読む所を見るテストは起動し直す。
+ * アプリは中身が変わったときだけログを出すので、今と違う設定を渡すこと
+ */
+export async function changeTestConfig(extra = {}) {
+	const mark = markLog(LOG_PATH);
+	await writeTestConfig(extra);
+	await waitFor(
+		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
+		Boolean,
+		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
+	);
+}
+
+/** 設定を `extra` に替えている間だけ `run` を動かし、落ちても `base` に戻す (後のケースに設定を残さない) */
+export async function withTestConfig(base, extra, run) {
+	let passed = false;
+	try {
+		await changeTestConfig({ ...base, ...extra });
+		await run();
+		passed = true;
+	} finally {
+		await changeTestConfig(base).catch((error) => {
+			// 先に落ちた理由を、戻せなかったことで隠さない
+			if (passed) throw error;
+			console.warn(`[macos-check] 替えた設定を戻せませんでした: ${error.message}`);
+		});
+	}
+}
+
+/**
+ * 各テストファイルの始めに呼ぶ。Mawok を止め、設定・履歴・位置の記録を、控えたときの状態に戻す。前のファイルが途中で落ちて
+ * 何を残していても、ここで消える。ログイン項目は、次の起動が設定 (既定はオフ) にそろえる
+ */
+export async function resetTestState() {
+	await quitMawok();
+	await restoreConfigDir(DATA_DIR, await heldFiles());
+	await writeDraftFrame(null);
+}
+
+/** 動いていなければ起動する。終了を見るケースの後でも前でも、次のケースを始められるようにする */
+export async function ensureLaunched(extra = {}) {
+	if (!(await isMawokRunning())) await relaunchWithTestConfig(extra);
+}
+
+/** 前のケースが途中で落ちて残した下書きウィンドウを隠す */
+export async function hideLeftoverDraft() {
+	const { visible, frontmost } = await draftState();
+	if (!visible) return;
+	// 出たままほかのアプリに移っていると、Esc が届かない。ホットキーで前に戻してから隠す
+	if (!frontmost) {
+		await pressHotkey();
+		await waitDraftFocused();
+	}
+	await hideDraft();
 }
 
 // ── 前のアプリ ──

@@ -10,14 +10,14 @@ import {
 	draftState,
 	draftTexts,
 	fileDialogAboveDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	isFileDialogOpen,
 	keyCode,
 	keystroke,
 	pressWindowElement,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftValue
@@ -35,12 +35,12 @@ test.describe('macOS: ファイルを開く・保存', () => {
 	test.before(async () => {
 		// サンドボックスの版でも、窓で選んだファイルは読み書きできる
 		dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mawok-file-dialog-')));
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig();
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 		if (dir) await fs.rm(dir, { recursive: true, force: true });
 	});
 

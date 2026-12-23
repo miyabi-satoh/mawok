@@ -5,7 +5,7 @@ import {
 	activationPolicy,
 	frontmostApp,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	isInDock,
 	isSettingsVisible,
@@ -16,10 +16,11 @@ import {
 	pressDockMenuItem,
 	relaunchWithTestConfig,
 	requestTerminate,
-	restoreUserState,
+	quitMawok,
 	showDraft,
 	showDraftWith,
-	watchLog
+	watchLog,
+	ensureLaunched
 } from '../lib/macos.mjs';
 import { EXIT_LOG_LINE } from '../lib/files.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
@@ -38,12 +39,12 @@ test.describe('macOS: 起動と終了の入口', () => {
 	let other;
 
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 	});
 
 	test.after(async () => {
 		await other?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('ログイン項目からの起動 (起動の理由 lgit) では、下書きを出さずに常駐し、ホットキーで出る', async () => {
@@ -58,6 +59,7 @@ test.describe('macOS: 起動と終了の入口', () => {
 	});
 
 	test('メニューバーにだけいるときに終了の要求 (ログアウト・再起動・更新) を受けると、終わる', async () => {
+		await ensureLaunched({ language: 'ja' });
 		assert.equal(await isDraftVisible(), false);
 		const log = watchLog();
 		await requestTerminate();

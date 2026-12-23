@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import {
 	APP_BUNDLE_NAME,
-	holdUserState,
+	resetTestState,
 	loginItemsAtLogin,
 	openSettings,
 	pressWindowElement,
 	raiseWindow,
 	relaunchWithConfig,
-	restoreUserState,
+	quitMawok,
 	waitDraftFocused,
 	windowElements
 } from '../lib/macos.mjs';
@@ -17,7 +17,7 @@ import { waitFor } from '../lib/wait.mjs';
 
 // ログイン時の起動を macOS で見る。登録は OS ごとに別の作り (macOS はログイン項目、Windows はレジストリの Run) なので、
 // Windows の E2E とは別に見る。ログインし直して本当に起動するかは見られないので、手での確認に残す。
-// 利用者のログイン項目の登録を書き換えるので、終わったら `restoreUserState` が利用者の状態に戻す
+// 利用者のログイン項目の登録を書き換えるので、すべてのファイルを流し終えたら、macos-run.mjs が `restoreUserState` で利用者の状態に戻す
 
 const SWITCH = 'ログイン時に起動';
 
@@ -38,12 +38,12 @@ async function toggleAutostart(expected) {
 
 test.describe('macOS: ログイン時の起動', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithConfig({ language: 'ja', autostart: false });
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('設定の「ログイン時に起動」をオンにするとシステム設定の「ログイン時に開く」に出て、オフにすると消える', async () => {

@@ -17,6 +17,10 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 - **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
 - **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **起動の分け方**: VM の中の起動と終了は1回に数秒かかるので、必要な所だけにする。
+  - 利用者の状態の控えと戻しは、`macos-run.mjs` がすべてのファイルを通して1回だけ行う。各ファイルは、始めに `resetTestState` で控えたときの状態に戻す。
+  - 1つのファイルの中では起動を共有する。ケースは、1つだけでも、どの順番でも通るよう、始めに自分で状態を戻す。使うたびに読まれる設定は、起動し直さずに `withTestConfig`・`changeTestConfig` で替える。
+  - 起動し直すのは、起動・終了・初めての起動そのもの、起動したときや窓を作るときの設定の読み方（最前面・初めから透ける・読めない設定）、窓の位置が起動をまたいで残ることを見るときと、履歴を空にするとき（アプリが覚えていて、動いている間は消せない）。
 - **ファイル**: `e2e/macos/` に置く。
   - `licenses.test.mjs` は、窓の出し方・閉じるキー・Dock だけを見る。一覧の中身は `crates/app/src/ui_tests/`、行が読み上げに出ることは `a11y` が見る。
   - 定型文（`snippets`）は流さない。一覧の中身と絞り込みは `crates/app/src/ui_tests/` が見る。
