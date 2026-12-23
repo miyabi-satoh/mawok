@@ -64,7 +64,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 	test.beforeEach(async () => {
 		await ensureLaunched(BASE);
 		await hideLeftoverDraft();
-		await target.activate();
+		if ((await frontmostApp()) !== target.name) await target.activate();
 	});
 
 	test.after(async () => {
@@ -87,25 +87,29 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		});
 	});
 
-	test('1. の 7.: Esc で隠すとフォーカスが戻り、クリップボードは変わらない', async () => {
-		await setClipboard('before-esc');
+	test('1. の 7.・8.・9.: Esc・閉じるボタン・ほかのアプリのクリックのどれで隠しても、前のアプリが前面になり、クリップボードは変わらず、書きかけが残る', async () => {
+		await setClipboard('before-hide');
 		await showDraftWith('kakikake');
 		await hideDraft();
-		assert.equal(await frontmostApp(), 'TextEdit');
-		assert.equal(await getClipboard(), 'before-esc');
+		assert.equal(await frontmostApp(), 'TextEdit', 'Esc で隠すと、フォーカスが前のアプリに戻る');
+		assert.equal(await getClipboard(), 'before-hide', 'Esc で隠した後のクリップボード');
 		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'before-esc', { label: '貼り付け先の本文' });
-	});
+		await waitFor(pasteTargetText, (text) => text === 'before-hide', { label: '貼り付け先の本文' });
 
-	test('1. の 8.: 書きかけが残り、閉じるボタンで隠して出し直しても残る', async () => {
-		await showDraftWith('kakikake');
-		await hideDraft();
-		const shown = await showDraft();
-		assert.equal(shown.value, 'kakikake');
+		const afterEscape = await showDraft();
+		assert.equal(afterEscape.value, 'kakikake', 'Esc で隠した後の書きかけ');
 		await pressCloseButton(DRAFT_TITLE);
-		await waitDraftHidden();
-		const again = await showDraft();
-		assert.equal(again.value, 'kakikake');
+		await waitDraftHidden('閉じるボタンで隠れる');
+
+		const afterClose = await showDraft();
+		assert.equal(afterClose.value, 'kakikake', '閉じるボタンで隠した後の書きかけ');
+		await click(await pasteTargetPoint());
+		await waitDraftHidden('ほかのアプリをクリックして、下書きウィンドウが隠れる');
+		assert.equal(await frontmostApp(), 'TextEdit', 'クリックしたアプリが前面のまま');
+		assert.equal(await getClipboard(), 'before-hide', 'クリックで隠した後のクリップボード');
+
+		const afterClick = await showDraft();
+		assert.equal(afterClick.value, 'kakikake', 'クリックで隠した後の書きかけ');
 		await hideDraft();
 	});
 
@@ -117,18 +121,6 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await click(points.title);
 		await expectStays(isDraftVisible, true, { label: 'タイトルバーをクリックした後' });
 		await waitDraftFocused('タイトルバーをクリックした後も、入力欄にフォーカスがある');
-		await hideDraft();
-	});
-
-	test('1. の 9.: ほかのアプリをクリックすると隠れ、クリップボードは変わらず、書きかけが残る', async () => {
-		await showDraftWith('kakikake');
-		await setClipboard('before-blur');
-		await click(await pasteTargetPoint());
-		await waitDraftHidden('ほかのアプリをクリックして、下書きウィンドウが隠れる');
-		assert.equal(await frontmostApp(), 'TextEdit', 'クリックしたアプリが前面のまま');
-		assert.equal(await getClipboard(), 'before-blur');
-		const shown = await showDraft();
-		assert.equal(shown.value, 'kakikake');
 		await hideDraft();
 	});
 
