@@ -1,14 +1,17 @@
 # xim-ctext 0.3.0 (Riey/xim-rs) の差し替え。COMPOUND_TEXT の復号だけを直してある (README.md)。
-# ルートの Cargo.toml の [patch.crates-io] で、GPUI の XIM (zed-xim 0.4.0-zed) が引く版をこれに替える
+# ルートの Cargo.toml の [patch.crates-io] で、GPUI の XIM (zed-xim 0.3.0) が引く zed-xim-ctext 0.3.0 をこれに替えるので、名前はそれに合わせる
 [package]
 edition = "2018"
-name = "xim-ctext"
+name = "zed-xim-ctext"
 version = "0.3.0"
 authors = ["Riey <creeper844@gmail.com>"]
 description = "compound text en/decoder"
 readme = "README.md"
 license = "MIT"
 repository = "https://github.com/Riey/xim-rs"
+
+[lib]
+name = "xim_ctext"
 
 [dependencies]
 encoding_rs = "0.8.28"

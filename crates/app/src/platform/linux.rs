@@ -181,7 +181,7 @@ fn request_x11_above(
 }
 
 /// X11 で、窓が X の入力フォーカスを持っているか（Wayland では false）。
-/// FIX: gpui-fast-linux 0.1.20 は、キーボードの掴み（grab）で届く FocusOut（mode が Grab）でも窓を非アクティブにする。
+/// FIX: gpui-fast-linux は、キーボードの掴み（grab）で届く FocusOut（mode が Grab）でも窓を非アクティブにする。
 /// ホットキー（Mawok の XGrabKey もデスクトップのキー設定も）を押すと掴みが始まり、押している間は前面の窓でも
 /// `is_window_active` が false になるので、出ている窓をホットキーで隠せない。掴みの間も入力フォーカスは変わらないので、それを読む
 pub fn holds_input_focus(window: &gpui_kit::Window) -> bool {

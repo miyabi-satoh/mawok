@@ -24,6 +24,8 @@ pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
 #[derive(Default)]
 pub struct DraftState {
     pub window: Option<AnyWindowHandle>,
+    /// 窓を作っている途中。GPUI が窓を作るのは次の番なので、その間にもう1つ作らない
+    pub(crate) opening: Option<crate::windows::Opening>,
     pub input: Option<Entity<TextareaState>>,
     /// 表示中の窓の画面。窓を閉じたら消える
     pub(crate) view: Option<WeakEntity<DraftView>>,
@@ -232,6 +234,7 @@ pub(crate) fn hide(
         log::info!("commit");
     }
     let at = now_ms(cx);
+    // ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
     #[cfg(windows)]
     crate::window_state::save(&state_path(cx), window.window_bounds().get_bounds());
     #[cfg(target_os = "linux")]
@@ -256,7 +259,7 @@ pub(crate) fn hide(
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
             effect();
         }
-        crate::windows::remove(handle, cx).await;
+        crate::windows::remove(handle, cx);
         #[cfg(target_os = "macos")]
         if return_focus {
             let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
@@ -345,6 +348,13 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
 
 /// 設定を開くときに、出ているテキストウィンドウを隠す。コピーはせず、戻り先へも戻さない（設定ウィンドウをこれから出す）
 pub fn hide_for_settings(cx: &mut App) {
+    // 作っている途中なら、できてから隠す（`opened` がここへ戻ってくる）
+    let state = cx.global_mut::<DraftState>();
+    if let Some(opening) = &mut state.opening {
+        opening.dismiss = true;
+        state.hidden_for_settings = true;
+        return;
+    }
     let Some(handle) = cx.global::<DraftState>().window else {
         return;
     };
@@ -438,22 +448,25 @@ pub fn toggle(cx: &mut App) {
 fn open_window(
     options: WindowOptions,
     cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<DraftView>,
-) -> Result<(AnyWindowHandle, Entity<DraftView>)> {
-    let mut built = None;
-    let window = cx.open_window(options, |window, cx| {
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<DraftView> + 'static,
+) -> Task<Result<WindowHandle<gpui_kit::base::Root>>> {
+    cx.open_window(options, |window, cx| {
         let view = build(window, cx);
-        built = Some(view.clone());
         cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(transparent_black()))
-    })?;
-    Ok((
-        window.into(),
-        built.expect("open_window ran its build closure"),
-    ))
+    })
 }
 
-/// 窓を作って出す。`capture` なら戻り先を記録する（利用者が出したとき）。設定を閉じた後の出し直しでは記録しない
+/// 窓を作って出す。`capture` なら戻り先を記録する（利用者が出したとき）。設定を閉じた後の出し直しでは記録しない。
+/// 作っている途中にもう一度頼まれたら、その窓をそのまま出す（続けて押したキーも、これから出る窓を出す操作とみる）
 fn open(cx: &mut App, capture: bool) {
+    let state = cx.global_mut::<DraftState>();
+    if let Some(opening) = &mut state.opening {
+        log::info!("show text window: already opening");
+        opening.dismiss = false;
+        state.hidden_for_settings = false;
+        return;
+    }
+    state.opening = Some(Default::default());
     if capture {
         cx.global_mut::<Hooks>().0.capture_return_target();
         // 自分で出したものは、設定を閉じたときに出し直す対象ではない
@@ -473,7 +486,7 @@ fn open(cx: &mut App, capture: bool) {
     let initial_bounds = Bounds::centered(None, initial_size, cx);
     #[cfg(windows)]
     let initial_bounds =
-        crate::window_state::restore(&state_path(cx), DRAFT_MIN_SIZE, cx).unwrap_or(initial_bounds);
+        crate::window_state::restore(&state_path(cx), DRAFT_MIN_SIZE).unwrap_or(initial_bounds);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
         window_min_size: Some(size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1))),
@@ -492,36 +505,51 @@ fn open(cx: &mut App, capture: bool) {
         window_background: background_appearance(cx),
         ..Default::default()
     };
-    match open_window(options, cx, |window, cx| {
+    let opening = open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             close_requested(window, cx);
             false
         });
-        cx.new(|cx| DraftView::new(window, cx))
-    }) {
-        Ok((handle, view)) => {
-            log::info!("show text window");
-            let state = cx.global_mut::<DraftState>();
-            state.window = Some(handle);
-            state.view = Some(view.downgrade());
-            let topmost = cx.global::<Settings>().config.text_window_always_on_top;
-            // 設定を閉じて出し直すときは移さない。利用者が出したのでなく、隠す前の続きのため
-            let pointer_display = capture
-                && cx.global::<Settings>().config.text_window_display
-                    == mawok_core::config::TextWindowDisplay::Pointer;
-            if cx.global::<Hooks>().0.use_native_window() {
-                let _ = handle.update(cx, |_, window, cx| {
-                    crate::platform::after_open(window, topmost, pointer_display, cx);
-                    #[cfg(target_os = "macos")]
-                    crate::platform::bring_to_front(window, cx);
-                });
-            }
-            #[cfg(not(target_os = "macos"))]
-            cx.activate(true);
-        }
-        Err(error) => {
-            cx.global_mut::<DraftState>().window = None;
-            log::error!("couldn't open the text window: {error:#}");
-        }
+        let view = cx.new(|cx| DraftView::new(window, cx));
+        let handle = window.window_handle();
+        let opened_view = view.downgrade();
+        cx.defer(move |cx| opened(handle, opened_view, capture, cx));
+        view
+    });
+    crate::windows::on_open_failed(opening, cx, |error, cx| {
+        let state = cx.global_mut::<DraftState>();
+        state.window = None;
+        state.opening = None;
+        log::error!("couldn't open the text window: {error:#}");
+    });
+}
+
+/// できた窓を控え、OS の側の準備をして前面に出す
+fn opened(handle: AnyWindowHandle, view: WeakEntity<DraftView>, capture: bool, cx: &mut App) {
+    log::info!("show text window");
+    let state = cx.global_mut::<DraftState>();
+    state.window = Some(handle);
+    state.view = Some(view);
+    let opening = state.opening.take().unwrap_or_default();
+    if opening.dismiss {
+        hide_for_settings(cx);
+        return;
+    }
+    let topmost = cx.global::<Settings>().config.text_window_always_on_top;
+    // 設定を閉じて出し直すときは移さない。利用者が出したのでなく、隠す前の続きのため
+    let pointer_display = capture
+        && cx.global::<Settings>().config.text_window_display
+            == mawok_core::config::TextWindowDisplay::Pointer;
+    if cx.global::<Hooks>().0.use_native_window() {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::platform::after_open(window, topmost, pointer_display, cx);
+            #[cfg(target_os = "macos")]
+            crate::platform::bring_to_front(window, cx);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    cx.activate(true);
+    if opening.refocus {
+        crate::windows::refocus_draft(cx);
     }
 }

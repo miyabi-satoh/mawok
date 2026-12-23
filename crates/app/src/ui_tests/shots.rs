@@ -175,11 +175,9 @@ fn 一般の分類と_選択肢のフォーカス() {
             show: false,
             ..Default::default()
         };
-        let handle = cx.update(|cx| {
-            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| ChoicesOnly))
-                .unwrap()
-                .0
-        });
+        let opening =
+            cx.update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| ChoicesOnly)));
+        let (handle, _) = cx.foreground_executor().block_test(opening).unwrap();
         tab_to(&mut cx, handle, ("theme-choices", 1usize));
         save(&mut cx, handle, &format!("settings-choice-focus-{theme}"));
     }

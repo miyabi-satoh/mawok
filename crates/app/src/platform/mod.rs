@@ -22,9 +22,9 @@ pub use macos::{
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    after_open, bring_to_front, capture_return_target, composition_canceller, hide_before_close,
-    holds_input_focus, install_key_monitor, physical_code, prepare_window, return_focus,
-    set_title_bar_dark, set_topmost,
+    after_open, bring_to_front, capture_return_target, composition_canceller, holds_input_focus,
+    install_key_monitor, physical_code, prepare_window, return_focus, set_title_bar_dark,
+    set_topmost,
 };
 
 /// 保存先の、まだ落としていない iCloud Drive のファイル（`settings_files::is_not_downloaded`）を落とし始める。

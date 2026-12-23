@@ -60,8 +60,8 @@ if (existsSync(OUTPUT) && readStamp() === computeStamp(aboutVersion)) {
 // - rust-i18n.txt: longbridge/rust-i18n の LICENSE (5f3ea5b)
 // - seahash.txt: redox-os/seahash の LICENSE (3088c5c)。公開時のコミット (94b632a) には条文が無く、
 //   その直後に上流が「足りなかった MIT の条文」として足したもの。著作権表示は上流にも無いので置かない。
-// - taffy.txt: DioxusLabs/taffy の LICENSE (eb64506。0.15.1 の公開時の 0064bd5 も同じ条文)
-// - xim-rs.txt: Riey/xim-rs の LICENSE (65f77e4・7300de3 で同じ)
+// - taffy.txt: DioxusLabs/taffy の LICENSE (d0ab9cf)
+// - xim-rs.txt: Riey/xim-rs の LICENSE (65f77e4) と zed-industries/xim-rs の LICENSE (79288e8)。同じ条文
 // 差し替えは1つの版に本文1つ。その版が cargo-about から得た本文は全部落とすので、本文が複数要るクレート
 // (`Apache-2.0 AND MIT` など) を足すときは、形を広げてから足す。
 // 版まで書くのは、新しい版で上流が条文を同梱したり著作権者を変えたりしても、古い条文を黙って当てないため。
@@ -80,9 +80,9 @@ const OVERRIDES = {
 	'harfrust@0.12.0': { id: 'MIT', file: 'harfrust.txt' },
 	'rust-i18n-support@4.2.4': { id: 'MIT', file: 'rust-i18n.txt' },
 	'seahash@4.1.0': { id: 'MIT', file: 'seahash.txt' },
-	'taffy@0.15.1': { id: 'MIT', file: 'taffy.txt' },
-	'xim-ctext@0.3.0': { id: 'MIT', file: 'xim-rs.txt' },
-	'xim-parser@0.2.2': { id: 'MIT', file: 'xim-rs.txt' }
+	'taffy@0.16.1': { id: 'MIT', file: 'taffy.txt' },
+	'zed-xim-ctext@0.3.0': { id: 'MIT', file: 'xim-rs.txt' },
+	'zed-xim-parser@0.3.0': { id: 'MIT', file: 'xim-rs.txt' }
 };
 const OVERRIDDEN_NAMES = new Set(Object.keys(OVERRIDES).map((key) => key.replace(/@[^@]+$/, '')));
 

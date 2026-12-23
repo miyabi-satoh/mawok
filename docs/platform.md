@@ -64,7 +64,7 @@ Wayland では、既にある窓を前に出すのに、呼んだ側（デスク
 - X11 では、窓が前面にあるかを、GPUI のアクティブの印に加えて X の入力フォーカスでも見る（`crates/app/src/platform/linux.rs` の `holds_input_focus`）。GPUI はキーボードの掴み（grab）で届く FocusOut でも窓を非アクティブにするので、ホットキー（Mawok の登録もデスクトップのキー設定も、押している間はキーボードを掴む）で出ている窓を隠そうとすると、前面にないと見て出し直してしまうため。掴みの間も入力フォーカスは変わらない。
 - 入力欄の案内は、Linux では斜体にならず、色だけで入力した文字と見分ける。GPUI は斜体の書体が無いときに斜めにして描くことをせず、Linux で使う書体（Noto Sans CJK など）は斜体を持たないため。書体は同梱しない。
 - 日本語入力: GPUI が、Wayland では text-input（v3）で、Xorg では XIM で日本語入力（IBus・fcitx5）とつなぐ。
-  - Xorg の XIM は、変換中の文字と確定した文字を COMPOUND_TEXT で受ける。GPUI の XIM（zed-xim 0.4.0-zed）が引く xim-ctext 0.3.0 は、半角カタカナ・ギリシャ文字・Latin-1 の文字などの符号を読めずに誤りを返し、zed-xim がそれで panic して Mawok が落ちる。復号を直した版に差し替えている（`vendor/xim-ctext/README.md`）。
+  - Xorg の XIM は、変換中の文字と確定した文字を COMPOUND_TEXT で受ける。GPUI の XIM（zed-xim 0.3.0）が引く zed-xim-ctext は、元の xim-ctext 0.3.0 のままでは、半角カタカナ・ギリシャ文字・Latin-1 の文字などの符号を読めずに誤りを返し、zed-xim がそれで panic して Mawok が落ちる。復号を直した版に差し替えている（`vendor/xim-ctext/README.md`）。
   - GNOME の Wayland では、入力欄（Mawok のテキストウィンドウも、ほかのアプリの入力欄も）にフォーカスがあると、キーはデスクトップのキーの割り当てより先に IBus のエンジンへ渡り、エンジンが受けなかったキーだけが割り当てに届く（mutter の `src/core/events.c`）。portal のホットキーも、`mawok --toggle` を呼ぶカスタムショートカットも同じ。入力欄にフォーカスがないときと Xorg では、割り当てが先に取る。Mawok にはキーが届かないので、Mawok の側では直せない。
     - IBus の Mozc（Ubuntu 24.04 の 2.28・26.04 の 2.29）が「ひらがな」のときは、既定のホットキーの Ctrl+Shift+Space が届かない。Mozc の既定のキー設定（MS-IME）が、全角スペースの入力（`InsertFullSpace`）に使うため。Super との組み合わせ（Super+Y など）も、Mozc が受けて届かない（google/mozc の PR 1059 で直った。3.35 では届く）。Ctrl+Alt+M・Ctrl+Shift+J・Ctrl+Alt+Space・F9 は届く。
     - Mozc で変換している間は、Mozc がキーを受けるので、どのホットキーも届かない（3.35 でも、Super との組み合わせのほかは同じ）。
@@ -157,7 +157,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - リリースビルドの `mawok.exe` は、ソースの木なしで動く。シェーダーは gpui-fast-windows がリリースビルドに埋め込み、窓とタスクバーのアイコンは `crates/app/build.rs` が埋め込むリソース ID 1 の `icon.ico` を読む。入れた MSIX を VM で動かして見ている（`e2e/README.md`「Windows の確認」の `entry`）。
 - MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
 - テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す。
-- 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI が前面から外れた知らせを受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てるときに非同期で隠し、`WM_ACTIVATE` の知らせを後で動く処理として GPUI に渡すので、そのまま消すと、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
+- 窓の位置と大きさは、画面の座標で保存する（`crates/app/src/window_state.rs`）。GPUI は窓を画面の座標で作るが、位置は `GetWindowPlacement` から読み、ツールウィンドウでない窓（設定・使い方・第三者のソフトウェア）では作業領域（タスクバーを除いた所）の座標が返るので、保存するときに直す。
 - タイトルバーは OS が描く。gpui-fast-windows は、その明暗（`DWMWA_USE_IMMERSIVE_DARK_MODE`）を OS のテーマだけで決めるので、設定の「テーマ」を当てるたびにアプリが決め直す（`crates/app/src/platform/windows.rs` の `set_title_bar_dark`）。Windows 10 は属性を変えただけでは描き直さないので、前面かどうかの表示（`WM_NCACTIVATE`）を一度逆にして戻す。
 - トレイの「終了」では、出ている窓をすべて消してから GPUI を終える（`crates/app/src/windows.rs` の `quit`）。gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に届いた入力で「app was released」の ERROR をログに出すことがある。
 - サインアウト・シャットダウンの `WM_ENDSESSION` は、gpui-fast-windows が GPUI の終了の処理（`on_app_quit`）を呼んでから終わる。終了の記録（ログの `exit`）はそこで書くので、トレイの「終了」でもサインアウトでも1回だけ出る。
