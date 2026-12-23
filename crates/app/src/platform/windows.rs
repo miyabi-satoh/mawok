@@ -16,14 +16,15 @@ use ::windows::Win32::{
     UI::WindowsAndMessaging::{
         CallNextHookEx, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
         GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
-        HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_SHOW, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongW,
-        SetWindowPos, SetWindowsHookExW, ShowWindow, WH_KEYBOARD, WM_NCACTIVATE, WS_EX_APPWINDOW,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+        HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_HIDE, SW_SHOW,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowLongW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+        WH_KEYBOARD, WM_NCACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_MAXIMIZEBOX,
     },
 };
 use ::windows::core::BOOL;
-use gpui_kit::{App, Keystroke, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -322,6 +323,43 @@ pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
         }
     })
     .detach();
+}
+
+/// 窓を消す前に隠し、GPUI がそれまでの入力と、ポインターや前面が外れた通知を受け終えるまで待つ。窓を消す処理（windows.rs の remove）が、受け口の外から呼ぶ。
+/// FIX: gpui-fast-windows は、窓を捨てても入力の受け口（`callbacks.input`）を外さず、非同期で隠す。隠れるまでの間に
+/// ポインターの動きや WM_MOUSELEAVE が届くと、消えた窓を探して「window not found」の ERROR をログに出す
+pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    let raw = cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| raw_hwnd(window))
+            .ok()
+            .flatten()
+    });
+    let Some(raw) = raw else {
+        return;
+    };
+    // 受け口の外なので、隠したことで GPUI に同期で届く通知（WM_SHOWWINDOW・ほかの窓の WM_ACTIVATE）は再入しない
+    unsafe {
+        let _ = ShowWindow(HWND(raw as *mut _), SW_HIDE);
+    }
+    // 隠す前に積まれたメッセージを受けさせるため、少なくとも1回は timer で待つ
+    for turn in 0..50 {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(10))
+            .await;
+        let (active, hovered) = cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| {
+                    (window.is_window_active(), window.is_window_hovered())
+                })
+                .unwrap_or_default()
+        });
+        // ポインターが外れた通知は届かないことがあるので、長くは待たない
+        if !active && (!hovered || turn >= 10) {
+            return;
+        }
+    }
+    log::warn!("the window stayed active after hiding it");
 }
 
 /// 窓の IME の変換を、確定せずに取り消す関数を返す。窓の操作の受け口から戻った後に呼ぶ。

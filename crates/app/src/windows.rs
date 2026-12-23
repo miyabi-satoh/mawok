@@ -319,16 +319,16 @@ pub fn close_settings(cx: &mut App) {
         cx.update(|cx| {
             let _ = handle.update(cx, |_, window, cx| settings_closing(window, cx));
         });
-        remove(handle, cx);
+        remove(handle, cx).await;
     })
     .detach();
 }
 
 /// 窓を消す。受け口の中（OS の閉じるボタン）からは、戻ってから消す。
 /// FIX: 窓を閉じる操作の OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる（draft.rs の hide と同じ）。
-/// OS の閉じるボタンも GPUI に消させず（on_window_should_close で false を返す）、ここを通す
+/// OS の閉じるボタンも GPUI に消させず（on_window_should_close で false を返す）、ここを通して Windows で先に隠す
 fn remove_later(handle: AnyWindowHandle, cx: &mut App) {
-    cx.spawn(async move |cx| remove(handle, cx)).detach();
+    cx.spawn(async move |cx| remove(handle, cx).await).detach();
 }
 
 pub(crate) fn close_settings_requested(window: &mut Window, cx: &mut App) {
@@ -341,8 +341,10 @@ pub(crate) fn close_info_requested(kind: InfoKind, window: &mut Window, cx: &mut
     remove_later(window.window_handle(), cx);
 }
 
-/// 窓を消す。受け口から戻った後に呼ぶ
-pub(crate) fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+/// 窓を消す。受け口から戻った後に呼ぶ。Windows では先に隠し、届いていた入力を受け終えてから消す（platform::hide_before_close）
+pub(crate) async fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    #[cfg(windows)]
+    crate::platform::hide_before_close(handle, cx).await;
     cx.update(|cx| {
         let _ = handle.update(cx, |_, window, _| window.remove_window());
     });
@@ -367,7 +369,7 @@ pub fn quit(cx: &mut App) {
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
         cx.spawn(async move |cx| {
             for handle in cx.update(|cx| cx.windows()) {
-                remove(handle, cx);
+                remove(handle, cx).await;
             }
             // 窓を消す処理は、GPUI がこの前に積んでいる。終える処理はその後に動く
             cx.update(|cx| cx.quit());

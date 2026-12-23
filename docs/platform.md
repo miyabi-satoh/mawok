@@ -158,6 +158,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - リリースビルドの `mawok.exe` は、ソースの木なしで動く。シェーダーは gpui-fast-windows がリリースビルドに埋め込み、窓とタスクバーのアイコンは `crates/app/build.rs` が埋め込むリソース ID 1 の `icon.ico` を読む。入れた MSIX を VM で動かして見ている（`e2e/README.md`「Windows の確認」の `entry`）。
 - MSVC の VC ランタイムは exe に静的にリンクする（`crates/app/build.rs` の `static_vcruntime`）。動的のままだと、Visual C++ の再頒布可能パッケージが無い Windows で「VCRUNTIME140.dll が見つからない」で起動しない（素の Windows 10 の VM で起きた）。OS に含まれる Universal CRT は動的のまま。
 - テキストウィンドウはツールウィンドウなので最大化のボタンは出ないが、GPUI が付ける `WS_MAXIMIZEBOX` が残るとタイトルのダブルクリックで最大化するので外す。
+- 窓を消すときは、先に `ShowWindow(SW_HIDE)` で隠し、GPUI がそれまでの入力と、ポインターや前面が外れた通知を受け終えてから `remove_window` する（`crates/app/src/platform/windows.rs` の `hide_before_close`）。gpui-fast-windows は窓を捨てても入力の受け口を外さず、非同期で隠すので、そのまま消すと、隠れるまでに届いたポインターの動きで、消えた窓を探して「window not found」の ERROR をログに出す。OS の閉じるボタンも、GPUI に消させずに同じ道を通す。
 - 窓の位置と大きさは、画面の座標で保存する（`crates/app/src/window_state.rs`）。GPUI は窓を画面の座標で作るが、位置は `GetWindowPlacement` から読み、ツールウィンドウでない窓（設定・使い方・第三者のソフトウェア）では作業領域（タスクバーを除いた所）の座標が返るので、保存するときに直す。
 - タイトルバーは OS が描く。gpui-fast-windows は、その明暗（`DWMWA_USE_IMMERSIVE_DARK_MODE`）を OS のテーマだけで決めるので、設定の「テーマ」を当てるたびにアプリが決め直す（`crates/app/src/platform/windows.rs` の `set_title_bar_dark`）。Windows 10 は属性を変えただけでは描き直さないので、前面かどうかの表示（`WM_NCACTIVATE`）を一度逆にして戻す。
 - トレイの「終了」では、出ている窓をすべて消してから GPUI を終える（`crates/app/src/windows.rs` の `quit`）。gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に届いた入力で「app was released」の ERROR をログに出すことがある。
