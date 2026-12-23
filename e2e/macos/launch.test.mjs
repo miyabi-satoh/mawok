@@ -17,8 +17,7 @@ import {
 	watchLog,
 	isDraftVisible,
 	waitSettingsWindow,
-	ensureLaunched,
-	hideLeftoverDraft
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -33,8 +32,7 @@ test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 
 	// 起動は共有する。前のケースが途中で落ちていても、動いていて下書きが隠れた所から始める
 	test.beforeEach(async () => {
-		await ensureLaunched();
-		await hideLeftoverDraft();
+		await startSharedCase();
 	});
 
 	test.after(async () => {

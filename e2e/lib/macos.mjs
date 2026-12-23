@@ -1725,6 +1725,16 @@ export async function hideLeftoverDraft() {
 	await hideDraft();
 }
 
+/**
+ * 起動を共有するケースの始めに呼び、Mawok が動いていて、下書きも設定も出ていない所から始める。前のケースが途中で落ちて
+ * 設定が残っていれば起動し直す (閉じるだけだと、下書きを出し直す覚えや、記録中の状態が残る)
+ */
+export async function startSharedCase(extra = {}) {
+	if (await isSettingsVisible()) await quitMawok();
+	await ensureLaunched(extra);
+	await hideLeftoverDraft();
+}
+
 // ── 前のアプリ ──
 
 const OTHER_APP = 'Calculator';

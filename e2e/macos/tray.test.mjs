@@ -27,8 +27,7 @@ import {
 	waitDraftValue,
 	waitSettingsWindow,
 	withTestConfig,
-	ensureLaunched,
-	hideLeftoverDraft
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -48,8 +47,7 @@ test.describe('macOS: メニューバー', () => {
 
 	// 起動は共有する。「終了」を見るケースの後でも始められるよう、動いていなければ起動する
 	test.beforeEach(async () => {
-		await ensureLaunched(BASE);
-		await hideLeftoverDraft();
+		await startSharedCase(BASE);
 	});
 
 	test.after(async () => {

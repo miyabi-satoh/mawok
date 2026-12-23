@@ -100,6 +100,10 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		assert.equal(afterEscape.value, 'kakikake', 'Esc で隠した後の書きかけ');
 		await pressCloseButton(DRAFT_TITLE);
 		await waitDraftHidden('閉じるボタンで隠れる');
+		await waitFor(frontmostApp, (name) => name === 'TextEdit', {
+			label: '閉じるボタンで隠した後に前面のアプリ'
+		});
+		assert.equal(await getClipboard(), 'before-hide', '閉じるボタンで隠した後のクリップボード');
 
 		const afterClose = await showDraft();
 		assert.equal(afterClose.value, 'kakikake', '閉じるボタンで隠した後の書きかけ');

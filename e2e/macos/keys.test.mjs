@@ -25,8 +25,7 @@ import {
 	waitDraftValue,
 	readConfig,
 	changeTestConfig,
-	ensureLaunched,
-	hideLeftoverDraft
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -69,8 +68,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 
 	// 起動は共有する。前のケースが途中で落ちて、替えたキーを残していれば既定に戻す
 	test.beforeEach(async () => {
-		await ensureLaunched({ language: 'ja' });
-		await hideLeftoverDraft();
+		await startSharedCase({ language: 'ja' });
 		const { hotkey, textWindowKeys } = (await readConfig()) ?? {};
 		if (hotkey !== undefined || textWindowKeys !== undefined) {
 			await changeTestConfig({ language: 'ja' });
