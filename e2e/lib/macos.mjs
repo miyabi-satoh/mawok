@@ -87,7 +87,7 @@ export const KEY = {
 const MANUAL_ACCESSIBILITY = `
 	ObjC.import('ApplicationServices');
 	try {
-		if (mawok().exists()) {
+		if (mawokExists()) {
 			$.AXUIElementSetAttributeValue($.AXUIElementCreateApplication(mawok().unixId()), $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
 		}
 	} catch (e) {}
@@ -95,7 +95,7 @@ const MANUAL_ACCESSIBILITY = `
 
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
- * System Events (`se`)・Mawok のプロセス (`mawok()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
+ * System Events (`se`)・Mawok のプロセス (`mawok()`)・動いているか (`mawokExists()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
  * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
  */
 async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
@@ -106,6 +106,12 @@ function run(argv) {
 	const args = JSON.parse(argv[0]);
 	const se = Application('System Events');
 	const mawok = () => se.processes.byName(${JSON.stringify(PROCESS_NAME)});
+	// 動いているかは、先に NSWorkspace で見る。動いていない名前を System Events の exists() で聞くと、VM では1回に8秒ほどかかり、
+	// 起動や終了を待つ間と、Mawok を起動する前の操作がすべて遅くなる
+	const mawokExists = () =>
+		ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).some(
+			(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
+		) && mawok().exists();
 	${MANUAL_ACCESSIBILITY}
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
@@ -113,7 +119,7 @@ function run(argv) {
 	// NSWorkspace のほうは、アプリを終了した後などに古い値 (loginwindow) を返し続けることがあるので、ほかのアプリは System Events で読む
 	const front = () => {
 		try {
-			if (mawok().exists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
+			if (mawokExists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
 		} catch (e) {}
 		const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
 		if (app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}) return ${JSON.stringify(PROCESS_NAME)};
@@ -208,7 +214,7 @@ export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
 	const p = mawok();
-	if (!p.exists()) return { running: false, visible: false, frontmost: false };
+	if (!mawokExists()) return { running: false, visible: false, frontmost: false };
 	const w = axWindow(args.title);
 	const frontName = front();
 	const frontmost = frontName === args.process;
@@ -243,7 +249,7 @@ export function draftState() {
 
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
-	return jxa('const p = mawok(); return p.exists() ? p.windows.name() : [];');
+	return jxa('return mawokExists() ? mawok().windows.name() : [];');
 }
 
 /** 画面に出ているすべての窓を、ウィンドウサーバーの一覧 (CGWindowList) から読む (`windowList`) JXA の前置き */
@@ -645,7 +651,7 @@ function openSettingsCategory(category, ready) {
 export function isFileDialogOpen() {
 	return jxa(
 		`const p = mawok();
-	if (!p.exists()) return false;
+	if (!mawokExists()) return false;
 	// 閉じている最中の窓を読むと投げる (-1728・-1719)。まだ出ているとして、呼ぶ側に読み直させる
 	try {
 		const w = win(args.title);
@@ -1187,7 +1193,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
-		() => jxa('return mawok().exists() && trayIcon() !== undefined;').catch(() => false),
+		() => jxa('return mawokExists() && trayIcon() !== undefined;').catch(() => false),
 		Boolean,
 		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
 	);
