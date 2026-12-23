@@ -1,0 +1,59 @@
+name: CI cache
+
+# PR の CI (ci.yml) が使う、Rust の依存のビルドのキャッシュを main で作る。
+# main で作ったキャッシュはどのブランチや PR からも読めるが、PR の中で作ったものはその PR からしか読めない。
+# PR の中で作ると、どの PR も依存を最初からビルドし直すことになる。
+# 検査はしない (main に入る内容は、PR の CI で確認してある)。同じ入力のキャッシュが main にもうあれば、何も作らずに終わる。
+# 入力は Cargo.lock・rustc の版などなので、ほとんどのマージでは作り直さない。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 続けてマージしても、作っている途中のものは止めない (止めると、マージが続く間は1つもできない)
+concurrency:
+  group: ci-cache
+  cancel-in-progress: false
+
+jobs:
+  cache:
+    if: github.ref == 'refs/heads/main'
+    # ci.yml の ci と同じ OS
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # shared-key は ci.yml と揃える
+      - id: rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+          lookup-only: true
+          save-if: false
+
+      - if: steps.rust.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+
+      - if: steps.rust.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        uses: ./.github/actions/linux-deps
+
+      # `just ci` と同じ2通り (clippy・テスト) で依存をビルドする。Windows の既定の pwsh は途中のコマンドが落ちても止まらないので、bash で流す
+      - if: steps.rust.outputs.cache-hit != 'true'
+        name: Build the dependencies
+        shell: bash
+        run: |
+          cargo clippy --workspace --all-targets
+          cargo test --workspace --no-run

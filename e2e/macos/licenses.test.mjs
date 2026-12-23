@@ -7,15 +7,16 @@ import {
 	activationPolicy,
 	closeSettings,
 	focusedWindowName,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	openSettings,
 	pressInSettings,
 	raiseWindow,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	windowElements,
-	windowNames
+	windowNames,
+	isSettingsVisible
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -40,13 +41,17 @@ async function openLicenses() {
 
 test.describe('macOS: 第三者のソフトウェア', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
-		await openSettings('このアプリについて', 'ライセンスを表示');
+	});
+
+	// 起動は共有する。設定を閉じるケースの後でも始められるよう、閉じていれば開く
+	test.beforeEach(async () => {
+		if (!(await isSettingsVisible())) await openSettings('このアプリについて', 'ライセンスを表示');
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('「ライセンスを表示」で一覧が出て、もう一度押すと2つ目は出ずに前面に出る。開いている間は Dock に出る', async () => {

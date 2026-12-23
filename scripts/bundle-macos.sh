@@ -62,8 +62,8 @@ case "$mode" in
 esac
 
 node scripts/generate-rust-licenses.mjs
-cargo build --release --locked -p mawok-app --target aarch64-apple-darwin
-cargo build --release --locked -p mawok-app --target x86_64-apple-darwin
+# 1回の cargo で両方を作る。仕上げの最適化 (lto・codegen-units = 1) は1つずつしか進まないので、分けて呼ぶとその分だけ長くかかる
+cargo build --release --locked -p mawok-app --target aarch64-apple-darwin --target x86_64-apple-darwin
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

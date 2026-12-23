@@ -4,10 +4,10 @@ import { DRAFT_MIN_SIZE, DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	TITLE_BAR_HEIGHT,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	relaunchWithConfig,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setWindowFrame,
 	showDraft,
 	windowButtonsEnabled,
@@ -20,12 +20,12 @@ import { waitFor } from '../lib/wait.mjs';
 
 test.describe('macOS: 下書きウィンドウの位置と大きさ', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig();
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('最小化と拡大のボタンは押せない', async () => {

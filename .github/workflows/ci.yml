@@ -60,8 +60,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.run == 'true'
         with:
-          # workspace は直下、ビルドの置き場は cargo の既定の target/
-          workspaces: '. -> target'
+          # キャッシュは main で作る (ci-cache.yml)。PR で作ったものはほかの PR から読めず、置き場の上限を使って
+          # main のものを追い出すだけなので、ここでは読むだけにする
+          shared-key: ci
+          save-if: false
 
       - uses: extractions/setup-just@v4
         if: steps.scope.outputs.run == 'true'
@@ -71,12 +73,11 @@ jobs:
         with:
           package_json_file: package.json
 
+      # pnpm のキャッシュは使わない。依存が小さく、キャッシュなしでも1秒で入るので、復元と保存のほうが長くかかる
       - uses: actions/setup-node@v7
         if: steps.scope.outputs.run == 'true'
         with:
           node-version: 26
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
       # Windows の既定の pwsh は途中のコマンドが落ちても止まらないので、bash で流す
       - name: Install dependencies
@@ -116,8 +117,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       # FIX: objc2 は debug ビルドでだけ、呼び出しの型を OS の宣言と照合する。Intel では BOOL が signed char なので、
       # 正しい呼び出し (NSURL のブックマークの bookmarkDataIsStale) も型が違うとして止まる。配る release ビルドは照合しない

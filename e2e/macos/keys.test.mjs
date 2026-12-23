@@ -9,20 +9,23 @@ import {
 	elementName,
 	getClipboard,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	keyCode,
 	openSettings,
 	pressHotkey,
 	pressInSettings,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	showDraft,
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
-	waitDraftValue
+	waitDraftValue,
+	readConfig,
+	changeTestConfig,
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -59,15 +62,24 @@ async function record(prefix, press, expected) {
 
 test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
 	});
 
-	test.after(async () => {
-		await restoreUserState();
+	// 起動は共有する。前のケースが途中で落ちて、替えたキーを残していれば既定に戻す
+	test.beforeEach(async () => {
+		await startSharedCase({ language: 'ja' });
+		const { hotkey, textWindowKeys } = (await readConfig()) ?? {};
+		if (hotkey !== undefined || textWindowKeys !== undefined) {
+			await changeTestConfig({ language: 'ja' });
+		}
 	});
 
-	test('5. の 2.: ホットキーを別の組み合わせにすると、そのキーで下書きが出て、元のキーでは出ない', async () => {
+	test.after(async () => {
+		await quitMawok();
+	});
+
+	test('5. の 2.・4.: ホットキーを別の組み合わせにすると、そのキーで下書きが出て元のキーでは出ず、既定の組み合わせを記録し直すと既定のキーで出る', async () => {
 		await openKeySettings();
 		await record('ホットキーを変更', pressNewHotkey, '⌥⇧⌘J');
 		// 登録したその場で効くことを、設定を閉じる前に見る (閉じるときに登録し直すので、閉じた後だけでは見分けられない)
@@ -81,9 +93,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 		await pressNewHotkey();
 		await waitDraftFocused('登録した組み合わせで下書きが出る');
 		await hideDraft();
-	});
 
-	test('5. の 4.: 既定の組み合わせを記録し直すと、既定のキーで出る', async () => {
 		await openKeySettings();
 		assert.match(
 			await elementName(SETTINGS_TITLE, 'AXButton', 'ホットキーを変更'),
@@ -96,7 +106,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 		await hideDraft();
 	});
 
-	test('20. の 2.: 「コピーして閉じる」のキーを変えると、そのキーでコピーして閉じ、元のキーでは閉じない', async () => {
+	test('20. の 2.・4.: 「コピーして閉じる」のキーを変えると、そのキーでコピーして閉じ、元のキーでは閉じず、記録中の「既定に戻す」で既定のキーに戻る', async () => {
 		await openKeySettings();
 		await record('「コピーして閉じる」のキーを変更', pressNewCopyKey, '⌘G');
 		await closeSettings();
@@ -114,9 +124,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 		await pressNewCopyKey();
 		await waitDraftHidden('変えたキーでコピーして閉じる');
 		await waitFor(getClipboard, (text) => text === 'newkey', { label: 'クリップボード' });
-	});
 
-	test('20. の 4.: 記録中の「既定に戻す」で、既定のキーでコピーして閉じる', async () => {
 		await openKeySettings();
 		// 既定のままだと「既定に戻す」は押せず、押しても何も起きないまま通ってしまう
 		assert.match(

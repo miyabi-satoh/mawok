@@ -12,16 +12,17 @@ import {
 	closeSettings,
 	focusByAccessibility,
 	focusedElement,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	openSettings,
 	pressInSettings,
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraft,
 	windowElements,
-	windowFrame
+	windowFrame,
+	isSettingsVisible
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -40,8 +41,8 @@ const waitElement = (title, role, name, label) =>
 	);
 
 test('VoiceOver が読む要素が OS に出る', async (t) => {
-	await holdUserState();
-	t.after(restoreUserState);
+	await resetTestState();
+	t.after(quitMawok);
 	await relaunchWithTestConfig({ language: 'ja' });
 
 	await t.test('テキストウィンドウは入力欄にフォーカスがあり、案内を読める', async () => {
@@ -77,6 +78,8 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 	);
 
 	await t.test('VoiceOver のカーソルからフォーカスを移せる', async () => {
+		if (!(await isSettingsVisible())) await openSettings();
+		await waitElement(SETTINGS_TITLE, 'AXButton', 'このアプリについて', '設定の分類');
 		await focusByAccessibility(SETTINGS_TITLE, 'AXButton', 'このアプリについて');
 		await waitFor(focusedElement, (e) => e?.name === 'このアプリについて', {
 			label: '分類のボタンのフォーカス'

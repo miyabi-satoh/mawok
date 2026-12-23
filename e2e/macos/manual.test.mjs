@@ -10,14 +10,14 @@ import {
 	focusedWindowName,
 	frontmostApp,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	closeSettings,
 	keyCode,
 	openSettings,
 	pressInSettings,
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraft,
 	windowElements,
 	windowNames
@@ -62,12 +62,12 @@ const waitPolicy = (policy, label) =>
 
 test.describe('macOS: 使い方', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('メニューの「使い方」で窓が出て、開いている間だけ Dock に出て、Esc で閉じる', async () => {

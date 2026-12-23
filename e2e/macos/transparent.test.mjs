@@ -5,12 +5,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import {
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	KEY,
 	keyCode,
 	readConfig,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraftWith
 } from '../lib/macos.mjs';
 import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
@@ -46,11 +46,11 @@ async function toggle(expected) {
 
 test.describe('macOS: テキストウィンドウの背景の透過', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('⌘⇧O で背後が透け、もう一度押すと不透明に戻る', async () => {

@@ -11,7 +11,7 @@ import {
 	isSettingsVisible,
 	frontmostApp,
 	getClipboard,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	keystroke,
 	launchOtherApp,
@@ -21,14 +21,15 @@ import {
 	pressTrayMenuItem,
 	pressWindowElement,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	setWindowFrame,
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
 	waitSettingsWindow,
-	windowFrame
+	windowFrame,
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -48,36 +49,39 @@ test.describe('macOS: 設定ウィンドウ', () => {
 
 	test.before(async () => {
 		other = await launchOtherApp();
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
+	});
+
+	// 起動は共有する。前のケースが途中で落ちていても、動いていて下書きが隠れた所から始める
+	test.beforeEach(async () => {
+		await startSharedCase({ language: 'ja' });
 	});
 
 	test.after(async () => {
 		await other?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
-	test('4. の 1.: 下書きに書いて Cmd+, を押すと、設定が開いて下書きウィンドウが隠れ、クリップボードは変わらない', async () => {
+	test('4. の 1.・2.: 下書きに書いて Cmd+, を押すと、設定が開いて下書きウィンドウが隠れ、クリップボードは変わらない。設定を Esc で閉じても Cmd+W で閉じても、下書きウィンドウが書きかけのまま出し直され、入力欄にフォーカスがある', async () => {
 		await setClipboard('before-settings');
 		await openSettingsFromDraft('kakikake');
 		await waitDraftHidden('設定を開くと、下書きウィンドウが隠れる');
 		assert.equal(await getClipboard(), 'before-settings');
-	});
 
-	test('4. の 2.: 設定を Esc で閉じると、下書きウィンドウが書きかけのまま出し直され、入力欄にフォーカスがある', async () => {
 		await keyCode(KEY.escape);
 		await waitSettingsWindow(false);
-		const shown = await waitDraftFocused('設定を閉じると、下書きウィンドウが出し直される');
-		assert.equal(shown.value, 'kakikake');
-	});
+		const afterEscape = await waitDraftFocused(
+			'Esc で設定を閉じると、下書きウィンドウが出し直される'
+		);
+		assert.equal(afterEscape.value, 'kakikake');
 
-	test('4. の 2.: Cmd+W で閉じても同じ', async () => {
 		await keyCode(KEY.comma, ['command down']);
 		await waitSettingsWindow(true);
 		await waitDraftHidden();
 		await keyCode(KEY.w, ['command down']);
 		await waitSettingsWindow(false);
-		const shown = await waitDraftFocused('設定を閉じると、下書きウィンドウが出し直される');
+		const shown = await waitDraftFocused('Cmd+W で設定を閉じると、下書きウィンドウが出し直される');
 		assert.equal(shown.value, 'kakikake');
 		await hideDraft();
 	});
@@ -131,11 +135,11 @@ test.describe('macOS: 設定ウィンドウ', () => {
 			'縮めると、最小の大きさで止まる'
 		);
 
-		// 位置は覚えられて次の回に引き継がれるので、同じ向きに動かし続けると、回すたびに画面の端へ寄り、
-		// 画面に収まらない大きさが縮められて落ちる。上か左に寄っているときだけ下か右へ、ほかは上か左へ動かす
+		// 位置は覚えられて次に開くときに引き継がれるので、同じ向きに動かし続けると画面の端へ寄る。左に寄っているときだけ右へ、ほかは左へ動かす。
+		// 縦は、下の端が画面に収まらないと高さが縮められるので、VM の低い画面 (1024x768) でも収まる高さより上に置く
 		const moved = {
 			x: opened.x < 200 ? opened.x + 40 : opened.x - 40,
-			y: opened.y < 200 ? opened.y + 30 : opened.y - 30,
+			y: opened.y < 100 ? opened.y + 30 : Math.min(opened.y - 30, 160),
 			width: 700,
 			height: 520
 		};

@@ -6,12 +6,11 @@ import {
 	click,
 	copyAndHide,
 	draftPoints,
-	draftState,
 	elementCenter,
 	frontmostApp,
 	getClipboard,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	keyCode,
 	keystroke,
@@ -24,13 +23,17 @@ import {
 	pressHotkey,
 	relaunchWithConfig,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	showDraft,
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
-	waitDraftValue
+	waitDraftValue,
+	changeTestConfig,
+	withTestConfig,
+	hideLeftoverDraft,
+	ensureLaunched
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -43,6 +46,8 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 // クリップボードの履歴・管理アプリに残さない印 (nspasteboard.org の慣習。arboard の exclude_from_history が置く)
 const CONCEALED_TYPE = 'org.nspasteboard.ConcealedType';
 
+/** この describe の設定。ボタンを日本語の名前で探すので、OS の言語によらず日本語にする */
+const BASE = { language: 'ja' };
 const REPLACEMENT_CONFIG = { replacements: [{ from: '濃度', to: 'Node.js' }] };
 
 test.describe('macOS: 出す・書く・コピーする', () => {
@@ -51,21 +56,24 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 	test.before(async () => {
 		// TextEdit が動いていれば、常用の Mawok を止める前に落ちるよう、先に開く
 		target = await launchPasteTarget();
-		await holdUserState();
-		await relaunchWithTestConfig();
+		await resetTestState();
+		await relaunchWithTestConfig(BASE);
+	});
+
+	// 起動は共有し、ケースは始めに、下書きを隠して貼り付け先を前面にした所へ戻す
+	test.beforeEach(async () => {
+		await ensureLaunched(BASE);
+		await hideLeftoverDraft();
+		if ((await frontmostApp()) !== target.name) await target.activate();
 	});
 
 	test.after(async () => {
 		await target?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('1. の 2.〜5.: 出して書いてコピーすると、前のアプリに戻り、末尾の改行なしで貼り付く', async () => {
-		await target.activate();
-		const shown = await showDraft();
-		assert.equal(shown.value, '', '起動したばかりの入力欄は空');
-
-		await keystroke('git status');
+		await showDraftWith('git status');
 		await keyCode(KEY.return);
 		await waitDraftValue('git status\n');
 		await keyCode(KEY.return, ['command down']);
@@ -79,63 +87,67 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		});
 	});
 
-	test('1. の 7.: Esc で隠すとフォーカスが戻り、クリップボードは変わらない', async () => {
+	test('1. の 7.・8.・9.: Esc・閉じるボタン・ほかのアプリのクリックのどれで隠しても、前のアプリが前面になり、クリップボードは変わらず、書きかけが残る', async () => {
+		await setClipboard('before-hide');
 		await showDraftWith('kakikake');
 		await hideDraft();
-		assert.equal(await frontmostApp(), 'TextEdit');
-		assert.equal(await getClipboard(), 'git status');
+		assert.equal(await frontmostApp(), 'TextEdit', 'Esc で隠すと、フォーカスが前のアプリに戻る');
+		assert.equal(await getClipboard(), 'before-hide', 'Esc で隠した後のクリップボード');
 		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'git status', { label: '貼り付け先の本文' });
-	});
+		await waitFor(pasteTargetText, (text) => text === 'before-hide', { label: '貼り付け先の本文' });
 
-	test('1. の 8.: 書きかけが残り、閉じるボタンで隠して出し直しても残る', async () => {
-		const shown = await showDraft();
-		assert.equal(shown.value, 'kakikake');
+		const afterEscape = await showDraft();
+		assert.equal(afterEscape.value, 'kakikake', 'Esc で隠した後の書きかけ');
 		await pressCloseButton(DRAFT_TITLE);
-		await waitDraftHidden();
-		const again = await showDraft();
-		assert.equal(again.value, 'kakikake');
+		await waitDraftHidden('閉じるボタンで隠れる');
+		await waitFor(frontmostApp, (name) => name === 'TextEdit', {
+			label: '閉じるボタンで隠した後に前面のアプリ'
+		});
+		assert.equal(await getClipboard(), 'before-hide', '閉じるボタンで隠した後のクリップボード');
+
+		const afterClose = await showDraft();
+		assert.equal(afterClose.value, 'kakikake', '閉じるボタンで隠した後の書きかけ');
+		await click(await pasteTargetPoint());
+		await waitDraftHidden('ほかのアプリをクリックして、下書きウィンドウが隠れる');
+		assert.equal(await frontmostApp(), 'TextEdit', 'クリックしたアプリが前面のまま');
+		assert.equal(await getClipboard(), 'before-hide', 'クリックで隠した後のクリップボード');
+
+		const afterClick = await showDraft();
+		assert.equal(afterClick.value, 'kakikake', 'クリックで隠した後の書きかけ');
+		await hideDraft();
 	});
 
 	test('1. の 11.: 入力欄とタイトルバーのクリックでは隠れない', async () => {
+		await showDraft();
 		const points = await draftPoints();
 		await click(points.input);
 		await expectStays(isDraftVisible, true, { label: '入力欄をクリックした後' });
 		await click(points.title);
 		await expectStays(isDraftVisible, true, { label: 'タイトルバーをクリックした後' });
 		await waitDraftFocused('タイトルバーをクリックした後も、入力欄にフォーカスがある');
-	});
-
-	test('1. の 9.: ほかのアプリをクリックすると隠れ、クリップボードは変わらず、書きかけが残る', async () => {
-		assert.ok((await draftState()).visible, 'クリックする前に、下書きウィンドウが出ている');
-		await setClipboard('before-blur');
-		await click(await pasteTargetPoint());
-		await waitDraftHidden('ほかのアプリをクリックして、下書きウィンドウが隠れる');
-		assert.equal(await frontmostApp(), 'TextEdit', 'クリックしたアプリが前面のまま');
-		assert.equal(await getClipboard(), 'before-blur');
-		const shown = await showDraft();
-		assert.equal(shown.value, 'kakikake');
-	});
-
-	test('1. の 10.: テキストウィンドウの「ほかのアプリに移ったら非表示にする」がオフなら、ほかのアプリをクリックしても出たまま', async () => {
-		await relaunchWithTestConfig({ hideTextWindowOnBlur: false });
-		await target.activate();
-		await showDraft();
-		await click(await pasteTargetPoint());
-		await waitFor(frontmostApp, (name) => name === 'TextEdit', {
-			label: 'クリックしたアプリの前面'
-		});
-		await expectStays(isDraftVisible, true, { label: 'ほかのアプリをクリックした後' });
-		await pressHotkey();
-		await waitDraftFocused();
 		await hideDraft();
 	});
 
+	test('1. の 10.: テキストウィンドウの「ほかのアプリに移ったら非表示にする」がオフなら、ほかのアプリをクリックしても出たまま', async () => {
+		await withTestConfig(BASE, { hideTextWindowOnBlur: false }, async () => {
+			await showDraft();
+			await click(await pasteTargetPoint());
+			await waitFor(frontmostApp, (name) => name === 'TextEdit', {
+				label: 'クリックしたアプリの前面'
+			});
+			await expectStays(isDraftVisible, true, { label: 'ほかのアプリをクリックした後' });
+			await pressHotkey();
+			await waitDraftFocused();
+			await hideDraft();
+		});
+	});
+
 	test('「コピー」のボタンを押すと、隠れて前のアプリに戻って貼り付き、出し直すと履歴の前・次の列が出る', async () => {
-		// ボタンを日本語の名前で探すので、OS の言語によらず日本語にする
-		await relaunchWithTestConfig({ language: 'ja' }, { clearHistory: true });
+		// 履歴はアプリが覚えていて、動いている間にファイルを消しても空にならないので、起動し直す
+		await relaunchWithTestConfig(BASE, { clearHistory: true });
 		await target.activate();
-		await showDraft();
+		const shown = await showDraft();
+		assert.equal(shown.value, '', '起動したばかりの入力欄は空');
 		assert.equal(
 			await elementCenter(DRAFT_TITLE, 'AXButton', '前'),
 			null,
@@ -160,30 +172,26 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 	// 置き換えの決まりは両 OS に共通だが、ほかのテストは ASCII しか打てないので、日本語を含む文が macOS の
 	// クリップボードへの書き込みを通って貼り付くことを、ここで見る
 	test('置き換え辞書の語を書いてコピーすると、置き換えた文が貼り付く', async () => {
-		await relaunchWithTestConfig(REPLACEMENT_CONFIG);
-		// System Events の keystroke では日本語を打てないので、貼り付けて書く
-		await showDraftWith('濃度のバージョン', { paste: true });
-		await copyAndHide('Node.jsのバージョン');
-		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'Node.jsのバージョン', {
-			label: '貼り付け先の本文'
+		await withTestConfig(BASE, REPLACEMENT_CONFIG, async () => {
+			// System Events の keystroke では日本語を打てないので、貼り付けて書く
+			await showDraftWith('濃度のバージョン', { paste: true });
+			await copyAndHide('Node.jsのバージョン');
+			await pasteIntoTarget();
+			await waitFor(pasteTargetText, (text) => text === 'Node.jsのバージョン', {
+				label: '貼り付け先の本文'
+			});
 		});
 	});
 
 	test('コピーには、クリップボードの履歴に残さない印が付き、設定をオフにすると付かない', async () => {
-		for (const [extra, text, concealed] of [
-			[{}, 'concealed', true],
-			[{ excludeFromClipboardHistory: false }, 'plain', false]
-		]) {
-			await relaunchWithTestConfig(extra);
-			await showDraftWith(text);
-			await copyAndHide(text);
-			assert.equal(
-				(await pasteboardTypes()).includes(CONCEALED_TYPE),
-				concealed,
-				concealed ? '既定では印が付く' : 'オフなら印が付かない'
-			);
-		}
+		await showDraftWith('concealed');
+		await copyAndHide('concealed');
+		assert.ok((await pasteboardTypes()).includes(CONCEALED_TYPE), '既定では印が付く');
+		await withTestConfig(BASE, { excludeFromClipboardHistory: false }, async () => {
+			await showDraftWith('plain');
+			await copyAndHide('plain');
+			assert.ok(!(await pasteboardTypes()).includes(CONCEALED_TYPE), 'オフなら印が付かない');
+		});
 	});
 
 	test('1. の 13.: 設定の置き場が無い初めての起動で出てフォーカスが入り、2回目は出ない', async () => {
@@ -192,5 +200,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		// 起動した設定の置き場のまま、もう一度起動する
 		await relaunchWithConfig();
 		await expectStays(isDraftVisible, false, { label: '2回目の起動', duration: 3000 });
+		// 初めての起動の設定から、ほかのケースの設定に戻す
+		await changeTestConfig(BASE);
 	});
 });

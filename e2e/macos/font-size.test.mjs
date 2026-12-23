@@ -7,15 +7,18 @@ import { promisify } from 'node:util';
 import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	keyCodeJis,
 	moveMouse,
 	readConfig,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraftWith,
-	windowFrame
+	windowFrame,
+	changeTestConfig,
+	hideLeftoverDraft,
+	ensureLaunched
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -28,12 +31,21 @@ const execFileAsync = promisify(execFile);
 /** US 配列の仮想キーコード */
 const KEY = { equal: 24, minus: 27, zero: 29, semicolon: 41 };
 
+const BASE = { language: 'ja' };
+/** 文字の大きさの既定値。既定のままならファイルに書かれない */
+const DEFAULT_SIZE = 16;
+
 /** 撮った画面の置き場。ユーザーに見せるためのもので、リポジトリには入れない（e2e/screenshots は .gitignore） */
 const SHOTS = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-font-size');
 
 /** 設定のファイルの文字の大きさ。既定のままなら書かないので 16 */
 async function savedSize() {
-	return (await readConfig())?.textFontSize ?? 16;
+	return (await readConfig())?.textFontSize ?? DEFAULT_SIZE;
+}
+
+/** 設定のファイルの、このファイルのケースが替える項目が `config` と同じか */
+function sameConfig(current, config) {
+	return ['theme', 'textFontSize'].every((name) => current?.[name] === config[name]);
 }
 
 function waitSavedSize(expected) {
@@ -57,15 +69,23 @@ async function shoot(name) {
 
 test.describe('macOS: テキストウィンドウの文字の大きさのキー', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
+		await relaunchWithTestConfig(BASE);
 	});
 
+	/** 起動は共有し、設定を `config` に替えて始める。前のケースが設定を変えていなければ、替えるものはない */
+	async function startWith(config) {
+		await ensureLaunched(BASE);
+		await hideLeftoverDraft();
+		if (!sameConfig(await readConfig(), config)) await changeTestConfig(config);
+	}
+
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('⌘+（⌘⇧=）・⌘=・⌘-・⌘0 で、文字の大きさを変えて settings.toml に保存する', async () => {
-		await relaunchWithTestConfig({ language: 'ja', textFontSize: 16 });
+		await startWith(BASE);
 		await showDraftWith('Text size 123');
 
 		await keyCode(KEY.equal, ['command down', 'shift down']);
@@ -81,7 +101,7 @@ test.describe('macOS: テキストウィンドウの文字の大きさのキー'
 
 	// JIS 配列では「+」が Shift+; にある (US 配列の Shift+; は「:」で、文字の大きさは変わらない)
 	test('JIS 配列の ⌘⇧; で、文字が大きくなって保存される', async () => {
-		await relaunchWithTestConfig({ language: 'ja', textFontSize: 16 });
+		await startWith(BASE);
 		await showDraftWith('Text size 123');
 
 		// US 配列の ⌘⇧; は効かない。効いていれば、次の ⌘= で 18 になる
@@ -96,7 +116,12 @@ test.describe('macOS: テキストウィンドウの文字の大きさのキー'
 	for (const theme of ['light', 'dark']) {
 		test(`${theme} の 10・16・32 px を撮る`, async () => {
 			for (const size of [10, 16, 32]) {
-				await relaunchWithTestConfig({ language: 'ja', theme, textFontSize: size });
+				// 既定の大きさは、アプリと同じく書かない
+				await startWith({
+					...BASE,
+					theme,
+					...(size === DEFAULT_SIZE ? {} : { textFontSize: size })
+				});
 				await showDraftWith('文字の大きさ Text size 123\n2行目の文字', { paste: true });
 				// 撮るのは見た目の確認のため。文字の大きさが設定のとおりかは、上のテストと画面のテストが見る
 				assert.equal(await savedSize(), size);

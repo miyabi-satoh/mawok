@@ -5,18 +5,19 @@ import {
 	KEY,
 	activationPolicy,
 	draftWindowLayer,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	mawokPids,
 	openAgain,
 	hideDraft,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraft,
 	waitDraftFocused,
 	watchLog,
 	isDraftVisible,
-	waitSettingsWindow
+	waitSettingsWindow,
+	startSharedCase
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -25,12 +26,17 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 
 test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig();
 	});
 
+	// 起動は共有する。前のケースが途中で落ちていても、動いていて下書きが隠れた所から始める
+	test.beforeEach(async () => {
+		await startSharedCase();
+	});
+
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('9.: 動いている Mawok を open で開き直すと、プロセスは増えず、下書きウィンドウが出る', async () => {

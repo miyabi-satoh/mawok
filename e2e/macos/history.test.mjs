@@ -3,10 +3,10 @@ import {
 	KEY,
 	copyAndHide,
 	draftState,
-	holdUserState,
+	resetTestState,
 	keyCode,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	showDraftWith,
 	waitDraftValue
 } from '../lib/macos.mjs';
@@ -32,7 +32,7 @@ async function pressAndWaitCaret(code, value, moved, label) {
 
 test.describe('macOS: 下書きの履歴', () => {
 	test.before(async () => {
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({}, { clearHistory: true });
 		// 古い方から git status、折り返す長い文の順に履歴に入れる
 		for (const text of ['git status', LONG]) {
@@ -42,7 +42,7 @@ test.describe('macOS: 下書きの履歴', () => {
 	});
 
 	test.after(async () => {
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('折り返した文の ↑↓ は、見た目の行を移るだけで、端の行の端でだけ履歴を移る', async () => {

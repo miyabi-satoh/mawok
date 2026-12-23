@@ -3,8 +3,9 @@
 // (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
-// macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードを控えて、
-// 終わったら戻す (`holdUserState`・`restoreUserState`)
+// macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードは、
+// macos-run.mjs がすべてのテストファイルの前に1回だけ控えて、最後に戻す (`holdUserState`・`restoreUserState`)。
+// 各テストファイルは、始めに `resetTestState` で控えたときの状態に戻す
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -86,7 +87,7 @@ export const KEY = {
 const MANUAL_ACCESSIBILITY = `
 	ObjC.import('ApplicationServices');
 	try {
-		if (mawok().exists()) {
+		if (mawokExists()) {
 			$.AXUIElementSetAttributeValue($.AXUIElementCreateApplication(mawok().unixId()), $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
 		}
 	} catch (e) {}
@@ -94,7 +95,7 @@ const MANUAL_ACCESSIBILITY = `
 
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
- * System Events (`se`)・Mawok のプロセス (`mawok()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
+ * System Events (`se`)・Mawok のプロセス (`mawok()`)・動いているか (`mawokExists()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
  * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
  */
 async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
@@ -105,6 +106,12 @@ function run(argv) {
 	const args = JSON.parse(argv[0]);
 	const se = Application('System Events');
 	const mawok = () => se.processes.byName(${JSON.stringify(PROCESS_NAME)});
+	// 動いているかは、先に NSWorkspace で見る。動いていない名前を System Events の exists() で聞くと、VM では1回に8秒ほどかかり、
+	// 起動や終了を待つ間と、Mawok を起動する前の操作がすべて遅くなる
+	const mawokExists = () =>
+		ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).some(
+			(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
+		) && mawok().exists();
 	${MANUAL_ACCESSIBILITY}
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
@@ -112,7 +119,7 @@ function run(argv) {
 	// NSWorkspace のほうは、アプリを終了した後などに古い値 (loginwindow) を返し続けることがあるので、ほかのアプリは System Events で読む
 	const front = () => {
 		try {
-			if (mawok().exists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
+			if (mawokExists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
 		} catch (e) {}
 		const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
 		if (app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}) return ${JSON.stringify(PROCESS_NAME)};
@@ -207,7 +214,7 @@ export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
 	const p = mawok();
-	if (!p.exists()) return { running: false, visible: false, frontmost: false };
+	if (!mawokExists()) return { running: false, visible: false, frontmost: false };
 	const w = axWindow(args.title);
 	const frontName = front();
 	const frontmost = frontName === args.process;
@@ -242,7 +249,7 @@ export function draftState() {
 
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
-	return jxa('const p = mawok(); return p.exists() ? p.windows.name() : [];');
+	return jxa('return mawokExists() ? mawok().windows.name() : [];');
 }
 
 /** 画面に出ているすべての窓を、ウィンドウサーバーの一覧 (CGWindowList) から読む (`windowList`) JXA の前置き */
@@ -644,7 +651,7 @@ function openSettingsCategory(category, ready) {
 export function isFileDialogOpen() {
 	return jxa(
 		`const p = mawok();
-	if (!p.exists()) return false;
+	if (!mawokExists()) return false;
 	// 閉じている最中の窓を読むと投げる (-1728・-1719)。まだ出ているとして、呼ぶ側に読み直させる
 	try {
 		const w = win(args.title);
@@ -1186,7 +1193,7 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
-		() => jxa('return mawok().exists() && trayIcon() !== undefined;').catch(() => false),
+		() => jxa('return mawokExists() && trayIcon() !== undefined;').catch(() => false),
 		Boolean,
 		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
 	);
@@ -1643,11 +1650,14 @@ async function turnOnAutostartInSettings() {
 	await waitFor(autostartSwitch, (value) => value === 1, { label: `「${name}」がオンになる` });
 }
 
+/** `holdUserState` が控えたファイル (`{ 相対パス: 中身 }`) */
+async function heldFiles() {
+	return JSON.parse(await fs.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8'));
+}
+
 /** 控えた設定から、テストで使う設定を作る。ログイン時の起動だけは、利用者の値を引き継ぐ */
 async function testConfig(extra = {}) {
-	const held = await fs
-		.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8')
-		.then(JSON.parse, () => ({}));
+	const held = await heldFiles();
 	const device = held[DEVICE_FILE] ? JSON.parse(held[DEVICE_FILE]) : {};
 	// 控えた値のまま起動する。macOS の既定はオフで、オフで起動すると登録を外すが、終わったら restoreUserState が戻す
 	return { autostart: device.autostart ?? undefined, ...extra };
@@ -1656,6 +1666,79 @@ async function testConfig(extra = {}) {
 /** `testConfig(extra)` の設定で起動し直す。`extra` は camelCase の名前で書く。`opts` は `relaunchWithConfig` と同じ */
 export async function relaunchWithTestConfig(extra = {}, opts) {
 	await relaunchWithConfig(await testConfig(extra), opts);
+}
+
+/** `testConfig(extra)` の設定を書くだけで、起動しない。Mawok を止めてから呼ぶ */
+export async function writeTestConfig(extra = {}) {
+	await writeSettings(DATA_DIR, await testConfig(extra));
+}
+
+/**
+ * 動いている Mawok の設定を `testConfig(extra)` に書き換え、読み直したログが出るまで待つ (crates/core/src/settings_watch.rs)。
+ * 使うたびに設定を読む項目は、起動し直すより軽いこちらで替える。起動や、窓を作るときにだけ読む所を見るテストは起動し直す。
+ * アプリは中身が変わったときだけログを出すので、今と違う設定を渡すこと
+ */
+export async function changeTestConfig(extra = {}) {
+	const mark = markLog(LOG_PATH);
+	await writeTestConfig(extra);
+	await waitFor(
+		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
+		Boolean,
+		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
+	);
+}
+
+/** 設定を `extra` に替えている間だけ `run` を動かし、落ちても `base` に戻す (後のケースに設定を残さない) */
+export async function withTestConfig(base, extra, run) {
+	let passed = false;
+	try {
+		await changeTestConfig({ ...base, ...extra });
+		await run();
+		passed = true;
+	} finally {
+		await changeTestConfig(base).catch((error) => {
+			// 先に落ちた理由を、戻せなかったことで隠さない
+			if (passed) throw error;
+			console.warn(`[macos-check] 替えた設定を戻せませんでした: ${error.message}`);
+		});
+	}
+}
+
+/**
+ * 各テストファイルの始めに呼ぶ。Mawok を止め、設定・履歴・位置の記録を、控えたときの状態に戻す。前のファイルが途中で落ちて
+ * 何を残していても、ここで消える。ログイン項目は、次の起動が設定 (既定はオフ) にそろえる
+ */
+export async function resetTestState() {
+	await quitMawok();
+	await restoreConfigDir(DATA_DIR, await heldFiles());
+	await writeDraftFrame(null);
+}
+
+/** 動いていなければ起動する。終了を見るケースの後でも前でも、次のケースを始められるようにする */
+export async function ensureLaunched(extra = {}) {
+	if (!(await isMawokRunning())) await relaunchWithTestConfig(extra);
+}
+
+/** 前のケースが途中で落ちて残した下書きウィンドウを隠す */
+export async function hideLeftoverDraft() {
+	const { visible, frontmost } = await draftState();
+	if (!visible) return;
+	// 出たままほかのアプリに移っていると、Esc が届かない。ホットキーで前に戻してから隠す
+	if (!frontmost) {
+		await pressHotkey();
+		await waitDraftFocused();
+	}
+	await hideDraft();
+}
+
+/**
+ * 起動を共有するケースの始めに呼び、Mawok が動いていて、下書きも設定も出ていない所から始める。前のケースが途中で落ちて
+ * 設定が残っていれば起動し直す (閉じるだけだと、下書きを出し直す覚えや、記録中の状態が残る)
+ */
+export async function startSharedCase(extra = {}) {
+	if (await isSettingsVisible()) await quitMawok();
+	await ensureLaunched(extra);
+	await hideLeftoverDraft();
 }
 
 // ── 前のアプリ ──

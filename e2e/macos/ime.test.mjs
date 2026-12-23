@@ -10,7 +10,7 @@ import {
 	frontmostApp,
 	getClipboard,
 	hideDraft,
-	holdUserState,
+	resetTestState,
 	isDraftVisible,
 	isSettingsVisible,
 	keyCode,
@@ -21,7 +21,7 @@ import {
 	pressWindowElement,
 	relaunchWithConfig,
 	relaunchWithTestConfig,
-	restoreUserState,
+	quitMawok,
 	setClipboard,
 	showDraftWith,
 	typeReading,
@@ -39,14 +39,14 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 
 	test.before(async () => {
 		other = await launchOtherApp();
-		await holdUserState();
+		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' }, { clearHistory: true });
 	});
 
 	test.after(async () => {
 		await keyCode(KEY.eisu).catch(() => {});
 		await other?.close();
-		await restoreUserState();
+		await quitMawok();
 	});
 
 	test('変換中の Esc は変換の取り消しになり、隠れない。変換が無くなってからの Esc で隠れる', async () => {
