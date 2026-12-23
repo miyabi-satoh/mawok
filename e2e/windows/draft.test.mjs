@@ -20,6 +20,7 @@ import {
 	captureOnFailure,
 	changeSettings,
 	changeReplacements,
+	preparePackage,
 	writeReplacements,
 	clickUia,
 	expectDraftStays,
@@ -27,13 +28,11 @@ import {
 	imeOff,
 	launch,
 	pressCopy,
-	requirePackage,
 	screenshotWindow,
 	showDraft,
 	stopMawok,
 	typeText,
-	waitDraftHidden,
-	writeSettings
+	waitDraftHidden
 } from './lib.mjs';
 
 const EXCLUDE_FORMAT = 'ExcludeClipboardContentFromMonitorProcessing';
@@ -44,9 +43,7 @@ describe('テキストウィンドウの出し入れとコピー', () => {
 	let target;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		writeReplacements(pkg, []);
 		mark = await launch(pkg);
 		target = await launchPasteTarget();

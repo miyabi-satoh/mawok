@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { markLog } from '../lib/files.mjs';
+import { assertCommitted } from '../lib/ime.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { findVisibleMawokWindow, getClipboard, setClipboard } from '../lib/os.mjs';
 import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
@@ -24,6 +25,7 @@ import {
 	expectDraftStays,
 	imeOff,
 	launch,
+	preparePackage,
 	pressCopy,
 	requirePackage,
 	screenshot,
@@ -74,9 +76,7 @@ describe('Microsoft IME での変換', () => {
 	let mark;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
 
@@ -116,12 +116,7 @@ describe('Microsoft IME での変換', () => {
 			await sleep(300);
 			await sendKeySequence([[VK.ENTER]]);
 			await expectDraftStays('変換中の Enter');
-			const copied = await copyAll();
-			assert.ok(
-				!/^[a-z]*$/i.test(copied) && copied.length > 0,
-				`確定した文字: ${JSON.stringify(copied)}`
-			);
-			assert.ok(!copied.includes('\n'), `Enter で改行が入らない: ${JSON.stringify(copied)}`);
+			assertCommitted(await copyAll());
 		});
 	});
 

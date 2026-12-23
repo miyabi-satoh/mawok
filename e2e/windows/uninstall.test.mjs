@@ -9,7 +9,6 @@ import { before, describe, test } from 'node:test';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
-	BASE_SETTINGS,
 	EXE_DATA_DIRS,
 	LOCAL_REDIRECTED,
 	OUT_DIR,
@@ -19,18 +18,15 @@ import {
 	launch,
 	logFile,
 	packageDataDir,
-	requirePackage,
-	stopMawok,
-	writeSettings
+	preparePackage,
+	stopMawok
 } from './lib.mjs';
 
 describe('アンインストール', () => {
 	let pkg;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 	});
 
 	test('設定・ログは LocalCache に回され、アンインストールでまるごと消える', async (t) => {

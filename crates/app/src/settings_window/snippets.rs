@@ -23,7 +23,10 @@ use mawok_core::{
     },
 };
 
-use super::{SettingsView, add_button, copy::list_filter, lang, no_match, row, section, text};
+use super::{
+    SettingsView, add_button, copy::list_filter, field_label, icon_button, lang, no_match, row,
+    section, text,
+};
 
 /// ドラッグしている定型文の行
 #[derive(Clone)]
@@ -244,13 +247,7 @@ impl SettingsView {
                                 .flex()
                                 .flex_col()
                                 .gap_1p5()
-                                .child(
-                                    // 欄の名前の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
-                                    div()
-                                        .text_sm()
-                                        .text_color(theme.muted_foreground)
-                                        .child(text(Msg::SettingsSnippetsBody.text(lang))),
-                                )
+                                .child(field_label(Msg::SettingsSnippetsBody.text(lang), cx))
                                 .child(
                                     div().h(px(96.)).child(
                                         Textarea::new(&inputs.body)
@@ -312,11 +309,7 @@ impl SettingsView {
             .clone();
         let view = cx.entity().downgrade();
         let opened = view.clone();
-        Button::new(("snippet-menu", key))
-            .ghost()
-            .icon(Icon::new(IconName::Ellipsis))
-            .accessibility_label(label.clone())
-            .tooltip(label)
+        icon_button(("snippet-menu", key), IconName::Ellipsis, label)
             .track_focus(&focus)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 let last = count.saturating_sub(1);

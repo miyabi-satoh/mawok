@@ -13,7 +13,6 @@ import { sleep, waitFor } from '../lib/wait.mjs';
 import { markLog, readLogSince } from '../lib/files.mjs';
 import { moveWindow } from '../lib/window.mjs';
 import {
-	BASE_SETTINGS,
 	OUT_DIR,
 	STARTUP_TASK_STATE,
 	assertNoErrorLog,
@@ -26,13 +25,12 @@ import {
 	launch,
 	logFile,
 	mawokPid,
+	preparePackage,
 	readStartupTaskState,
-	readUiaElements,
-	requirePackage,
 	revealAndRead,
 	screenshotWindow,
 	stopMawok,
-	writeSettings,
+	waitUiaElements,
 	writeStartupTaskState,
 	openMawokTrayMenu,
 	openSettings
@@ -61,9 +59,7 @@ describe('設定ウィンドウから OS に頼む所', () => {
 	}
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 		settings = await openSettings();
 	});
@@ -114,10 +110,10 @@ describe('設定ウィンドウから OS に頼む所', () => {
 				{ label: 'Windows の設定が前面に開く', timeout: 15000 }
 			);
 			await closeSystemSettings();
-			await waitFor(
-				() => readUiaElements(settings, AUTOSTART_PROBLEM),
-				(found) => found.length > 0,
-				{ label: '設定画面の知らせの文が UI Automation の名前に出る' }
+			await waitUiaElements(
+				settings,
+				AUTOSTART_PROBLEM,
+				'設定画面の知らせの文が UI Automation の名前に出る'
 			);
 			await screenshotWindow(settings, 'settings-autostart-problem');
 			assert.equal(await readStartupTaskState(pkg), STARTUP_TASK_STATE.disabledByUser);

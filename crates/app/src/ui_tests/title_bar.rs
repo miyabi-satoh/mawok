@@ -4,8 +4,8 @@ use crate::{
     windows::{self, Windows},
 };
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Decorations, Modifiers, MouseButton, TestAppContext,
-    VisualTestContext, point, px, test::TestWindowExt as _,
+    AnyWindowHandle, AppContext as _, Decorations, Modifiers, MouseButton, Pixels, Point,
+    TestAppContext, VisualTestContext, Window, point, px, test::TestWindowExt as _,
 };
 use mawok_core::test_support::TempDir;
 use std::time::Duration;
@@ -18,6 +18,12 @@ fn client_decorations(cx: &mut TestAppContext, handle: AnyWindowHandle) {
             tiling: Default::default(),
         },
     );
+}
+
+/// 題の文字の上（窓の操作のボタンから離れた所）
+fn title_point(window: &mut Window) -> Point<Pixels> {
+    let bounds = window.find("title-bar").bounds();
+    point(bounds.origin.x + px(60.), bounds.center().y)
 }
 
 #[gpui_kit::test]
@@ -105,9 +111,7 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     let bar = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            // 題の文字の上（窓の操作のボタンから離れた所）
-            let bounds = window.find("title-bar").bounds();
-            point(bounds.origin.x + px(60.), bounds.center().y)
+            title_point(window)
         })
         .unwrap();
     // 押して動かすと、TitleBar がデスクトップに窓の移動を頼み、動かす間、デスクトップはボタンを離した知らせを届けない。
@@ -142,8 +146,7 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
         .update_window(handle, |_, window, cx| {
             window.activate_window();
             window.render_frame(cx);
-            let bounds = window.find("title-bar").bounds();
-            point(bounds.origin.x + px(60.), bounds.center().y)
+            title_point(window)
         })
         .unwrap();
     cx.run_until_parked();

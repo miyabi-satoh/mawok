@@ -111,11 +111,16 @@ pub fn for_layout(hotkey: &str, vk_at: impl Fn(u32) -> u32) -> Option<String> {
         return Some(hotkey.to_string());
     }
     let &(name, ..) = LAYOUT_KEYS.iter().find(|(.., us)| *us == vk)?;
-    Some(if modifiers.is_empty() {
+    Some(join_key(modifiers, name))
+}
+
+/// 修飾キー（無ければ空）とキーの名前を、ホットキーの書き方につなぐ
+fn join_key(modifiers: &str, name: &str) -> String {
+    if modifiers.is_empty() {
         name.to_string()
     } else {
         format!("{modifiers}+{name}")
-    })
+    }
 }
 
 /// global-hotkey（X11）が、位置の名前から決め打ちで読み替える US 配列の keysym。global-hotkey 0.8.0 の
@@ -164,11 +169,7 @@ pub fn for_x11_layout(
     let &(name, ..) = LAYOUT_KEYS
         .iter()
         .find(|(name, ..)| lands_on(name, target))?;
-    Some(if modifiers.is_empty() {
-        name.to_string()
-    } else {
-        format!("{modifiers}+{name}")
-    })
+    Some(join_key(modifiers, name))
 }
 
 /// [`for_layout`] を、このスレッドの今のキー配列で行う

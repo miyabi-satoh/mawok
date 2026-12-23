@@ -13,7 +13,7 @@ import {
 	dataDirs,
 	hideDraft,
 	launch,
-	requirePackage,
+	preparePackage,
 	showDraft,
 	stopMawok,
 	writeSettings
@@ -52,9 +52,7 @@ ConvertTo-Json -Compress -InputObject @{ vk = $vk; count = $count; text = $text.
 describe('文字の大きさのキー', () => {
 	let pkg, mark;
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
 	after(async () => {

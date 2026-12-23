@@ -21,7 +21,6 @@ pub(crate) const DRAFT_SIZE: (f32, f32) = (560., 360.);
 pub(crate) const DRAFT_MIN_SIZE: (f32, f32) = (480., 300.);
 
 /// テキストウィンドウの状態。窓は隠すたびに閉じて作り直すので、入力欄・取り消しの履歴・たどっている履歴・知らせは、窓より長く生きるここに持つ
-/// （knowledge の mawok の decisions.md）
 #[derive(Default)]
 pub struct DraftState {
     pub window: Option<AnyWindowHandle>,
@@ -104,6 +103,12 @@ pub fn clear_notice(cx: &mut App) {
     let state = cx.global_mut::<DraftState>();
     state.notice = None;
     state.notice_generation += 1;
+}
+
+/// 前の書きかけの知らせとエラーの帯を消す。帯は閉じるボタンを持たず、残すと次にコピー・開く・保存がうまくいくまで消えない
+pub(crate) fn clear_messages(cx: &mut App) {
+    clear_notice(cx);
+    cx.global_mut::<DraftState>().error = None;
 }
 
 /// 閉じる要求でテキストウィンドウを隠す。
@@ -287,10 +292,7 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         set_aside(&current, cx);
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
-    // 前に出していたときの知らせとエラーの帯は、出し直したら要らない。帯は閉じるボタンを持たず、残すと
-    // 次にコピー・開く・保存がうまくいくまで消えない
-    clear_notice(cx);
-    cx.global_mut::<DraftState>().error = None;
+    clear_messages(cx);
     let state = cx.global_mut::<DraftState>();
     state.input = Some(input.clone());
     // ファイルの窓を出したまま前の窓を閉じると、窓が返ったときに下ろす画面がもう無い。残すと、開く・保存が効かなくなる

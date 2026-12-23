@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertCommitted } from '../lib/ime.mjs';
 import {
 	bindHotkey,
 	clipboardText,
@@ -103,12 +104,7 @@ test.describe('Linux: 日本語入力の変換中のキー', { skip: reason ?? f
 		await press(KEY.space);
 		await press(KEY.enter);
 		await expectDraftStays('変換中の Enter の後、テキストウィンドウが出ているか');
-		const copied = await copyAll();
-		assert.ok(
-			!/^[a-z]*$/i.test(copied) && copied.length > 0,
-			`確定した文字: ${JSON.stringify(copied)}`
-		);
-		assert.ok(!copied.includes('\n'), `Enter で改行が入らない: ${JSON.stringify(copied)}`);
+		assertCommitted(await copyAll());
 	});
 
 	test('変換中のコピーのキーは変換の操作になり、コピーしない', async () => {

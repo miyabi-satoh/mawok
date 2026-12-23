@@ -81,6 +81,38 @@ struct Hotkeys {
     generation: u64,
 }
 
+impl Hotkeys {
+    fn manager(&self) -> Result<&global_hotkey::GlobalHotKeyManager, String> {
+        self.manager
+            .as_ref()
+            .ok_or_else(|| "hotkey manager is unavailable".to_string())
+    }
+    /// `key` を登録していれば外す
+    fn unregister(&mut self, key: &str) -> Result<(), String> {
+        if let Some(registered) = self.registered.get(key).copied() {
+            self.manager()?
+                .unregister(registered)
+                .map_err(|error| error.to_string())?;
+            self.registered.remove(key);
+        }
+        Ok(())
+    }
+}
+
+/// OS に登録する形のホットキー。Windows と Linux の X11 では、今のキー配列に合わせて読み替える
+fn hotkey_to_register(key: &str) -> Result<global_hotkey::hotkey::HotKey, String> {
+    #[cfg(windows)]
+    let key_for_layout = mawok_core::hotkey::for_current_layout(key);
+    #[cfg(target_os = "linux")]
+    let key_for_layout = crate::platform::hotkey_for_layout(key);
+    #[cfg(target_os = "macos")]
+    let key_for_layout = Some(key.to_string());
+    key_for_layout
+        .ok_or_else(|| "key is unavailable in the current layout".to_string())?
+        .parse::<global_hotkey::hotkey::HotKey>()
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(target_os = "macos")]
 impl Hotkeys {
     fn pause_menu(&mut self) {
@@ -248,32 +280,11 @@ impl OsHooks for RealOs {
         if crate::hotkey::uses_portal() {
             return Ok(());
         }
-        #[cfg(windows)]
-        let key_for_layout = mawok_core::hotkey::for_current_layout(key)
-            .ok_or_else(|| "key is unavailable in the current layout".to_string())?;
-        #[cfg(target_os = "linux")]
-        let key_for_layout = crate::platform::hotkey_for_layout(key)
-            .ok_or_else(|| "key is unavailable in the current layout".to_string())?;
-        #[cfg(target_os = "macos")]
-        let key_for_layout = key.to_string();
-        let parsed = key_for_layout
-            .parse::<global_hotkey::hotkey::HotKey>()
-            .map_err(|error| error.to_string())?;
+        let parsed = hotkey_to_register(key)?;
         let mut state = self.hotkeys.borrow_mut();
-        if let Some(old) = state.registered.get(key).copied() {
-            state
-                .manager
-                .as_ref()
-                .ok_or_else(|| "hotkey manager is unavailable".to_string())?
-                .unregister(old)
-                .map_err(|error| error.to_string())?;
-            state.registered.remove(key);
-        }
-        let manager = state
-            .manager
-            .as_ref()
-            .ok_or_else(|| "hotkey manager is unavailable".to_string())?;
-        manager
+        state.unregister(key)?;
+        state
+            .manager()?
             .register(parsed)
             .map_err(|error| error.to_string())?;
         state.registered.insert(key.into(), parsed);
@@ -289,39 +300,16 @@ impl OsHooks for RealOs {
         {
             state.generation += 1;
         }
-        if let Some(parsed) = state.registered.get(key).copied() {
-            state
-                .manager
-                .as_ref()
-                .ok_or_else(|| "hotkey manager is unavailable".to_string())?
-                .unregister(parsed)
-                .map_err(|error| error.to_string())?;
-            state.registered.remove(key);
-        }
-        Ok(())
+        state.unregister(key)
     }
     fn hotkey_registered(&self, key: &str) -> bool {
         #[cfg(target_os = "linux")]
         if crate::hotkey::uses_portal() {
             return true;
         }
-        #[cfg(windows)]
-        {
-            let current = mawok_core::hotkey::for_current_layout(key)
-                .and_then(|value| value.parse::<global_hotkey::hotkey::HotKey>().ok());
-            self.hotkeys.borrow().registered.get(key).copied() == current && current.is_some()
-        }
-        // 登録した後にキー配列が変わったら、登録し直す（Linux は X11 の配列。`register_hotkey`）
-        #[cfg(target_os = "linux")]
-        {
-            let current = crate::platform::hotkey_for_layout(key)
-                .and_then(|value| value.parse::<global_hotkey::hotkey::HotKey>().ok());
-            self.hotkeys.borrow().registered.get(key).copied() == current && current.is_some()
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.hotkeys.borrow().registered.contains_key(key)
-        }
+        // 登録した後にキー配列が変わったら、登録し直す
+        hotkey_to_register(key)
+            .is_ok_and(|current| self.hotkeys.borrow().registered.get(key) == Some(&current))
     }
     fn copy(&mut self, text: &str, conceal: bool) -> Result<(), String> {
         if self.clipboard.is_none() {

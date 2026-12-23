@@ -10,7 +10,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::atomic_file;
+use crate::{atomic_file, settings_files};
 
 /// 設定の置き場の中で、履歴のファイルを置くフォルダー
 pub const DIR_NAME: &str = "history";
@@ -413,6 +413,17 @@ impl std::fmt::Display for ReadProblem {
     }
 }
 
+/// 保存先 `dir` の履歴のファイルのうち、まだ落としていないもの（`settings_files::is_not_downloaded`）
+pub fn not_downloaded_in(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir.join(DIR_NAME))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| settings_files::icloud_original(&entry.path()))
+        .filter(|path| settings_files::is_not_downloaded(path))
+        .collect()
+}
+
 fn read_json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, ReadProblem> {
     serde_json::from_str(text).map_err(|error| {
         if error.is_data() {
@@ -447,7 +458,7 @@ pub fn load(path: &Path) -> Result<History, LoadError> {
         // まだ落としていない iCloud のファイルを空の履歴とみて書くと、ほかのデバイスの写しを上書きする
         Err(error)
             if error.kind() == io::ErrorKind::NotFound
-                && crate::settings_files::is_not_downloaded(path) =>
+                && settings_files::is_not_downloaded(path) =>
         {
             return Err(LoadError::Io(io::ErrorKind::NotFound))
         }
@@ -589,6 +600,19 @@ mod tests {
         let path = dir.path().join("device.json");
         fs::write(dir.path().join(".device.json.icloud"), "").unwrap();
         assert!(matches!(load(&path), Err(LoadError::Io(_))));
+    }
+
+    #[test]
+    fn lists_only_the_history_files_not_downloaded_from_icloud() {
+        let dir = TempDir::new("history-icloud-list");
+        assert!(not_downloaded_in(dir.path()).is_empty());
+        let history = dir.join(DIR_NAME);
+        fs::create_dir_all(&history).unwrap();
+        // b は落とし終えていて、c は置き換えでない
+        for name in [".a.json.icloud", ".b.json.icloud", "b.json", "c.json"] {
+            fs::write(history.join(name), "").unwrap();
+        }
+        assert_eq!(not_downloaded_in(dir.path()), [history.join("a.json")]);
     }
 
     #[test]

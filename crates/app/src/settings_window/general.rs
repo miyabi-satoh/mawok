@@ -237,7 +237,7 @@ impl SettingsView {
                 Msg::SettingsClearTextAfter.text(lang),
                 Button::new("clear-text-after-select")
                     .outline()
-                    // 名前を付けると見えている値が読み上げられないので、選んでいる値も入れる（spec の 07-settings.md）
+                    // 名前を付けると見えている値が読み上げられないので、選んでいる値も入れる
                     .accessibility_label(Msg::SettingsSelectValue.fmt(
                         lang,
                         &[
@@ -733,10 +733,8 @@ impl SettingsView {
                         .justify_end()
                         .gap_2()
                         .child(
-                            Button::new("settings-folder-cancel")
+                            outline_button("settings-folder-cancel", Msg::CommonCancel.text(lang))
                                 .flex_none()
-                                .outline()
-                                .child(text(Msg::CommonCancel.text(lang)))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(

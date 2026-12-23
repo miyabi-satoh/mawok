@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DRAFT_TITLE } from '../lib/app-conf.mjs';
+import { waitFileText } from '../lib/files.mjs';
 import {
 	KEY,
 	draftState,
@@ -126,11 +127,7 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await goTo(dir);
 		await confirm();
 		await expectDialogClosed();
-		await waitFor(
-			() => fs.readFile(file, 'utf8').catch(() => null),
-			(v) => v === 'to-save',
-			{ label: '保存したファイルの中身' }
-		);
+		await waitFileText(file, 'to-save', '保存したファイルの中身');
 		await waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
 			label: '保存の知らせ'
 		});

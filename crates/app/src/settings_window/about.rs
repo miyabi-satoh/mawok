@@ -406,9 +406,7 @@ impl SettingsView {
                         .justify_end()
                         .gap_2()
                         .child(
-                            Button::new("backup-cancel")
-                                .outline()
-                                .child(text(dismiss.text(lang)))
+                            outline_button("backup-cancel", dismiss.text(lang))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(

@@ -9,8 +9,7 @@ use gpui_kit::{
 };
 use mawok_core::{
     config::{Config, Snippet},
-    test_support::TempDir,
-    text::Replacement,
+    test_support::{TempDir, replacement},
 };
 
 /// Tab を押してフォーカスを進め、id の部品に届いたら true を返す。キーボードだけで届くかを見る
@@ -197,14 +196,6 @@ fn snippet(name: &str, body: &str) -> Snippet {
     Snippet {
         name: name.into(),
         body: body.into(),
-        enabled: true,
-    }
-}
-
-fn replacement(from: &str, to: &str) -> Replacement {
-    Replacement {
-        from: from.into(),
-        to: to.into(),
         enabled: true,
     }
 }

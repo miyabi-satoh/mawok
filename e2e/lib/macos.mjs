@@ -353,6 +353,15 @@ const AX_PRELUDE = `
 		}
 		return null;
 	};
+	// 名前が titles に無い窓。フォルダーの窓は、窓の名前が OS の言語で変わるので、これで見分ける
+	const axOtherWindows = (titles) => {
+		const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
+		const out = [];
+		for (let i = 0; windows !== null && i < windows.count; i++) {
+			if (!titles.includes(axPlain(windows.objectAtIndex(i), 'AXTitle'))) out.push(windows.objectAtIndex(i));
+		}
+		return out;
+	};
 	// 木の順にたどり、visit が true を返したらそこで止める
 	const axWalk = (el, visit) => {
 		if (visit(el)) return true;
@@ -361,6 +370,16 @@ const AX_PRELUDE = `
 			if (axWalk(children.objectAtIndex(i), visit)) return true;
 		}
 		return false;
+	};
+	// 窓の中の要素を、木の順に平らに並べる
+	const axElements = (w) => {
+		const out = [];
+		axWalk(w, (el) => {
+			// スイッチの値は、accesskit が false・true で出す。0・1 にそろえる
+			const value = axPlain(el, 'AXValue');
+			out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: typeof value === 'boolean' ? Number(value) : value });
+		});
+		return out;
 	};
 	const axPair = (el, name, a, b) => {
 		const v = axGet(el, name);
@@ -383,14 +402,7 @@ export function windowElements(title) {
 	return jxa(
 		`${AX_PRELUDE}
 	const w = axWindow(args.title);
-	if (w === null) return null;
-	const out = [];
-	axWalk(w, (el) => {
-		// スイッチの値は、accesskit が false・true で出す。0・1 にそろえる
-		const value = axPlain(el, 'AXValue');
-		out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: typeof value === 'boolean' ? Number(value) : value });
-	});
-	return out;
+	return w === null ? null : axElements(w);
 `,
 		{ title }
 	);
@@ -652,17 +664,8 @@ export function isFileDialogOpen() {
 export function folderPanelElements() {
 	return jxa(
 		`${AX_PRELUDE}
-	const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-	for (let i = 0; windows !== null && i < windows.count; i++) {
-		const w = windows.objectAtIndex(i);
-		if (args.skip.includes(axPlain(w, 'AXTitle'))) continue;
-		const out = [];
-		axWalk(w, (el) => {
-			out.push({ role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue') });
-		});
-		return out;
-	}
-	return null;
+	const [w] = axOtherWindows(args.skip);
+	return w === undefined ? null : axElements(w);
 `,
 		{ skip: [SETTINGS_TITLE, DRAFT_TITLE] }
 	);
@@ -672,18 +675,13 @@ export function folderPanelElements() {
 export function pressFolderPanelButton(name) {
 	return jxa(
 		`${AX_PRELUDE}
-	const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-	for (let i = 0; windows !== null && i < windows.count; i++) {
-		const w = windows.objectAtIndex(i);
-		if (args.skip.includes(axPlain(w, 'AXTitle'))) continue;
-		const found = axWalk(w, (el) => {
-			if (axPlain(el, 'AXRole') !== 'AXButton' || axName(el) !== args.name) return false;
-			$.AXUIElementPerformAction(el, $('AXPress'));
-			return true;
-		});
-		if (found) return true;
-	}
-	throw new Error('フォルダーの窓のボタンがありません: ' + args.name);
+	const pressed = axOtherWindows(args.skip).some((w) => axWalk(w, (el) => {
+		if (axPlain(el, 'AXRole') !== 'AXButton' || axName(el) !== args.name) return false;
+		$.AXUIElementPerformAction(el, $('AXPress'));
+		return true;
+	}));
+	if (!pressed) throw new Error('フォルダーの窓のボタンがありません: ' + args.name);
+	return true;
 `,
 		{ skip: [SETTINGS_TITLE, DRAFT_TITLE], name }
 	);

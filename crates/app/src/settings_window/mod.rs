@@ -134,6 +134,19 @@ impl ColorTheme {
         }
     }
 
+    /// 選んだ色を設定に入れる。標準の色は、既定（空）として入れる
+    fn store(self, config: &mut Config, color: String) {
+        let saved = if color == self.default_color() {
+            String::new()
+        } else {
+            color
+        };
+        match self {
+            ColorTheme::Light => config.text_color_light = saved,
+            ColorTheme::Dark => config.text_color_dark = saved,
+        }
+    }
+
     fn id(self) -> &'static str {
         match self {
             ColorTheme::Light => "light",
@@ -444,18 +457,11 @@ impl SettingsView {
         subscriptions.push(crate::keys::intercept(window, cx, Self::key_down));
         // 色見本で選んだ文字色を保存する前に閉じたら、ここで保存する
         subscriptions.push(cx.on_release(|this, cx| {
-            if let Some((theme, hex)) = this.pending_color.take() {
-                let saved = if hex == theme.default_color() {
-                    String::new()
-                } else {
-                    hex
-                };
-                if let Err(error) = crate::settings::update(cx, move |config| match theme {
-                    ColorTheme::Light => config.text_color_light = saved,
-                    ColorTheme::Dark => config.text_color_dark = saved,
-                }) {
-                    log::warn!("couldn't save the picked text color: {error}");
-                }
+            if let Some((theme, hex)) = this.pending_color.take()
+                && let Err(error) =
+                    crate::settings::update(cx, move |config| theme.store(config, hex))
+            {
+                log::warn!("couldn't save the picked text color: {error}");
             }
         }));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
@@ -798,15 +804,7 @@ impl SettingsView {
                 .picker
                 .update(cx, |picker, cx| picker.set_value(shown, window, cx));
         }
-        let saved = if color == theme.default_color() {
-            String::new()
-        } else {
-            color
-        };
-        self.save(cx, move |config| match theme {
-            ColorTheme::Light => config.text_color_light = saved,
-            ColorTheme::Dark => config.text_color_dark = saved,
-        });
+        self.save(cx, move |config| theme.store(config, color));
     }
 
     /// 色見本で選んだ文字色。欄にはすぐ出し、保存は動きが止まってから 1 回だけにする。1 歩ごとに保存すると、
@@ -1286,6 +1284,28 @@ pub(crate) fn problem_alert(
 
 pub(crate) fn outline_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id).outline().child(text(label))
+}
+
+/// アイコンだけのボタン。名前は、読み上げとツールチップの両方に出す
+pub(crate) fn icon_button(
+    id: impl Into<ElementId>,
+    icon: impl Into<Icon>,
+    label: impl Into<SharedString>,
+) -> Button {
+    let label = label.into();
+    Button::new(id)
+        .ghost()
+        .icon(icon)
+        .accessibility_label(label.clone())
+        .tooltip(label)
+}
+
+/// 欄の名前。文字の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
+pub(crate) fn field_label(value: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child(text(value))
 }
 
 impl Render for SettingsView {

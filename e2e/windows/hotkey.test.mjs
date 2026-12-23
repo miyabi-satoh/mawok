@@ -1,7 +1,7 @@
 // 設定画面で記録したホットキーの登録 (e2e/README.md「Windows の確認」)。
 import { after, before, describe, test } from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
@@ -12,12 +12,12 @@ import {
 	isDraftWindowVisible,
 	launch,
 	openSettings,
-	readUiaElements,
-	requirePackage,
+	preparePackage,
 	sendGlobalHotkey,
 	showSettingsCategory,
 	stopMawok,
 	waitDraftForeground,
+	waitUiaElements,
 	writeSettings
 } from './lib.mjs';
 
@@ -25,31 +25,17 @@ const NEW = [VK.CONTROL, VK.SHIFT, VK.J];
 
 /** 設定のホットキーの欄で記録を始め、`keys` を本物のキー入力で送って `next` になるまで待つ */
 async function record(hwnd, current, keys, next) {
-	await waitFor(
-		() => readUiaElements(hwnd, `ホットキーを変更 (今は ${current})`),
-		(items) => items.length > 0,
-		{ label: 'ホットキーのボタン' }
-	);
+	await waitUiaElements(hwnd, `ホットキーを変更 (今は ${current})`, 'ホットキーのボタン');
 	await invokeUia(hwnd, `ホットキーを変更 (今は ${current})`);
-	await waitFor(
-		() => readUiaElements(hwnd, 'キーを押してください'),
-		(items) => items.length > 0,
-		{ label: 'キーの記録' }
-	);
+	await waitUiaElements(hwnd, 'キーを押してください', 'キーの記録');
 	await sendKeySequence([keys]);
-	await waitFor(
-		() => readUiaElements(hwnd, `ホットキーを変更 (今は ${next})`),
-		(items) => items.length > 0,
-		{ label: '記録したホットキー' }
-	);
+	await waitUiaElements(hwnd, `ホットキーを変更 (今は ${next})`, '記録したホットキー');
 }
 
 describe('ホットキーの変更', () => {
 	let pkg, mark;
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
 	after(async () => {

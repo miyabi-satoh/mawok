@@ -57,12 +57,14 @@ impl Problems {
         matches!(self.config, Some(ConfigProblem::Unavailable(_)))
     }
 
+    /// 設定のファイルを今は読み出せない間か
+    pub fn settings_not_read(&self) -> bool {
+        matches!(self.config, Some(ConfigProblem::NotRead(_)))
+    }
+
     /// 見回りを続ける間か。保存先を見失っているか、設定のファイルを今は読み出せない間
     fn needs_watching(&self) -> bool {
-        matches!(
-            self.config,
-            Some(ConfigProblem::Unavailable(_) | ConfigProblem::NotRead(_))
-        )
+        self.folder_unavailable() || self.settings_not_read()
     }
 }
 
@@ -222,12 +224,11 @@ fn reload_from(cx: &mut App, read_from: Seen, loaded: settings_files::LoadedConf
     let current = state.config.clone();
     let (mut next, problem) = ConfigProblem::of(loaded, state.problems.config.as_ref());
     next.autostart = current.autostart;
-    let not_read = matches!(problem, Some(ConfigProblem::NotRead(_)));
     if cx.global::<Settings>().problems.config != problem {
         cx.global_mut::<Settings>().problems.config = problem;
         crate::tray::refresh(cx);
     }
-    if not_read {
+    if cx.global::<Settings>().problems.settings_not_read() {
         wait(cx);
     }
     if next.hotkey != current.hotkey
@@ -294,7 +295,7 @@ pub fn wait(cx: &mut App) {
                         state.device_path.clone(),
                         state.problems.folder_unavailable(),
                         state.config.clone(),
-                        matches!(state.problems.config, Some(ConfigProblem::NotRead(_))),
+                        state.problems.settings_not_read(),
                     )
                 });
             let looked = directory.clone();
@@ -332,10 +333,7 @@ pub fn wait(cx: &mut App) {
                 if settle(cx, unavailable, was_unavailable)
                     && let Some((read_from, loaded)) = loaded
                     && cx.global::<Settings>().config == snapshot
-                    && matches!(
-                        cx.global::<Settings>().problems.config,
-                        Some(ConfigProblem::NotRead(_))
-                    )
+                    && cx.global::<Settings>().problems.settings_not_read()
                 {
                     reload_from(cx, read_from, loaded);
                 }

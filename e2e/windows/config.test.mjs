@@ -9,7 +9,6 @@ import { sendKeySequence, VK } from '../lib/input.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
-	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	closeSettings,
@@ -19,18 +18,15 @@ import {
 	logFile,
 	mawokPid,
 	openMawokTrayMenu,
-	requirePackage,
+	preparePackage,
 	stopMawok,
-	waitDraftForeground,
-	writeSettings
+	waitDraftForeground
 } from './lib.mjs';
 
 describe('設定の保存先の復帰', () => {
 	let pkg, mark, device, original, root, folder;
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
+		pkg = await preparePackage();
 		device = path.join(dataDirs(pkg).local, 'device.json');
 		original = fs.existsSync(device) ? fs.readFileSync(device) : null;
 		root = fs.mkdtempSync(path.join(process.env.USERPROFILE, 'mawok-e2e-'));

@@ -14,7 +14,7 @@ import {
 	hideDraft,
 	launch,
 	openSettings,
-	requirePackage,
+	preparePackage,
 	screenshotWindow,
 	showDraft,
 	stopMawok,
@@ -79,10 +79,8 @@ describe('タイトルバーの明暗', () => {
 	let mark;
 
 	before(async () => {
-		pkg = await requirePackage();
-		await stopMawok();
+		pkg = await preparePackage({ ...BASE_SETTINGS, theme: 'light' });
 		await setSystemDark(false);
-		writeSettings(pkg, { ...BASE_SETTINGS, theme: 'light' });
 		mark = await launch(pkg);
 	});
 

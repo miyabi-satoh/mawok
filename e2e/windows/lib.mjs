@@ -66,6 +66,14 @@ export async function requirePackage() {
 	return pkg;
 }
 
+/** 入っている MSIX 版を止めて設定を `settings` にし、起動する前の形にして返す。テストの before で使う */
+export async function preparePackage(settings = BASE_SETTINGS) {
+	const pkg = await requirePackage();
+	await stopMawok();
+	writeSettings(pkg, settings);
+	return pkg;
+}
+
 /** パッケージごとの場所 (`%LOCALAPPDATA%\Packages\<ファミリー名>`) */
 export function packageDataDir(pkg) {
 	return path.join(process.env.LOCALAPPDATA, 'Packages', pkg.familyName);
@@ -540,6 +548,15 @@ ConvertTo-Json -InputObject $elements -Depth 4 -Compress
 		[handleArg(hwnd), name]
 	);
 	return JSON.parse(stdout.trim());
+}
+
+/** 窓の中に、名前が `name` の要素が出るまで待つ */
+export function waitUiaElements(hwnd, name, label) {
+	return waitFor(
+		() => readUiaElements(hwnd, name),
+		(items) => items.length > 0,
+		{ label }
+	);
 }
 
 /**
