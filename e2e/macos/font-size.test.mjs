@@ -17,7 +17,8 @@ import {
 	showDraftWith,
 	windowFrame,
 	changeTestConfig,
-	hideLeftoverDraft
+	hideLeftoverDraft,
+	ensureLaunched
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -74,6 +75,7 @@ test.describe('macOS: テキストウィンドウの文字の大きさのキー'
 
 	/** 起動は共有し、設定を `config` に替えて始める。前のケースが設定を変えていなければ、替えるものはない */
 	async function startWith(config) {
+		await ensureLaunched(BASE);
 		await hideLeftoverDraft();
 		if (!sameConfig(await readConfig(), config)) await changeTestConfig(config);
 	}

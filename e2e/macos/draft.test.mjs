@@ -32,7 +32,8 @@ import {
 	waitDraftValue,
 	changeTestConfig,
 	withTestConfig,
-	hideLeftoverDraft
+	hideLeftoverDraft,
+	ensureLaunched
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -61,6 +62,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 
 	// 起動は共有し、ケースは始めに、下書きを隠して貼り付け先を前面にした所へ戻す
 	test.beforeEach(async () => {
+		await ensureLaunched(BASE);
 		await hideLeftoverDraft();
 		await target.activate();
 	});

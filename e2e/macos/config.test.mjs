@@ -22,7 +22,8 @@ import {
 	readTrayMenu,
 	relaunchWithTestConfig,
 	writeConfigBytes,
-	writeTestConfig
+	writeTestConfig,
+	mawokPids
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -37,13 +38,21 @@ async function readWarnings() {
 		.map((name) => name.slice('⚠ '.length));
 }
 
+/** Finder で表示したフォルダーのウィンドウを閉じ、消えるまで待つ。2つのケースのフォルダーは同じ名前なので、残ると取り違える */
+async function closeRevealed() {
+	await closeFinderWindow(PROFILE_IDENTIFIER);
+	await waitFor(finderWindowNames, (names) => !names.includes(PROFILE_IDENTIFIER), {
+		label: 'Finder のウィンドウが閉じる'
+	});
+}
+
 test.describe('macOS: 設定の置き場', () => {
 	// 読める設定で動いているか。読めない設定と symlink のケースは、起動したときの読み方を見るので、それぞれ起動し直す
 	let readable = false;
 
 	/** 読める設定で動いていなければ起動し直す。Finder で表示する2つのケースは、同じ起動を使う */
 	async function launchReadable() {
-		if (readable) return;
+		if (readable && (await mawokPids()).length > 0) return;
 		await relaunchWithTestConfig({ language: 'ja' });
 		readable = true;
 	}
@@ -70,6 +79,8 @@ test.describe('macOS: 設定の置き場', () => {
 		// 前から開いていたログのフォルダーのウィンドウは、利用者のものなので閉じない
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
 		await openSettings('このアプリについて', 'ログを Finder で表示');
+		// 前のケースの Finder が前面のままだと、表示しなくても「Finder が前面に出る」が通ってしまう
+		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
 		await pressInSettings('AXButton', 'ログを Finder で表示');
 		try {
 			await waitFor(frontmostApp, (front) => front === 'Finder', { label: 'Finder が前面に出る' });
@@ -82,7 +93,7 @@ test.describe('macOS: 設定の置き場', () => {
 				['Mawok.log']
 			);
 		} finally {
-			if (!openedBefore) await closeFinderWindow(PROFILE_IDENTIFIER);
+			if (!openedBefore) await closeRevealed();
 		}
 	});
 
@@ -91,6 +102,8 @@ test.describe('macOS: 設定の置き場', () => {
 		// 保存先はプロファイルの既定の置き場で、ログと同じ名前のフォルダー
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
 		await openSettings('一般', '設定の保存先を Finder で表示');
+		// 前のケースの Finder が前面のままだと、表示しなくても「Finder が前面に出る」が通ってしまう
+		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
 		await pressInSettings('AXButton', '設定の保存先を Finder で表示');
 		try {
 			await waitFor(frontmostApp, (front) => front === 'Finder', { label: 'Finder が前面に出る' });
@@ -101,7 +114,7 @@ test.describe('macOS: 設定の置き場', () => {
 				{ label: '保存先のフォルダーの Finder のウィンドウで、設定のファイルが選ばれる' }
 			);
 		} finally {
-			if (!openedBefore) await closeFinderWindow(PROFILE_IDENTIFIER);
+			if (!openedBefore) await closeRevealed();
 		}
 	});
 

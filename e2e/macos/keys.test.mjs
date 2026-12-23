@@ -22,7 +22,11 @@ import {
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
-	waitDraftValue
+	waitDraftValue,
+	readConfig,
+	changeTestConfig,
+	ensureLaunched,
+	hideLeftoverDraft
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -61,6 +65,16 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 	test.before(async () => {
 		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
+	});
+
+	// 起動は共有する。前のケースが途中で落ちて、替えたキーを残していれば既定に戻す
+	test.beforeEach(async () => {
+		await ensureLaunched({ language: 'ja' });
+		await hideLeftoverDraft();
+		const { hotkey, textWindowKeys } = (await readConfig()) ?? {};
+		if (hotkey !== undefined || textWindowKeys !== undefined) {
+			await changeTestConfig({ language: 'ja' });
+		}
 	});
 
 	test.after(async () => {

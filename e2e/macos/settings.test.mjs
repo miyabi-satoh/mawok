@@ -28,7 +28,9 @@ import {
 	waitDraftFocused,
 	waitDraftHidden,
 	waitSettingsWindow,
-	windowFrame
+	windowFrame,
+	ensureLaunched,
+	hideLeftoverDraft
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -50,6 +52,12 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		other = await launchOtherApp();
 		await resetTestState();
 		await relaunchWithTestConfig({ language: 'ja' });
+	});
+
+	// 起動は共有する。前のケースが途中で落ちていても、動いていて下書きが隠れた所から始める
+	test.beforeEach(async () => {
+		await ensureLaunched({ language: 'ja' });
+		await hideLeftoverDraft();
 	});
 
 	test.after(async () => {

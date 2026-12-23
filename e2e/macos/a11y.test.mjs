@@ -79,6 +79,7 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 
 	await t.test('VoiceOver のカーソルからフォーカスを移せる', async () => {
 		if (!(await isSettingsVisible())) await openSettings();
+		await waitElement(SETTINGS_TITLE, 'AXButton', 'このアプリについて', '設定の分類');
 		await focusByAccessibility(SETTINGS_TITLE, 'AXButton', 'このアプリについて');
 		await waitFor(focusedElement, (e) => e?.name === 'このアプリについて', {
 			label: '分類のボタンのフォーカス'
