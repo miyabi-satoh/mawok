@@ -1,4 +1,4 @@
-use super::{advance, lang, lose_focus, setup, text_window};
+use super::{advance, lang, lose_focus, setup, text_window, toggle};
 use crate::{
     draft::{self, DraftState},
     windows::{self, Windows},
@@ -75,7 +75,7 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
 fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mut TestAppContext) {
     let dir = TempDir::new("title-bar-close");
     setup(cx, &dir);
-    cx.update(draft::toggle);
+    toggle(cx);
     let handle = text_window(cx).unwrap();
     client_decorations(cx, handle);
     cx.update_window(handle, |_, window, cx| {
@@ -86,7 +86,7 @@ fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mu
     .unwrap();
     cx.run_until_parked();
     assert!(text_window(cx).is_none());
-    cx.update(draft::toggle);
+    toggle(cx);
     assert_eq!(super::text(cx), "hello");
     let settings = super::open_settings(cx);
     client_decorations(cx, settings);
@@ -105,7 +105,7 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
 ) {
     let dir = TempDir::new("title-bar-move");
     setup(cx, &dir);
-    cx.update(draft::toggle);
+    toggle(cx);
     let handle = text_window(cx).unwrap();
     client_decorations(cx, handle);
     let bar = cx
@@ -139,7 +139,7 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
 ) {
     let dir = TempDir::new("title-bar-move-end");
     setup(cx, &dir);
-    cx.update(draft::toggle);
+    toggle(cx);
     let handle = text_window(cx).unwrap();
     client_decorations(cx, handle);
     let bar = cx

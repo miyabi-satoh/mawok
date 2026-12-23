@@ -10,7 +10,7 @@ use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
     advance, click, config, configure, lang, on, press, primary, replacement, saved, setup,
-    snippet, text, text_window, texts,
+    snippet, text, text_window, texts, toggle,
 };
 use crate::{
     draft::{self, DraftState},
@@ -21,8 +21,7 @@ use crate::{
 
 /// テキストウィンドウを出す
 fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
-    cx.update(draft::toggle);
-    cx.run_until_parked();
+    toggle(cx);
     text_window(cx).expect("window opened")
 }
 

@@ -10,11 +10,11 @@ use mawok_core::{
 
 use super::{
     click, config, configure, exists, lang, on, open_settings, press, primary, replacement, resize,
-    saved, setup, snapshot, snippet, tab_to, text, text_window, texts,
+    saved, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::hooks::DesktopHotkey;
 use crate::{
-    draft::{self, DraftState},
+    draft::DraftState,
     settings::{self, Settings},
     settings_window::SettingsView,
     windows,
@@ -1676,8 +1676,7 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_設�
 ) {
     let dir = TempDir::new("mawok-settings-from-text-window");
     let calls = setup(cx, &dir);
-    cx.update(draft::toggle);
-    cx.run_until_parked();
+    toggle(cx);
     let draft_window = text_window(cx).unwrap();
     on(cx, draft_window, |window, cx| window.input("書きかけ", cx));
     press(cx, draft_window, &primary(","));
@@ -1709,8 +1708,7 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
     let dir = TempDir::new("mawok-settings-hotkey-after");
     setup(cx, &dir);
     open(cx);
-    cx.update(draft::toggle);
-    cx.run_until_parked();
+    toggle(cx);
     assert!(text_window(cx).is_some());
     cx.update(windows::close_settings);
     cx.run_until_parked();
@@ -1718,8 +1716,7 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
     // 書きかけのテキストウィンドウを開いたまま設定を開くと隠れる。ホットキーで出してから隠したら、設定を閉じても出し直さない
     let handle = open(cx);
     assert!(text_window(cx).is_none());
-    cx.update(draft::toggle);
-    cx.run_until_parked();
+    toggle(cx);
     let draft_window = text_window(cx).unwrap();
     press(cx, draft_window, "escape");
     cx.run_until_parked();
@@ -1736,8 +1733,7 @@ fn 設定を開いたままテキストウィンドウで設定のキーを押�
     let dir = TempDir::new("mawok-settings-toggle");
     setup(cx, &dir);
     open(cx);
-    cx.update(draft::toggle);
-    cx.run_until_parked();
+    toggle(cx);
     let draft_window = text_window(cx).unwrap();
     press(cx, draft_window, &primary(","));
     assert!(cx.update(|cx| windows::settings_window(cx)).is_none());

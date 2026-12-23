@@ -16,6 +16,6 @@ panic = "abort"
 strip = true
 
 # Xorg のセッションで、日本語入力の変換中の文字に半角カタカナなどが入ると、GPUI の XIM (zed-xim) が復号の誤りで
-# panic して落ちる。復号を直した xim-ctext に替える (vendor/xim-ctext/README.md)
+# panic して落ちる。復号を直した zed-xim-ctext に替える (vendor/xim-ctext/README.md)
 [patch.crates-io]
-xim-ctext = { path = "vendor/xim-ctext" }
+zed-xim-ctext = { path = "vendor/xim-ctext" }

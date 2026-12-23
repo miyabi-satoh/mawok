@@ -20,14 +20,27 @@ pub enum SettingsCategory {
 #[derive(Default)]
 pub struct Windows {
     pub settings: Option<(AnyWindowHandle, WeakEntity<SettingsView>)>,
-    /// 設定ウィンドウを作っている間。作るのは1つだけにする
+    /// 設定ウィンドウを作っている間。GPUI がウィンドウを作るのは次の番なので、その間にもう1つ作らない
     pub settings_opening: bool,
     pub manual: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
     pub licenses: Option<(AnyWindowHandle, WeakEntity<InfoView>)>,
+    /// 使い方・第三者のソフトウェアのウィンドウを作っている間
+    pub(crate) manual_opening: Option<Opening>,
+    pub(crate) licenses_opening: Option<Opening>,
     /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
     pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
+
+/// 作っている途中のウィンドウに、できてから行うこと。
+/// ADR: 作るのをやめることはしない。GPUI が返す Task を捨てても、ウィンドウを作る処理が先に動くとできてしまうため
+#[derive(Default)]
+pub(crate) struct Opening {
+    /// すぐ隠す（消す）
+    pub dismiss: bool,
+    /// アプリごと前面にする
+    pub refocus: bool,
+}
 
 /// 常駐のアプリに戻した後、OS の非アクティブの知らせが届きうる間
 const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
@@ -106,7 +119,7 @@ fn options(
     let _ = name;
     let initial = Bounds::centered(None, size(px(size_value.0), px(size_value.1)), cx);
     #[cfg(windows)]
-    let initial = crate::window_state::restore(&state_path(name, cx), min, cx).unwrap_or(initial);
+    let initial = crate::window_state::restore(&state_path(name, cx), min).unwrap_or(initial);
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial)),
         window_min_size: Some(size(px(min.0), px(min.1))),
@@ -124,7 +137,10 @@ fn options(
 /// 閉じるときに、位置と大きさを書き出す（Windows）。落ちたり強制終了されたりしても残るよう、閉じるたびに書く
 fn remember_bounds(name: &str, window: &Window, cx: &App) {
     #[cfg(windows)]
-    crate::window_state::save(&state_path(name, cx), window.window_bounds().get_bounds());
+    crate::window_state::save(
+        &state_path(name, cx),
+        crate::window_state::screen_bounds(window, cx),
+    );
     #[cfg(not(windows))]
     let _ = (name, window, cx);
 }
@@ -134,8 +150,10 @@ fn settle_activation_policy(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         let windows = cx.global::<Windows>();
-        let open =
-            windows.settings.is_some() || windows.settings_opening || windows.manual.is_some();
+        let open = windows.settings.is_some()
+            || windows.settings_opening
+            || windows.manual.is_some()
+            || windows.manual_opening.is_some();
         // テキストウィンドウが出ているときだけ、直後の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
         if !open && cx.global::<DraftState>().window.is_some() {
             cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
@@ -178,6 +196,37 @@ fn opened(handle: AnyWindowHandle, name: &str, cx: &mut App) {
     cx.activate(true);
 }
 
+/// 窓を作る処理（`opening`）を最後まで動かし、失敗したら `failed` を行う。
+/// ADR: できた窓は、`opening` の完了でなく、窓を作る番の `cx.defer` で控える。完了の知らせは後の番に届き、その前に窓を閉じられる
+pub(crate) fn on_open_failed<T: 'static, E: 'static>(
+    opening: Task<std::result::Result<T, E>>,
+    cx: &mut App,
+    failed: impl FnOnce(E, &mut App) + 'static,
+) {
+    cx.spawn(async move |cx| {
+        if let Err(error) = opening.await {
+            cx.update(|cx| failed(error, cx));
+        }
+    })
+    .detach();
+}
+
+/// 窓の土台。`gpui_kit::open_window` が作るものに、Linux の日本語の書体を足す。
+/// FIX: Noto Sans CJK には太さ 600（SEMIBOLD）の書体が無い。補う書体を決めておかないと、cosmic-text は太さの合う書体だけから
+/// 選び、600 のある Noto Serif CJK で見出しやダイアログの題を描く（docs/platform.md「Linux のそのほか」）
+pub(crate) fn root(
+    view: impl Into<AnyView>,
+    window: &mut Window,
+    cx: &mut Context<gpui_kit::base::Root>,
+) -> gpui_kit::base::Root {
+    let mut root = gpui_kit::base::Root::new(view, window, cx);
+    if cfg!(target_os = "linux") {
+        root.text_style().font_fallbacks =
+            Some(FontFallbacks::from_fonts(vec!["Noto Sans CJK JP".into()]));
+    }
+    root
+}
+
 fn ensure_global(cx: &mut App) {
     if !cx.has_global::<Windows>() {
         cx.set_global(Windows::default());
@@ -211,7 +260,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         SETTINGS_MIN_SIZE,
         cx,
     );
-    let result = gpui_kit::open_window(options, cx, |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         window.on_window_should_close(cx, |window, cx| {
             close_settings_requested(window, cx);
             false
@@ -221,21 +270,23 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         if let Some(category) = category {
             view.update(cx, |view, cx| view.show_requested(category, cx));
         }
-        view
-    });
-    cx.global_mut::<Windows>().settings_opening = false;
-    match result {
-        Ok((handle, view)) => {
-            cx.global_mut::<Windows>().settings = Some((handle, view.downgrade()));
+        let entry = (window.window_handle(), view.downgrade());
+        cx.defer(move |cx| {
+            let handle = entry.0;
+            let windows = cx.global_mut::<Windows>();
+            windows.settings_opening = false;
+            windows.settings = Some(entry);
             opened(handle, "settings", cx);
-        }
-        Err(error) => {
-            log::error!("couldn't open the settings window: {error:#}");
-            // 設定は出ないので、閉じたときの出し直しも起きない。隠したテキストウィンドウをここで戻す
-            settle_activation_policy(cx);
-            draft::show_again(cx);
-        }
-    }
+        });
+        cx.new(|cx| root(view, window, cx))
+    });
+    on_open_failed(opening, cx, |error, cx| {
+        log::error!("couldn't open the settings window: {error:#}");
+        cx.global_mut::<Windows>().settings_opening = false;
+        // 設定は出ないので、閉じたときの出し直しも起きない。隠したテキストウィンドウをここで戻す
+        settle_activation_policy(cx);
+        draft::show_again(cx);
+    });
 }
 
 /// テキストウィンドウの設定のキー。開いていれば閉じ、無ければ開く。作っている間に押しても閉じない
@@ -290,7 +341,7 @@ pub(crate) fn close_info_requested(kind: InfoKind, window: &mut Window, cx: &mut
     remove_later(window.window_handle(), cx);
 }
 
-/// 窓を消す。Windows では先に隠し、前面から外れた知らせを受け終えてから消す（platform::hide_before_close）
+/// 窓を消す。受け口から戻った後に呼ぶ。Windows では先に隠し、届いていた入力を受け終えてから消す（platform::hide_before_close）
 pub(crate) async fn remove(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     #[cfg(windows)]
     crate::platform::hide_before_close(handle, cx).await;
@@ -370,9 +421,11 @@ fn settings_closed(cx: &mut App) {
     refocus_draft(cx);
 }
 
-/// 出ているテキストウィンドウを、アプリごと前面にしてフォーカスを戻す
+/// 出ているテキストウィンドウを、アプリごと前面にしてフォーカスを戻す。作っている途中なら、できてから行う
 pub(crate) fn refocus_draft(cx: &mut App) {
-    if let Some(handle) = cx.global::<DraftState>().window {
+    if let Some(opening) = &mut cx.global_mut::<DraftState>().opening {
+        opening.refocus = true;
+    } else if let Some(handle) = cx.global::<DraftState>().window {
         refocus(handle, cx);
     }
 }
@@ -394,6 +447,13 @@ fn info_slot(
     match kind {
         InfoKind::Manual => &mut windows.manual,
         InfoKind::Licenses => &mut windows.licenses,
+    }
+}
+
+fn info_opening(kind: InfoKind, windows: &mut Windows) -> &mut Option<Opening> {
+    match kind {
+        InfoKind::Manual => &mut windows.manual_opening,
+        InfoKind::Licenses => &mut windows.licenses_opening,
     }
 }
 
@@ -420,6 +480,11 @@ fn open_info(kind: InfoKind, cx: &mut App) {
         refocus(handle, cx);
         return;
     }
+    if let Some(opening) = info_opening(kind, cx.global_mut::<Windows>()) {
+        opening.dismiss = false;
+        return;
+    }
+    *info_opening(kind, cx.global_mut::<Windows>()) = Some(Opening::default());
     let lang = lang(cx);
     let size_value = match kind {
         InfoKind::Manual => MANUAL_SIZE,
@@ -432,31 +497,43 @@ fn open_info(kind: InfoKind, cx: &mut App) {
         INFO_MIN_SIZE,
         cx,
     );
-    let result = gpui_kit::open_window(options, cx, move |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
             close_info_requested(kind, window, cx);
             false
         });
         follow_system_theme(window);
-        cx.new(|cx| InfoView::new(kind, window, cx))
-    });
-    match result {
-        Ok((handle, view)) => {
-            *info_slot(kind, cx.global_mut::<Windows>()) = Some((handle, view.downgrade()));
-            opened(handle, info_name(kind), cx);
-        }
-        Err(error) => {
-            log::error!("couldn't open the {} window: {error:#}", info_name(kind));
-            if kind == InfoKind::Licenses {
-                update_settings_view(cx, move |view, _, cx| {
-                    view.show_error(
-                        mawok_core::messages::Msg::SettingsFailed.text(lang).into(),
-                        cx,
-                    )
-                });
+        let view = cx.new(|cx| InfoView::new(kind, window, cx));
+        let entry = (window.window_handle(), view.downgrade());
+        cx.defer(move |cx| {
+            let handle = entry.0;
+            let windows = cx.global_mut::<Windows>();
+            if info_opening(kind, windows)
+                .take()
+                .is_some_and(|opening| opening.dismiss)
+            {
+                settle_activation_policy(cx);
+                remove_later(handle, cx);
+                return;
             }
+            *info_slot(kind, windows) = Some(entry);
+            opened(handle, info_name(kind), cx);
+        });
+        cx.new(|cx| root(view, window, cx))
+    });
+    on_open_failed(opening, cx, move |error, cx| {
+        log::error!("couldn't open the {} window: {error:#}", info_name(kind));
+        *info_opening(kind, cx.global_mut::<Windows>()) = None;
+        settle_activation_policy(cx);
+        if kind == InfoKind::Licenses {
+            update_settings_view(cx, move |view, _, cx| {
+                view.show_error(
+                    mawok_core::messages::Msg::SettingsFailed.text(lang).into(),
+                    cx,
+                )
+            });
         }
-    }
+    });
 }
 
 fn info_closing(kind: InfoKind, window: &mut Window, cx: &mut App) {
@@ -468,12 +545,15 @@ fn info_closing(kind: InfoKind, window: &mut Window, cx: &mut App) {
     settle_activation_policy(cx);
 }
 
-/// 使い方・第三者のソフトウェアの窓を、キー（Esc・Cmd+W）で閉じる
+/// 使い方・第三者のソフトウェアの窓を、キー（Esc・Cmd+W）で閉じる。作っている途中なら、できてから消す
 pub fn close_info(kind: InfoKind, cx: &mut App) {
-    let Some((handle, _)) = cx.try_global::<Windows>().and_then(|windows| match kind {
-        InfoKind::Manual => windows.manual.clone(),
-        InfoKind::Licenses => windows.licenses.clone(),
-    }) else {
+    ensure_global(cx);
+    let windows = cx.global_mut::<Windows>();
+    if let Some(opening) = info_opening(kind, windows) {
+        opening.dismiss = true;
+        return;
+    }
+    let Some((handle, _)) = info_slot(kind, windows).clone() else {
         return;
     };
     let _ = handle.update(cx, |_, window, cx| info_closing(kind, window, cx));

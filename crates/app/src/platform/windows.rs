@@ -325,9 +325,9 @@ pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
     .detach();
 }
 
-/// 窓を消す前に隠し、GPUI が前面から外れた知らせを受け終えるまで待つ。窓を消す処理（windows.rs の remove）が、受け口の外から呼ぶ。
-/// FIX: gpui-fast-windows は、前面から外れた知らせ（WM_ACTIVATE）を後で動く処理として GPUI に渡す。窓を消した後にその処理が動くと、
-/// 消えた窓を探して「window not found」の ERROR をログに出す。隠して知らせを先に済ませてから消す
+/// 窓を消す前に隠し、GPUI がそれまでの入力と、ポインターや前面が外れた通知を受け終えるまで待つ。窓を消す処理（windows.rs の remove）が、受け口の外から呼ぶ。
+/// FIX: gpui-fast-windows は、窓を捨てても入力の受け口（`callbacks.input`）を外さず、非同期で隠す。隠れるまでの間に
+/// ポインターの動きや WM_MOUSELEAVE が届くと、消えた窓を探して「window not found」の ERROR をログに出す
 pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     let raw = cx.update(|cx| {
         handle
@@ -338,23 +338,26 @@ pub async fn hide_before_close(handle: AnyWindowHandle, cx: &mut AsyncApp) {
     let Some(raw) = raw else {
         return;
     };
-    // 受け口の外なので、隠したことで GPUI に同期で届く知らせ（WM_SHOWWINDOW・ほかの窓の WM_ACTIVATE）は再入しない
+    // 受け口の外なので、隠したことで GPUI に同期で届く通知（WM_SHOWWINDOW・ほかの窓の WM_ACTIVATE）は再入しない
     unsafe {
         let _ = ShowWindow(HWND(raw as *mut _), SW_HIDE);
     }
-    // 知らせはメッセージの処理の後に動くので、待つ間もメッセージを回す（timer で待つ）。前面でなかった窓には知らせが来ないので、すぐ抜ける
-    for _ in 0..50 {
-        let active = cx.update(|cx| {
-            handle
-                .update(cx, |_, window, _| window.is_window_active())
-                .unwrap_or(false)
-        });
-        if !active {
-            return;
-        }
+    // 隠す前に積まれたメッセージを受けさせるため、少なくとも1回は timer で待つ
+    for turn in 0..50 {
         cx.background_executor()
             .timer(std::time::Duration::from_millis(10))
             .await;
+        let (active, hovered) = cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| {
+                    (window.is_window_active(), window.is_window_hovered())
+                })
+                .unwrap_or_default()
+        });
+        // ポインターが外れた通知は届かないことがあるので、長くは待たない
+        if !active && (!hovered || turn >= 10) {
+            return;
+        }
     }
     log::warn!("the window stayed active after hiding it");
 }

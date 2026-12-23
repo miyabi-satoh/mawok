@@ -34,8 +34,9 @@ assets = [
 [dependencies]
 mawok-core = { path = "../core" }
 # haruka・rencon と同じ版に固定し、揃えて上げる。
-# FIX: 既定の feature（gpui-pre）は外さない。Windows の実行ファイルのマニフェスト（Common-Controls v6・DPI）は gpui-pre が埋め込む（haruka の crates/app/Cargo.toml）
-gpui-kit = { version = "=0.12.0", features = ["gpui-fast"] }
+# 既定の feature のうち、描く土台を gpui-fast に替え、使わないもう1つの土台（gpui-pre）を外す。
+# Windows の実行ファイルのマニフェスト（Common-Controls v6・DPI）は、gpui-fast だけなら gpui-fast が埋め込む
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
 # macOS・Windows・X11 のホットキー。crates/core と同じ版
 global-hotkey = "0.8.0"
 log = "0.4.34"
@@ -55,7 +56,7 @@ markdown = "1.0.0"
 raw-window-handle = "0.6.2"
 
 [dev-dependencies]
-gpui-kit = { version = "=0.12.0", features = ["gpui-fast", "test-support"] }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "test-support"] }
 mawok-core = { path = "../core", features = ["test-support"] }
 
 # トレイ（メニューバー）のアイコン。Linux は ksni
