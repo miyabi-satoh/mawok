@@ -93,14 +93,19 @@ async function copyLogs(logs, dir) {
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
  */
 export function watchCrashes({ dir, logs }) {
-	const before = crashReports().catch(() => []);
+	const before = crashReports().catch((error) => {
+		console.error(`[macos-check] クラッシュの記録の一覧を読めませんでした: ${error.message}`);
+		return null;
+	});
 	return {
 		async collect({ failed }) {
 			const reports = [];
 			try {
 				await sleep(REPORT_DELAY);
-				const known = new Set(await before);
-				const added = (await crashReports()).filter((report) => !known.has(report));
+				const known = await before;
+				// 始める前の一覧が無ければ、増えた分を見分けられないので、アプリのログだけを集める
+				const added =
+					known === null ? [] : (await crashReports()).filter((report) => !known.includes(report));
 				if (added.length === 0 && !failed) return reports;
 				await fs.mkdir(dir, { recursive: true });
 				for (const report of added) {
