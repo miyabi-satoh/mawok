@@ -122,8 +122,7 @@ try {
 		process.exitCode = await runTests(
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
-			FAILURE_CAPTURE_ARGS,
-			crashes.afterFile
+			FAILURE_CAPTURE_ARGS
 		);
 	} finally {
 		await restoreUserState();
@@ -132,7 +131,7 @@ try {
 	await stopWatching();
 	await writes;
 	caffeinate.kill();
-	const reports = await crashes.finish();
+	const reports = await crashes.collect({ failed: process.exitCode !== 0 });
 	if (reports.length > 0) {
 		console.error(
 			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`

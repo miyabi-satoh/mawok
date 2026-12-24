@@ -53,8 +53,8 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 確認の途中で Mawok が落ちたら、`macos-run.mjs` が次のものを `e2e/screenshots/macos-failures/` に集め、出力の最後に知らせる（`lib/macos-crash-record.mjs`）。テストが成功していても、クラッシュの記録が増えていれば集める。Intel の runner では、成果物の `macos-intel-failures` に入る。
 
 - `mawok-<日時>.ips`: OS のクラッシュの記録。
-- `logs <テスト>/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。どのテストの間に落ちたかが分かるよう、テストファイルが1つ終わるたびに見る（`.ips` が遅れて書かれると、次のテストの名前に入る）。
-- `logs <テスト>/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。記号を残してビルドしたとき（Intel の runner）だけに出る。
+- `logs/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。落ちた時刻（`.ips` の `captureTime`。ログは UTC）の直前の行を読む。
+- `logs/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。記号を残してビルドしたとき（Intel の runner）だけに出る。
 
 ログには、ウィンドウの中のビューの子の一覧が変わるたびに、`subview change:` の行と、変えた所のスタックが入る（`crates/app/src/view_log.rs`）。AppKit がビューを順に見ている間に一覧が変わると例外で落ちるが、クラッシュの記録には変えた所が出ないため。確認では環境変数 `MAWOK_LOG_SUBVIEWS=1` を付けて起動し、ふだんの利用では働かない。
 

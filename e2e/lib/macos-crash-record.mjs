@@ -44,7 +44,7 @@ async function resolveFrames(log) {
 		const { stdout } = await execFileAsync(
 			'atos',
 			['-o', binary, '-arch', arch, '-l', base, '-i', '-d', '--', ...calls],
-			{ maxBuffer: 64 * 1024 * 1024 }
+			{ maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }
 		);
 		const names = stdout.split('\n--\n');
 		lines.push(`mawok is loaded at ${base}`);
@@ -84,42 +84,31 @@ async function copyLogs(logs, dir) {
 }
 
 /**
- * クラッシュの記録を見張る。テストファイルが1つ終わるたびに `afterFile` を呼び、最後に `finish` で、増えた .ips の名前を受け取る。
- * ファイルごとに集めるのは、どのテストの間に落ちたかが分かるようにするため (.ips が遅れて書かれると、次のファイルの分に入る)
+ * クラッシュの記録を見張る。すべて回した後に `collect` を呼ぶと、増えた .ips があるか `failed` なら `dir` に集め、増えた .ips の名前を返す。
+ * 最後に1回だけ集めてよいのは、確認で起動したアプリは古いログを消さないため (crates/app/src/view_log.rs の KEEP_LOGS)
  *
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
  */
 export function watchCrashes({ dir, logs }) {
 	const before = crashReports().catch(() => []);
-	const found = new Set();
-
-	async function collect(name, always) {
-		try {
-			const known = new Set(await before);
-			const reports = (await crashReports()).filter(
-				(report) => !known.has(report) && !found.has(report)
-			);
-			if (reports.length === 0 && !always) return;
-			await fs.mkdir(dir, { recursive: true });
-			for (const report of reports) {
-				await fs.copyFile(path.join(REPORTS_DIR, report), path.join(dir, report));
-				found.add(report);
-			}
-			await copyLogs(logs, path.join(dir, `logs ${name}`));
-		} catch (error) {
-			console.error(`[macos-check] クラッシュの記録を集められませんでした: ${error.message}`);
-		}
-	}
-
 	return {
-		async afterFile(file, code) {
-			await collect(path.basename(file, '.test.mjs'), code !== 0);
-		},
-		async finish() {
-			// 落ちたときに、.ips がまだ書かれていないことがある
-			await sleep(REPORT_DELAY);
-			await collect('end', false);
-			return [...found];
+		async collect({ failed }) {
+			const reports = [];
+			try {
+				await sleep(REPORT_DELAY);
+				const known = new Set(await before);
+				const added = (await crashReports()).filter((report) => !known.has(report));
+				if (added.length === 0 && !failed) return reports;
+				await fs.mkdir(dir, { recursive: true });
+				for (const report of added) {
+					await fs.copyFile(path.join(REPORTS_DIR, report), path.join(dir, report));
+					reports.push(report);
+				}
+				await copyLogs(logs, path.join(dir, 'logs'));
+			} catch (error) {
+				console.error(`[macos-check] クラッシュの記録を集められませんでした: ${error.message}`);
+			}
+			return reports;
 		}
 	};
 }

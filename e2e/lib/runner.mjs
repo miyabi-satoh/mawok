@@ -67,10 +67,9 @@ let interrupted = false;
  * テストファイルを1つずつ順に `node` で直接回し、終了コードを返す (どれかが落ちたら 1)。
  * `node --test` を通さないのは、Ctrl+C を受けた `node --test` がテストのプロセスをすぐ強制終了し、
  * テスト側の書き戻しが途中で打ち切られるため (Node 24 で確認)。
- * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)。
- * `afterFile` は、1つ終わるたびにファイルと終了コードを渡して呼ぶ
+ * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)
  */
-export async function runTests(files, cwd, nodeArgs = [], afterFile = async () => {}) {
+export async function runTests(files, cwd, nodeArgs = []) {
 	if (files.length === 0) {
 		console.error('[e2e] 選んだテストに当たるファイルがありません');
 		return 1;
@@ -79,7 +78,6 @@ export async function runTests(files, cwd, nodeArgs = [], afterFile = async () =
 	for (const file of files) {
 		const code = await run(process.execPath, [...nodeArgs, file], cwd);
 		if (code !== 0) failed.push(file);
-		await afterFile(file, code);
 		if (interrupted) {
 			console.error('[e2e] 中断したので、残りのテストファイルは回しません');
 			return 1;
