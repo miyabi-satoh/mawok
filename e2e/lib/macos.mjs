@@ -50,12 +50,17 @@ export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 // コンテナは署名の識別子で決まり、プロファイルを付けても常用の版と同じコンテナになる
 const LIBRARY = path.join(os.homedir(), 'Library', 'Containers', APP_IDENTIFIER, 'Data', 'Library');
 export const DATA_DIR = path.join(LIBRARY, 'Application Support', PROFILE_IDENTIFIER);
-// `open` は自分の環境変数を渡さないので、起動のたびに渡す
-const OPEN_APP = ['--env', `${PROFILE_ENV}=${PROFILE}`, APP_BUNDLE];
+// `open` は自分の環境変数を渡さないので、起動のたびに渡す。
+// MAWOK_LOG_SUBVIEWS は、ビューの子の一覧の変更をアプリのログに残す (crates/app/src/view_log.rs)
+const APP_ENV = { [PROFILE_ENV]: PROFILE, MAWOK_LOG_SUBVIEWS: '1' };
+const OPEN_APP = [
+	...Object.entries(APP_ENV).flatMap(([name, value]) => ['--env', `${name}=${value}`]),
+	APP_BUNDLE
+];
 // テストは置き場を選ばずに回すので、設定のファイルと履歴 (history フォルダー) も DATA_DIR に置かれる (settings-files.mjs)
 const REGULAR_DATA_DIR = path.join(LIBRARY, 'Application Support', APP_IDENTIFIER);
-const REGULAR_LOG_PATH = path.join(LIBRARY, 'Logs', APP_IDENTIFIER, 'Mawok.log');
-const LOG_PATH = path.join(LIBRARY, 'Logs', PROFILE_IDENTIFIER, 'Mawok.log');
+export const REGULAR_LOG_PATH = path.join(LIBRARY, 'Logs', APP_IDENTIFIER, 'Mawok.log');
+export const LOG_PATH = path.join(LIBRARY, 'Logs', PROFILE_IDENTIFIER, 'Mawok.log');
 
 // 控えのフォルダー。次に回したときに残っていれば、先に戻す
 const BACKUP_DIR = recordPath('.macos-backup');
@@ -1169,7 +1174,7 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
 			reason,
 			activate,
 			app: APP_BUNDLE,
-			env: regular ? null : { [PROFILE_ENV]: PROFILE }
+			env: regular ? null : APP_ENV
 		}
 	);
 	if (error) throw new Error(`Mawok を開けません: ${error}`);

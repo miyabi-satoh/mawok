@@ -15,6 +15,7 @@ import {
 	assertInstalledIsBuild,
 	installBuild
 } from './lib/macos-install.mjs';
+import { watchCrashes } from './lib/macos-crash-record.mjs';
 import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
@@ -43,6 +44,8 @@ try {
 const {
 	FAILURE_CAPTURE_ARGS,
 	FAILURE_DIR,
+	LOG_PATH,
+	REGULAR_LOG_PATH,
 	assertGuiSession,
 	assertPermissions,
 	assertScreenUnlocked,
@@ -82,6 +85,7 @@ try {
 
 // 前の実行で落ちた時点の記録と混ざらないよう、回す前に空にする
 await fs.rm(FAILURE_DIR, { recursive: true, force: true });
+const crashes = watchCrashes({ dir: FAILURE_DIR, logs: [LOG_PATH, REGULAR_LOG_PATH] });
 const caffeinate = spawn('caffeinate', ['-d', '-i', '-u', '-w', String(process.pid)], {
 	detached: false,
 	stdio: 'ignore'
@@ -118,7 +122,8 @@ try {
 		process.exitCode = await runTests(
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
-			FAILURE_CAPTURE_ARGS
+			FAILURE_CAPTURE_ARGS,
+			crashes.afterFile
 		);
 	} finally {
 		await restoreUserState();
@@ -127,6 +132,12 @@ try {
 	await stopWatching();
 	await writes;
 	caffeinate.kill();
+	const reports = await crashes.finish();
+	if (reports.length > 0) {
+		console.error(
+			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`
+		);
+	}
 	if (dialogSeen) {
 		console.error(
 			process.exitCode === 0
