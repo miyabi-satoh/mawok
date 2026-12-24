@@ -45,10 +45,10 @@ async function resolveFrames(log) {
 		try {
 			const { stdout } = await execFileAsync(
 				'atos',
-				['-o', binary, '-arch', arch, '-l', base, '-i', '-d', '--', ...calls],
+				['-o', binary, '-arch', arch, '-l', base, '-i', '-d', '=====', ...calls],
 				{ maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }
 			);
-			names = stdout.split('\n--\n');
+			names = stdout.split('\n=====\n');
 		} catch (error) {
 			// 1回分を引けなくても、ほかの起動の分は残す
 			console.error(`[macos-check] スタックの行を引けませんでした: ${error.message}`);
