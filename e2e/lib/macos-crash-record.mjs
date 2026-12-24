@@ -41,12 +41,19 @@ async function resolveFrames(log) {
 		const calls = addresses.map((address) => `0x${(BigInt(address) - 1n).toString(16)}`);
 		const arch = process.arch === 'x64' ? 'x86_64' : 'arm64';
 		// 埋め込まれた関数は内側から1行ずつ出るので、アドレスごとの区切りの行を入れる
-		const { stdout } = await execFileAsync(
-			'atos',
-			['-o', binary, '-arch', arch, '-l', base, '-i', '-d', '--', ...calls],
-			{ maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }
-		);
-		const names = stdout.split('\n--\n');
+		let names;
+		try {
+			const { stdout } = await execFileAsync(
+				'atos',
+				['-o', binary, '-arch', arch, '-l', base, '-i', '-d', '--', ...calls],
+				{ maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }
+			);
+			names = stdout.split('\n--\n');
+		} catch (error) {
+			// 1回分を引けなくても、ほかの起動の分は残す
+			console.error(`[macos-check] スタックの行を引けませんでした: ${error.message}`);
+			continue;
+		}
 		lines.push(`mawok is loaded at ${base}`);
 		addresses.forEach((address, index) => {
 			lines.push(`${address} ${(names[index] ?? '').trim().replaceAll('\n', ' <- ')}`);
@@ -74,12 +81,8 @@ async function copyLogs(logs, dir) {
 			await fs.copyFile(path.join(from, name), path.join(to, name));
 			text += await fs.readFile(path.join(to, name), 'utf8');
 		}
-		try {
-			const frames = await resolveFrames(text);
-			if (frames !== '') await fs.writeFile(path.join(to, 'frames.txt'), frames);
-		} catch (error) {
-			console.error(`[macos-check] スタックの行を引けませんでした: ${error.message}`);
-		}
+		const frames = await resolveFrames(text);
+		if (frames !== '') await fs.writeFile(path.join(to, 'frames.txt'), frames);
 	}
 }
 
