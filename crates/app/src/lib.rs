@@ -38,6 +38,8 @@ pub mod tray_model;
 mod tray_native;
 #[cfg(target_os = "macos")]
 mod tray_press;
+#[cfg(target_os = "macos")]
+mod view_log;
 #[cfg(windows)]
 mod window_state;
 pub mod windows;
@@ -187,6 +189,8 @@ pub fn run() {
             }
         });
     }
+    #[cfg(target_os = "macos")]
+    view_log::start_if_requested();
     app.run(move |cx| {
         platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);

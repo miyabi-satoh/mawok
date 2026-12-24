@@ -76,17 +76,17 @@ export function markLog(file) {
 
 /**
  * ログのうち、`markLog` で取った位置から後 (起動した後に書かれた分)。ログは 1 MB で回る (crates/app/src/logging.rs) ので、
- * 起動した後に回って今のファイルが測ったときより短ければ、回って名前が変わった分の続きも含める。
- * 大きさはバイト数なので、バイト列のまま切る
+ * 起動した後に回っていれば、回って名前が変わった分の続きも含める。大きさはバイト数なので、バイト列のまま切る
  */
 export function readLogSince(file, mark) {
 	const current = fs.existsSync(file) ? fs.readFileSync(file) : Buffer.alloc(0);
-	if (current.length >= mark.size) return current.subarray(mark.size).toString('utf8');
+	const rotated = listRotatedLogs(file).filter((name) => name > mark.newestRotated);
+	if (rotated.length === 0 && current.length >= mark.size) {
+		return current.subarray(mark.size).toString('utf8');
+	}
 	const dir = path.dirname(file);
-	const parts = listRotatedLogs(file)
-		.filter((name) => name > mark.newestRotated)
-		.map((name, index) =>
-			fs.readFileSync(path.join(dir, name)).subarray(index === 0 ? mark.size : 0)
-		);
+	const parts = rotated.map((name, index) =>
+		fs.readFileSync(path.join(dir, name)).subarray(index === 0 ? mark.size : 0)
+	);
 	return Buffer.concat([...parts, current]).toString('utf8');
 }

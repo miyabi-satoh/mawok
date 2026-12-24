@@ -48,6 +48,21 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 - **失敗時の記録**: テストの本体が落ちると、その時点の画面と窓の一覧を残す。`scripts/macos-vm-check.sh` が `e2e/screenshots/macos-failures/` を VM から持ち帰る。
 - **文字の大きさの見た目**: `macos/font-size.test.mjs` は、テキストウィンドウの文字の大きさをライトとダークで撮る。画面は `e2e/screenshots/macos-font-size/` から持ち帰る。
 
+### 落ちたときの記録
+
+確認の途中で Mawok が落ちたら、`macos-run.mjs` が次のものを `e2e/screenshots/macos-failures/` に集め、出力の最後に知らせる（`lib/macos-crash-record.mjs`）。テストが成功していても、クラッシュの記録が増えていれば集める。Intel の runner では、成果物の `macos-intel-failures` に入る。
+
+- `mawok-<日時>.ips`: OS のクラッシュの記録。
+- `logs/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。落ちた時刻（`.ips` の `captureTime`。ログは UTC）の直前の行を読む。
+- `logs/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。記号を残してビルドしたとき（Intel の runner）だけに出る。
+
+ログには、ウィンドウの中のビューの子の一覧が変わるたびに、`subview change:` の行と、変えた所のスタックが入る（`crates/app/src/view_log.rs`）。AppKit がビューを順に見ている間に一覧が変わると例外で落ちるが、クラッシュの記録には変えた所が出ないため。確認では環境変数 `MAWOK_LOG_SUBVIEWS=1` を付けて起動し、ふだんの利用では働かない。
+
+- 1行目は `<メソッド> <子のクラス> <子> in <親のクラス> <親> < <親の親のクラス> < …`。右端がウィンドウの枠で、落ちた所のスタックの入れ子の段数と比べられる。
+- 公開のメソッドを通らない AppKit の中だけの変更は出ない。落ちる直前に行がなければ、それを疑う。
+
+VM と Intel の runner では、落ちたことを知らせるダイアログを止める（`defaults write com.apple.CrashReporter DialogType none`）。前面に残り、続くテストの操作が届かなくなるため。
+
 ## Windows の確認
 
 ```

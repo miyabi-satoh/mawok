@@ -8,19 +8,22 @@ use std::{
 };
 
 const LIMIT: u64 = 1_000_000;
+/// 上限を超えて名前を変えたログを残す数
+const KEEP: usize = 3;
 const NAME: &str = "Mawok";
 /// 今書いているログのファイル。設定画面の「ログ」から開く
 pub const FILE_NAME: &str = "Mawok.log";
 
 struct RotatingFile {
     dir: PathBuf,
+    keep: usize,
     file: Option<File>,
     size: u64,
     buffer: Vec<u8>,
 }
 
 impl RotatingFile {
-    fn open(dir: &Path) -> io::Result<Self> {
+    fn open(dir: &Path, keep: usize) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let file = OpenOptions::new()
             .create(true)
@@ -29,6 +32,7 @@ impl RotatingFile {
         let size = file.metadata()?.len();
         let mut this = Self {
             dir: dir.into(),
+            keep,
             file: Some(file),
             size,
             buffer: Vec::new(),
@@ -38,7 +42,7 @@ impl RotatingFile {
         {
             eprintln!("couldn't rotate the log: {error}");
         }
-        if let Err(error) = this.prune(3) {
+        if let Err(error) = this.prune(keep) {
             eprintln!("couldn't prune old logs: {error}");
         }
         Ok(this)
@@ -66,7 +70,7 @@ impl RotatingFile {
 
     fn rotate(&mut self) -> io::Result<()> {
         // 古い記録の削除と名前の変更に失敗しても、記録は止めない
-        if let Err(error) = self.prune(2) {
+        if let Err(error) = self.prune(self.keep.saturating_sub(1)) {
             eprintln!("couldn't prune old logs: {error}");
         }
         let stamp = mawok_core::atomic_file::utc_stamp(SystemTime::now());
@@ -151,7 +155,15 @@ impl Write for RotatingFile {
 }
 
 pub fn init(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let file = RotatingFile::open(dir)?;
+    #[cfg(target_os = "macos")]
+    let keep = if crate::view_log::requested() {
+        crate::view_log::KEEP_LOGS
+    } else {
+        KEEP
+    };
+    #[cfg(not(target_os = "macos"))]
+    let keep = KEEP;
+    let file = RotatingFile::open(dir, keep)?;
     // zbus（単一起動・トレイ・portal の D-Bus）は、つなぐたびに送ったバイト列まで Info で出し、記録が埋もれるので除く
     let config = simplelog::ConfigBuilder::new()
         .add_filter_ignore_str("zbus")
@@ -193,7 +205,7 @@ mod tests {
     #[test]
     fn 記録は改行で終わればflushを待たずにファイルへ書く() {
         let dir = mawok_core::test_support::TempDir::new("log-line");
-        let mut file = RotatingFile::open(dir.path()).unwrap();
+        let mut file = RotatingFile::open(dir.path(), KEEP).unwrap();
         write!(file, "started").unwrap();
         assert_eq!(fs::read(dir.path().join("Mawok.log")).unwrap(), b"");
         writeln!(file).unwrap();
@@ -206,7 +218,7 @@ mod tests {
     #[test]
     fn 上限を超えたログは日付を付けて三件まで残す() {
         let dir = mawok_core::test_support::TempDir::new("rotating-log");
-        let mut file = RotatingFile::open(dir.path()).unwrap();
+        let mut file = RotatingFile::open(dir.path(), KEEP).unwrap();
         for _ in 0..5 {
             file.write_all(&vec![b'x'; LIMIT as usize]).unwrap();
             file.flush().unwrap();

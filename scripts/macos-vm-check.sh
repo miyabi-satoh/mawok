@@ -25,6 +25,8 @@ codesign --verify --strict "$bundle/Mawok.app"
 defaults write com.apple.finder FXPreferredViewStyle Nlsv
 defaults write -g AppleShowAllExtensions -bool true
 killall Finder
+# 落ちたときのダイアログが前面に残ると、続くテストの操作が届かない
+defaults write com.apple.CrashReporter DialogType none
 # ログイン項目のテストは、システム設定が開いていない所から始める
 killall 'System Settings' 2>/dev/null || true
 SH

@@ -101,6 +101,9 @@ jobs:
       # フォルダーのブックマークを作る OS のサービスは、署名の無いプログラムを断る。Apple シリコンのリンカーは仮の署名を自動で
       # 付けるが Intel では付けないので、テストの実行ファイルにも付けさせる (配る形は bundle-macos.sh が署名する)
       CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS: -Clink-arg=-Wl,-adhoc_codesign
+      # 落ちたときのスタックに、Mawok の関数とファイルの行を出す (配る形は記号を外す)
+      CARGO_PROFILE_RELEASE_STRIP: none
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -130,10 +133,13 @@ jobs:
           just bundle
           test "$(uname -m)" = x86_64
           defaults write com.apple.finder FXPreferredViewStyle Nlsv
+          # 落ちたときのダイアログが前面に残ると、続くテストの操作が届かない
+          defaults write com.apple.CrashReporter DialogType none
           pnpm -C e2e install --frozen-lockfile
           node e2e/macos-run.mjs --no-build draft a11y settings keys window launch tray history licenses manual font-size
+      # テストが通っても、途中で Mawok が落ちていれば記録がある (e2e/README.md「落ちたときの記録」)
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: macos-intel-failures
           path: e2e/screenshots
