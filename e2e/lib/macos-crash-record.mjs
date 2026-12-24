@@ -25,7 +25,7 @@ async function crashReports() {
 
 /**
  * ログにある Mawok のアドレスを、関数とファイルの行に直す。ログのスタックは関数の名前だけで、最適化で呼び出し元に
- * 埋め込まれた関数が出ないため。記号を外したビルドでは引けないので、アドレスのまま返る
+ * 埋め込まれた関数が出ないため。記号を外したビルドでは引けないので、空を返す
  */
 async function resolveFrames(log) {
 	const binary = path.join(INSTALLED_APP, 'Contents', 'MacOS', PROCESS_NAME);
@@ -52,7 +52,8 @@ async function resolveFrames(log) {
 			lines.push(`${address} ${(names[index] ?? '').trim().replaceAll('\n', ' <- ')}`);
 		});
 	}
-	return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+	// 記号を外したビルドでは、行が1つも出ない
+	return lines.some((line) => /\.rs:\d+\)/.test(line)) ? `${lines.join('\n')}\n` : '';
 }
 
 /** アプリのログを、回って名前の変わった分も含めて `dir` に写す。プロファイルのログと常用のログはフォルダーの名前で分ける */
@@ -84,14 +85,13 @@ async function copyLogs(logs, dir) {
 
 /**
  * クラッシュの記録を見張る。テストファイルが1つ終わるたびに `afterFile` を呼び、最後に `finish` で、増えた .ips の名前を受け取る。
- * ファイルごとに集めるのは、ログが 1 MB で回り、最後まで待つと落ちたときの分が消えるため
+ * ファイルごとに集めるのは、どのテストの間に落ちたかが分かるようにするため (.ips が遅れて書かれると、次のファイルの分に入る)
  *
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
  */
 export function watchCrashes({ dir, logs }) {
 	const before = crashReports().catch(() => []);
 	const found = new Set();
-	let failed = false;
 
 	async function collect(name, always) {
 		try {
@@ -113,12 +113,11 @@ export function watchCrashes({ dir, logs }) {
 
 	return {
 		async afterFile(file, code) {
-			if (code !== 0) failed = true;
 			await collect(path.basename(file, '.test.mjs'), code !== 0);
 		},
 		async finish() {
 			// 落ちたときに、.ips がまだ書かれていないことがある
-			if (failed) await sleep(REPORT_DELAY);
+			await sleep(REPORT_DELAY);
 			await collect('end', false);
 			return [...found];
 		}

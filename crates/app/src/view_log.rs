@@ -14,6 +14,9 @@ use std::{cell::Cell, ffi::c_void, fmt::Write};
 
 /// `1` を入れて起動すると、記録を始める
 const ENV: &str = "MAWOK_LOG_SUBVIEWS";
+/// 記録する間に残す、名前を変えたログの数。1つのウィンドウを開け閉めするだけで数百 KB になり、ふだんの数では、
+/// 落ちる直前の行が、集める前に消える
+pub const KEEP_LOGS: usize = 200;
 /// 1回の変更で残すスタックの深さ。AppKit の表示の処理の中から GPUI の描画まで入る
 const FRAMES: usize = 40;
 
@@ -27,8 +30,12 @@ thread_local! {
     static CURRENT: Cell<(Option<Sel>, usize, usize)> = const { Cell::new((None, 0, 0)) };
 }
 
+pub fn requested() -> bool {
+    std::env::var_os(ENV).is_some_and(|value| value == "1")
+}
+
 pub fn start_if_requested() {
-    if std::env::var_os(ENV).is_none_or(|value| value != "1") {
+    if !requested() {
         return;
     }
     let methods = install(|entry| log::info!("{entry}"));
@@ -143,15 +150,10 @@ fn recorded(
         // SAFETY: AppKit が、呼び出しの間は生きているビューを渡す。
         record(&unsafe { describe(name, &*view, child.as_ref()) });
     }
-    // 元の実装が例外を投げて AppKit が受け止めても、次の同じ変更を残せるよう戻す
-    struct Restore((Option<Sel>, usize, usize));
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            CURRENT.set(self.0);
-        }
-    }
-    let _restore = Restore(outer);
+    // リリースのビルド（`panic = "abort"`）では、元の実装が投げた例外はここを通れず、AppKit が受け止めるはずのものでも落ちる。
+    // そのときも、上で書いた行がログの最後に残る
     original();
+    CURRENT.set(outer);
 }
 
 /// 記録の1件。親からウィンドウの枠までのクラスを並べるのは、枠から何段目のビューかを、落ちた所のスタックと比べるため

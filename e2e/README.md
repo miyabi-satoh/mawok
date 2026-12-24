@@ -46,14 +46,15 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
 - **失敗時の記録**: テストの本体が落ちると、その時点の画面と窓の一覧を残す。`scripts/macos-vm-check.sh` が `e2e/screenshots/macos-failures/` を VM から持ち帰る。
+- **文字の大きさの見た目**: `macos/font-size.test.mjs` は、テキストウィンドウの文字の大きさをライトとダークで撮る。画面は `e2e/screenshots/macos-font-size/` から持ち帰る。
 
 ### 落ちたときの記録
 
 確認の途中で Mawok が落ちたら、`macos-run.mjs` が次のものを `e2e/screenshots/macos-failures/` に集め、出力の最後に知らせる（`lib/macos-crash-record.mjs`）。テストが成功していても、クラッシュの記録が増えていれば集める。Intel の runner では、成果物の `macos-intel-failures` に入る。
 
 - `mawok-<日時>.ips`: OS のクラッシュの記録。
-- `logs <テスト>/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。1 MB で新しいファイルに替わり、古いものから消えるので、テストファイルが1つ終わるたびに見る。
-- `logs <テスト>/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。Intel の runner だけに出る（記号を残してビルドするため）。
+- `logs <テスト>/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。どのテストの間に落ちたかが分かるよう、テストファイルが1つ終わるたびに見る（`.ips` が遅れて書かれると、次のテストの名前に入る）。
+- `logs <テスト>/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。記号を残してビルドしたとき（Intel の runner）だけに出る。
 
 ログには、ウィンドウの中のビューの子の一覧が変わるたびに、`subview change:` の行と、変えた所のスタックが入る（`crates/app/src/view_log.rs`）。AppKit がビューを順に見ている間に一覧が変わると例外で落ちるが、クラッシュの記録には変えた所が出ないため。確認では環境変数 `MAWOK_LOG_SUBVIEWS=1` を付けて起動し、ふだんの利用では働かない。
 
@@ -61,7 +62,6 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 - 公開のメソッドを通らない AppKit の中だけの変更は出ない。落ちる直前に行がなければ、それを疑う。
 
 VM と Intel の runner では、落ちたことを知らせるダイアログを止める（`defaults write com.apple.CrashReporter DialogType none`）。前面に残り、続くテストの操作が届かなくなるため。
-- **文字の大きさの見た目**: `macos/font-size.test.mjs` は、テキストウィンドウの文字の大きさをライトとダークで撮る。画面は `e2e/screenshots/macos-font-size/` から持ち帰る。
 
 ## Windows の確認
 
