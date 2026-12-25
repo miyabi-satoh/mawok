@@ -126,6 +126,8 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await other.activate();
 		await expectStays(isDraftVisible, true, { label: 'ほかのアプリへ移った後' });
 		await pressTrayMenuItem(TRAY_MENU_JA.settings);
+		// 設定は開いたままなので、前に出る前に閉じると、後から届いた「設定…」がもう一度開く
+		await waitSettingsFocused();
 		await closeSettings();
 		await waitDraftFocused('設定を閉じると、下書きにフォーカスが戻る');
 		assert.ok((await draftWindowLayer()) > 0, '設定を閉じると最前面に戻る');
