@@ -8,7 +8,7 @@ Rust と GPUI（gpui-kit・gpui-fast）を使う。ロジックと画面のル�
 
 ## セットアップ
 
-Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は整形・lint と `e2e/` で使う。`pnpm install` で oxfmt と eslint を入れる。`just hooks-install` で push 前の整形確認を入れる。
+Rust、just、[lefthook](https://github.com/evilmartians/lefthook)（2.2.3 以上）、Node.js と pnpm が必要。Node.js と pnpm は整形・lint と `e2e/` で使う。`pnpm install` で oxfmt と eslint を入れる。`just hooks-install` で、コミットのときに整形し、push の前に整形を確認する git フックを入れる（clone したときに1回）。
 
 配布物を作るときは、次のものも必要。
 
@@ -19,9 +19,16 @@ Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は整形
 
 ## 開発
 
-`just dev` で開発版を起動する。`just fmt` で整形し、`just ci` で整形・lint・テストを実行する。`just test` は Rust の単体テストと、画面のヘッドレステストを実行する。開発版の設定と履歴は常用版と分かれる（[プロファイル](docs/platform.md)）。
+`just dev` で開発版を起動する。`just fmt` で整形し、`just ci` で整形・lint・テストを実行する。`just test` は Rust の単体テスト、画面のヘッドレステスト、コミットのときの整形のテストを実行する。開発版の設定と履歴は常用版と分かれる（[プロファイル](docs/platform.md)）。
 
 Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) で整形する。oxfmt はバージョンを上げると整形の結果が変わることがあるので、`package.json` でバージョンを固定する。上げるとき（Dependabot が、ほかの依存と分けた PR を作成する）は、そのブランチで `pnpm install` と `just fmt` を実行し、変わったファイルも同じ PR に入れる。
+
+コミットのときの整形（`scripts/format-staged.mjs`。結果は `just fmt` と同じ）:
+
+- 整形するのは、コミットに入るファイルのうち、ステージした内容だけ。ステージしていない変更は、コミットに入れず、作業フォルダに残す。
+- 整形できないファイル（構文の誤り、`pnpm install` をしていない worktree など）は、知らせて、そのままコミットする。
+- `git add -N` をしただけのファイルと、一部だけをステージしたファイルが両方あると、lefthook がコミットを止める（evilmartians/lefthook #1561。変更は失われない）。`git add -N` のファイルを `git add` するか `git reset -- <ファイル>` で外して、コミットし直す。
+- rebase や、衝突なしのマージでは整形しない。崩れは push の前と CI の検査が止めるので、`just fmt` で整形してコミットする。
 
 ## テスト
 

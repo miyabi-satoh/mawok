@@ -5,7 +5,7 @@ default:
     @just --list --unsorted
 
 # 要 lefthook (macOS は Homebrew、Windows は WinGet などで入れる)
-[doc('push 前に整形を確かめるフック (lefthook) を入れる')]
+[doc('コミットのときに整形し、push の前に整形を確かめるフック (lefthook) を入れる')]
 [group('セットアップ')]
 hooks-install:
     lefthook install
@@ -42,10 +42,11 @@ lint:
     node scripts/check-long-vowel.mjs
     node scripts/check-screen-descriptions.mjs
 
-[doc('テストを実行する (cargo test)')]
+[doc('テストを実行する (cargo test + フックのスクリプト)')]
 [group('検査')]
 test:
     cargo test --workspace
+    node --test scripts/format-staged.test.mjs
 
 [doc('Rust の型を検査する')]
 [group('検査')]
