@@ -8,7 +8,7 @@
 // - 常に最前面 (WS_EX_TOPMOST) が設定に従う
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { clickWindow, sendKeySequence, VK } from '../lib/input.mjs';
 import { getClipboard, getClipboardFormats, setClipboard } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -37,19 +37,19 @@ import {
 
 const EXCLUDE_FORMAT = 'ExcludeClipboardContentFromMonitorProcessing';
 
-describe('テキストウィンドウの出し入れとコピー', () => {
+test.describe('テキストウィンドウの出し入れとコピー', () => {
 	let pkg;
 	let mark;
 	let target;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		writeReplacements(pkg, []);
 		mark = await launch(pkg);
 		target = await launchPasteTarget();
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await target?.close();
 		await stopMawok();
 		writeReplacements(pkg, []);

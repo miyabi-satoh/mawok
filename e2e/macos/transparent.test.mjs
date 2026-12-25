@@ -4,22 +4,20 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import {
+	changeTestConfig,
 	hideDraft,
 	resetTestState,
-	KEY,
-	keyCode,
-	readConfig,
 	relaunchWithTestConfig,
 	quitMawok,
 	showDraftWith
 } from '../lib/macos.mjs';
-import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
-import { sleep, waitFor } from '../lib/wait.mjs';
+import { checkInitiallyTransparent, checkOpacityChange } from '../lib/transparency.mjs';
+import { sleep } from '../lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
 // テキストウィンドウの背景の透過を、画面を撮って画素で見る。OS が窓を背後と重ねて描いた結果は、実物でしか分からない。
-// 切り替えの操作・保存・どこを塗るかは、UI テスト (crates/app/src/ui_tests/text_window.rs) が見る
+// 設定のつまみ・保存・どこを塗るかは、UI テスト (crates/app/src/ui_tests) が見る
 
 /** 撮った画面の置き場。ユーザーに見せるためにも使う（e2e/screenshots は .gitignore） */
 const SHOTS = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-transparent');
@@ -34,15 +32,9 @@ async function shoot(name) {
 	return file;
 }
 
-/** 透過を切り替えるキーを押し、保存されるまで待つ */
-async function toggle(expected) {
-	await keyCode(KEY.o, ['command down', 'shift down']);
-	await waitFor(
-		async () => (await readConfig())?.textWindowTransparent ?? false,
-		(value) => value === expected,
-		{ label: `text_window_transparent が ${expected} になる` }
-	);
-}
+/** `theme` のまま不透明度の設定を替え、読み直されるまで待つ */
+const setTransparent = (theme) => (transparent) =>
+	changeTestConfig({ language: 'ja', theme, textWindowOpacity: transparent ? OPACITY : 100 });
 
 test.describe('macOS: テキストウィンドウの背景の透過', () => {
 	test.before(async () => {
@@ -53,20 +45,25 @@ test.describe('macOS: テキストウィンドウの背景の透過', () => {
 		await quitMawok();
 	});
 
-	test('⌘⇧O で背後が透け、もう一度押すと不透明に戻る', async () => {
-		await relaunchWithTestConfig({ language: 'ja', theme: 'light', textWindowOpacity: OPACITY });
+	test('不透明度を下げると背後が透け、100% にすると不透明に戻る', async () => {
+		await relaunchWithTestConfig({ language: 'ja', theme: 'light' });
 		await showDraftWith('Transparent 123\n2行目の文字', { paste: true });
-		await checkToggling({ shoot, toggle, hideDraft }, OPACITY / 100);
+		await checkOpacityChange(
+			{ shoot, setTransparent: setTransparent('light'), hideDraft },
+			OPACITY / 100
+		);
 	});
 
-	test('透過をオンにして起動すると、初めから透ける', async () => {
+	test('不透明度を下げて起動すると、初めから透ける', async () => {
 		await relaunchWithTestConfig({
 			language: 'ja',
 			theme: 'dark',
-			textWindowTransparent: true,
 			textWindowOpacity: OPACITY
 		});
 		await showDraftWith('Transparent 123\n2行目の文字', { paste: true });
-		await checkInitiallyTransparent({ shoot, toggle, hideDraft }, OPACITY / 100);
+		await checkInitiallyTransparent(
+			{ shoot, setTransparent: setTransparent('dark'), hideDraft },
+			OPACITY / 100
+		);
 	});
 });

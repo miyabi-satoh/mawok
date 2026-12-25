@@ -119,7 +119,6 @@ messages! {
     SettingsDraftAlwaysOnTop = "settings_draft_always_on_top" => "常に最前面に表示", "Always on top";
     SettingsHideDraftOnBlur = "settings_hide_draft_on_blur" => "ほかのアプリに移ったら非表示にする", "Hide when you switch apps";
     SettingsDraftButtons = "settings_draft_buttons" => "ボタンを表示", "Show buttons";
-    SettingsDraftTransparent = "settings_draft_transparent" => "背景を透過", "Transparent background";
     SettingsDraftOpacity = "settings_draft_opacity" => "背景の不透明度", "Background opacity";
     SettingsDraftDisplay = "settings_draft_display" => "表示するディスプレイ", "Display";
     SettingsDraftDisplayLast = "settings_draft_display_last" => "前回と同じ", "Same as last time";
@@ -266,7 +265,6 @@ messages! {
     SettingsKeyNew = "settings_key_new" => "新規", "New";
     SettingsKeyOpen = "settings_key_open" => "ファイルを開く", "Open a file";
     SettingsKeySave = "settings_key_save" => "ファイルに保存", "Save to a file";
-    SettingsKeyTransparent = "settings_key_transparent" => "背景を透過", "Transparent background";
     SettingsKeyNone = "settings_key_none" => "なし", "None";
     SettingsKeyChange = "settings_key_change" => "「{action}」のキーを変更 (今は {key})", "Change the key for “{action}” (now {key})";
     SettingsKeyResetAction = "settings_key_reset_action" => "既定に戻す", "Reset to default";
@@ -324,7 +322,6 @@ messages! {
     SettingsAccessDenied = "settings_access_denied" => "設定を読む許可が無いため、保存できませんでした。", "Couldn't save because Mawok doesn't have permission to read the settings.";
     SettingsFolderUnavailable = "settings_folder_unavailable" => "設定の保存先が見つからないため、保存できませんでした。", "Couldn't save because the settings folder isn't available.";
     DraftPin = "draft_pin" => "ピン留め", "Pin";
-    DraftTransparent = "draft_transparent" => "背景を透過", "Transparent background";
     DraftPinsFull = "draft_pins_full" => "ピン留めできるのは、履歴の件数と同じ {count}\u{a0}件までです。", "You can pin up to {count} items, the history size.";
     SettingsHistorySizePinnedError = "settings_history_size_pinned_error" => "ピン留めした履歴が {count}\u{a0}件あるので、{count}\u{a0}件以上にしてください。", "{count} items are pinned. Enter {count} or more.";
     SettingsKeyPin = "settings_key_pin" => "ピン留め", "Pin";

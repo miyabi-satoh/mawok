@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, beforeEach, describe, test } from 'node:test';
+import test from 'node:test';
 import { markLog } from '../lib/files.mjs';
 import { assertCommitted } from '../lib/ime.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
@@ -71,16 +71,16 @@ async function copyAll() {
 	return waitFor(getClipboard, (text) => text !== MARK, { label: 'コピーした中身' });
 }
 
-describe('Microsoft IME での変換', () => {
+test.describe('Microsoft IME での変換', () => {
 	let pkg;
 	let mark;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await imeOff().catch(() => {});
 		await stopMawok();
 	});
@@ -160,7 +160,7 @@ describe('Microsoft IME での変換', () => {
 	});
 });
 
-describe('設定の欄での Microsoft IME の変換', () => {
+test.describe('設定の欄での Microsoft IME の変換', () => {
 	const FIELD = '置き換える前の文字列';
 	let pkg;
 	let mark;
@@ -169,13 +169,13 @@ describe('設定の欄での Microsoft IME の変換', () => {
 	const readField = async () => (await readUiaElements(settings, FIELD))[0]?.value ?? '';
 	const isJapanese = (value) => /^base.*[ぁ-んァ-ン一-龯]/u.test(value);
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await requirePackage();
 		mark = markLog(logFile(pkg));
 	});
 
 	// 起動してから設定のファイルの見張りが始まるまでの間に書くと読み直されないので、辞書は起動の前に書く
-	beforeEach(async () => {
+	test.beforeEach(async () => {
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
 		writeReplacements(pkg, [{ from: 'base', to: 'x' }]);
@@ -194,7 +194,7 @@ describe('設定の欄での Microsoft IME の変換', () => {
 		await waitFor(readField, isJapanese, { label: '変換中の日本語が欄に出る' });
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await imeOff().catch(() => {});
 		await stopMawok();
 		writeReplacements(pkg, []);

@@ -65,6 +65,14 @@ OS がクラッシュの記録を書き終わるまで1分を超えることが�
 - 1行目は `<メソッド> <子のクラス> <子> in <親のクラス> <親> < <親の親のクラス> < …`。右端がウィンドウの枠で、落ちた所のスタックの入れ子の段数と比べられる。
 - 公開のメソッドを通らない AppKit の中だけの変更は出ない。落ちる直前に行がなければ、それを疑う。
 
+### キーの受け取り方の記録
+
+確認では環境変数 `MAWOK_LOG_KEYS=1` も付けて起動し、キーを受け取ってから文字を入れるまでの呼び出しを、`key:` の行でアプリのログに残す（`crates/app/src/key_log.rs`）。日本語入力の確認で、文字が余分に入る・抜けるときに、そのキーが IME を通ったかを見るため。打った文字が残るので、ふだんの利用では働かない。
+
+- `keyDown:`・`performKeyEquivalent:`: ウィンドウが受けたキー。`composing` は変換中か、`source` は入力ソース。
+- `handleEvent:`: そのキーを IME に渡した。`returned` が IME の答えで、行がなければ IME を通っていない。
+- `insertText:…`・`setMarkedText:…`・`unmarkText`・`doCommandBySelector:`: IME が返した結果。`handleEvent:` の行と、その `returned` の行の間に出る。
+
 VM と Intel の runner では、落ちたことを知らせるダイアログを止める（`defaults write com.apple.CrashReporter DialogType none`）。前面に残り、続くテストの操作が届かなくなるため。
 
 ## Windows の確認
@@ -78,7 +86,7 @@ just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、
 `e2e/windows/`。配る形の MSIX (`just msix`) を vm-checks の VM に入れ、スタートメニューと同じ `shell:AppsFolder` の AUMID で起動して、OS の側から動かして読む。キーとマウスは SendInput、窓は Win32 の API、設定画面の部品とトレイのメニューは UI Automation (GPUI の accesskit)、ほかにクリップボード・レジストリ (StartupTask)・エクスプローラー・Restart Manager を使う。補助は `e2e/lib/` と `e2e/windows/lib.mjs` に置く。
 
 - **動かし方**: `scripts/windows-vm-check.ps1` が MSIX を作り、確認のファイル・手元の `node.exe`・試しの署名の証明書 (公開鍵だけ) を写して、vm-checks の流し手 (`vm.ps1 run <VM> -Interactive`) で VM のチェックポイントから起動する。VM の中では、管理者で証明書を信頼させ (`vm-trust-cert.ps1`)、ログインした利用者の画面で MSIX を入れて (`vm-guest.ps1`) `run.mjs` が各ファイルを順に `node --test` で流す。手元の画面・キーボード・常用の Mawok には触れないので、入力の鍵は要らない (VM の鍵は流し手が取る)。
-- **記録**: `target/vm-checks/<VM>/<日時>-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちたテストの画面は `failure-*.png`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
+- **記録**: `target/vm-checks/<VM>/<日時>-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちた時点の画面と、エラーの文・プロセスと窓の一覧は、名前に `failure` の付いた `.png` と `.json`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
 - **ビルドを省くとき**: `-NoBuild` は実行ファイルのビルドを省く。MSIX の作成と署名は毎回行う。
 - **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面では、OS に頼む所と、ホットキーの記録・IME・辞書の表示を確認する。
 - **ファイルと見るもの**:
@@ -122,6 +130,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
 - **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。
 - **配る形で見る**: `scripts/linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動する。
 - **テスト**は `e2e/linux/`。トレイ・ホットキー・起動と終了の入口も確認する。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で見る。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形で見る（起動したときに設定と登録をそろえる）。
+- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、macOS と同じく、後始末で閉じる前の画面（GNOME の Wayland では撮れない）と、エラーの文・Mawok のプロセス・窓の一覧を残す（`lib/linux-failure-capture.mjs`）。`scripts/linux-vm-check.sh` が `e2e/screenshots/linux-failures/` を VM から持ち帰る。
 - **VM ごとの対象**:
   - `arch-hyprland`: Hyprland の Wayland セッションで確認する。
   - `ubuntu-2604`: GNOME 50 の Wayland セッションで確認する。

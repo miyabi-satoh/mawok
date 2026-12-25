@@ -7,32 +7,69 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSScreen, NSView, NSWindow, NSWindowButton,
-    NSWindowCollectionBehavior,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen, NSView,
+    NSWindow, NSWindowButton, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     ptr::NonNull,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
 static LAST_KEY_CODE: AtomicU32 = AtomicU32::new(u32::MAX);
+/// 利用者が、ほかのアプリへ移る操作を最後にした時刻（起動してからの秒数の `f64` のビット）
+static LAST_LEAVING_PRESS: AtomicU64 = AtomicU64::new(0);
 
+/// 押したキーの番号と、ほかのアプリへ移る操作の時刻を覚える。
+/// ほかのアプリへ移る操作は、Mawok のほかへ向けたマウスのボタンと、Shift のほかの修飾キー。
+/// Cmd+Tab や、ランチャーを呼ぶキー・操作スペースを移るキーは、修飾キーだけが Mawok に届く。
+/// ADR: `CGEventSourceSecondsSinceLastEventType` は使わない。macOS 27 では 0.5 秒ごとにまとめて更新され、押した直後には前の操作の時刻を返す
 pub fn install_key_monitor() {
-    let block = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+    fn leaving(event: &NSEvent) {
+        LAST_LEAVING_PRESS.store(event.timestamp().to_bits(), Ordering::Relaxed);
+    }
+    let received = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit が渡したイベントをそのまま返す。
-        LAST_KEY_CODE.store(
-            unsafe { event.as_ref() }.keyCode() as u32,
-            Ordering::Relaxed,
-        );
+        let pressed = unsafe { event.as_ref() };
+        // キーの番号は、ほかの種類のイベントから読むと例外になることがある
+        if pressed.r#type() == NSEventType::KeyDown {
+            LAST_KEY_CODE.store(pressed.keyCode() as u32, Ordering::Relaxed);
+        } else if pressed.modifierFlags().intersects(
+            NSEventModifierFlags::Command
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option,
+        ) {
+            leaving(pressed);
+        }
         event.as_ptr()
     });
-    // SAFETY: イベントを変更せずに返す。モニターはアプリの終了まで保持する。
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
+    // SAFETY: イベントを変更せずに返す。
+    let local = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::KeyDown | NSEventMask::FlagsChanged,
+            &received,
+        )
     };
-    std::mem::forget(monitor);
+    let elsewhere = block2::RcBlock::new(|event: NonNull<NSEvent>| {
+        // SAFETY: AppKit が渡したイベントを読むだけ。
+        leaving(unsafe { event.as_ref() });
+    });
+    // ほかのアプリに届くイベントのうち、マウスは許可がなくても受け取れる（キーはアクセシビリティの許可が要る）
+    let global = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
+        NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown,
+        &elsewhere,
+    );
+    // モニターはアプリの終了まで保持する
+    std::mem::forget((local, global));
+}
+
+/// 利用者が、ほかのアプリへ移る操作を最後にしてからの時間。まだしていなければ、起動してからの時間
+pub fn since_last_leaving_press() -> std::time::Duration {
+    // NSEvent の時刻と同じ、起動してからの秒数
+    let now = objc2_foundation::NSProcessInfo::processInfo().systemUptime();
+    let pressed_at = f64::from_bits(LAST_LEAVING_PRESS.load(Ordering::Relaxed));
+    std::time::Duration::try_from_secs_f64(now - pressed_at).unwrap_or_default()
 }
 
 /// VoiceOver などがフォーカスのある要素を聞く先（窓）から、中身のビューへ取り次ぐ。
@@ -137,11 +174,7 @@ pub fn activate_for_dialog(window: &Window, cx: &mut App) {
 
 /// ファイルの窓を閉じた後、テキストウィンドウの層を設定に戻して、前に出す
 pub fn after_dialog(window: &mut Window, cx: &mut App) {
-    let top = cx
-        .global::<crate::settings::Settings>()
-        .config
-        .text_window_always_on_top;
-    set_topmost(window, top, cx);
+    set_topmost(window, crate::draft::stays_on_top(cx), cx);
     bring_to_front(window, cx);
 }
 
@@ -188,6 +221,8 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
             | NSWindowCollectionBehavior::MoveToActiveSpace
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
+    // 設定を開いたままほかのアプリへ移っても、出したままにする（パネルは、アプリが非アクティブになると隠れるのが既定）
+    window.setHidesOnDeactivate(false);
     window.setLevel(if topmost { 3 } else { 0 });
     track_frame(&window, "main", pointer_display);
 }

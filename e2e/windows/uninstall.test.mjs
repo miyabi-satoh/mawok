@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { before, describe, test } from 'node:test';
+import test from 'node:test';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
@@ -22,10 +22,10 @@ import {
 	stopMawok
 } from './lib.mjs';
 
-describe('アンインストール', () => {
+test.describe('アンインストール', () => {
 	let pkg;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 	});
 

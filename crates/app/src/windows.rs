@@ -27,7 +27,7 @@ pub struct Windows {
     /// 使い方・第三者のソフトウェアのウィンドウを作っている間
     pub(crate) manual_opening: Option<Opening>,
     pub(crate) licenses_opening: Option<Opening>,
-    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
+    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。その操作で届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
     pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
@@ -42,14 +42,34 @@ pub(crate) struct Opening {
     pub refocus: bool,
 }
 
-/// 常駐のアプリに戻した後、OS の非アクティブの知らせが届きうる間
-const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+/// 常駐のアプリに戻した操作の知らせを待つ上限。
+/// ADR: 混んだマシンでも知らせが届く長さにし、利用者がほかのアプリへ移ったことは `deactivated_by_settling` で見分ける。上限がないと、
+/// 知らせが届かなかったときに、後で操作スペースを移ったり、ほかのアプリが自分で前面に出たりしたのを、戻した操作と取り違える
+pub(crate) const SETTLING_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// 常駐のアプリに戻した直後か
-pub fn just_settled(cx: &App) -> bool {
+/// 非アクティブの知らせが、`settled_at` に常駐のアプリに戻した操作で起きたものか。
+/// ADR: 戻してからの時間だけでなく、戻した後に利用者がほかのアプリへ移る操作（クリック・Cmd+Tab など）をしたかで見分ける。知らせが届くまでの時間は
+/// マシンの混み具合で延び、利用者がほかのアプリへ移るまでの時間と重なる
+pub(crate) fn deactivated_by_settling(settled_at: std::time::Instant, cx: &App) -> bool {
+    !cx.global::<crate::hooks::Hooks>()
+        .0
+        .pressed_elsewhere_since(settled_at)
+}
+
+/// テキストウィンドウを出したまま、常駐のアプリに戻した時刻。その操作の知らせを待っている間だけある
+pub(crate) fn settled_at(cx: &App) -> Option<std::time::Instant> {
     cx.try_global::<Windows>()
         .and_then(|windows| windows.settled_at)
-        .is_some_and(|at| at.elapsed() < SETTLE_GRACE)
+        .filter(|at| at.elapsed() < SETTLING_LIMIT)
+}
+
+/// 常駐のアプリに戻した操作の知らせを待つのをやめる。知らせを受け取ったとき・利用者がほかのアプリへ移ったとき・使い方などの窓を開くとき・テキストウィンドウを隠すときに呼ぶ
+pub(crate) fn settling_done(cx: &mut App) {
+    if let Some(windows) = cx.try_global::<Windows>()
+        && windows.settled_at.is_some()
+    {
+        cx.global_mut::<Windows>().settled_at = None;
+    }
 }
 
 /// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ
@@ -76,22 +96,10 @@ pub fn settings_view(cx: &App) -> Option<Entity<SettingsView>> {
         .and_then(|(_, view)| view.upgrade())
 }
 
-/// 設定ウィンドウにフォーカスがあるか。テキストウィンドウからフォーカスが移った先が設定なら、ほかのアプリへ移ったとして隠さない
-pub fn settings_focused(cx: &mut App) -> bool {
-    let Some(handle) = cx
-        .try_global::<Windows>()
-        .and_then(|windows| windows.settings.as_ref().map(|(handle, _)| *handle))
-    else {
-        return false;
-    };
-    handle
-        .update(cx, |_, window, _| window.is_window_active())
-        .unwrap_or(false)
-}
-
-pub fn settings_opening(cx: &App) -> bool {
+/// 設定ウィンドウを開いているか、作っている最中か
+pub fn settings_open(cx: &App) -> bool {
     cx.try_global::<Windows>()
-        .is_some_and(|windows| windows.settings_opening)
+        .is_some_and(|windows| windows.settings.is_some() || windows.settings_opening)
 }
 
 /// ウィンドウの大きさと位置の記録の置き場（Windows だけが使う。macOS は AppKit の記録、Linux は毎回既定の大きさ）
@@ -154,7 +162,7 @@ fn settle_activation_policy(cx: &mut App) {
             || windows.settings_opening
             || windows.manual.is_some()
             || windows.manual_opening.is_some();
-        // テキストウィンドウが出ているときだけ、直後の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
+        // テキストウィンドウが出ているときだけ、この操作の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
         if !open && cx.global::<DraftState>().window.is_some() {
             cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
         }
@@ -237,7 +245,6 @@ fn ensure_global(cx: &mut App) {
 pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     ensure_global(cx);
     log::info!("open settings");
-    draft::hide_for_settings(cx);
     if let Some((handle, view)) = cx.global::<Windows>().settings.clone()
         && alive(handle, cx)
     {
@@ -252,6 +259,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         return;
     }
     settle_activation_policy(cx);
+    draft::apply_topmost(cx);
     let lang = lang(cx);
     let options = options(
         "settings",
@@ -283,9 +291,9 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     on_open_failed(opening, cx, |error, cx| {
         log::error!("couldn't open the settings window: {error:#}");
         cx.global_mut::<Windows>().settings_opening = false;
-        // 設定は出ないので、閉じたときの出し直しも起きない。隠したテキストウィンドウをここで戻す
+        // 設定は出ないので、閉じたときの後始末も起きない。テキストウィンドウの最前面をここで戻す
         settle_activation_policy(cx);
-        draft::show_again(cx);
+        draft::apply_topmost(cx);
     });
 }
 
@@ -380,7 +388,7 @@ pub fn quit(cx: &mut App) {
     cx.quit();
 }
 
-/// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、隠したテキストウィンドウを出し直す
+/// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、出ているテキストウィンドウにフォーカスを戻す
 fn settings_closing(window: &mut Window, cx: &mut App) {
     let Some((_, view)) = cx.global_mut::<Windows>().settings.take() else {
         return;
@@ -393,9 +401,11 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
         })
     });
     remember_bounds("settings", window, cx);
+    // つまみを動かしている途中に閉じたら、保存した濃さに戻す
+    draft::preview_opacity(None, cx);
     // 第三者のソフトウェアの窓は設定から開くものなので、一緒に閉じる
     close_info(InfoKind::Licenses, cx);
-    // Dock から外す・テキストウィンドウを出し直すのは、設定ウィンドウが消えてからにする
+    // Dock から外す・テキストウィンドウにフォーカスを戻すのは、設定ウィンドウが消えてからにする
     cx.spawn(async move |cx| cx.update(settings_closed))
         .detach();
     // キーの記録中に閉じたら、止めていたホットキーを戻す
@@ -404,20 +414,16 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、隠したテキストウィンドウを出し直し、アプリごと前面にする。
-/// FIX: 常駐のアプリに戻す操作は、窓の無いアプリを非アクティブにする。テキストウィンドウを先に出すと、その後で非アクティブになって
+/// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、出ているテキストウィンドウをアプリごと前面にする。
+/// FIX: 常駐のアプリに戻す操作は、アプリを非アクティブにすることがある。先に前面にすると、その後で非アクティブになって
 /// 「ほかのアプリに移ったら非表示にする」が働き、すぐ隠れる
 fn settings_closed(cx: &mut App) {
     // 消えるまでの間に開き直したら、そちらに任せる
-    let reopened = cx
-        .try_global::<Windows>()
-        .is_some_and(|windows| windows.settings.is_some() || windows.settings_opening);
-    if reopened {
+    if settings_open(cx) {
         return;
     }
     settle_activation_policy(cx);
-    draft::show_again(cx);
-    // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
+    draft::apply_topmost(cx);
     refocus_draft(cx);
 }
 
@@ -474,6 +480,8 @@ fn info_title(kind: InfoKind, lang: Lang) -> &'static str {
 fn open_info(kind: InfoKind, cx: &mut App) {
     ensure_global(cx);
     log::info!("open {}", info_name(kind));
+    // この後にテキストウィンドウからフォーカスが外れるのは、開いた窓へ移るため
+    settling_done(cx);
     if let Some((handle, _)) = info_slot(kind, cx.global_mut::<Windows>()).clone()
         && alive(handle, cx)
     {

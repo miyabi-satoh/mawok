@@ -5,6 +5,7 @@ import {
 	TITLE_BAR_HEIGHT,
 	KEY,
 	closeSettings,
+	draftWindowLayer,
 	elementFrames,
 	hideDraft,
 	isDraftVisible,
@@ -27,6 +28,7 @@ import {
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
+	waitSettingsFocused,
 	waitSettingsWindow,
 	windowFrame,
 	startSharedCase
@@ -41,7 +43,7 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 async function openSettingsFromDraft(text) {
 	await showDraftWith(text);
 	await keyCode(KEY.comma, ['command down']);
-	await waitSettingsWindow(true);
+	await waitSettingsFocused();
 }
 
 test.describe('macOS: 設定ウィンドウ', () => {
@@ -63,25 +65,22 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await quitMawok();
 	});
 
-	test('4. の 1.・2.: 下書きに書いて Cmd+, を押すと、設定が開いて下書きウィンドウが隠れ、クリップボードは変わらない。設定を Esc で閉じても Cmd+W で閉じても、下書きウィンドウが書きかけのまま出し直され、入力欄にフォーカスがある', async () => {
+	test('4. の 1.・2.: 下書きに書いて Cmd+, を押すと、下書きウィンドウを出したまま設定が前に開き、クリップボードは変わらない。設定を Esc で閉じても Cmd+W で閉じても、下書きは書きかけのまま、入力欄にフォーカスが戻る', async () => {
 		await setClipboard('before-settings');
 		await openSettingsFromDraft('kakikake');
-		await waitDraftHidden('設定を開くと、下書きウィンドウが隠れる');
+		await expectStays(isDraftVisible, true, { label: '設定を開いた後' });
 		assert.equal(await getClipboard(), 'before-settings');
 
 		await keyCode(KEY.escape);
 		await waitSettingsWindow(false);
-		const afterEscape = await waitDraftFocused(
-			'Esc で設定を閉じると、下書きウィンドウが出し直される'
-		);
+		const afterEscape = await waitDraftFocused('Esc で設定を閉じると、下書きにフォーカスが戻る');
 		assert.equal(afterEscape.value, 'kakikake');
 
 		await keyCode(KEY.comma, ['command down']);
-		await waitSettingsWindow(true);
-		await waitDraftHidden();
+		await waitSettingsFocused();
 		await keyCode(KEY.w, ['command down']);
 		await waitSettingsWindow(false);
-		const shown = await waitDraftFocused('Cmd+W で設定を閉じると、下書きウィンドウが出し直される');
+		const shown = await waitDraftFocused('Cmd+W で設定を閉じると、下書きにフォーカスが戻る');
 		assert.equal(shown.value, 'kakikake');
 		await hideDraft();
 	});
@@ -106,6 +105,34 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await waitDraftFocused('設定を閉じた後も、下書きにフォーカスが戻る');
 		await expectStays(isDraftVisible, true, { label: '設定を閉じた後' });
 		await hideDraft();
+	});
+
+	test('4. の 4.: 設定を閉じて下書きに戻った後、ほかのアプリの窓をクリックすると、下書きは隠れる', async () => {
+		await openSettings();
+		await pressHotkey();
+		await waitDraftFocused('設定を開いたまま、ホットキーで下書きが出る');
+		await closeSettings();
+		await waitDraftFocused('設定を閉じた後も、下書きにフォーカスが戻る');
+		await other.clickWindow();
+		await waitDraftHidden('ほかのアプリへ移ると、下書きが隠れる');
+	});
+
+	test('設定を開いている間は、ほかのアプリへ移っても下書きは出たままで、設定を閉じた後は隠れる', async () => {
+		await openSettingsFromDraft('kakikake');
+		assert.equal(await draftWindowLayer(), 0, '設定を開いている間は最前面でない');
+		// 下書きにフォーカスがある所から移る。設定から移っただけでは、下書きのフォーカスは外れない
+		await pressHotkey();
+		await waitDraftFocused('ホットキーで下書きが前に出る');
+		await other.activate();
+		await expectStays(isDraftVisible, true, { label: 'ほかのアプリへ移った後' });
+		await pressTrayMenuItem(TRAY_MENU_JA.settings);
+		// 設定は開いたままなので、前に出る前に閉じると、後から届いた「設定…」がもう一度開く
+		await waitSettingsFocused();
+		await closeSettings();
+		await waitDraftFocused('設定を閉じると、下書きにフォーカスが戻る');
+		assert.ok((await draftWindowLayer()) > 0, '設定を閉じると最前面に戻る');
+		await other.clickWindow();
+		await waitDraftHidden('ほかのアプリへ移ると、下書きが隠れる');
 	});
 
 	test('4. の 5.: 設定を開いたまま下書きで Cmd+, を押すと設定が閉じ、メニューの「設定…」は前に出すだけで閉じない', async () => {
@@ -159,17 +186,16 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await waitSettingsWindow(false);
 	});
 
-	// 前面に出ることは見ない。歯車で下書きが隠れると、残る Mawok のウィンドウは設定だけなので、前に出す処理が効かなくても前面になる
-	test('設定を開いたまま下書きの歯車ボタンを押しても、設定は閉じない', async () => {
+	test('設定を開いたまま下書きの歯車ボタンを押すと、設定は閉じずに前に出る', async () => {
 		await openSettings();
 		await pressHotkey();
 		await waitDraftFocused('設定を開いたまま、ホットキーで下書きが出る');
 		await pressWindowElement(DRAFT_TITLE, 'AXButton', '設定');
-		await waitDraftHidden('歯車ボタンを押すと、下書きウィンドウが隠れる');
+		await waitSettingsFocused();
 		await expectStays(isSettingsVisible, true, { label: '歯車ボタンを押した後' });
 		await keyCode(KEY.w, ['command down']);
 		await waitSettingsWindow(false);
-		await waitDraftFocused('設定を閉じると、下書きウィンドウが出し直される');
+		await waitDraftFocused('設定を閉じると、下書きにフォーカスが戻る');
 		await hideDraft();
 	});
 

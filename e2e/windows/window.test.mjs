@@ -4,7 +4,7 @@
 // - 設定ウィンドウ: 最小の大きさ、位置と大きさの保存、辞書のスクロール、タスクバーと Alt+Tab、アイコンの下地
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { DRAFT_MIN_SIZE, SETTINGS_MIN_SIZE, SETTINGS_TITLE } from '../lib/app-conf.mjs';
 import { dragBottomRightCorner } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
@@ -71,17 +71,17 @@ ConvertTo-Json -Compress -InputObject @{ counted = $width * $rows; accent = $acc
 	return { name: button.name, ...JSON.parse(stdout.trim()) };
 }
 
-describe('窓の形と位置', () => {
+test.describe('窓の形と位置', () => {
 	let pkg;
 	let mark;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		writeReplacements(pkg, []);
 		mark = await launch(pkg);
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await stopMawok();
 		writeReplacements(pkg, []);
 	});

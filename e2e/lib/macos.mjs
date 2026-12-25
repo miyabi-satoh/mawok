@@ -22,7 +22,7 @@ import {
 	TRAY_MENU_JA
 } from './app-conf.mjs';
 import { INSTALLED_APP } from './macos-install.mjs';
-import { recordFailure } from './failure-record.mjs';
+import { createFailureRecorder, recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import { isMawokRunning, PROCESS_NAME, processPids } from './posix.mjs';
 import {
@@ -51,8 +51,9 @@ export const APP_BUNDLE_NAME = path.basename(APP_BUNDLE);
 const LIBRARY = path.join(os.homedir(), 'Library', 'Containers', APP_IDENTIFIER, 'Data', 'Library');
 export const DATA_DIR = path.join(LIBRARY, 'Application Support', PROFILE_IDENTIFIER);
 // `open` は自分の環境変数を渡さないので、起動のたびに渡す。
-// MAWOK_LOG_SUBVIEWS は、ビューの子の一覧の変更をアプリのログに残す (crates/app/src/view_log.rs)
-const APP_ENV = { [PROFILE_ENV]: PROFILE, MAWOK_LOG_SUBVIEWS: '1' };
+// MAWOK_LOG_SUBVIEWS は、ビューの子の一覧の変更を (crates/app/src/view_log.rs)、MAWOK_LOG_KEYS は、キーを受け取ってから
+// 文字を入れるまでの呼び出しを (crates/app/src/key_log.rs)、アプリのログに残す
+const APP_ENV = { [PROFILE_ENV]: PROFILE, MAWOK_LOG_SUBVIEWS: '1', MAWOK_LOG_KEYS: '1' };
 const OPEN_APP = [
 	...Object.entries(APP_ENV).flatMap(([name, value]) => ['--env', `${name}=${value}`]),
 	APP_BUNDLE
@@ -289,31 +290,8 @@ async function captureFailure(name, { app, error } = {}) {
 	});
 }
 
-/** 記録を残したエラーと、置いた先 */
-const recorded = new WeakMap();
-
-/**
- * `error` で落ちた時点の様子を残し、置いた先を返す (`captureFailure`)。同じエラーを片付けの前に残していれば、
- * 片付けた後の様子で撮り直さず、前に置いた先を返す
- */
-export async function recordError(error, name, options) {
-	const saved = recorded.get(error) ?? (await captureFailure(name, { ...options, error }));
-	if (error instanceof Error) recorded.set(error, saved);
-	return saved;
-}
-
-/**
- * `run` を動かし、落ちたら、呼んだ側の catch や finally が片付ける前に様子を残す。落ちたときに開いたものを閉じる・設定を戻す所は、
- * これで包んだ外で片付ける。`app` には、開くのを待つほかのアプリのプロセス名を渡す
- */
-export async function recordBeforeCleanup(name, run, options) {
-	try {
-		return await run();
-	} catch (error) {
-		await recordError(error, name, options);
-		throw error;
-	}
-}
+/** `options` の `app` には、開くのを待つほかのアプリのプロセス名を渡す */
+export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);
 
 /** 文字を打つ。`modifiers` は `['command down', 'shift down']` の形 */
 export function keystroke(text, modifiers = []) {
@@ -847,6 +825,15 @@ export function waitSettingsWindow(
 	return waitFor(isSettingsVisible, (v) => v === visible, { timeout: 10_000, label });
 }
 
+/** 設定ウィンドウが、キーを受け取る窓になるまで待つ。下書きを出したまま開くので、窓が出ただけではキーが下書きに届くことがある */
+export async function waitSettingsFocused() {
+	await waitSettingsWindow(true);
+	await waitFor(focusedWindowName, (name) => SETTINGS_TITLES.includes(name), {
+		timeout: 10_000,
+		label: '設定ウィンドウが前に出る'
+	});
+}
+
 /** メニューから設定を開き、`category` を渡せばその分類を出す (`ready` は `openSettingsCategory` と同じ) */
 export async function openSettings(category, ready) {
 	await pressTrayMenuItem(TRAY_MENU_JA.settings);
@@ -863,7 +850,8 @@ export async function closeSettings() {
 /** 下書きウィンドウが前面に出て、入力欄にフォーカスが入るまで待つ */
 export function waitDraftFocused(label = '下書きウィンドウが出て、入力欄にフォーカスが入る') {
 	return waitFor(draftState, (s) => s.visible && s.frontmost && s.focusedRole === 'AXTextArea', {
-		timeout: 10_000,
+		// 起動した後に初めて読むときは、アプリがアクセシビリティを有効にするまで入力欄が出ない。混んだ VM では、押してから 12 秒かかった
+		timeout: 30_000,
 		label
 	});
 }
@@ -929,9 +917,20 @@ export async function showDraftWith(text, { paste = false } = {}) {
 	await waitDraftValue(text);
 }
 
-/** 名前のウィンドウの閉じるボタンを押す */
+/**
+ * 名前のウィンドウの閉じるボタンを押す。System Events で探して押すと、その間に窓の順が入れ替わったときに、
+ * 別の窓のボタンが押されたことがある。アクセシビリティの API で、見つけた窓そのもののボタンを押す
+ */
 export function pressCloseButton(title) {
-	return jxa('pressClose(win(args.title));', { title });
+	return jxa(
+		`${AX_PRELUDE}
+	const w = axWindow(args.title);
+	const button = w === null ? null : axGet(w, 'AXCloseButton');
+	if (button === null) throw new Error('閉じるボタンがありません: ' + args.title);
+	$.AXUIElementPerformAction(button, $('AXPress'));
+`,
+		{ title }
+	);
 }
 
 /** ほかのアプリ (Finder など) を前面にする */
@@ -1430,19 +1429,59 @@ function moveWindowToMainDisplay(name, x = 160) {
 	return jxa('se.processes.byName(args.name).windows[0].position = [args.x, 160];', { name, x });
 }
 
-/** 名前のアプリのウィンドウが出るまで待つ。読む値は、ウィンドウの数か、プロセスが無ければ null、読めなければ `{ error }` */
-function waitAppWindow(name) {
-	return waitFor(
-		() =>
-			readOrError(() =>
-				jxa(
-					'const p = se.processes.byName(args.name); return p.exists() ? p.windows().length : null;',
-					{ name }
-				)
-			),
-		(count) => typeof count === 'number' && count > 0,
-		{ timeout: 15_000, interval: 300, label: `${name} のウィンドウ` }
-	);
+/** 起動した直後の拒否が許可に変わるのを待つ時間。変わるときは 0.4〜3 秒で変わった */
+const DENIED_GRACE_MS = 6000;
+/** 拒否され続けるアプリを起動し直す回数 */
+const DENIED_RELAUNCHES = 2;
+
+/**
+ * `open` で名前のアプリを開き、ウィンドウが出るまで待つ。読む値は、ウィンドウの数か、プロセスが無ければ null、読めなければ `{ error }`。
+ * FIX: macOS 27 では、読まれるアプリのプロセスが、System Events に読ませるかを判定して覚える (OS のログの
+ * com.apple.accessibility.per-app-access)。起動した直後の判定はまれに拒否になり、ふつうは数秒で許可に変わるが、変わらないまま
+ * -25211 を返し続けることがある。判定は新しいプロセスでやり直されるので、終了して開き直す。`canRestart` が false なら開き直さない
+ */
+async function openAppWindow(name, open, { canRestart = true } = {}) {
+	for (let restarts = 0; ; restarts++) {
+		if (restarts === 0) await open();
+		// 終了した直後は、LaunchServices が前のプロセスをまだ覚えていて失敗することがある (launchAndWait と同じ)
+		else {
+			await waitFor(
+				() => readOrError(() => open().then(() => true)),
+				(opened) => opened === true,
+				{ timeout: 10_000, interval: 500, label: `${name} を開き直す` }
+			);
+		}
+		let deniedAt = null;
+		const count = await waitFor(
+			async () => {
+				const value = await readOrError(() =>
+					jxa(
+						'const p = se.processes.byName(args.name); return p.exists() ? p.windows().length : null;',
+						{ name }
+					)
+				);
+				deniedAt = value?.error?.includes('-25211') ? (deniedAt ?? Date.now()) : null;
+				return value;
+			},
+			(value) =>
+				(typeof value === 'number' && value > 0) ||
+				(canRestart &&
+					restarts < DENIED_RELAUNCHES &&
+					deniedAt !== null &&
+					Date.now() - deniedAt > DENIED_GRACE_MS),
+			{ timeout: 15_000, interval: 300, label: `${name} のウィンドウ` }
+		);
+		if (typeof count === 'number') return;
+		console.warn(
+			`[macos-check] ${name} が System Events の読み取りを拒否し続けるので、開き直します`
+		);
+		await execFileAsync('pkill', ['-x', name]).catch(() => {});
+		await waitFor(
+			() => processPids(name),
+			(pids) => pids.length === 0,
+			{ label: `${name} の終了` }
+		);
+	}
 }
 
 /** 動いている Mawok を、Finder から開くのと同じく `open` で開き直す。`newInstance` なら `open -n` で2つ目を立てる */
@@ -1916,7 +1955,7 @@ export async function hideLeftoverDraft() {
 
 /**
  * 起動を共有するケースの始めに呼び、Mawok が動いていて、下書きも設定も出ていない所から始める。前のケースが途中で落ちて
- * 設定が残っていれば起動し直す (閉じるだけだと、下書きを出し直す覚えや、記録中の状態が残る)
+ * 設定が残っていれば起動し直す (閉じるだけだと、記録中の状態が残る)
  */
 export async function startSharedCase(extra = {}) {
 	if (await isSettingsVisible()) await quitMawok();
@@ -1941,8 +1980,11 @@ export async function launchOtherApp() {
 		await recordBeforeCleanup(
 			`${OTHER_APP} を開く`,
 			async () => {
-				await execFileAsync('open', ['-a', OTHER_APP], { timeout: 30_000 });
-				await waitAppWindow(OTHER_APP);
+				await openAppWindow(
+					OTHER_APP,
+					() => execFileAsync('open', ['-a', OTHER_APP], { timeout: 30_000 }),
+					{ canRestart: !wasRunning }
+				);
 				await moveWindowToMainDisplay(OTHER_APP);
 				await activateApp(OTHER_APP);
 			},
@@ -2031,8 +2073,9 @@ export async function launchPasteTarget() {
 			`${PASTE_TARGET} を開く`,
 			async () => {
 				// -F: 前に開いていたウィンドウを復元しない
-				await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file], { timeout: 30_000 });
-				await waitAppWindow(PASTE_TARGET);
+				await openAppWindow(PASTE_TARGET, () =>
+					execFileAsync('open', ['-F', '-a', PASTE_TARGET, file], { timeout: 30_000 })
+				);
 				await moveWindowToMainDisplay(PASTE_TARGET, 10);
 				await activateApp(PASTE_TARGET);
 			},

@@ -16,6 +16,7 @@ import {
 	waitDraftFocused,
 	watchLog,
 	isDraftVisible,
+	waitSettingsFocused,
 	waitSettingsWindow,
 	startSharedCase
 } from '../lib/macos.mjs';
@@ -84,12 +85,13 @@ test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 		await waitFor(activationPolicy, (policy) => policy === ACTIVATION_POLICY.regular, {
 			label: '設定ウィンドウを開いている間は出る'
 		});
+		await waitSettingsFocused();
 		await keyCode(KEY.w, ['command down']);
 		await waitSettingsWindow(false);
 		await waitFor(activationPolicy, (policy) => policy === ACTIVATION_POLICY.accessory, {
 			label: '設定ウィンドウを閉じると出なくなる'
 		});
-		// 設定ウィンドウを閉じると、開く前に出ていた下書きウィンドウが戻る
+		// 設定ウィンドウを閉じると、出したままの下書きウィンドウにフォーカスが戻る
 		await waitDraftFocused();
 		await hideDraft();
 	});

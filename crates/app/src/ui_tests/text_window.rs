@@ -9,8 +9,8 @@ use gpui_kit::{
 use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
-    advance, click, config, configure, lang, on, press, primary, replacement, saved, setup,
-    snippet, text, text_window, texts, toggle,
+    advance, click, config, configure, lang, on, painted_alpha, press, primary, replacement, saved,
+    setup, snippet, text, text_window, texts, toggle,
 };
 use crate::{
     draft::{self, DraftState},
@@ -193,60 +193,6 @@ fn マウスを動かすと文字の大きさのボタンが出て_キーや2秒
 // --- 背景の透過 ---
 
 #[gpui_kit::test]
-fn 背景の透過をキーとボタンで切り替えて保存する(cx: &mut TestAppContext) {
-    let dir = TempDir::new("mawok-transparent");
-    setup(cx, &dir);
-    let handle = open(cx);
-    let appearance = |cx: &mut TestAppContext| cx.update(|cx| draft::background_appearance(cx));
-    let pressed = |cx: &mut TestAppContext| {
-        on(cx, handle, |window, cx| {
-            window.render_frame(cx);
-            window.find("draft-transparent").checked()
-        })
-    };
-    // 既定は不透明
-    assert_eq!(appearance(cx), WindowBackgroundAppearance::Opaque);
-    assert_eq!(pressed(cx), Some(false));
-    type_in(cx, handle, "a");
-    press(cx, handle, &primary("shift-o"));
-    assert!(config(cx, |c| c.text_window_transparent));
-    assert_eq!(appearance(cx), WindowBackgroundAppearance::Transparent);
-    assert_eq!(pressed(cx), Some(true));
-    assert!(saved(&dir).text_window_transparent);
-    // 書きかけとフォーカスはそのまま。ボタンでも戻せる
-    click(cx, handle, "draft-transparent");
-    assert!(!config(cx, |c| c.text_window_transparent));
-    assert_eq!(appearance(cx), WindowBackgroundAppearance::Opaque);
-    assert!(input_focused(cx, handle));
-    assert_eq!(text(cx), "a");
-    // 不透明度を 100% にしたら、透過がオンでも透ける窓にしない
-    configure(cx, |c| {
-        c.text_window_transparent = true;
-        c.text_window_opacity = 100;
-    });
-    assert_eq!(appearance(cx), WindowBackgroundAppearance::Opaque);
-}
-
-/// 窓の全体を塗る色の濃さのうち、いちばん濃いもの。背後がどれだけ隠れるかを表す
-fn background_alpha(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
-    on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        let size = window.viewport_size();
-        let scale = window.scale_factor();
-        window
-            .painted_quads()
-            .iter()
-            .filter(|quad| {
-                quad.bounds.size.width.0 >= f32::from(size.width) * scale * 0.9
-                    && quad.bounds.size.height.0 >= f32::from(size.height) * scale * 0.5
-            })
-            .filter_map(|quad| quad.background.as_solid())
-            .map(|color| color.a)
-            .fold(0., f32::max)
-    })
-}
-
-#[gpui_kit::test]
 fn 背景を透かすと_窓と入力欄の塗りだけが薄くなる(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-transparent-paint");
     setup(cx, &dir);
@@ -256,13 +202,16 @@ fn 背景を透かすと_窓と入力欄の塗りだけが薄くなる(cx: &mut 
     ] {
         configure(cx, |c| {
             c.theme = theme;
-            c.text_window_transparent = false;
-            c.text_window_opacity = 40;
+            c.text_window_opacity = 100;
         });
         let handle = text_window(cx).unwrap_or_else(|| open(cx));
-        assert_eq!(background_alpha(cx, handle), 1., "{theme:?}");
-        configure(cx, |c| c.text_window_transparent = true);
-        let alpha = background_alpha(cx, handle);
+        let appearance = |cx: &mut TestAppContext| cx.update(|cx| draft::background_appearance(cx));
+        assert_eq!(painted_alpha(cx, handle), 1., "{theme:?}");
+        // 透かさない間は、OS に不透明な窓として渡す
+        assert_eq!(appearance(cx), WindowBackgroundAppearance::Opaque);
+        configure(cx, |c| c.text_window_opacity = 40);
+        assert_eq!(appearance(cx), WindowBackgroundAppearance::Transparent);
+        let alpha = painted_alpha(cx, handle);
         assert!((alpha - 0.4).abs() < 0.01, "{theme:?}: {alpha}");
     }
 }

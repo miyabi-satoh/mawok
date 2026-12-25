@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
-import { recordFailure } from './failure-record.mjs';
+import { createFailureRecorder, recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
@@ -49,7 +49,7 @@ const PACKAGED_DESKTOP_FILE = path.resolve(
 const BACKUP_DIR = recordPath('.linux-backup');
 /** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
 export const FAILURE_DIR = path.resolve(import.meta.dirname, '..', 'screenshots', 'linux-failures');
-/** 入口が各テストファイルの `node` に渡す引数。落ちたテストに captureFailure を掛けるフックを先に読み込む */
+/** 入口が各テストファイルの `node` に渡す引数。落ちた時点の様子を残すフックを先に読み込む */
 export const FAILURE_CAPTURE_ARGS = ['--import', './lib/linux-failure-capture.mjs'];
 
 const YDOTOOL_SOCKET =
@@ -622,6 +622,17 @@ export function writeTestSettings(settings = {}) {
 	return writeSettings(CONFIG_DIR, { autostart: false, language: 'ja', ...settings });
 }
 
+/** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ。今と違う設定を渡すこと */
+export async function changeTestSettings(settings = {}) {
+	const mark = markLog(LOG_PATH);
+	await writeTestSettings(settings);
+	await waitFor(
+		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
+		Boolean,
+		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
+	);
+}
+
 /**
  * `mark` の後に起動した Mawok が、portal への登録を終え、下書きの画面を読み込むまで待つ。GNOME は初めてのアプリ ID に
  * 確かめの画面を出し、出たままだとフォーカスを取ってほかのテストを乱すので、出ていれば足すほうを押す
@@ -750,13 +761,19 @@ export function launchOtherWindow() {
 
 // ── 落ちたときの記録 ──
 
-/** 落ちた時点の画面と、窓の一覧とフォーカスを `FAILURE_DIR` に置き、置いた先を返す。どれも投げない */
-export function captureFailure(name) {
+/** 落ちた時点の画面と、エラーの文・Mawok のプロセス・窓の一覧とフォーカスを `FAILURE_DIR` に置き、置いた先を返す。どれも投げない */
+function captureFailure(name, { error } = {}) {
 	return recordFailure({
 		dir: FAILURE_DIR,
 		name,
 		tag: 'linux-check',
 		screenshot: (file) => desktop.screenshot(file),
-		state: () => desktop.state()
+		state: async () => ({
+			error: error instanceof Error ? error.stack : String(error),
+			mawokPids: await mawokPids().catch((failure) => ({ error: failure.message })),
+			...(await desktop.state().catch((failure) => ({ stateError: failure.message })))
+		})
 	});
 }
+
+export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);

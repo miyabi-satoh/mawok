@@ -25,12 +25,10 @@ pub enum DraftAction {
     Open,
     /// テキストを、選んだファイルに保存する
     Save,
-    /// 背景を透かすかを切り替える
-    Transparent,
 }
 
 impl DraftAction {
-    pub const ALL: [DraftAction; 12] = [
+    pub const ALL: [DraftAction; 11] = [
         DraftAction::Copy,
         DraftAction::Settings,
         DraftAction::Snippets,
@@ -42,7 +40,6 @@ impl DraftAction {
         DraftAction::Pin,
         DraftAction::Open,
         DraftAction::Save,
-        DraftAction::Transparent,
     ];
 
     /// 設定のファイルでの項目名
@@ -59,7 +56,6 @@ impl DraftAction {
             DraftAction::Pin => "pin",
             DraftAction::Open => "open",
             DraftAction::Save => "save",
-            DraftAction::Transparent => "transparent",
         }
     }
 
@@ -82,8 +78,6 @@ impl DraftAction {
             // エディターの開く・保存と同じ英字
             DraftAction::Open => "CommandOrControl+KeyO",
             DraftAction::Save => "CommandOrControl+KeyS",
-            // Opacity の O。Ctrl+Alt にすると、配列によっては文字を打つキー（US-International の AltGr+O は ó）に当たる
-            DraftAction::Transparent => "CommandOrControl+Shift+KeyO",
         }
     }
 }
@@ -102,7 +96,6 @@ pub struct DraftKeys {
     pub pin: String,
     pub open: String,
     pub save: String,
-    pub transparent: String,
 }
 
 impl Default for DraftKeys {
@@ -120,7 +113,6 @@ impl Default for DraftKeys {
             pin: key(DraftAction::Pin),
             open: key(DraftAction::Open),
             save: key(DraftAction::Save),
-            transparent: key(DraftAction::Transparent),
         }
     }
 }
@@ -139,7 +131,6 @@ impl DraftKeys {
             DraftAction::Pin => &self.pin,
             DraftAction::Open => &self.open,
             DraftAction::Save => &self.save,
-            DraftAction::Transparent => &self.transparent,
         }
     }
 
@@ -156,7 +147,6 @@ impl DraftKeys {
             DraftAction::Pin => &mut self.pin,
             DraftAction::Open => &mut self.open,
             DraftAction::Save => &mut self.save,
-            DraftAction::Transparent => &mut self.transparent,
         }
     }
 

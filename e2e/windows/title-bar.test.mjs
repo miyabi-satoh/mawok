@@ -2,7 +2,7 @@
 // 設定の「テーマ」がライト・ダークなら OS のテーマによらずその明暗に、「システム」なら OS のテーマに合う。
 // 開いたままの設定ウィンドウ・出し直したテキストウィンドウの、タイトルバーの画素で見る
 
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { moveWindow, raiseWindow, readVisibleFrame } from '../lib/window.mjs';
@@ -74,17 +74,17 @@ async function waitTitleBar(hwnd, dark, label) {
 	);
 }
 
-describe('タイトルバーの明暗', () => {
+test.describe('タイトルバーの明暗', () => {
 	let pkg;
 	let mark;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage({ ...BASE_SETTINGS, theme: 'light' });
 		await setSystemDark(false);
 		mark = await launch(pkg);
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await setSystemDark(false);
 		await stopMawok();
 	});

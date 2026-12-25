@@ -97,7 +97,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 	}
 
 	# テキストウィンドウの背景が背後と混ざって描かれるかを、画素で見る (e2e/lib/transparency.mjs)。GNOME の Wayland では
-	# VM の中から画面を撮れないので、画面を VM の外から撮る。不透明で出す→キーで透かす→隠す、の順に3枚撮る
+	# VM の中から画面を撮れないので、画面を VM の外から撮る。不透明で出す→設定で透かす→隠す、の順に3枚撮る
 	check_transparent() {
 		local out=$1 step code=0
 		echo '== テキストウィンドウの背景の透過を見る'
@@ -107,8 +107,8 @@ if [[ "${1:-}" == --in-vm ]]; then
 		shots() {
 			for step in opaque transparent hidden; do
 				case "$step" in
-				opaque) in_vm "await m.launchApp({ theme: 'light', textWindowOpacity: 40 }); m.launchDirect(['--toggle']); await m.waitDraftVisible(true)" || return 1 ;;
-				transparent) in_vm "await m.pressKeys(m.KEY.ctrl, m.KEY.shift, m.KEY.o)" || return 1 ;;
+				opaque) in_vm "await m.launchApp({ theme: 'light' }); m.launchDirect(['--toggle']); await m.waitDraftVisible(true)" || return 1 ;;
+				transparent) in_vm "await m.changeTestSettings({ theme: 'light', textWindowOpacity: 40 })" || return 1 ;;
 				hidden) in_vm "await m.pressKeys(m.KEY.esc); await m.waitDraftVisible(false)" || return 1 ;;
 				esac
 				"$VM_SH" screenshot "$VM_NAME" "$out/transparent-$step.png" || return 1

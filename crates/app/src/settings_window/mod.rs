@@ -374,8 +374,12 @@ impl SettingsView {
         ));
         subscriptions.push(
             cx.subscribe_in(&opacity, window, |this, _, event, window, cx| match event {
-                SliderEvent::Change(_) => cx.notify(),
-                // つまみを動かしている間は保存しない。動かすたびに設定のファイルを書くことになるため
+                // つまみを動かしている間は、出ているテキストウィンドウに見せるだけで保存しない。動かすたびに設定のファイルを書くことになるため
+                SliderEvent::Change(value) => {
+                    let opacity = value.end().round() as u8;
+                    cx.defer(move |cx| crate::draft::preview_opacity(Some(opacity), cx));
+                    cx.notify();
+                }
                 SliderEvent::Release(value) => {
                     let opacity = value.end().round() as u8;
                     this.synced_opacity = opacity;
@@ -383,6 +387,7 @@ impl SettingsView {
                     if !this.save(cx, move |config| config.text_window_opacity = opacity) {
                         this.follow_opacity(window, cx);
                     }
+                    cx.defer(|cx| crate::draft::preview_opacity(None, cx));
                 }
             }),
         );

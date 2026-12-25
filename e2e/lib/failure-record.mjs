@@ -56,3 +56,48 @@ export async function recordFailure({ dir, name, tag, screenshot, state, extras 
 	}
 	return saved;
 }
+
+/**
+ * `capture(name, options)` で様子を残す関数から、エラーごとに1回だけ残す `recordError` と、片付けの前に残す `recordBeforeCleanup` を作る
+ *
+ * @template {object} O
+ * @param {(name: string, options: O & { error: unknown }) => Promise<string[]>} capture
+ */
+export function createFailureRecorder(capture) {
+	/** 記録を残したエラーと、置いた先 */
+	const recorded = new WeakMap();
+
+	/**
+	 * `error` で落ちた時点の様子を残し、置いた先を返す。同じエラーを片付けの前に残していれば、
+	 * 片付けた後の様子で撮り直さず、前に置いた先を返す
+	 *
+	 * @param {unknown} error
+	 * @param {string} name
+	 * @param {O} [options]
+	 */
+	async function recordError(error, name, options) {
+		const saved = recorded.get(error) ?? (await capture(name, { ...options, error }));
+		if (error instanceof Error) recorded.set(error, saved);
+		return saved;
+	}
+
+	/**
+	 * `run` を動かし、落ちたら、呼んだ側の catch や finally が片付ける前に様子を残す。落ちたときに開いたものを閉じる・設定を戻す所は、
+	 * これで包んだ外で片付ける
+	 *
+	 * @template T
+	 * @param {string} name
+	 * @param {() => Promise<T>} run
+	 * @param {O} [options]
+	 */
+	async function recordBeforeCleanup(name, run, options) {
+		try {
+			return await run();
+		} catch (error) {
+			await recordError(error, name, options);
+			throw error;
+		}
+	}
+
+	return { recordError, recordBeforeCleanup };
+}

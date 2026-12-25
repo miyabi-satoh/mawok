@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { readLogSince } from '../lib/files.mjs';
 import { findVisibleMawokWindow, getClipboard, handleArg, runPowerShell } from '../lib/os.mjs';
@@ -72,15 +72,15 @@ public static class E2EWindowIcon {
 	return stdout.trim() === 'True';
 }
 
-describe('入れた MSIX 版の起動', () => {
+test.describe('入れた MSIX 版の起動', () => {
 	let pkg;
 	let mark;
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await closeLeftoverTrayMenu(await mawokPid().catch(() => null)).catch(() => {});
 		await stopMawok();
 	});

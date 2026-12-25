@@ -1,5 +1,5 @@
 // トレイから出した窓を隠した後のフォーカス (e2e/README.md「Windows の確認」)。
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
 import { clickTrayMenuItem } from '../lib/tray.mjs';
@@ -15,14 +15,14 @@ import {
 	waitDraftForeground
 } from './lib.mjs';
 
-describe('トレイからの表示', () => {
+test.describe('トレイからの表示', () => {
 	let pkg, mark, target;
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 		target = await launchPasteTarget();
 	});
-	after(async () => {
+	test.after(async () => {
 		await target?.close();
 		await stopMawok();
 	});

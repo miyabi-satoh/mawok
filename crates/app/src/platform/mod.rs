@@ -15,7 +15,7 @@ mod macos;
 pub use macos::{
     activate_for_dialog, after_dialog, after_open, bring_to_front, capture_return_target,
     forward_accessibility_focus, holds_input_focus, install_key_monitor, physical_code,
-    prepare_window, prompt_for_folder, return_focus, set_topmost,
+    prepare_window, prompt_for_folder, return_focus, set_topmost, since_last_leaving_press,
 };
 
 #[cfg(windows)]

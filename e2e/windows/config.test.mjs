@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { markLog, readLogSince } from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
@@ -23,9 +23,9 @@ import {
 	waitDraftForeground
 } from './lib.mjs';
 
-describe('設定の保存先の復帰', () => {
+test.describe('設定の保存先の復帰', () => {
 	let pkg, mark, device, original, root, folder;
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		device = path.join(dataDirs(pkg).local, 'device.json');
 		original = fs.existsSync(device) ? fs.readFileSync(device) : null;
@@ -36,7 +36,7 @@ describe('設定の保存先の復帰', () => {
 		fs.writeFileSync(device, JSON.stringify({ ...value, settings_dir: folder }));
 		mark = await launch(pkg);
 	});
-	after(async () => {
+	test.after(async () => {
 		await stopMawok();
 		// before が途中で失敗したときは、戻すものが無い
 		if (original === null) fs.rmSync(device, { force: true });

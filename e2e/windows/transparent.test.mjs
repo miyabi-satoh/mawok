@@ -1,20 +1,16 @@
 // テキストウィンドウの背景の透過を、画面を撮って画素で見る (e2e/README.md「Windows の確認」)。
-// OS が窓を背後と重ねて描いた結果は、実物でしか分からない。切り替えの操作・保存・どこを塗るかは、UI テストが見る
+// OS が窓を背後と重ねて描いた結果は、実物でしか分からない。設定のつまみ・保存・どこを塗るかは、UI テストが見る
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import fs from 'node:fs';
-import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
-import { sendKeySequence, VK } from '../lib/input.mjs';
+import test from 'node:test';
 import { powerShellArgs } from '../lib/os.mjs';
-import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
-import { sleep, waitFor } from '../lib/wait.mjs';
+import { checkInitiallyTransparent, checkOpacityChange } from '../lib/transparency.mjs';
+import { sleep } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	captureOnFailure,
 	changeSettings,
-	dataDirs,
 	hideDraft,
 	imeOff,
 	launch,
@@ -62,18 +58,14 @@ $form.Add_Shown({ $form.TopMost = $false; [Console]::Out.WriteLine('shown'); [Co
 	return child;
 }
 
-describe('テキストウィンドウの背景の透過', () => {
+test.describe('テキストウィンドウの背景の透過', () => {
 	let pkg, mark, backdrop;
-	before(async () => {
-		pkg = await preparePackage({
-			...BASE_SETTINGS,
-			theme: 'light',
-			text_window_opacity: OPACITY
-		});
+	test.before(async () => {
+		pkg = await preparePackage({ ...BASE_SETTINGS, theme: 'light' });
 		mark = await launch(pkg);
 		backdrop = await openBackdrop();
 	});
-	after(async () => {
+	test.after(async () => {
 		backdrop?.kill();
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
@@ -85,40 +77,40 @@ describe('テキストウィンドウの背景の透過', () => {
 		return screenshot(`transparent-${name}`);
 	};
 
-	/** 透過を切り替えるキーを押し、保存されるまで待つ */
-	const toggle = async (expected) => {
-		await sendKeySequence([[VK.CONTROL, VK.SHIFT, VK.O]]);
-		await waitFor(
-			() =>
-				/^text_window_transparent = true/m.test(
-					fs.readFileSync(path.join(dataDirs(pkg).roaming, 'settings.toml'), 'utf8')
-				),
-			(value) => value === expected,
-			{ label: `text_window_transparent が ${expected} になる` }
-		);
-	};
+	/** `theme` のまま不透明度の設定を替え、読み直されるまで待つ */
+	const setTransparent = (theme) => (transparent) =>
+		changeSettings(pkg, {
+			...BASE_SETTINGS,
+			theme,
+			text_window_opacity: transparent ? OPACITY : 100
+		});
 
-	test('Ctrl+Shift+O で背後が透け、もう一度押すと不透明に戻る', async (t) => {
+	test('不透明度を下げると背後が透け、100% にすると不透明に戻る', async (t) => {
 		await captureOnFailure(t, async () => {
 			await showDraft();
 			// 文字の見え方を、人が画面で見るために入れる。書きかけは残るので、ダークの画面にも写る
 			await imeOff();
 			await typeText('transparent background');
-			await checkToggling({ shoot, toggle, hideDraft }, OPACITY / 100);
+			await checkOpacityChange(
+				{ shoot, setTransparent: setTransparent('light'), hideDraft },
+				OPACITY / 100
+			);
 		});
 	});
 
-	test('透過がオンなら、出した時から透ける', async (t) => {
+	test('不透明度を下げておくと、出した時から透ける', async (t) => {
 		await captureOnFailure(t, async () => {
 			await changeSettings(pkg, {
 				...BASE_SETTINGS,
 				theme: 'dark',
-				text_window_transparent: true,
 				text_window_opacity: OPACITY
 			});
 			await showDraft();
-			await checkInitiallyTransparent({ shoot, toggle, hideDraft }, OPACITY / 100);
+			await checkInitiallyTransparent(
+				{ shoot, setTransparent: setTransparent('dark'), hideDraft },
+				OPACITY / 100
+			);
 		});
-		assertNoErrorLog(pkg, mark, '透過の切り替えの後');
+		assertNoErrorLog(pkg, mark, '不透明度を変えた後');
 	});
 });

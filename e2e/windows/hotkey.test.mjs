@@ -1,5 +1,5 @@
 // 設定画面で記録したホットキーの登録 (e2e/README.md「Windows の確認」)。
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { expectStays } from '../lib/wait.mjs';
 import {
@@ -32,13 +32,13 @@ async function record(hwnd, current, keys, next) {
 	await waitUiaElements(hwnd, `ホットキーを変更 (今は ${next})`, '記録したホットキー');
 }
 
-describe('ホットキーの変更', () => {
+test.describe('ホットキーの変更', () => {
 	let pkg, mark;
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
-	after(async () => {
+	test.after(async () => {
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
 	});

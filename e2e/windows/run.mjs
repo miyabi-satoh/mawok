@@ -47,6 +47,8 @@ for (const name of names) {
 	const result = spawnSync(
 		process.execPath,
 		[
+			'--import',
+			'./lib/windows-failure-capture.mjs',
 			'--test',
 			'--test-concurrency=1',
 			'--test-reporter=spec',

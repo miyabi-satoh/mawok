@@ -139,6 +139,25 @@ fn lose_focus(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     advance(cx, Duration::from_millis(150));
 }
 
+/// 窓の全体を塗る色の濃さのうち、いちばん濃いもの。背後がどれだけ隠れるかを表す。
+/// 描き直しは頼まず、最後に描いた画面を見る
+fn painted_alpha(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
+    on(cx, handle, |window, _| {
+        let size = window.viewport_size();
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| {
+                quad.bounds.size.width.0 >= f32::from(size.width) * scale * 0.9
+                    && quad.bounds.size.height.0 >= f32::from(size.height) * scale * 0.5
+            })
+            .filter_map(|quad| quad.background.as_solid())
+            .map(|color| color.a)
+            .fold(0., f32::max)
+    })
+}
+
 fn text_window(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| cx.global::<DraftState>().window)
 }
@@ -251,6 +270,8 @@ struct Calls {
     hotkey_by_desktop: bool,
     desktop_hotkey: Option<DesktopHotkey>,
     configure_desktop_hotkey: usize,
+    /// 常駐のアプリに戻した後に、利用者がほかのアプリへ移る操作をしたか
+    pressed_elsewhere: bool,
 }
 struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
@@ -282,6 +303,9 @@ impl OsHooks for Fake {
     }
     fn now_ms(&self) -> u64 {
         self.0.borrow().now
+    }
+    fn pressed_elsewhere_since(&self, _at: std::time::Instant) -> bool {
+        self.0.borrow().pressed_elsewhere
     }
     fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
         let mut calls = self.0.borrow_mut();
@@ -814,13 +838,21 @@ fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestApp
         cx.update_window(handle, |_, window, cx| {
             window.input("hello  ", cx);
             window.press(&primary("enter"), cx);
+            // 窓が消えるまでの間に描き直されても、案内文が見えない。続けて押したコピーのキーは、2回目のコピーにしない
+            assert_eq!(text_in(cx), "hello  ");
+            window.press(&primary("enter"), cx);
         })
         .unwrap();
         cx.run_until_parked();
         assert_eq!(calls.borrow().copies, vec![("world".into(), conceal)]);
         assert_eq!(calls.borrow().returns, 1);
         assert!(text_window(cx).is_none());
+        toggle(cx);
         assert_eq!(text(cx), "");
+        assert_eq!(
+            cx.update(|cx| cx.global::<DraftState>().history.entries().len()),
+            1
+        );
     }
 }
 
@@ -851,28 +883,6 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
     calls.borrow_mut().now = 60_000;
     toggle(cx);
     assert_eq!(text(cx), "");
-}
-
-#[gpui_kit::test]
-fn 設定のために隠した時間は入力を消す時間に数えない(
-    cx: &mut TestAppContext,
-) {
-    let dir = TempDir::new("mawok-clear-after-settings");
-    let calls = setup(cx, &dir);
-    cx.update(|cx| {
-        cx.global_mut::<Settings>().config.clear_text_after =
-            mawok_core::config::ClearTextAfter::Seconds30;
-        draft::toggle(cx);
-    });
-    cx.run_until_parked();
-    let handle = text_window(cx).unwrap();
-    cx.update_window(handle, |_, window, cx| window.input("kept", cx))
-        .unwrap();
-    open_settings(cx);
-    assert!(text_window(cx).is_none());
-    calls.borrow_mut().now = 60_000;
-    toggle(cx);
-    assert_eq!(text(cx), "kept");
 }
 
 #[gpui_kit::test]
@@ -968,24 +978,126 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
     }
 }
 
-#[gpui_kit::test]
-fn 設定を閉じた直後の通知では隠さない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("mawok-blur-after-settling");
-    let calls = setup(cx, &dir);
+/// テキストウィンドウを出したまま、設定を閉じて常駐のアプリに戻した状態にする
+fn settled(cx: &mut TestAppContext, dir: &TempDir) -> (Rc<RefCell<Calls>>, AnyWindowHandle) {
+    let calls = setup(cx, dir);
     toggle(cx);
     let handle = text_window(cx).unwrap();
-    cx.update_window(handle, |_, window, _| window.activate_window())
-        .unwrap();
-    cx.run_until_parked();
+    activate(cx, handle);
     cx.update(|cx| {
         cx.set_global(crate::windows::Windows {
             settled_at: Some(std::time::Instant::now()),
             ..Default::default()
         });
     });
+    (calls, handle)
+}
+
+fn activate(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた操作の通知では隠さず次に外れたら隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-blur-after-settling");
+    let (calls, handle) = settled(cx, &dir);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_some());
+    activate(cx, handle);
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().returns, 0);
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた操作の通知が続けて2つ届いても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-two-blurs-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    // 1つめの通知の後始末の後、前面に戻る前に2つめを確かめる
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    cx.update(draft::schedule_blur);
+    advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_some());
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた後に利用者がほかのアプリへ移ったら隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-switch-after-settling");
+    let (calls, handle) = settled(cx, &dir);
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    // 押したことは、フォーカスを失った知らせより後に届くことがある
+    calls.borrow_mut().pressed_elsewhere = true;
+    advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を閉じてから時間がたった通知では隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-late-blur-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    cx.update(|cx| {
+        let windows = cx.global_mut::<crate::windows::Windows>();
+        windows.settled_at = std::time::Instant::now().checked_sub(crate::windows::SETTLING_LIMIT);
+        assert!(windows.settled_at.is_some());
+    });
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた後に使い方を開いたら_使い方の前に出し直さずに隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-manual-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    cx.update(crate::windows::open_manual);
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を開いている間はほかのアプリへ移っても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-blur-while-settings");
+    let calls = setup(cx, &dir);
+    toggle(cx);
+    let handle = text_window(cx).unwrap();
+    activate(cx, handle);
+    open_settings(cx);
+    activate(cx, handle);
+    lose_focus(cx, handle);
+    assert_eq!(text_window(cx), Some(handle));
+    // 閉じた後は、また隠す
+    cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    activate(cx, handle);
+    calls.borrow_mut().pressed_elsewhere = true;
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-topmost-while-settings");
+    setup(cx, &dir);
+    let stays = |cx: &mut TestAppContext| cx.update(|cx| draft::stays_on_top(cx));
+    assert!(stays(cx));
+    open_settings(cx);
+    assert!(!stays(cx));
+    cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    assert!(stays(cx));
+    configure(cx, |c| c.text_window_always_on_top = false);
+    assert!(!stays(cx));
 }
 
 #[gpui_kit::test]
@@ -1157,7 +1269,7 @@ fn 作っている途中にもう一度呼んでも窓は1つだけ作る(cx: &m
 }
 
 #[gpui_kit::test]
-fn 作っている途中に設定を開くとテキストウィンドウは設定を閉じた後に出る(
+fn 作っている途中に設定を開いてもどちらも1つずつ出て_閉じるとテキストウィンドウに戻る(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-opening-settings");
@@ -1168,11 +1280,11 @@ fn 作っている途中に設定を開くとテキストウィンドウは設�
         crate::windows::open_settings(cx, None);
     });
     cx.run_until_parked();
-    assert!(text_window(cx).is_none());
-    assert_eq!(cx.windows().len(), 1);
+    let handle = text_window(cx).unwrap();
+    assert_eq!(cx.windows().len(), 2);
     cx.update(crate::windows::close_settings);
     cx.run_until_parked();
-    let handle = text_window(cx).unwrap();
+    assert_eq!(text_window(cx), Some(handle));
     assert!(on(cx, handle, |window, _| window.is_window_active()));
     assert_eq!(cx.windows().len(), 1);
 }

@@ -1,5 +1,8 @@
 //! 設定の窓の画面のテスト。
-use gpui_kit::{AnyWindowHandle, App, Entity, Focusable as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{
+    AnyWindowHandle, App, Entity, Focusable as _, TestAppContext, component::slider::SliderEvent,
+    test::TestWindowExt,
+};
 use mawok_core::{
     config::Config,
     draft_keys::DraftAction,
@@ -9,8 +12,8 @@ use mawok_core::{
 };
 
 use super::{
-    click, config, configure, exists, lang, on, open_settings, press, primary, replacement, resize,
-    saved, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
+    click, config, configure, exists, lang, on, open_settings, painted_alpha, press, primary,
+    replacement, resize, saved, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::hooks::DesktopHotkey;
 use crate::{
@@ -237,11 +240,10 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
     setup(cx, &dir);
     let handle = open(cx);
     type Get = fn(&Config) -> bool;
-    let switches: [(&str, Get); 4] = [
+    let switches: [(&str, Get); 3] = [
         ("draft-always-on-top", |c| c.text_window_always_on_top),
         ("show-draft-buttons", |c| c.show_text_window_buttons),
         ("hide-draft-on-blur", |c| c.hide_text_window_on_blur),
-        ("draft-transparent", |c| c.text_window_transparent),
     ];
     for (id, get) in switches {
         let before = config(cx, get);
@@ -489,39 +491,63 @@ fn font_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
 }
 
 #[gpui_kit::test]
-fn 背景の不透明度は透かすときだけ出し_動かし終えたら保存する(
+fn 背景の不透明度は_つまみを動かす間テキストウィンドウに出し_動かし終えたら保存する(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-settings-opacity");
     setup(cx, &dir);
+    toggle(cx);
     let handle = open(cx);
-    let shown = |cx: &mut TestAppContext| exists(cx, handle, "draft-opacity");
-    assert!(!shown(cx));
-    click(cx, handle, "draft-transparent-switch");
-    assert!(shown(cx));
+    assert!(exists(cx, handle, "draft-opacity"));
     let view = view(cx);
     let slider = cx.update(|cx| view.read(cx).opacity.clone());
     let opacity = |cx: &mut TestAppContext| cx.update(|cx| slider.read(cx).value().end());
-    assert_eq!(opacity(cx), 80.);
+    // 描き直しを頼まずに見るので、テキストウィンドウに反映されていなければ前の濃さのまま
+    let draft_window = text_window(cx).unwrap();
+    let alpha = |cx: &mut TestAppContext| (painted_alpha(cx, draft_window) * 100.).round();
+    let drag = |cx: &mut TestAppContext, value: f32| {
+        on(cx, handle, |window, cx| {
+            slider.update(cx, |slider, cx| {
+                slider.set_value(value, window, cx);
+                cx.emit(SliderEvent::Change(value.into()));
+            })
+        });
+        cx.run_until_parked();
+    };
+    assert_eq!(opacity(cx), 100.);
+    assert_eq!(alpha(cx), 100.);
+    // 動かしている間は、見せるだけで保存しない
+    drag(cx, 60.);
+    assert_eq!(alpha(cx), 60.);
+    assert_eq!(saved(&dir).text_window_opacity, 100);
+    // その間にほかの項目が変わっても、つまみも見せている濃さも戻さない
+    configure(cx, |c| c.text_font_size = 20);
+    assert_eq!(opacity(cx), 60.);
+    assert_eq!(alpha(cx), 60.);
+    on(cx, handle, |_, cx| {
+        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(60f32.into())))
+    });
+    cx.run_until_parked();
+    assert_eq!(saved(&dir).text_window_opacity, 60);
+    assert_eq!(alpha(cx), 60.);
     // キーと読み上げの操作は、1回ごとに確定する
     on(cx, handle, |window, cx| {
         slider.update(cx, |slider, cx| slider.step_thumb(false, -5., window, cx))
     });
-    assert_eq!(saved(&dir).text_window_opacity, 75);
-    assert_eq!(opacity(cx), 75.);
-    // 動かしている途中にほかの項目が変わっても、つまみを戻さない
-    on(cx, handle, |window, cx| {
-        slider.update(cx, |slider, cx| slider.set_value(50., window, cx))
-    });
-    configure(cx, |c| c.text_font_size = 20);
-    assert_eq!(opacity(cx), 50.);
+    cx.run_until_parked();
+    assert_eq!(saved(&dir).text_window_opacity, 55);
     // ほかのデバイスで変えた値に、つまみを合わせる
     configure(cx, |c| c.text_window_opacity = 30);
     assert_eq!(opacity(cx), 30.);
-    // オフにしても値は残る
-    click(cx, handle, "draft-transparent-switch");
-    assert!(!shown(cx));
-    assert_eq!(saved(&dir).text_window_opacity, 30);
+    assert_eq!(alpha(cx), 30.);
+    // 動かしている途中に設定を閉じたら、保存した濃さに戻す
+    drag(cx, 80.);
+    assert_eq!(alpha(cx), 80.);
+    press(cx, handle, "escape");
+    assert_eq!(alpha(cx), 30.);
+    // 閉じた後に届いたつまみの動きは反映しない
+    cx.update(|cx| crate::draft::preview_opacity(Some(80), cx));
+    assert_eq!(alpha(cx), 30.);
 }
 
 #[gpui_kit::test]
@@ -1671,7 +1697,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
 // --- テキストウィンドウとのつながり ---
 
 #[gpui_kit::test]
-fn 書きかけのテキストウィンドウで設定のキーを押すと_設定が開いてテキストウィンドウが隠れ_閉じると書きかけのまま出し直す(
+fn 書きかけのテキストウィンドウで設定のキーを押すと_テキストウィンドウを出したまま設定が開く(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-settings-from-text-window");
@@ -1683,10 +1709,10 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_設�
     let settings_window = cx
         .update(|cx| windows::settings_window(cx))
         .expect("settings opened");
-    assert!(text_window(cx).is_none());
+    assert_eq!(text_window(cx), Some(draft_window));
     assert!(calls.borrow().copies.is_empty());
     press(cx, settings_window, "escape");
-    assert!(text_window(cx).is_some());
+    assert_eq!(text_window(cx), Some(draft_window));
     assert_eq!(text(cx), "書きかけ");
 }
 
@@ -1702,7 +1728,7 @@ fn テキストウィンドウを隠した状態でトレイから開くと_閉�
 }
 
 #[gpui_kit::test]
-fn 設定を開いた後にホットキーで出したテキストウィンドウは_設定を閉じても出たまま_隠せば出し直さない(
+fn 設定を開いた後に出したテキストウィンドウは_設定を閉じても出たまま_隠したら設定を閉じても出さない(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-settings-hotkey-after");
@@ -1713,10 +1739,7 @@ fn 設定を開いた後にホットキーで出したテキストウィンド�
     cx.update(windows::close_settings);
     cx.run_until_parked();
     assert!(text_window(cx).is_some());
-    // 書きかけのテキストウィンドウを開いたまま設定を開くと隠れる。ホットキーで出してから隠したら、設定を閉じても出し直さない
     let handle = open(cx);
-    assert!(text_window(cx).is_none());
-    toggle(cx);
     let draft_window = text_window(cx).unwrap();
     press(cx, draft_window, "escape");
     cx.run_until_parked();
