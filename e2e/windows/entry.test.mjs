@@ -204,7 +204,7 @@ test.describe('入れた MSIX 版の起動', () => {
 			await waitFor(countMawokProcesses, (count) => count === 0, {
 				label: 'トレイの「終了」で終わる'
 			});
-			assert.match(fs.readFileSync(logFile(pkg), 'utf8'), /\[INFO\] (\[[^\]]*\] )?exit$/m);
+			assert.match(readLogSince(logFile(pkg), mark), /\[INFO\] (\[[^\]]*\] )?exit$/m);
 			assertNoErrorLog(pkg, mark, '起動からトレイの「終了」まで');
 		});
 	});

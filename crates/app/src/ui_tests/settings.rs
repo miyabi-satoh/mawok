@@ -1,7 +1,7 @@
 //! 設定の窓の画面のテスト。
 use gpui_kit::{
     AnyWindowHandle, App, Entity, Focusable as _, TestAppContext, component::slider::SliderEvent,
-    test::TestWindowExt,
+    point, px, test::TestWindowExt,
 };
 use mawok_core::{
     config::Config,
@@ -19,7 +19,7 @@ use crate::hooks::DesktopHotkey;
 use crate::{
     draft::DraftState,
     settings::{self, Settings},
-    settings_window::SettingsView,
+    settings_window::{Category, SettingsView},
     windows,
 };
 
@@ -138,8 +138,14 @@ fn 開くと一般を選んだ状態で_その分類の項目だけを出す(
     setup(cx, &dir);
     let handle = open(cx);
     let lang = lang(cx);
-    assert_eq!(snapshot(cx, handle, "general").selected(), Some(true));
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(false));
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
+    assert_eq!(
+        snapshot(cx, handle, "category-keys").selected(),
+        Some(false)
+    );
     assert!(shows(cx, handle, Msg::SettingsAutostart.text(lang)));
     assert!(!shows(cx, handle, Msg::SettingsHotkey.text(lang)));
     assert!(!exists(cx, handle, "hotkey-button"));
@@ -160,10 +166,36 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
         ("general", Msg::SettingsCategoryGeneral, "autostart"),
     ] {
         category(cx, handle, id);
-        assert_eq!(snapshot(cx, handle, id).selected(), Some(true), "{id}");
+        assert_eq!(
+            snapshot(cx, handle, format!("category-{id}")).selected(),
+            Some(true),
+            "{id}"
+        );
         assert!(shows(cx, handle, label.text(lang)), "{id}");
         assert!(exists(cx, handle, item), "{id}");
     }
+}
+
+#[gpui_kit::test]
+fn 分類を選ぶと_前の分類でスクロールした位置を持ち越さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-category-scroll");
+    setup(cx, &dir);
+    let handle = open(cx);
+    // どの分類も入りきらない高さにする
+    resize(cx, handle, (900., 200.));
+    let view = view(cx);
+    let offset =
+        |cx: &mut TestAppContext| view.read_with(cx, |view, _| f32::from(view.scroll.offset().y));
+    view.update(cx, |view, cx| {
+        view.scroll.set_offset(point(px(0.), px(-100.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(offset(cx), -100.);
+    category(cx, handle, "category-keys");
+    assert_eq!(offset(cx), 0.);
 }
 
 #[gpui_kit::test]
@@ -175,7 +207,7 @@ fn トレイの知らせから分類を頼まれたら_その分類に切り替�
     let handle = open(cx);
     cx.update(|cx| windows::open_settings(cx, Some(windows::SettingsCategory::Keys)));
     cx.run_until_parked();
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
+    assert_eq!(snapshot(cx, handle, "category-keys").selected(), Some(true));
     // 2つ目の窓は開かない
     assert_eq!(cx.update(|cx| windows::settings_window(cx)), Some(handle));
 }
@@ -1780,14 +1812,46 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
 // --- キーボードだけでの操作 ---
 
 #[gpui_kit::test]
-fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
+fn 分類は上下キーで移り_enterかspaceで切り替える(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-keyboard-category");
     setup(cx, &dir);
     let handle = open(cx);
-    assert!(tab_to(cx, handle, "category-keys"));
+    assert!(tab_to(cx, handle, "category-general"));
+    press(cx, handle, "down");
+    assert_eq!(snapshot(cx, handle, "category-keys").focused(), Some(true));
+    // 移っただけでは切り替えない
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
     press(cx, handle, "enter");
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
+    assert_eq!(snapshot(cx, handle, "category-keys").selected(), Some(true));
     assert!(exists(cx, handle, "text-window-keys"));
+    press(cx, handle, "up");
+    press(cx, handle, "space");
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn 分類の一覧にはtabで1回だけ止まる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-settings-category-tab-stop");
+    setup(cx, &dir);
+    let handle = open(cx);
+    category(cx, handle, "category-draft");
+    assert!(tab_to(cx, handle, "category-draft"));
+    press(cx, handle, "tab");
+    let focused: Vec<_> = Category::ALL
+        .into_iter()
+        .map(Category::id)
+        .filter(|id| snapshot(cx, handle, format!("category-{id}")).focused() == Some(true))
+        .collect();
+    assert!(focused.is_empty(), "{focused:?}");
+    // 逆向きに戻ると、選んでいる分類に止まる
+    press(cx, handle, "shift-tab");
+    assert_eq!(snapshot(cx, handle, "category-draft").focused(), Some(true));
 }
 
 #[gpui_kit::test]
@@ -1807,7 +1871,8 @@ fn 入力欄にいる間に分類をマウスで切り替えると_欄からフ�
     assert!(!left_in_field);
     // 離れたときに打った値は保存してある
     assert_eq!(saved(&dir).text_font_family, "Mono");
-    assert!(tab_to(cx, handle, "category-general"));
+    assert_eq!(snapshot(cx, handle, "category-copy").focused(), Some(true));
+    assert!(tab_to(cx, handle, "exclude-history-switch"));
 }
 
 #[gpui_kit::test]

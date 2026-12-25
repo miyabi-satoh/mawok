@@ -121,6 +121,8 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠はタイトルバーの分（32 ポイント）高い。
 - 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
 - アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。木は初めて聞かれてから作り始めるので、最初の1回は中身が空のことがある。
+  - `.aria_label` だけの要素は出ない（どの OS でも）。まとまりの名前は `Group`、色や形だけの印は `Image` の役割を付けて出す。
+  - 選んだ状態（`aria_selected`）は、役割が `Button` だと macOS と Windows では出ない。設定の分類は `Tab` の役割で出す。
   - フォーカスのある要素は中身のビューが答えるが、GPUI の窓はそこへ取り次がず、窓そのものを返す。取り次ぎは、起動のときに窓のクラスに入れる（`crates/app/src/platform/macos.rs` の `forward_accessibility_focus`）。
   - 窓を作る途中でキーウィンドウになると、その後に作られる読み上げの木にフォーカスが伝わらない。どの窓も、作った後にキーウィンドウにする（`crates/app/src/windows.rs` の `focus_on_open`）。
   - 見出しは `Heading` の役割だと macOS に無い名前で出るので、`AXHeading` になる `DocSubtitle` で出す（`crates/app/src/info_window.rs` の `HEADING`）。

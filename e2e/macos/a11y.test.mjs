@@ -56,7 +56,7 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 		'設定は Tab で移った先がフォーカスのある要素になり、窓の中に見えている',
 		async () => {
 			await openSettings();
-			await waitElement(SETTINGS_TITLE, 'AXButton', '一般', '設定の分類');
+			await waitElement(SETTINGS_TITLE, 'AXRadioButton', '一般', '設定の分類');
 			const frame = await windowFrame(SETTINGS_TITLE);
 			const seen = new Set();
 			for (let i = 0; i < 22; i++) {
@@ -77,12 +77,31 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 		}
 	);
 
+	await t.test('設定の分類は、選んでいる1つだけが選んだタブとして出る', async () => {
+		if (!(await isSettingsVisible())) await openSettings();
+		const selectedTabs = async () =>
+			((await windowElements(SETTINGS_TITLE)) ?? [])
+				.filter((e) => e.role === 'AXRadioButton' && e.value === 1)
+				.map((e) => e.name);
+		for (const category of ['キー操作', '一般']) {
+			// 開いた直後は、押せても切り替わらないことがあるので、替わるまで押し直す
+			await waitFor(
+				async () => {
+					await pressInSettings('AXRadioButton', category);
+					return selectedTabs();
+				},
+				(names) => names.length === 1 && names[0] === category,
+				{ timeout: 15_000, interval: 500, label: `「${category}」だけが選んだタブになる` }
+			);
+		}
+	});
+
 	await t.test('VoiceOver のカーソルからフォーカスを移せる', async () => {
 		if (!(await isSettingsVisible())) await openSettings();
-		await waitElement(SETTINGS_TITLE, 'AXButton', 'このアプリについて', '設定の分類');
-		await focusByAccessibility(SETTINGS_TITLE, 'AXButton', 'このアプリについて');
+		await waitElement(SETTINGS_TITLE, 'AXRadioButton', 'このアプリについて', '設定の分類');
+		await focusByAccessibility(SETTINGS_TITLE, 'AXRadioButton', 'このアプリについて');
 		await waitFor(focusedElement, (e) => e?.name === 'このアプリについて', {
-			label: '分類のボタンのフォーカス'
+			label: '分類のフォーカス'
 		});
 	});
 

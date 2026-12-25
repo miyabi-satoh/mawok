@@ -308,8 +308,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     .update_window(handle, |_, w, cx| {
                         w.click(category.id(), cx);
                         w.render_frame(cx);
-                        // 定型文のページには、分類と同じ ID の部品がある
-                        w.within("categories").find(category.id()).selected()
+                        w.find(format!("category-{}", category.id())).selected()
                     })
                     .unwrap();
                 assert_eq!(
