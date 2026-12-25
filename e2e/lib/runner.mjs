@@ -37,6 +37,14 @@ export function testFiles(dir, tests, cwd) {
 	return [...new Set(files)].sort();
 }
 
+/** `run` で動かしている子プロセス */
+const running = new Set();
+
+/** `run` で動かしている子プロセスを、後始末をさせずに止める。後始末も戻らないと分かっているときに使う */
+export function killRunning() {
+	for (const child of running) child.kill('SIGKILL');
+}
+
 /**
  * 標準入出力をそのまま流して子プロセスを動かし、終了コードを返す (シグナルで終わったら 1)。`env` は今の環境変数に足す分。
  * `input` は標準入力に流すストリームで、無ければ標準入力は `stdin` (既定はそのまま流す)
@@ -48,8 +56,15 @@ export function run(command, args, cwd, env = {}, { input, stdin = 'inherit' } =
 			stdio: [input ? 'pipe' : stdin, 'inherit', 'inherit'],
 			env: { ...process.env, ...env }
 		});
-		child.once('error', reject);
-		child.once('exit', (code) => resolve(code ?? 1));
+		running.add(child);
+		child.once('error', (error) => {
+			running.delete(child);
+			reject(error);
+		});
+		child.once('exit', (code) => {
+			running.delete(child);
+			resolve(code ?? 1);
+		});
 		if (input) input.pipe(child.stdin);
 	});
 }

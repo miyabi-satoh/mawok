@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import { INTRO, STORE, storeSettings } from './scene-data.mjs';
 import { writeSceneSettings } from './scene-settings.mjs';
 import { markLog } from '../../e2e/lib/files.mjs';
-import { readShell } from '../../e2e/lib/linux-gnome.mjs';
+import { exposeElements, selectSettingsCategory, windows } from '../../e2e/lib/linux-gnome.mjs';
 import {
 	CONFIG_DIR,
 	ensureSessionEnv,
@@ -37,7 +37,7 @@ import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 const execFileAsync = promisify(execFile);
 
 // linux/input-event-codes.h のうち、linux.mjs の KEY に無いもの
-const K = { ...KEY, r: 19, k: 37, v: 47, comma: 51, del: 111 };
+const K = { ...KEY, r: 19, k: 37, v: 47, del: 111 };
 
 // --- 撮る (VM の外のスクリプトに頼む) ---
 
@@ -100,6 +100,7 @@ async function enterText(text) {
 async function prepareDesktop() {
 	await ensureSessionEnv();
 	await holdUserState();
+	await exposeElements();
 	await execFileAsync('gsettings', [
 		'set',
 		'org.gnome.desktop.peripherals.mouse',
@@ -133,49 +134,25 @@ async function showDraft() {
 	await sleep(1000);
 }
 
-/**
- * テキストウィンドウからキー (既定の Ctrl+,) で設定の窓を開き、分類の `index` 番目 (0 から) を選ぶ
- */
-async function openSettings(title, index) {
+/** テキストウィンドウからキー (既定の Ctrl+,) で設定の窓を開き、分類 `category` (画面の名前) を選ぶ */
+async function openSettings(title, category) {
 	await showDraft();
 	await pressKeys(K.ctrl, K.comma);
-	await waitFor(async () => (await shellWindows()).find((w) => w.title === title), Boolean, {
+	await waitFor(windows, (all) => all.some((w) => w.title === title), {
 		label: '設定の窓が出る',
 		timeout: 10_000
 	});
-	await sleep(1500);
-	await selectCategory(title, index);
+	await selectCategory(category);
 }
 
 /**
- * 設定の窓の分類の `index` 番目 (0 から) を、マウスで押して選ぶ。Tab と Enter で選ぶと、分類にフォーカスリングが写る。
- * 分類の行は、窓の枠の左上から (60, 25 + 34 × index) にある (論理の座標)
+ * 設定の窓の分類を選び、選ばれたことを確かめる。Tab と Enter で選ぶと、分類にフォーカスリングが写るので、
+ * アクセシビリティから押す
  */
-async function selectCategory(title, index) {
-	const win = (await shellWindows()).find((w) => w.title === title);
-	const [x, y] = win.frame;
-	const [width, height] = win.stage;
-	await parkPointer();
-	await ydotool([
-		'mousemove',
-		'-x',
-		String(x + 60 - width),
-		'-y',
-		String(y + 25 + 34 * index - height)
-	]);
-	await sleep(300);
-	await ydotool(['click', '0xC0']);
+async function selectCategory(category) {
+	await selectSettingsCategory(category);
 	await sleep(800);
 }
-
-/** 見えている窓の題と枠 (論理の座標)。vm-checks の GNOME の拡張に聞く */
-async function shellWindows() {
-	const { stage, windows } = await readShell();
-	return windows.map((w) => ({ title: w.title, frame: w.frame, stage }));
-}
-
-// 分類の並び (crates/app/src/settings_window/mod.rs の Category::ALL)
-const CATEGORY = { general: 0, keys: 1, copy: 3 };
 
 // --- 紹介のページ ---
 
@@ -192,7 +169,7 @@ async function intro() {
 	await pressKeys(K.del);
 
 	// settings-keys.png: 設定の「キー操作」
-	await openSettings('設定', CATEGORY.keys);
+	await openSettings('設定', 'キー操作');
 	await shot('settings-keys', '設定');
 	await quitMawok();
 }
@@ -262,12 +239,12 @@ async function store() {
 		await sleep(500);
 
 		// 4: 設定の「コピーの整え」を下まで送る
-		await openSettings(settingsTitle, CATEGORY.copy);
+		await openSettings(settingsTitle, d.categories.copy);
 		await scrollDown();
 		await shot(`store-${lang}-4-copy`, settingsTitle);
 
 		// 5: 設定の「一般」を下まで送り、「設定の保存先」を見せる
-		await selectCategory(settingsTitle, CATEGORY.general);
+		await selectCategory(d.categories.general);
 		await scrollDown();
 		await shot(`store-${lang}-5-settings-folder`, settingsTitle);
 		await quitMawok();

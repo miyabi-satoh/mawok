@@ -14,6 +14,7 @@ If your desktop asks to add a shortcut the first time Mawok starts, add it. On d
 
 You can also insert snippets and bring back text you copied earlier.
 Mawok stays in the {macos:menu bar}{windows:system tray}{linux:system tray}. Use “Launch at login” under “General” in Settings to choose whether it starts when you log in.
+To quit, choose “Quit” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu, or select “Quit Mawok” under “General” in Settings.
 
 ::: linux
 ## Assign the hotkey
@@ -128,7 +129,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.
 - **The hotkey doesn't work only while Japanese input is on**: On GNOME, the Mozc input method uses `Ctrl+Shift+Space` to enter a full-width space. Change the hotkey to another key, such as `Ctrl+Alt+Space`. While converting text, commit it first, then press the hotkey.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
-- **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar).
+- **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar). Even without the icon, you can press `Ctrl+,` in the text window to open Settings, where you can change settings and quit.
 - **Mawok doesn't start at login on Hyprland**: “Launch at login” has no effect unless Hyprland is started through uwsm. Add `hl.on("hyprland.start", function() hl.exec_cmd("mawok") end)` to `hyprland.lua`, or `exec-once = mawok` to `hyprland.conf`.
 :::
 - **“Couldn't read the settings file ...” appears**: The file has a mistake in it. The log shows the number of the line that can't be read. Fix it and save, and Mawok reads it again right away. If you can't fix it, select “Restore from backup...” under “About” in Settings to go back to your earlier settings.
@@ -173,7 +174,7 @@ sudo apt install mawok
 :::
 
 ::: linux
-1. Turn off “Launch at login” under “General”.
-2. Choose “Quit” in the system tray menu, then run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
+1. Under “General” in Settings, turn off “Launch at login”, then select “Quit Mawok”.
+2. Run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
 3. To also remove settings and history, delete `~/.config/com.amiiby.mawok/` and `~/.local/share/com.amiiby.mawok/`. If you changed the settings folder, also delete the settings files and the `history` folder there.
 :::

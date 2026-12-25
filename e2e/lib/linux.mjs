@@ -73,6 +73,7 @@ export const KEY = {
 	esc: 1,
 	enter: 28,
 	ctrl: 29,
+	comma: 51,
 	shift: 42,
 	alt: 56,
 	space: 57,
@@ -776,6 +777,11 @@ function captureFailure(name, { error } = {}) {
 		state: async () => ({
 			error: errorText(error),
 			mawokPids: await mawokPids().catch((failure) => ({ error: failure.message })),
+			// 後のテスト (window) がログのフォルダーごと消すので、その時点の終わりの行を残す
+			mawokLog: await fs.readFile(LOG_PATH, 'utf8').then(
+				(log) => log.trimEnd().split('\n').slice(-60),
+				(failure) => [failure.message]
+			),
 			...(await desktop.state().catch((failure) => ({ stateError: failure.message })))
 		})
 	});

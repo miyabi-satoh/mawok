@@ -359,6 +359,9 @@ impl OsHooks for Fake {
     fn autostart_is_current(&mut self) -> bool {
         self.0.borrow().autostart_current
     }
+    fn quitting(&mut self) {
+        self.0.borrow_mut().effects.push("quit".into());
+    }
     fn update_tray(&mut self) {
         self.0.borrow_mut().effects.push("tray".into());
     }

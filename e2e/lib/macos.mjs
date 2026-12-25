@@ -52,6 +52,22 @@ import { expectStays, sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
+/** 戻らないことがあるコマンドを待つ上限。混んでいる mac の VM でふつうにかかる時間より長くする */
+const CALL_LIMIT = 60_000;
+
+/**
+ * 画面 (WindowServer) やほかのアプリの答えを待つコマンドを、上限を付けて動かす。相手が止まると、上限が無ければ戻らない。
+ * 過ぎたら強制終了して、何が戻らなかったかの分かる文で落とす (`error.killed` は true のまま)
+ */
+export async function execLimited(command, args, { timeout = CALL_LIMIT, ...options } = {}) {
+	try {
+		return await execFileAsync(command, args, { ...options, timeout, killSignal: 'SIGKILL' });
+	} catch (error) {
+		if (error.killed) error.message = `${command} が ${timeout / 1000} 秒たっても戻りません`;
+		throw error;
+	}
+}
+
 /** ウィンドウのタイトルバーの高さ (実物で読んだ値)。macOS 26 (Darwin 25) から高くなった */
 export const TITLE_BAR_HEIGHT = Number.parseInt(os.release(), 10) >= 25 ? 32 : 28;
 
@@ -163,7 +179,7 @@ function run(argv) {
 
 /** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を動かし、戻り値を JSON で受け取る */
 async function runJxa(script, args, timeout) {
-	const { stdout } = await execFileAsync(
+	const { stdout } = await execLimited(
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
 		// ライセンスの一覧の条文のように、読んだ中身が大きくなることがある
@@ -185,7 +201,7 @@ export function waitFrontmost(name, label) {
 /** 画面を `file` に PNG で撮る。`region` (`x`・`y`・`width`・`height`。ポイント) を渡すとその範囲、無ければ主のディスプレイの全体 */
 export function captureScreen(file, { region, timeout } = {}) {
 	const area = region ? `-R${region.x},${region.y},${region.width},${region.height}` : '-m';
-	return execFileAsync('screencapture', ['-x', area, file], { timeout });
+	return execLimited('screencapture', ['-x', area, file], { timeout });
 }
 
 /** 落ちた時点の記録の置き場と、入口が各テストファイルの `node` に渡す引数 */
@@ -1334,7 +1350,7 @@ export async function quitMawok() {
  */
 async function openApp({ regular = false, reason, activate = true } = {}) {
 	if (reason === undefined) {
-		await execFileAsync('open', [
+		await execLimited('open', [
 			...(activate ? [] : ['-g']),
 			...(regular ? [APP_BUNDLE] : OPEN_APP)
 		]);
@@ -1384,12 +1400,8 @@ async function launchAndWait({ regular = false, reason, activate } = {}) {
 	const mark = markLog(LOG_PATH);
 	// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
 	await waitFor(
-		() =>
-			openApp({ regular, reason, activate }).then(
-				() => true,
-				() => false
-			),
-		Boolean,
+		() => openApp({ regular, reason, activate }).then(() => true, commandErrorText),
+		(result) => result === true,
 		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
 	);
 	await waitFor(
@@ -1511,7 +1523,7 @@ async function openAppWindow(name, open, { canRestart = true } = {}) {
 
 /** 動いている Mawok を、Finder から開くのと同じく `open` で開き直す。`newInstance` なら `open -n` で2つ目を立てる */
 export function openAgain({ newInstance = false } = {}) {
-	return execFileAsync('open', newInstance ? ['-n', ...OPEN_APP] : OPEN_APP);
+	return execLimited('open', newInstance ? ['-n', ...OPEN_APP] : OPEN_APP);
 }
 
 // Dock の Mawok のアイコン。Dock に出ている (動いている) アプリのアイコンのうち、名前が Mawok で始まるもの
@@ -1691,7 +1703,7 @@ export async function assertPermissions() {
 		if (error.code !== 'EPERM' && error.code !== 'EACCES') throw error;
 		fullDiskAccess = false;
 	}
-	await execFileAsync('open', ['-g', '-j', '-b', 'com.apple.systemevents']).catch(() => {});
+	await execLimited('open', ['-g', '-j', '-b', 'com.apple.systemevents']).catch(() => {});
 	const automationPermission = (ask) =>
 		jxa(
 			`
@@ -1750,18 +1762,28 @@ const SYSTEM_DIALOG_OWNERS = [
 	'coreautha'
 ];
 
-export function watchSystemDialogs(onFound) {
+/**
+ * システムの確認のダイアログを見張り、出たら `onFound` に渡す。窓の一覧の問い合わせが上限を過ぎても戻らなければ、
+ * 画面 (WindowServer) が止まっているので、`onStalled` を1回呼んで見張りをやめる
+ */
+export function watchSystemDialogs(onFound, onStalled) {
 	let seen = new Set();
 	let stopped = false;
 	let pending = null;
 	const poll = async () => {
 		if (stopped) return;
 		try {
-			const windows = await jxa(
-				`${WINDOW_LIST_PRELUDE}
-	return windowList().filter((w) => args.owners.includes(w.kCGWindowOwnerName)).map((w) => ({ owner: w.kCGWindowOwnerName, name: w.kCGWindowName || '', layer: w.kCGWindowLayer }));
-`,
-				{ owners: SYSTEM_DIALOG_OWNERS }
+			// 戻らないことを画面が止まった合図に使うので、System Events や Mawok の答えを待つ `jxa` の前置きを通さない
+			const windows = await runJxa(
+				`
+ObjC.import('CoreGraphics');
+function run(argv) {
+	const args = JSON.parse(argv[0]);
+	${WINDOW_LIST_PRELUDE}
+	return JSON.stringify(windowList().filter((w) => args.owners.includes(w.kCGWindowOwnerName)).map((w) => ({ owner: w.kCGWindowOwnerName, name: w.kCGWindowName || '', layer: w.kCGWindowLayer })));
+}`,
+				{ owners: SYSTEM_DIALOG_OWNERS },
+				CALL_LIMIT
 			);
 			if (stopped) return;
 			const current = new Set();
@@ -1773,8 +1795,12 @@ export function watchSystemDialogs(onFound) {
 			});
 			seen = current;
 			if (found.length) onFound(found);
-		} catch {
+		} catch (error) {
 			// 一時的に一覧を読めなくても次の回で再び確かめる。
+			if (stopped || !error.killed) return;
+			stopped = true;
+			clearInterval(timer);
+			onStalled();
 		}
 	};
 	// 前の回が終わっていなければ、その回は飛ばす (osascript が遅いときに、読みが溜まらないように)

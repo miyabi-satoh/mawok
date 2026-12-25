@@ -55,6 +55,17 @@ pub struct DraftState {
 }
 impl Global for DraftState {}
 
+/// テキストウィンドウの位置と大きさを書き出す（Windows）。ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
+pub(crate) fn remember_bounds(window: &Window, cx: &App) {
+    #[cfg(windows)]
+    crate::window_state::save(
+        &crate::windows::state_file(STATE_FILE, cx),
+        window.window_bounds().get_bounds(),
+    );
+    #[cfg(not(windows))]
+    let _ = (window, cx);
+}
+
 /// 知らせを出しておく時間
 const NOTICE_MS: u64 = 3000;
 
@@ -298,12 +309,7 @@ pub(crate) fn hide(
     }
     crate::windows::settling_done(cx);
     let at = now_ms(cx);
-    // ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
-    #[cfg(windows)]
-    crate::window_state::save(
-        &crate::windows::state_file(STATE_FILE, cx),
-        window.window_bounds().get_bounds(),
-    );
+    remember_bounds(window, cx);
     #[cfg(target_os = "linux")]
     let last_size = window.bounds().size;
     let state = cx.global_mut::<DraftState>();

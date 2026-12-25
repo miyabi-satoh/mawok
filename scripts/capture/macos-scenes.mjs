@@ -1,14 +1,13 @@
 // 撮影用の macOS VM で場面を作る。浮いている窓も撮れるよう、窓番号を使ってゲスト内で撮る。
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { DRAFT_TITLE } from '../../e2e/lib/app-conf.mjs';
 import { HISTORY_DIR } from '../../e2e/lib/settings-files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 import {
 	DATA_DIR,
+	execLimited,
 	KEY,
 	launchMawok,
 	quitMawok,
@@ -26,7 +25,6 @@ import {
 import { INTRO, STORE, storeSettings } from './scene-data.mjs';
 import { writeSceneSettings } from './scene-settings.mjs';
 
-const exec = promisify(execFile);
 const shots = path.join(os.homedir(), 'mawok', 'shots');
 const cmd = ['command down'];
 
@@ -55,9 +53,9 @@ async function shot(name, title) {
 	await sleep(800);
 	// 所有者の名前ではなく PID で選ぶ。プロセス名と表示名が異なることがあるため。
 	const jxa = `ObjC.import('CoreGraphics'); function run(argv) { const pid = Application('System Events').processes.byName('mawok').unixId(); const wins = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID))); const hits = wins.filter((w) => w.kCGWindowOwnerPID === pid && w.kCGWindowName === argv[0]); if (hits.length !== 1) throw Error('窓の数が違います: ' + argv[0] + ' ' + hits.length); return String(hits[0].kCGWindowNumber); }`;
-	const { stdout } = await exec('osascript', ['-l', 'JavaScript', '-e', jxa, title]);
+	const { stdout } = await execLimited('osascript', ['-l', 'JavaScript', '-e', jxa, title]);
 	const file = path.join(shots, `${name}.png`);
-	await exec('screencapture', ['-x', '-o', '-l', stdout.trim(), file]);
+	await execLimited('screencapture', ['-x', '-o', '-l', stdout.trim(), file]);
 	const png = await fs.readFile(file);
 	const frame = await windowFrame(title);
 	if (png.readUInt32BE(16) !== frame.width * 2 || png.readUInt32BE(20) !== frame.height * 2)

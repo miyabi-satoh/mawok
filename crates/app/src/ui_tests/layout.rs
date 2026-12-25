@@ -317,7 +317,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         // その分類にだけある部品
                         needs: match category {
-                            Category::General => &["autostart"],
+                            Category::General => &["autostart", "quit-app"],
                             Category::Keys => &["hotkey-button"],
                             Category::Text => &["text-color"],
                             Category::Copy => &["replacements-add"],

@@ -30,6 +30,8 @@ pub trait OsHooks {
     }
     fn configure_desktop_hotkey(&mut self) {}
     fn update_tray(&mut self) {}
+    /// アプリを終える処理に入った。UI テストが、終える操作が届いたことを読む（テストの窓は、終えても残る）
+    fn quitting(&mut self) {}
     /// 部品（gpui-component）が自分で持つ文言（入力欄の右クリックのメニュー・色見本のタブなど）を、画面の表示言語にする。
     /// 部品の言語はプロセスに1つで、並べて動く UI テストどうしが変え合うので、ここに置く
     fn set_component_language(&mut self, lang: mawok_core::i18n::Lang) {

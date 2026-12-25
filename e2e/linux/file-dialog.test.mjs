@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { waitFileText } from '../lib/files.mjs';
+import { markLog, waitFileText } from '../lib/files.mjs';
 import {
 	activeWindow,
 	bindHotkey,
@@ -11,6 +11,7 @@ import {
 	isDraftVisible,
 	KEY,
 	launchApp,
+	LOG_PATH,
 	pressHotkey,
 	pressKeys,
 	quitMawok,
@@ -18,6 +19,7 @@ import {
 	unbindHotkey,
 	waitActiveApp,
 	waitDraftVisible,
+	waitLog,
 	isDraftWindow,
 	waitDraftFocused,
 	copyAndHide
@@ -126,8 +128,11 @@ test.describe('Linux: ファイルを開く・保存', () => {
 		await showDraftWith('before-open');
 		await pressKeys(KEY.ctrl, KEY.o);
 		await expectDialogInFront();
+		const mark = markLog(LOG_PATH);
 		await openPath(file);
 		await expectDialogClosed();
+		// 選んだファイルは、窓が閉じてフォーカスが戻った後に portal から届く。届く前に打つと、打った文字が読んだ中身で置き換わる
+		await waitLog(mark, 'open draft file', '選んだファイルが Mawok に届く');
 		await pressKeys(KEY.ctrl, KEY.end);
 		await expectTextAfterTyping('from-fileZ');
 	});
