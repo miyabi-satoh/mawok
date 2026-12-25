@@ -917,9 +917,20 @@ export async function showDraftWith(text, { paste = false } = {}) {
 	await waitDraftValue(text);
 }
 
-/** 名前のウィンドウの閉じるボタンを押す */
+/**
+ * 名前のウィンドウの閉じるボタンを押す。System Events で探して押すと、その間に窓の順が入れ替わったときに、
+ * 別の窓のボタンが押されたことがある。アクセシビリティの API で、見つけた窓そのもののボタンを押す
+ */
 export function pressCloseButton(title) {
-	return jxa('pressClose(win(args.title));', { title });
+	return jxa(
+		`${AX_PRELUDE}
+	const w = axWindow(args.title);
+	const button = w === null ? null : axGet(w, 'AXCloseButton');
+	if (button === null) throw new Error('閉じるボタンがありません: ' + args.title);
+	$.AXUIElementPerformAction(button, $('AXPress'));
+`,
+		{ title }
+	);
 }
 
 /** ほかのアプリ (Finder など) を前面にする */

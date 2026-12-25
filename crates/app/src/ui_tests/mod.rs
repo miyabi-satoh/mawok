@@ -1040,6 +1040,30 @@ fn 設定を閉じた後に利用者がほかのアプリへ移ったら隠す(
 }
 
 #[gpui_kit::test]
+fn 設定を閉じてから時間がたった通知では隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-late-blur-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    cx.update(|cx| {
+        let windows = cx.global_mut::<crate::windows::Windows>();
+        windows.settled_at = std::time::Instant::now().checked_sub(crate::windows::SETTLING_LIMIT);
+        assert!(windows.settled_at.is_some());
+    });
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた後に使い方を開いたら_使い方の前に出し直さずに隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-manual-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    cx.update(crate::windows::open_manual);
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
 fn 設定を開いている間はほかのアプリへ移っても隠さない(
     cx: &mut TestAppContext,
 ) {

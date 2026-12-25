@@ -46,7 +46,8 @@ test.describe('macOS: ファイルを開く・保存', () => {
 
 	/** ファイルの窓が出て、出ている間テキストウィンドウが隠れないのを確かめる */
 	async function expectDialogShown() {
-		await waitFor(isFileDialogOpen, Boolean, { timeout: 10_000, label: 'ファイルの窓が出る' });
+		// 起動した後に初めて出すときは、OS がファイルの窓を用意するのに時間がかかり、混んだ VM では 34 秒かかった
+		await waitFor(isFileDialogOpen, Boolean, { timeout: 60_000, label: 'ファイルの窓が出る' });
 		// ファイルの窓はシートでなく別の窓なので、常に最前面のテキストウィンドウに覆われていないことも見る
 		await waitFor(fileDialogAboveDraft, (above) => above === true, {
 			label: 'ファイルの窓がテキストウィンドウより手前に出る'
