@@ -7,20 +7,42 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { INSTALLED_APP } from './macos-install.mjs';
 import { PROCESS_NAME } from './posix.mjs';
-import { sleep } from './wait.mjs';
+import { waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
 const REPORTS_DIR = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
-/** 落ちてから .ips が書かれるまで待つ長さ (ミリ秒)。OS は、落ちた後に別のプロセスで書く */
-const REPORT_DELAY = 10_000;
+/** 落ちた数だけ .ips がそろうのを待つ上限 (ミリ秒)。OS は落ちた後に別のプロセスで書き、起動後の最初の1件は1分を超えることがある */
+const REPORT_TIMEOUT = 180_000;
 
+/** Mawok の .ips の、REPORTS_DIR からの相対パス。書き終わった記録を OS が下のフォルダー (Retired) へ移すので、下も探す */
 async function crashReports() {
-	const names = await fs.readdir(REPORTS_DIR).catch((error) => {
+	const files = await fs.readdir(REPORTS_DIR, { recursive: true }).catch((error) => {
 		if (error.code === 'ENOENT') return [];
 		throw error;
 	});
-	return names.filter((name) => name.startsWith(`${PROCESS_NAME}-`) && name.endsWith('.ips'));
+	return files.filter((file) => {
+		const name = path.basename(file);
+		return name.startsWith(`${PROCESS_NAME}-`) && name.endsWith('.ips');
+	});
+}
+
+/**
+ * `since` (UNIX 時刻の秒) から後に落ちた Mawok の数。落ちた時点でカーネルがログに残す行を、プロセスごとに1回と数える。
+ * .ips を書くプロセスの有無では、macOS の版によって常駐しているので見分けられない
+ */
+async function countCrashes(since) {
+	const { stdout } = await execFileAsync(
+		'/usr/bin/log',
+		[
+			...['show', '--start', `@${since}`, '--style', 'compact', '--predicate'],
+			`process == "kernel" AND eventMessage BEGINSWITH "${PROCESS_NAME}[" AND eventMessage CONTAINS "Corpse allowed"`
+		],
+		{ timeout: 60_000 }
+	);
+	return new Set(
+		[...stdout.matchAll(new RegExp(`\\b${PROCESS_NAME}\\[(\\d+)\\]`, 'g'))].map((match) => match[1])
+	).size;
 }
 
 /**
@@ -93,25 +115,59 @@ async function copyLogs(logs, dir) {
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
  */
 export function watchCrashes({ dir, logs }) {
-	const before = crashReports().catch((error) => {
-		console.error(`[macos-check] クラッシュの記録の一覧を読めませんでした: ${error.message}`);
-		return null;
-	});
+	const since = Math.floor(Date.now() / 1000);
+	const before = crashReports().then(
+		(files) => new Set(files.map((file) => path.basename(file))),
+		(error) => {
+			console.error(`[macos-check] クラッシュの記録の一覧を読めませんでした: ${error.message}`);
+			return null;
+		}
+	);
 	return {
 		async collect({ failed }) {
 			const reports = [];
 			try {
-				await sleep(REPORT_DELAY);
 				const known = await before;
+				const crashed = await countCrashes(since).catch((error) => {
+					console.error(
+						`[macos-check] 落ちた回数をカーネルのログから読めないので、クラッシュの記録を上限まで待ちます: ${error.message}`
+					);
+					return null;
+				});
 				// 始める前の一覧が無ければ、増えた分を見分けられないので、アプリのログだけを集める
-				const added =
-					known === null ? [] : (await crashReports()).filter((report) => !known.includes(report));
-				if (added.length === 0 && !failed) return reports;
-				await fs.mkdir(dir, { recursive: true });
-				for (const report of added) {
-					await fs.copyFile(path.join(REPORTS_DIR, report), path.join(dir, report));
-					reports.push(report);
+				if (known !== null) {
+					await waitFor(
+						async () => {
+							for (const file of await crashReports()) {
+								const name = path.basename(file);
+								if (known.has(name) || reports.includes(name)) continue;
+								await fs.mkdir(dir, { recursive: true });
+								try {
+									await fs.copyFile(path.join(REPORTS_DIR, file), path.join(dir, name));
+								} catch (error) {
+									// 写す前に OS が移したものは、次の回に移った先から写す
+									if (error.code === 'ENOENT') continue;
+									throw error;
+								}
+								reports.push(name);
+							}
+							return reports.length;
+						},
+						(count) => crashed !== null && count >= crashed,
+						{
+							timeout: REPORT_TIMEOUT,
+							interval: 1000,
+							onTimeout: (count) => {
+								if (crashed === null) return;
+								console.error(
+									`[macos-check] カーネルのログでは Mawok が ${crashed} 回落ちましたが、クラッシュの記録は ${count} 件しかありません`
+								);
+							}
+						}
+					);
 				}
+				if (reports.length === 0 && crashed === 0 && !failed) return reports;
+				await fs.mkdir(dir, { recursive: true });
 				await copyLogs(logs, path.join(dir, 'logs'));
 			} catch (error) {
 				console.error(`[macos-check] クラッシュの記録を集められませんでした: ${error.message}`);

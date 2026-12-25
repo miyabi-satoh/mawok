@@ -52,6 +52,8 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 確認の途中で Mawok が落ちたら、`macos-run.mjs` が次のものを `e2e/screenshots/macos-failures/` に集め、出力の最後に知らせる（`lib/macos-crash-record.mjs`）。テストが成功していても、クラッシュの記録が増えていれば集める。Intel の runner では、成果物の `macos-intel-failures` に入る。
 
+OS がクラッシュの記録を書き終わるまで1分を超えることがあるので、すべてのテストの後に、カーネルのログに残る落ちた回数だけ記録がそろうまで、3分を上限に待つ。落ちていなければ待たない。そろわなければ、落ちた回数と集めた件数を出力に出す。
+
 - `mawok-<日時>.ips`: OS のクラッシュの記録。
 - `logs/<識別子>/Mawok*.log`: アプリのログ。テストが失敗したときも集める。落ちた時刻（`.ips` の `captureTime`。ログは UTC）の直前の行を読む。
 - `logs/<識別子>/frames.txt`: ログのスタックにある Mawok のアドレスごとの、関数とファイルの行。記号を残してビルドしたとき（Intel の runner）だけに出る。
