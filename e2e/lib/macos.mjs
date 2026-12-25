@@ -748,8 +748,8 @@ export function pressInSettings(role, prefix) {
 function openSettingsCategory(category, ready) {
 	return waitFor(
 		async () => {
-			// 分類は、ボタン (AXButton) で出る
-			await pressWindowElement(SETTINGS_TITLE, 'AXButton', category).catch(() => null);
+			// 分類はタブとして出る
+			await pressWindowElement(SETTINGS_TITLE, 'AXRadioButton', category).catch(() => null);
 			return elementName(SETTINGS_TITLE, 'AXButton', ready);
 		},
 		Boolean,

@@ -138,8 +138,14 @@ fn 開くと一般を選んだ状態で_その分類の項目だけを出す(
     setup(cx, &dir);
     let handle = open(cx);
     let lang = lang(cx);
-    assert_eq!(snapshot(cx, handle, "general").selected(), Some(true));
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(false));
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
+    assert_eq!(
+        snapshot(cx, handle, "category-keys").selected(),
+        Some(false)
+    );
     assert!(shows(cx, handle, Msg::SettingsAutostart.text(lang)));
     assert!(!shows(cx, handle, Msg::SettingsHotkey.text(lang)));
     assert!(!exists(cx, handle, "hotkey-button"));
@@ -160,7 +166,11 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
         ("general", Msg::SettingsCategoryGeneral, "autostart"),
     ] {
         category(cx, handle, id);
-        assert_eq!(snapshot(cx, handle, id).selected(), Some(true), "{id}");
+        assert_eq!(
+            snapshot(cx, handle, format!("category-{id}")).selected(),
+            Some(true),
+            "{id}"
+        );
         assert!(shows(cx, handle, label.text(lang)), "{id}");
         assert!(exists(cx, handle, item), "{id}");
     }
@@ -175,7 +185,7 @@ fn トレイの知らせから分類を頼まれたら_その分類に切り替�
     let handle = open(cx);
     cx.update(|cx| windows::open_settings(cx, Some(windows::SettingsCategory::Keys)));
     cx.run_until_parked();
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
+    assert_eq!(snapshot(cx, handle, "category-keys").selected(), Some(true));
     // 2つ目の窓は開かない
     assert_eq!(cx.update(|cx| windows::settings_window(cx)), Some(handle));
 }
@@ -1783,7 +1793,7 @@ fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
     let handle = open(cx);
     assert!(tab_to(cx, handle, "category-keys"));
     press(cx, handle, "enter");
-    assert_eq!(snapshot(cx, handle, "keys").selected(), Some(true));
+    assert_eq!(snapshot(cx, handle, "category-keys").selected(), Some(true));
     assert!(exists(cx, handle, "text-window-keys"));
 }
 

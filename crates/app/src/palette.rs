@@ -339,6 +339,8 @@ impl Render for Palette {
             .child(
                 div()
                     .id("palette")
+                    .test_support()
+                    .role(Role::Group)
                     .aria_label(list_label.text(lang))
                     .relative()
                     .flex()

@@ -1211,6 +1211,7 @@ pub(crate) fn modified_mark(cx: &App) -> ObservedElement<Stateful<Div>> {
     div()
         .id("modified")
         .test_support()
+        .role(Role::Image)
         .aria_label(Msg::SettingsModified.text(lang(cx)))
         .absolute()
         .w(px(2.))
@@ -1339,6 +1340,7 @@ impl Render for SettingsView {
                 div()
                     .id("categories")
                     .test_support()
+                    .role(Role::TabList)
                     .flex()
                     .flex_col()
                     .gap_0p5()
@@ -1350,18 +1352,21 @@ impl Render for SettingsView {
                     .bg(theme.sidebar)
                     .children(Category::ALL.into_iter().map(|category| {
                         let active = category == current;
-                        // 選んだ状態は外側の行に持たせ、押す所は Tab で移れて Enter・Space で押せるボタンにする
+                        // 押す所は Tab で移れて Enter・Space で押せるボタンにし、読み上げにはタブとして出す。
+                        // ボタンの役割のままでは、選んだ状態が macOS と Windows の読み上げに出ない
                         div()
                             .id(category.id())
                             .test_support()
-                            .aria_label(category.label().text(lang))
-                            .aria_selected(active)
                             .when(category == Category::About, |this| this.mt_auto())
                             .child(
                                 Button::new(SharedString::from(format!(
                                     "category-{}",
                                     category.id()
                                 )))
+                                .role(Role::Tab)
+                                // タブの名前は、中の文から補われない
+                                .accessibility_label(category.label().text(lang))
+                                .aria_selected(active)
                                 .ghost()
                                 .w_full()
                                 .rounded_md()

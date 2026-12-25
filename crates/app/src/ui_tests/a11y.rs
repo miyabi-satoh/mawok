@@ -5,7 +5,7 @@ use gpui_kit::{
 use mawok_core::{i18n::Lang, messages::Msg, test_support::TempDir};
 use serde_json::Value;
 
-use super::{click, info, lang, open_settings, setup, text_window};
+use super::{click, configure, info, lang, open_settings, setup, text_window};
 use crate::{info_window::InfoKind, settings_window::Category, windows};
 
 /// 読み上げに渡す木のノード。役割・名前・値
@@ -14,6 +14,7 @@ struct Node {
     role: String,
     label: Option<String>,
     value: Option<String>,
+    selected: Option<bool>,
     texts: Vec<String>,
 }
 
@@ -45,6 +46,7 @@ fn nodes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<Node> {
                 role: string(node, "role").unwrap_or_default(),
                 label: string(node, "label"),
                 value: string(node, "value"),
+                selected: node["aria"]["selected"].as_bool(),
                 texts,
             }
         })
@@ -57,6 +59,7 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     for node in &nodes {
         let control = [
             "Button",
+            "Tab",
             "Switch",
             "TextInput",
             "MultilineTextInput",
@@ -70,7 +73,8 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
         ]
         .contains(&node.role.as_str());
         let named = node.label.as_ref().is_some_and(|label| !label.is_empty())
-            || (!node.role.contains("Dialog") && !node.texts.is_empty());
+            // タブとダイアログの名前は、OS に渡すときに中の文から補われない
+            || (!node.role.contains("Dialog") && node.role != "Tab" && !node.texts.is_empty());
         assert!(!control || named, "{name}: 名前の無い部品 {node:?}");
     }
     let spoken: Vec<_> = nodes
@@ -81,6 +85,21 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let shown = cx
         .update_window(handle, |_, window, _| test_support::texts(window))
         .unwrap();
+    // 役割のない要素は読み上げの木に入らず、名前を付けても読まれない。並べ替えのつまみは、マウスでだけ使う
+    let unread: Vec<_> = cx
+        .update_window(handle, |_, window, _| {
+            test_support::snapshots(window)
+                .into_iter()
+                .filter(|e| e.label().is_some() && e.role().is_none())
+                .map(|e| format!("{:?}", e.path().last()))
+                .filter(|id| !id.contains("snippet-grip"))
+                .collect()
+        })
+        .unwrap();
+    assert!(
+        unread.is_empty(),
+        "{name}: 名前だけで役割がない要素 {unread:?}"
+    );
     let missing: Vec<_> = shown
         .iter()
         .map(|text| text.text().trim())
@@ -131,6 +150,88 @@ fn 使い方の見出しは段の付いた見出しとして出る(cx: &mut Test
         .filter(|node| node.role == format!("{:?}", crate::info_window::HEADING))
         .count();
     assert!(headings >= 10, "{headings}");
+}
+
+/// 役割が `role` のノードの名前
+fn labels(nodes: &[Node], role: &str) -> Vec<String> {
+    nodes
+        .iter()
+        .filter(|node| node.role == role)
+        .filter_map(|node| node.label.clone())
+        .collect()
+}
+
+#[gpui_kit::test]
+fn 目次と表と一覧は名前の付いた群として出る(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-a11y-groups");
+    setup(cx, &dir);
+    let manual = info::open(cx, InfoKind::Manual);
+    let groups = labels(&nodes(cx, manual), "Group");
+    let lang = lang(cx);
+    for name in [Msg::ManualContents, Msg::ManualTable] {
+        let name = name.text(lang);
+        assert!(
+            groups.iter().any(|label| label == name),
+            "群「{name}」が無い {groups:?}"
+        );
+    }
+
+    cx.update(crate::draft::show);
+    cx.run_until_parked();
+    let draft = text_window(cx).unwrap();
+    let name = Msg::SnippetsList.text(lang);
+    assert!(!labels(&nodes(cx, draft), "Group").contains(&name.to_owned()));
+    super::press(cx, draft, &super::primary("k"));
+    let groups = labels(&nodes(cx, draft), "Group");
+    assert_eq!(
+        groups.iter().filter(|label| *label == name).count(),
+        1,
+        "{groups:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn 設定の分類は選んだ1つだけを選んだタブとして出す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-a11y-tabs");
+    setup(cx, &dir);
+    let settings = open_settings(cx);
+    let lang = lang(cx);
+    for category in Category::ALL {
+        click(cx, settings, format!("category-{}", category.id()));
+        let mut tabs: Vec<_> = nodes(cx, settings)
+            .into_iter()
+            .filter(|node| node.role == "Tab")
+            .map(|node| (node.label.unwrap_or_default(), node.selected))
+            .collect();
+        let mut expected: Vec<_> = Category::ALL
+            .into_iter()
+            .map(|each| {
+                (
+                    each.label().text(lang).to_owned(),
+                    Some(each.id() == category.id()),
+                )
+            })
+            .collect();
+        // 木のノードは画面の順に並ばない
+        tabs.sort();
+        expected.sort();
+        assert_eq!(tabs, expected);
+    }
+}
+
+#[gpui_kit::test]
+fn 既定から変えた設定の印は名前の付いた画像として出る(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-a11y-modified");
+    setup(cx, &dir);
+    let settings = open_settings(cx);
+    let name = Msg::SettingsModified.text(lang(cx)).to_owned();
+    assert!(!labels(&nodes(cx, settings), "Image").contains(&name));
+    configure(cx, |c| {
+        c.text_window_always_on_top = !c.text_window_always_on_top
+    });
+    assert!(labels(&nodes(cx, settings), "Image").contains(&name));
 }
 
 #[gpui_kit::test]
