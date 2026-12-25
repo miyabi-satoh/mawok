@@ -27,11 +27,11 @@ async function writeFailureState(base, state) {
 
 /**
  * 画面を `<base>.png` に撮り (`screenshot`)、様子 (`state`) を `<base>.json` に書いて、置けた先を返す。
- * どちらかに失敗しても、もう片方は残す
+ * `extras` は、ほかに `<base><suffix>` に書くもの (`label` はログに出す名前)。どれかに失敗しても、ほかは残す
  *
- * @param {{ dir: string, name: string, tag: string, screenshot: (file: string) => Promise<unknown>, state: () => Promise<unknown> }} options
+ * @param {{ dir: string, name: string, tag: string, screenshot: (file: string) => Promise<unknown>, state: () => Promise<unknown>, extras?: { suffix: string, label: string, write: (file: string) => Promise<unknown> }[] }} options
  */
-export async function recordFailure({ dir, name, tag, screenshot, state }) {
+export async function recordFailure({ dir, name, tag, screenshot, state, extras = [] }) {
 	const base = await failureBase(dir, name, tag);
 	if (base === null) return [];
 	const saved = [];
@@ -45,6 +45,14 @@ export async function recordFailure({ dir, name, tag, screenshot, state }) {
 		saved.push(await writeFailureState(base, await state()));
 	} catch (error) {
 		console.error(`[${tag}] 窓の一覧を読めませんでした: ${error.message}`);
+	}
+	for (const { suffix, label, write } of extras) {
+		try {
+			await write(`${base}${suffix}`);
+			saved.push(`${base}${suffix}`);
+		} catch (error) {
+			console.error(`[${tag}] ${label}を残せませんでした: ${error.message}`);
+		}
 	}
 	return saved;
 }

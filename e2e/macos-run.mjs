@@ -51,6 +51,7 @@ const {
 	assertScreenUnlocked,
 	holdUserState,
 	quitMawok,
+	recordBeforeCleanup,
 	restoreUserState,
 	watchSystemDialogs
 } = await import('./lib/macos.mjs');
@@ -63,6 +64,8 @@ try {
 	process.exit(1);
 }
 
+// 前の実行で落ちた時点の記録と混ざらないよう、記録を残しうる処理 (前の回の控えの戻しなど) より先に空にする
+await fs.rm(FAILURE_DIR, { recursive: true, force: true });
 try {
 	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
@@ -83,8 +86,6 @@ try {
 	process.exit(1);
 }
 
-// 前の実行で落ちた時点の記録と混ざらないよう、回す前に空にする
-await fs.rm(FAILURE_DIR, { recursive: true, force: true });
 const crashes = watchCrashes({ dir: FAILURE_DIR, logs: [LOG_PATH, REGULAR_LOG_PATH] });
 const caffeinate = spawn('caffeinate', ['-d', '-i', '-u', '-w', String(process.pid)], {
 	detached: false,
@@ -118,7 +119,7 @@ try {
 	// 控えるのと戻すのは、すべてのファイルを通して1回だけにする。戻すときはログイン項目を外すために起動もするので、
 	// ファイルごとに行うと、その分の起動と終了がファイルの数だけ増える。控えが揃う前に落ちたときは、まだ何も変えていないので、restoreUserState は控えを捨てるだけになる
 	try {
-		await holdUserState();
+		await recordBeforeCleanup('利用者の状態を控える', holdUserState);
 		process.exitCode = await runTests(
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
