@@ -1825,7 +1825,7 @@ fn 分類の一覧にはtabで1回だけ止まる(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-category-tab-stop");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "category-draft");
+    click(cx, handle, "category-draft");
     assert!(tab_to(cx, handle, "category-draft"));
     press(cx, handle, "tab");
     let focused: Vec<_> = Category::ALL
