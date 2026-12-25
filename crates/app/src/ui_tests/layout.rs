@@ -209,8 +209,6 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 config.language = language;
                 config.text_font_size = font;
                 config.show_text_window_buttons = true;
-                // 設定の画面に、不透明度のつまみの行も出す
-                config.text_window_transparent = true;
                 // 行どうしも比べられるよう、一覧の行を押し広げる長い名前を3つずつ入れる
                 config.snippets = (1..=3)
                     .map(|n| Snippet {

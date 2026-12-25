@@ -622,6 +622,17 @@ export function writeTestSettings(settings = {}) {
 	return writeSettings(CONFIG_DIR, { autostart: false, language: 'ja', ...settings });
 }
 
+/** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ。今と違う設定を渡すこと */
+export async function changeTestSettings(settings = {}) {
+	const mark = markLog(LOG_PATH);
+	await writeTestSettings(settings);
+	await waitFor(
+		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
+		Boolean,
+		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
+	);
+}
+
 /**
  * `mark` の後に起動した Mawok が、portal への登録を終え、下書きの画面を読み込むまで待つ。GNOME は初めてのアプリ ID に
  * 確かめの画面を出し、出たままだとフォーカスを取ってほかのテストを乱すので、出ていれば足すほうを押す

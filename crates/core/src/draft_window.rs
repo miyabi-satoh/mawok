@@ -4,20 +4,15 @@
 use std::time::Duration;
 
 /// 出すときに入力欄を空から始めるか。`hidden_at` は隠した時刻、`now` は今（どちらもミリ秒）。
-/// 設定のために隠したときは時刻を残さないので、設定を開いている間・閉じた後の出し直しでは空にしない。
-/// 設定を見ている間も、書きかけから離れたわけではないため。時計が戻っていれば、たっていないとみる
+/// 時計が戻っていれば、たっていないとみる
 pub fn should_clear_on_show(
-    capture_return_target: bool,
-    visible: bool,
     hidden_at: Option<u64>,
     clear_after: Option<Duration>,
     now: u64,
 ) -> bool {
-    capture_return_target
-        && !visible
-        && hidden_at
-            .zip(clear_after)
-            .is_some_and(|(at, after)| now.saturating_sub(at) >= after.as_millis() as u64)
+    hidden_at
+        .zip(clear_after)
+        .is_some_and(|(at, after)| now.saturating_sub(at) >= after.as_millis() as u64)
 }
 
 /// フォーカスが外れた後に、下書きを隠すかを決める材料
@@ -31,10 +26,9 @@ pub struct BlurCheck {
     pub focused_since_shown: bool,
     /// 待つ間にフォーカスが戻っていないか
     pub focused: bool,
-    /// 設定ウィンドウにフォーカスが移ったか
-    pub settings_focused: bool,
-    /// 設定ウィンドウを作っている最中か
-    pub settings_opening: bool,
+    /// 設定ウィンドウを開いているか、作っている最中か。
+    /// ADR: 開いている間は、ほかのアプリへ移っても隠さない。背後に置く画面を選びながら、背景の不透明度を合わせられるようにする
+    pub settings_open: bool,
     /// 「開く」「保存」のファイルの窓を出しているか
     pub file_dialog_open: bool,
     /// アプリのタイトルバーで窓を動かしている途中か。デスクトップが窓を動かす間はフォーカスを外すことがある（GNOME の Wayland）
@@ -45,8 +39,7 @@ pub struct BlurCheck {
 fn left_for_elsewhere(check: BlurCheck) -> bool {
     check.visible
         && !check.focused
-        && !check.settings_focused
-        && !check.settings_opening
+        && !check.settings_open
         && !check.file_dialog_open
         && !check.moving_window
 }
@@ -67,8 +60,7 @@ mod tests {
             visible: true,
             focused_since_shown: true,
             focused: false,
-            settings_focused: false,
-            settings_opening: false,
+            settings_open: false,
             file_dialog_open: false,
             moving_window: false,
         }
@@ -115,13 +107,9 @@ mod tests {
     }
 
     #[test]
-    fn keeps_draft_for_settings_window() {
+    fn keeps_draft_while_settings_are_open() {
         assert!(!should_hide_on_blur(BlurCheck {
-            settings_focused: true,
-            ..blurred()
-        }));
-        assert!(!should_hide_on_blur(BlurCheck {
-            settings_opening: true,
+            settings_open: true,
             ..blurred()
         }));
     }
@@ -143,55 +131,15 @@ mod tests {
     }
 
     #[test]
-    fn clears_on_show_only_when_shown_by_the_user_after_the_set_time() {
+    fn clears_on_show_only_after_the_set_time() {
         let minute = Some(Duration::from_secs(60));
-        assert!(should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            minute,
-            60_999
-        ));
-        // 設定を閉じた後の出し直し
-        assert!(!should_clear_on_show(
-            false,
-            false,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        // 出ている
-        assert!(!should_clear_on_show(
-            true,
-            true,
-            Some(1_000),
-            minute,
-            61_000
-        ));
-        // 設定のために隠した（時刻を残さない）
-        assert!(!should_clear_on_show(true, false, None, minute, 61_000));
+        assert!(should_clear_on_show(Some(1_000), minute, 61_000));
+        assert!(!should_clear_on_show(Some(1_000), minute, 60_999));
+        // まだ隠していない
+        assert!(!should_clear_on_show(None, minute, 61_000));
         // 空にしない設定
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(1_000),
-            None,
-            61_000
-        ));
+        assert!(!should_clear_on_show(Some(1_000), None, 61_000));
         // 時計が戻った
-        assert!(!should_clear_on_show(
-            true,
-            false,
-            Some(61_000),
-            minute,
-            1_000
-        ));
+        assert!(!should_clear_on_show(Some(61_000), minute, 1_000));
     }
 }

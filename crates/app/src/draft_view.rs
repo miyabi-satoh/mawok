@@ -223,7 +223,6 @@ impl DraftView {
             DraftAction::Delete => self.delete_entry(window, cx),
             DraftAction::Open => self.open_file(window, cx),
             DraftAction::Save => self.save_file(window, cx),
-            DraftAction::Transparent => self.toggle_transparent(window, cx),
         }
     }
 
@@ -363,19 +362,6 @@ impl DraftView {
         crate::history_file::save(cx);
         self.focus_input(window, cx);
         cx.notify();
-    }
-
-    /// 背景を透かすかを切り替えて、設定に保存する。設定画面の「背景を透過」と同じ値
-    fn toggle_transparent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // 設定の反映はこの窓も更新するので、受け口から戻ってから変える
-        cx.defer(|cx| {
-            if let Err(error) = settings::update(cx, |config| {
-                config.text_window_transparent = !config.text_window_transparent
-            }) {
-                log::warn!("couldn't save the transparent background: {error}");
-            }
-        });
-        self.focus_input(window, cx);
     }
 
     /// 出している履歴を履歴から消し、たどる前に打っていた内容に戻す
@@ -942,8 +928,7 @@ impl Render for DraftView {
         let keys = config.text_window_keys.clone();
         let show_buttons = config.show_text_window_buttons;
         let font_size = config.text_font_size;
-        let transparent = config.text_window_transparent;
-        let background = theme.background.opacity(config.draft_background_alpha());
+        let background = theme.background.opacity(crate::draft::background_alpha(cx));
         let configured_color = if dark {
             &config.text_color_dark
         } else {
@@ -1085,22 +1070,6 @@ impl Render for DraftView {
                                 button.label(Msg::DraftSnippets.text(lang))
                             }
                         })
-                        // 窓の見え方の操作なので、窓の設定の隣に置く
-                        .child(
-                            icon_button(
-                                "draft-transparent",
-                                Icon::new(Lucide::Blend),
-                                Msg::DraftTransparent.text(lang),
-                                hint(Msg::DraftTransparent, &keys.transparent),
-                            )
-                            .selected(transparent)
-                            .toggled(transparent)
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.press(DraftAction::Transparent, window, cx)
-                                },
-                            )),
-                        )
                         .child(
                             icon_button(
                                 "draft-settings",

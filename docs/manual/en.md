@@ -48,7 +48,7 @@ On other desktops, also assign a key to `mawok --toggle` in the keyboard setting
 - Pressing the hotkey while the text window is in front also copies and returns.
 - To return without copying, press `Esc`. Your unfinished text is still there the next time you bring up the text window.
 - To change the text size, press {macos:`Cmd++` or `Cmd+-`}{windows:`Ctrl++` or `Ctrl+-`}{linux:`Ctrl++` or `Ctrl+-`}, or use the buttons that appear at the top right of the text box when you move the mouse.
-- To see what's behind the text window while you write, press {macos:`Shift+Cmd+O`}{windows:`Ctrl+Shift+O`}{linux:`Ctrl+Shift+O`} or the “Transparent background” button to the left of “Settings”. While the background is transparent, you can change how much shows through with “Background opacity” under “General” in Settings. To go back, press the same keys or button again.
+- To see what's behind the text window while you write, lower “Background opacity” under “General” in Settings. If you open Settings with the text window showing, you can watch the background change as you move the slider.
 - Choose a time for “Clear text box after hiding” under “General” in Settings to start with an empty text box once that time has passed since the window was hidden. Your unfinished text goes to history, so press `↑` to get it back.
 - To start over, press {macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} or the “New” button at the bottom left. Your unfinished text goes to history.
 - Press {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} or the “Open...” button next to “New” to replace the text with the contents of a file you choose. Your unfinished text goes to history. Only UTF-8 text files can be opened.
@@ -107,7 +107,6 @@ If two devices change the same file at the same time, the one saved last is kept
 | Open a file | {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} |
 | Save to a file | {macos:`Cmd+S`}{windows:`Ctrl+S`}{linux:`Ctrl+S`} |
 | Open the snippet list | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
-| Turn the transparent background on or off | {macos:`Shift+Cmd+O`}{windows:`Ctrl+Shift+O`}{linux:`Ctrl+Shift+O`} |
 | Open Settings | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
 You can change the keys under “Keyboard shortcuts” in Settings, except `Esc` and the text size keys.

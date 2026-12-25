@@ -88,22 +88,10 @@ pub fn settings_view(cx: &App) -> Option<Entity<SettingsView>> {
         .and_then(|(_, view)| view.upgrade())
 }
 
-/// 設定ウィンドウにフォーカスがあるか。テキストウィンドウからフォーカスが移った先が設定なら、ほかのアプリへ移ったとして隠さない
-pub fn settings_focused(cx: &mut App) -> bool {
-    let Some(handle) = cx
-        .try_global::<Windows>()
-        .and_then(|windows| windows.settings.as_ref().map(|(handle, _)| *handle))
-    else {
-        return false;
-    };
-    handle
-        .update(cx, |_, window, _| window.is_window_active())
-        .unwrap_or(false)
-}
-
-pub fn settings_opening(cx: &App) -> bool {
+/// 設定ウィンドウを開いているか、作っている最中か
+pub fn settings_open(cx: &App) -> bool {
     cx.try_global::<Windows>()
-        .is_some_and(|windows| windows.settings_opening)
+        .is_some_and(|windows| windows.settings.is_some() || windows.settings_opening)
 }
 
 /// ウィンドウの大きさと位置の記録の置き場（Windows だけが使う。macOS は AppKit の記録、Linux は毎回既定の大きさ）
@@ -249,7 +237,6 @@ fn ensure_global(cx: &mut App) {
 pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     ensure_global(cx);
     log::info!("open settings");
-    draft::hide_for_settings(cx);
     if let Some((handle, view)) = cx.global::<Windows>().settings.clone()
         && alive(handle, cx)
     {
@@ -264,6 +251,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         return;
     }
     settle_activation_policy(cx);
+    draft::apply_topmost(cx);
     let lang = lang(cx);
     let options = options(
         "settings",
@@ -295,9 +283,9 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     on_open_failed(opening, cx, |error, cx| {
         log::error!("couldn't open the settings window: {error:#}");
         cx.global_mut::<Windows>().settings_opening = false;
-        // 設定は出ないので、閉じたときの出し直しも起きない。隠したテキストウィンドウをここで戻す
+        // 設定は出ないので、閉じたときの後始末も起きない。テキストウィンドウの最前面をここで戻す
         settle_activation_policy(cx);
-        draft::show_again(cx);
+        draft::apply_topmost(cx);
     });
 }
 
@@ -392,7 +380,7 @@ pub fn quit(cx: &mut App) {
     cx.quit();
 }
 
-/// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、隠したテキストウィンドウを出し直す
+/// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、出ているテキストウィンドウにフォーカスを戻す
 fn settings_closing(window: &mut Window, cx: &mut App) {
     let Some((_, view)) = cx.global_mut::<Windows>().settings.take() else {
         return;
@@ -405,9 +393,11 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
         })
     });
     remember_bounds("settings", window, cx);
+    // つまみを動かしている途中に閉じたら、保存した濃さに戻す
+    draft::preview_opacity(None, cx);
     // 第三者のソフトウェアの窓は設定から開くものなので、一緒に閉じる
     close_info(InfoKind::Licenses, cx);
-    // Dock から外す・テキストウィンドウを出し直すのは、設定ウィンドウが消えてからにする
+    // Dock から外す・テキストウィンドウにフォーカスを戻すのは、設定ウィンドウが消えてからにする
     cx.spawn(async move |cx| cx.update(settings_closed))
         .detach();
     // キーの記録中に閉じたら、止めていたホットキーを戻す
@@ -416,20 +406,16 @@ fn settings_closing(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、隠したテキストウィンドウを出し直し、アプリごと前面にする。
-/// FIX: 常駐のアプリに戻す操作は、窓の無いアプリを非アクティブにする。テキストウィンドウを先に出すと、その後で非アクティブになって
+/// 設定ウィンドウが消えた後の後始末。macOS では Dock から外してから、出ているテキストウィンドウをアプリごと前面にする。
+/// FIX: 常駐のアプリに戻す操作は、アプリを非アクティブにすることがある。先に前面にすると、その後で非アクティブになって
 /// 「ほかのアプリに移ったら非表示にする」が働き、すぐ隠れる
 fn settings_closed(cx: &mut App) {
     // 消えるまでの間に開き直したら、そちらに任せる
-    let reopened = cx
-        .try_global::<Windows>()
-        .is_some_and(|windows| windows.settings.is_some() || windows.settings_opening);
-    if reopened {
+    if settings_open(cx) {
         return;
     }
     settle_activation_policy(cx);
-    draft::show_again(cx);
-    // 出ていれば（出し直したときも、設定を開いた後にホットキーで出したときも）、アプリごと前面にしてフォーカスを戻す
+    draft::apply_topmost(cx);
     refocus_draft(cx);
 }
 

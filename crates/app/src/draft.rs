@@ -38,8 +38,8 @@ pub struct DraftState {
     pub error: Option<(String, String)>,
     /// ファイルの窓を出している間。重ねて開かず、ほかのアプリに移ったとして隠さない
     pub file_dialog_open: bool,
-    /// 設定を開くために隠したか。設定を閉じたら出し直す。利用者が自分で出し入れしたら忘れる
-    pub hidden_for_settings: bool,
+    /// 設定のつまみを動かしている間の、背景の不透明度（%）。保存する前にテキストウィンドウに出す
+    opacity_preview: Option<u8>,
     /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
@@ -58,9 +58,58 @@ impl Global for DraftState {}
 /// 知らせを出しておく時間
 const NOTICE_MS: u64 = 3000;
 
+/// 背景を塗る濃さ（0〜1）。1 なら透かさない
+pub(crate) fn background_alpha(cx: &App) -> f32 {
+    let opacity = cx
+        .try_global::<DraftState>()
+        .and_then(|state| state.opacity_preview)
+        .unwrap_or(cx.global::<Settings>().config.text_window_opacity);
+    f32::from(opacity) / 100.
+}
+
+/// 設定のつまみを動かしている間、背景の不透明度をその場で見せる。None なら保存した値に戻す
+pub(crate) fn preview_opacity(opacity: Option<u8>, cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    if std::mem::replace(&mut state.opacity_preview, opacity) == opacity {
+        return;
+    }
+    apply_background(cx);
+    refresh(cx);
+}
+
+/// 出ている窓の背景の持ち方を、今の濃さに合わせる
+pub(crate) fn apply_background(cx: &mut App) {
+    if let Some(handle) = cx.global::<DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            window.set_background_appearance(background_appearance(cx));
+        });
+    }
+}
+
+/// 窓を最前面に保つか。
+/// ADR: 設定を開いている間は保たない。出したままにするので、設定の上に重なって操作できなくなる。ファイルの窓を出している間も同じ
+pub(crate) fn stays_on_top(cx: &App) -> bool {
+    cx.global::<Settings>().config.text_window_always_on_top
+        && !crate::windows::settings_open(cx)
+        // ほかの OS は、ファイルの窓を出すときに層を下ろさない（platform/macos.rs の activate_for_dialog）
+        && !(cfg!(target_os = "macos") && cx.global::<DraftState>().file_dialog_open)
+}
+
+/// 設定を開いた・閉じたとき・「常に最前面に表示」を変えたときに、出ている窓を最前面に保つかを合わせる
+pub(crate) fn apply_topmost(cx: &mut App) {
+    if !cx.global::<Hooks>().0.use_native_window() {
+        return;
+    }
+    if let Some(handle) = cx.global::<DraftState>().window {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::platform::set_topmost(window, stays_on_top(cx), cx);
+        });
+    }
+}
+
 /// 窓の背景の持ち方。ADR: 透かす間だけ透ける窓にする。不透明と伝えてあれば、OS は窓の後ろを描かずに済む
 pub(crate) fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
-    if cx.global::<Settings>().config.draft_background_alpha() < 1. {
+    if background_alpha(cx) < 1. {
         WindowBackgroundAppearance::Transparent
     } else {
         WindowBackgroundAppearance::Opaque
@@ -150,8 +199,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             if cx.global::<DraftState>().window != Some(handle) {
                 return;
             }
-            let settings_focused = crate::windows::settings_focused(cx);
-            let settings_opening = crate::windows::settings_opening(cx);
+            let settings_open = crate::windows::settings_open(cx);
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {
@@ -159,8 +207,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     visible: state.window.is_some(),
                     focused_since_shown: state.focused_once,
                     focused: is_front(window),
-                    settings_focused,
-                    settings_opening,
+                    settings_open,
                     file_dialog_open: state.file_dialog_open,
                     moving_window: state.moving_by_title_bar,
                 };
@@ -205,8 +252,6 @@ pub(crate) fn hide(
     if cx.global::<DraftState>().window != Some(window.window_handle()) {
         return;
     }
-    // 利用者が自分で隠したので、設定を閉じても出し直さない。設定のために隠すときは、hide_for_settings が隠した後に立てる
-    cx.global_mut::<DraftState>().hidden_for_settings = false;
     // FIX: Windows の IME は、変換を残したまま前面がほかのアプリへ移ると、残りを確定して入力欄へ送る。入力欄は窓を作り直しても残るので、
     // 変換中にコピーして空にした入力欄に、未確定だった文字が確定して戻る。前面を戻す前に変換を取り消す
     #[cfg(windows)]
@@ -301,8 +346,6 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
     let clear = draft_window::should_clear_on_show(
-        true,
-        false,
         cx.global::<DraftState>().hidden_at,
         cx.global::<Settings>().config.clear_text_after.duration(),
         now_ms(cx),
@@ -363,51 +406,6 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     }
 }
 
-/// 設定を開くときに、出ているテキストウィンドウを隠す。コピーはせず、戻り先へも戻さない（設定ウィンドウをこれから出す）
-pub fn hide_for_settings(cx: &mut App) {
-    // 作っている途中なら、できてから隠す（`opened` がここへ戻ってくる）
-    let state = cx.global_mut::<DraftState>();
-    if let Some(opening) = &mut state.opening {
-        opening.dismiss = true;
-        state.hidden_for_settings = true;
-        return;
-    }
-    let Some(handle) = cx.global::<DraftState>().window else {
-        return;
-    };
-    let Some(input) = cx.global::<DraftState>().input.clone() else {
-        return;
-    };
-    let hidden = handle
-        .update(cx, |_, window, cx| {
-            log::info!("hide text window for settings");
-            hide(false, false, input, window, cx);
-        })
-        .is_ok();
-    // 立てるだけで寝かせない。開いている設定を前面に出すときは隠すものがなく、寝かせると最初に隠したことを忘れる
-    if hidden {
-        let state = cx.global_mut::<DraftState>();
-        state.hidden_for_settings = true;
-        // 設定を見ている間は書きかけから離れたわけではないので、「非表示後に入力をクリア」の時間に数えない
-        state.hidden_at = None;
-    }
-}
-
-/// 設定を閉じた後に、設定のために隠したテキストウィンドウを出し直す。戻り先は記録し直さない
-/// （記録し直すと、テキストウィンドウを出したときに覚えた戻り先が設定ウィンドウで上書きされる）
-pub fn show_again(cx: &mut App) {
-    if !std::mem::replace(
-        &mut cx.global_mut::<DraftState>().hidden_for_settings,
-        false,
-    ) {
-        return;
-    }
-    if cx.global::<DraftState>().window.is_some() {
-        return;
-    }
-    open(cx, false);
-}
-
 pub fn show(cx: &mut App) {
     if let Some(handle) = cx.global::<DraftState>().window {
         let _ = handle.update(cx, |_, window, cx| {
@@ -417,13 +415,12 @@ pub fn show(cx: &mut App) {
         });
         return;
     }
-    open(cx, true);
+    open(cx);
 }
 
 /// ほかの窓の後ろにあるテキストウィンドウを、利用者の操作で前面に出す
 fn bring_back(window: &mut Window, cx: &mut App) {
     log::info!("show text window");
-    cx.global_mut::<DraftState>().hidden_for_settings = false;
     cx.global_mut::<Hooks>().0.capture_return_target();
     crate::windows::bring_to_front(window, cx);
 }
@@ -457,7 +454,7 @@ pub fn toggle(cx: &mut App) {
         });
         return;
     }
-    open(cx, true);
+    open(cx);
 }
 
 /// ほかの窓と同じ土台（windows.rs の `root`）で、塗りだけを外す。背景は draft_view.rs が塗る。
@@ -473,22 +470,16 @@ fn open_window(
     })
 }
 
-/// 窓を作って出す。`capture` なら戻り先を記録する（利用者が出したとき）。設定を閉じた後の出し直しでは記録しない。
+/// 窓を作って出し、戻り先を記録する。
 /// 作っている途中にもう一度頼まれたら、その窓をそのまま出す（続けて押したキーも、これから出る窓を出す操作とみる）
-fn open(cx: &mut App, capture: bool) {
+fn open(cx: &mut App) {
     let state = cx.global_mut::<DraftState>();
-    if let Some(opening) = &mut state.opening {
+    if state.opening.is_some() {
         log::info!("show text window: already opening");
-        opening.dismiss = false;
-        state.hidden_for_settings = false;
         return;
     }
     state.opening = Some(Default::default());
-    if capture {
-        cx.global_mut::<Hooks>().0.capture_return_target();
-        // 自分で出したものは、設定を閉じたときに出し直す対象ではない
-        cx.global_mut::<DraftState>().hidden_for_settings = false;
-    }
+    cx.global_mut::<Hooks>().0.capture_return_target();
     let state = cx.global_mut::<DraftState>();
     state.focused_once = false;
     state.moving_by_title_bar = false;
@@ -530,7 +521,7 @@ fn open(cx: &mut App, capture: bool) {
         let view = cx.new(|cx| DraftView::new(window, cx));
         let handle = window.window_handle();
         let opened_view = view.downgrade();
-        cx.defer(move |cx| opened(handle, opened_view, capture, cx));
+        cx.defer(move |cx| opened(handle, opened_view, cx));
         view
     });
     crate::windows::on_open_failed(opening, cx, |error, cx| {
@@ -542,21 +533,15 @@ fn open(cx: &mut App, capture: bool) {
 }
 
 /// できた窓を控え、OS の側の準備をして前面に出す
-fn opened(handle: AnyWindowHandle, view: WeakEntity<DraftView>, capture: bool, cx: &mut App) {
+fn opened(handle: AnyWindowHandle, view: WeakEntity<DraftView>, cx: &mut App) {
     log::info!("show text window");
     let state = cx.global_mut::<DraftState>();
     state.window = Some(handle);
     state.view = Some(view);
     let opening = state.opening.take().unwrap_or_default();
-    if opening.dismiss {
-        hide_for_settings(cx);
-        return;
-    }
-    let topmost = cx.global::<Settings>().config.text_window_always_on_top;
-    // 設定を閉じて出し直すときは移さない。利用者が出したのでなく、隠す前の続きのため
-    let pointer_display = capture
-        && cx.global::<Settings>().config.text_window_display
-            == mawok_core::config::TextWindowDisplay::Pointer;
+    let topmost = stays_on_top(cx);
+    let pointer_display = cx.global::<Settings>().config.text_window_display
+        == mawok_core::config::TextWindowDisplay::Pointer;
     if cx.global::<Hooks>().0.use_native_window() {
         let _ = handle.update(cx, |_, window, cx| {
             crate::platform::after_open(window, topmost, pointer_display, cx);

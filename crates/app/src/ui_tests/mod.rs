@@ -139,6 +139,25 @@ fn lose_focus(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     advance(cx, Duration::from_millis(150));
 }
 
+/// 窓の全体を塗る色の濃さのうち、いちばん濃いもの。背後がどれだけ隠れるかを表す。
+/// 描き直しは頼まず、最後に描いた画面を見る
+fn painted_alpha(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
+    on(cx, handle, |window, _| {
+        let size = window.viewport_size();
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| {
+                quad.bounds.size.width.0 >= f32::from(size.width) * scale * 0.9
+                    && quad.bounds.size.height.0 >= f32::from(size.height) * scale * 0.5
+            })
+            .filter_map(|quad| quad.background.as_solid())
+            .map(|color| color.a)
+            .fold(0., f32::max)
+    })
+}
+
 fn text_window(cx: &mut TestAppContext) -> Option<AnyWindowHandle> {
     cx.update(|cx| cx.global::<DraftState>().window)
 }
@@ -867,28 +886,6 @@ fn 非表示の時間が設定を超えたときだけ入力を消す(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn 設定のために隠した時間は入力を消す時間に数えない(
-    cx: &mut TestAppContext,
-) {
-    let dir = TempDir::new("mawok-clear-after-settings");
-    let calls = setup(cx, &dir);
-    cx.update(|cx| {
-        cx.global_mut::<Settings>().config.clear_text_after =
-            mawok_core::config::ClearTextAfter::Seconds30;
-        draft::toggle(cx);
-    });
-    cx.run_until_parked();
-    let handle = text_window(cx).unwrap();
-    cx.update_window(handle, |_, window, cx| window.input("kept", cx))
-        .unwrap();
-    open_settings(cx);
-    assert!(text_window(cx).is_none());
-    calls.borrow_mut().now = 60_000;
-    toggle(cx);
-    assert_eq!(text(cx), "kept");
-}
-
-#[gpui_kit::test]
 fn 変換中のキーは非表示やコピーに使わない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-composing");
     let calls = setup(cx, &dir);
@@ -1029,6 +1026,43 @@ fn 設定を閉じた後に利用者がほかのアプリへ移ったら隠す(
     calls.borrow_mut().pressed_elsewhere = true;
     lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を開いている間はほかのアプリへ移っても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-blur-while-settings");
+    let calls = setup(cx, &dir);
+    toggle(cx);
+    let handle = text_window(cx).unwrap();
+    activate(cx, handle);
+    open_settings(cx);
+    activate(cx, handle);
+    lose_focus(cx, handle);
+    assert_eq!(text_window(cx), Some(handle));
+    // 閉じた後は、また隠す
+    cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    activate(cx, handle);
+    calls.borrow_mut().pressed_elsewhere = true;
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-topmost-while-settings");
+    setup(cx, &dir);
+    let stays = |cx: &mut TestAppContext| cx.update(|cx| draft::stays_on_top(cx));
+    assert!(stays(cx));
+    open_settings(cx);
+    assert!(!stays(cx));
+    cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    assert!(stays(cx));
+    configure(cx, |c| c.text_window_always_on_top = false);
+    assert!(!stays(cx));
 }
 
 #[gpui_kit::test]
@@ -1200,7 +1234,7 @@ fn 作っている途中にもう一度呼んでも窓は1つだけ作る(cx: &m
 }
 
 #[gpui_kit::test]
-fn 作っている途中に設定を開くとテキストウィンドウは設定を閉じた後に出る(
+fn 作っている途中に設定を開いてもどちらも1つずつ出て_閉じるとテキストウィンドウに戻る(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-opening-settings");
@@ -1211,11 +1245,11 @@ fn 作っている途中に設定を開くとテキストウィンドウは設�
         crate::windows::open_settings(cx, None);
     });
     cx.run_until_parked();
-    assert!(text_window(cx).is_none());
-    assert_eq!(cx.windows().len(), 1);
+    let handle = text_window(cx).unwrap();
+    assert_eq!(cx.windows().len(), 2);
     cx.update(crate::windows::close_settings);
     cx.run_until_parked();
-    let handle = text_window(cx).unwrap();
+    assert_eq!(text_window(cx), Some(handle));
     assert!(on(cx, handle, |window, _| window.is_window_active()));
     assert_eq!(cx.windows().len(), 1);
 }

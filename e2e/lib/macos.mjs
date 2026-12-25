@@ -825,6 +825,15 @@ export function waitSettingsWindow(
 	return waitFor(isSettingsVisible, (v) => v === visible, { timeout: 10_000, label });
 }
 
+/** 設定ウィンドウが、キーを受け取る窓になるまで待つ。下書きを出したまま開くので、窓が出ただけではキーが下書きに届くことがある */
+export async function waitSettingsFocused() {
+	await waitSettingsWindow(true);
+	await waitFor(focusedWindowName, (name) => SETTINGS_TITLES.includes(name), {
+		timeout: 10_000,
+		label: '設定ウィンドウが前に出る'
+	});
+}
+
 /** メニューから設定を開き、`category` を渡せばその分類を出す (`ready` は `openSettingsCategory` と同じ) */
 export async function openSettings(category, ready) {
 	await pressTrayMenuItem(TRAY_MENU_JA.settings);
@@ -1934,7 +1943,7 @@ export async function hideLeftoverDraft() {
 
 /**
  * 起動を共有するケースの始めに呼び、Mawok が動いていて、下書きも設定も出ていない所から始める。前のケースが途中で落ちて
- * 設定が残っていれば起動し直す (閉じるだけだと、下書きを出し直す覚えや、記録中の状態が残る)
+ * 設定が残っていれば起動し直す (閉じるだけだと、記録中の状態が残る)
  */
 export async function startSharedCase(extra = {}) {
 	if (await isSettingsVisible()) await quitMawok();

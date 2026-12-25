@@ -170,11 +170,7 @@ pub fn activate_for_dialog(window: &Window, cx: &mut App) {
 
 /// ファイルの窓を閉じた後、テキストウィンドウの層を設定に戻して、前に出す
 pub fn after_dialog(window: &mut Window, cx: &mut App) {
-    let top = cx
-        .global::<crate::settings::Settings>()
-        .config
-        .text_window_always_on_top;
-    set_topmost(window, top, cx);
+    set_topmost(window, crate::draft::stays_on_top(cx), cx);
     bring_to_front(window, cx);
 }
 
@@ -221,6 +217,8 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
             | NSWindowCollectionBehavior::MoveToActiveSpace
             | NSWindowCollectionBehavior::FullScreenAuxiliary,
     );
+    // 設定を開いたままほかのアプリへ移っても、出したままにする（パネルは、アプリが非アクティブになると隠れるのが既定）
+    window.setHidesOnDeactivate(false);
     window.setLevel(if topmost { 3 } else { 0 });
     track_frame(&window, "main", pointer_display);
 }

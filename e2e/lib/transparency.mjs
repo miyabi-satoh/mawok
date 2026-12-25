@@ -117,14 +117,14 @@ function assertOpaque(files) {
 }
 
 /**
- * ライトで不透明に出しているテキストウィンドウの透過をオンにすると背後が透け、オフにすると不透明に戻ることを見る。
- * `shoot(名前)` は画面を撮って PNG の場所を返し、`toggle(オンか)` は切り替えて保存されるまで待つ
+ * ライトで不透明に出しているテキストウィンドウの不透明度を下げると背後が透け、100% にすると不透明に戻ることを見る。
+ * `shoot(名前)` は画面を撮って PNG の場所を返し、`setTransparent(透かすか)` は不透明度の設定を替え、読み直されるまで待つ
  */
-export async function checkToggling({ shoot, toggle, hideDraft }, opacity) {
+export async function checkOpacityChange({ shoot, setTransparent, hideDraft }, opacity) {
 	const opaque = await shoot('light-opaque');
-	await toggle(true);
+	await setTransparent(true);
 	const transparent = await shoot('light-transparent');
-	await toggle(false);
+	await setTransparent(false);
 	const back = await shoot('light-back');
 	await hideDraft();
 	const hidden = await shoot('light-hidden');
@@ -132,10 +132,10 @@ export async function checkToggling({ shoot, toggle, hideDraft }, opacity) {
 	assertOpaque({ opaque, transparent: back, hidden });
 }
 
-/** 透過がオンの設定で、ダークで出したテキストウィンドウが、初めから透けていることを見る (引数は `checkToggling` と同じ) */
-export async function checkInitiallyTransparent({ shoot, toggle, hideDraft }, opacity) {
+/** 透かす設定で、ダークで出したテキストウィンドウが、初めから透けていることを見る (引数は `checkOpacityChange` と同じ) */
+export async function checkInitiallyTransparent({ shoot, setTransparent, hideDraft }, opacity) {
 	const transparent = await shoot('dark-transparent');
-	await toggle(false);
+	await setTransparent(false);
 	const opaque = await shoot('dark-opaque');
 	await hideDraft();
 	const hidden = await shoot('dark-hidden');

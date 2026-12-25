@@ -16,7 +16,6 @@ pub enum BackupValue {
     TextWindowAlwaysOnTop(bool),
     HideTextWindowOnBlur(bool),
     ShowTextWindowButtons(bool),
-    TextWindowTransparent(bool),
     TextWindowOpacity(u8),
     TextWindowDisplay(TextWindowDisplay),
     ClearTextAfter(ClearTextAfter),
@@ -116,10 +115,6 @@ fn settings(config: &Config) -> Vec<(&'static str, BackupValue)> {
         (
             key::SHOW_TEXT_WINDOW_BUTTONS,
             V::ShowTextWindowButtons(config.show_text_window_buttons),
-        ),
-        (
-            key::TEXT_WINDOW_TRANSPARENT,
-            V::TextWindowTransparent(config.text_window_transparent),
         ),
         (
             key::TEXT_WINDOW_OPACITY,
