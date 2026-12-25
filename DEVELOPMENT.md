@@ -8,7 +8,7 @@ Rust と GPUI（gpui-kit・gpui-fast）を使う。ロジックと画面のル�
 
 ## セットアップ
 
-Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint と `e2e/` で使う。`just hooks-install` で push 前の整形確認を入れる。
+Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は整形・lint と `e2e/` で使う。`pnpm install` で oxfmt と eslint を入れる。`just hooks-install` で push 前の整形確認を入れる。
 
 配布物を作るときは、次のものも必要。
 
@@ -20,6 +20,8 @@ Rust、just、lefthook、Node.js と pnpm が必要。Node.js と pnpm は lint 
 ## 開発
 
 `just dev` で開発版を起動する。`just fmt` で整形し、`just ci` で整形・lint・テストを実行する。`just test` は Rust の単体テストと、画面のヘッドレステストを実行する。開発版の設定と履歴は常用版と分かれる（[プロファイル](docs/platform.md)）。
+
+Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) で整形する。oxfmt はバージョンを上げると整形の結果が変わることがあるので、`package.json` でバージョンを固定する。上げるとき（Dependabot が、ほかの依存と分けた PR を作成する）は、そのブランチで `pnpm install` と `just fmt` を実行し、変わったファイルも同じ PR に入れる。
 
 ## テスト
 

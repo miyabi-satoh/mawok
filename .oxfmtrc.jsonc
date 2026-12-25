@@ -1,0 +1,24 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"useTabs": true,
+	"singleQuote": true,
+	"trailingComma": "none",
+	"printWidth": 100,
+	// 既定では package.json のキーを並べ替える。pnpm が書く順のままにする
+	"sortPackageJson": false,
+	// .gitignore にあるものとロックファイルは、書かなくても外れる
+	"ignorePatterns": [
+		// 設定の保存先の見本は、旧版が書いた形を保つ
+		"/crates/core/tests/fixtures/",
+		// 文書 (日本語の文書は文の途中で改行しない書き方に揃えており、表の桁揃えなども手で管理する)
+		"*.md",
+		// 依存の features の並びなどを、手で1行に保つ
+		"*.toml",
+		// Claude Code の個人の設定 (git からは各自のグローバルの ignore で外すが、oxfmt はそれを読まない。書式は Claude Code に任せる)
+		"/.claude/settings.local.json",
+		// Claude Code が作る worktree (別のブランチの作業フォルダで、そちらの検査が見る)
+		"/.claude/worktrees/",
+		// CodeGraph の索引 (作っては消す一時ファイルを読みにいき、消えた瞬間に当たると落ちる)
+		"/.codegraph/"
+	]
+}

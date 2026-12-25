@@ -16,7 +16,7 @@ hooks-install:
 dev *args:
     cargo run -p mawok-app -- {{ args }}
 
-[doc('コードを整形する (cargo fmt・prettier)')]
+[doc('コードを整形する (cargo fmt・oxfmt)')]
 [group('開発')]
 fmt:
     cargo fmt --all
@@ -27,12 +27,13 @@ fmt:
 [group('検査')]
 ci: fmt-check lint test
 
-[doc('Rust の整形の崩れを見る (書き換えない)')]
+[doc('整形の崩れを見る (書き換えない)')]
 [group('検査')]
 fmt-check:
     cargo fmt --all --check
+    pnpm exec oxfmt --check
 
-[doc('lint を流す (clippy・prettier・eslint・文言の括弧と長音・画面の説明文)')]
+[doc('lint を流す (clippy・eslint・文言の括弧と長音・画面の説明文)')]
 [group('検査')]
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
