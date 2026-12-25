@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # ルートの prettier は .md を見ないので、just ci が読む .md (使い方の窓のマニュアル) のほかは、変わっても just ci の結果が変わらない。
+      # oxfmt は .md を見ないので、just ci が読む .md (使い方の窓のマニュアル) のほかは、変わっても just ci の結果が変わらない。
       - uses: dorny/paths-filter@v4
         id: changes
         if: github.event_name == 'pull_request'
