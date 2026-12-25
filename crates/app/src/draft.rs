@@ -79,7 +79,8 @@ pub(crate) fn preview_opacity(opacity: Option<u8>, cx: &mut App) {
     refresh(cx);
 }
 
-/// 出ているテキストウィンドウの中で `f` を行う。出ていなければ何もせず false
+/// 出ているテキストウィンドウの中で `f` を行う。戻り値は、テキストウィンドウが出ているか。
+/// テキストウィンドウを更新している途中で呼ぶと、出ていても `f` を行わない
 pub(crate) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App)) -> bool {
     let Some(handle) = cx.global::<DraftState>().window else {
         return false;

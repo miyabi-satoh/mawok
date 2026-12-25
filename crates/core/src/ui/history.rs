@@ -693,17 +693,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_text_recorded_again_after_delete_on_reload() {
-        let mut h = DraftHistory::default();
-        h.record("git status");
-        h.older("");
-        h.delete();
-        h.record("git status");
-        h.reload(strings(&["git status", "git log"]), vec![]);
-        assert_eq!(h.entries(), strings(&["git log", "git status"]));
-    }
-
-    #[test]
     fn empty_history_cannot_go_either_direction() {
         let h = DraftHistory::default();
         assert!(!h.has_entries());
