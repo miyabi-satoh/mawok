@@ -1100,14 +1100,16 @@ export async function loginItemsAtLogin() {
 			'システム設定が開いています。ログイン項目を読み直すのに使うので、終了してから回してください'
 		);
 	}
-	await execFileAsync('open', [
-		'x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
-	]);
 	try {
 		return await recordBeforeCleanup(
 			'システム設定のログイン項目を読む',
-			() =>
-				waitFor(
+			async () => {
+				await execFileAsync(
+					'open',
+					['x-apple.systempreferences:com.apple.LoginItems-Settings.extension'],
+					{ timeout: 30_000 }
+				);
+				return waitFor(
 					async () => {
 						const [pid] = await processPids(SYSTEM_SETTINGS);
 						if (pid === undefined) return null;
@@ -1143,7 +1145,8 @@ export async function loginItemsAtLogin() {
 					},
 					(texts) => texts !== null,
 					{ timeout: 30_000, interval: 1000, label: 'システム設定のログイン項目' }
-				),
+				);
+			},
 			{ app: SYSTEM_SETTINGS }
 		);
 	} finally {
