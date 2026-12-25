@@ -38,7 +38,7 @@ mawok-core = { path = "../core" }
 # Windows の実行ファイルのマニフェスト（Common-Controls v6・DPI）は、gpui-fast だけなら gpui-fast が埋め込む
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
 # macOS・Windows・X11 のホットキー。crates/core と同じ版
-global-hotkey = "0.8.0"
+global-hotkey = "0.11.0"
 log = "0.4.34"
 # ログをファイルに書く（logging.rs）
 simplelog = "0.12.2"
