@@ -32,7 +32,7 @@ test.describe('Linux: トレイの無いデスクトップ', () => {
 		try {
 			await quitMawok();
 		} finally {
-			for (const undo of restore) await undo();
+			for (const undo of restore.reverse()) await undo();
 		}
 	});
 

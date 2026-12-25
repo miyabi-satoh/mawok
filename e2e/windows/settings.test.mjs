@@ -19,6 +19,7 @@ import {
 	OUT_DIR,
 	STARTUP_TASK_STATE,
 	assertNoErrorLog,
+	clickUia,
 	closeSystemSettings,
 	dataDirs,
 	describeForegroundWindow,
@@ -135,10 +136,10 @@ test.describe('設定ウィンドウから OS に頼む所', () => {
 	});
 
 	test('「設定の保存先をエクスプローラーで表示」が、回された先の settings.toml を選んで開く', async () => {
-		// ボタンは一般の画面の下のほうにあり、窓の外に隠れたままでは UI Automation から押しても効かなかったので、窓を縦に広げる
+		// ボタンは一般の画面の下のほうにあり、窓の外に隠れたままでは UI Automation から押しても効かないので、見える所まで送ってマウスで押す
 		await moveWindow(settings, { x: 80, y: 0, width: 900, height: 1040 });
 		const opened = await revealAndRead(
-			() => press('設定の保存先をエクスプローラーで表示'),
+			() => clickUia(settings, 'Button', '設定の保存先をエクスプローラーで表示'),
 			'設定の保存先をエクスプローラーで表示'
 		);
 		assert.equal(opened.folder.toLowerCase(), dataDirs(pkg).roaming.toLowerCase());
@@ -165,7 +166,8 @@ test.describe('設定ウィンドウから OS に頼む所', () => {
 	test('「Mawok を終了」で終わる。ここまでのログに ERROR の行が無い', async () => {
 		await press('一般');
 		await waitUiaElements(settings, QUIT, '「一般」に終了のボタンが出る');
-		await press(QUIT);
+		// 押した答えが返る前にアプリが終わることがあるので、押せたかは終わったことで見る
+		await invokeUia(settings, QUIT).catch(() => {});
 		await waitMawokExited('設定の「Mawok を終了」で終わる');
 		assert.equal(countExitLines(readLogSince(logFile(pkg), mark)), 1, '終了の記録が1回');
 		assertNoErrorLog(pkg, mark, '設定ウィンドウの操作から終了まで');

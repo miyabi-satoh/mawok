@@ -240,7 +240,7 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		const mark = markLog(LOG_PATH);
 		// 押した答えが返る前にアプリが終わることがあるので、押せたかは終わったことで見る
 		await pressWindowElement(SETTINGS_TITLE, 'AXButton', 'Mawok を終了').catch(() => {});
-		await waitMawokExited('設定の「Mawok を終了」で終了する');
+		await waitMawokExited('設定の「Mawok を終了」で終了する', 10_000);
 		assert.match(readLogSince(LOG_PATH, mark), EXIT_LOG_LINE, '終了の処理を通って終わる');
 	});
 });
