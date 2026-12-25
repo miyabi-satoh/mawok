@@ -73,6 +73,7 @@ export const KEY = {
 	esc: 1,
 	enter: 28,
 	ctrl: 29,
+	comma: 51,
 	shift: 42,
 	alt: 56,
 	space: 57,

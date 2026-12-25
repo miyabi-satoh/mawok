@@ -395,6 +395,21 @@ fn history_size_value(cx: &mut TestAppContext) -> String {
 }
 
 #[gpui_kit::test]
+fn 終了のボタンは打ちかけの件数を保存してからアプリを終える(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-quit");
+    let calls = setup(cx, &dir);
+    let handle = open(cx);
+    clear(cx, handle, |v| Field::Line(v.history_size.clone()));
+    type_into(cx, handle, history_size, "42");
+    assert!(!calls.borrow().effects.contains(&"quit".to_owned()));
+    click(cx, handle, "quit-app");
+    assert_eq!(saved(&dir).text_history_size, 42);
+    assert!(calls.borrow().effects.contains(&"quit".to_owned()));
+}
+
+#[gpui_kit::test]
 fn 履歴の件数は打っている途中では保存せず_欄から離れたときに保存する(
     cx: &mut TestAppContext,
 ) {

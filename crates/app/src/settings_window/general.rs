@@ -1,4 +1,4 @@
-//! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先
+//! 設定の「一般」。起動と終了・テキストウィンドウ・表示・設定の保存先
 use gpui_kit::{
     base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
     component::{
@@ -191,6 +191,19 @@ impl SettingsView {
         })
         .into_any_element();
 
+        // ADR: 終了はトレイのメニューにもあるが、トレイを出さないデスクトップやアイコンが隠れている Windows でも終えられるよう、ここにも置く
+        let quit = row("quit", false, cx)
+            .child(div().child(
+                outline_button("quit-app", Msg::SettingsQuit.text(lang)).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        // 窓を閉じるときと同じく、打ちかけの欄を保存してから終える
+                        this.commit_pending(window, cx);
+                        crate::windows::quit(cx);
+                    },
+                )),
+            ))
+            .into_any_element();
+
         let mut window_rows = vec![
             self.switch_row(
                 "draft-always-on-top",
@@ -307,7 +320,7 @@ impl SettingsView {
             .gap_5()
             .child(section(
                 Some(Msg::SettingsSectionStartup.text(lang).into()),
-                vec![autostart],
+                vec![autostart, quit],
                 cx,
             ))
             .child(section(

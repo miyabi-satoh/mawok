@@ -110,12 +110,13 @@ messages! {
     SettingsCategoryCopy = "settings_category_copy" => "コピーの整え", "Copy cleanup";
     SettingsCategorySnippets = "settings_category_snippets" => "定型文", "Snippets";
     SettingsCategoryAbout = "settings_category_about" => "このアプリについて", "About";
-    SettingsSectionStartup = "settings_section_startup" => "起動", "Startup";
+    SettingsSectionStartup = "settings_section_startup" => "起動と終了", "Startup and quit";
     SettingsSectionDraftWindow = "settings_section_draft_window" => "テキストウィンドウ", "Text window";
     SettingsSectionAppearance = "settings_section_appearance" => "表示", "Appearance";
     SettingsAutostart = "settings_autostart" => "ログイン時に起動", "Launch at login";
     SettingsAutostartFailed = "settings_autostart_failed" => "ログイン時の起動を設定できません。", "Couldn't set up launch at login.";
     SettingsAutostartFailedReason = "settings_autostart_failed_reason" => "ログイン時の起動を設定できません。{reason}", "Couldn't set up launch at login. {reason}";
+    SettingsQuit = "settings_quit" => "Mawok を終了", "Quit Mawok";
     SettingsDraftAlwaysOnTop = "settings_draft_always_on_top" => "常に最前面に表示", "Always on top";
     SettingsHideDraftOnBlur = "settings_hide_draft_on_blur" => "ほかのアプリに移ったら非表示にする", "Hide when you switch apps";
     SettingsDraftButtons = "settings_draft_buttons" => "ボタンを表示", "Show buttons";

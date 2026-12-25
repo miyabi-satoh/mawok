@@ -49,6 +49,8 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
+- **画面が止まったとき**: VM の WindowServer が止まると、撮影・窓の一覧・アクセシビリティが戻らない。`macos-run.mjs` の見張りが、窓の一覧の問い合わせを 60 秒待っても戻らなければ、そのことを出力し、残りのテストも後始末もせずに、全体を失敗で終わらせる（同じ VM では続きも通らない）。確認を実行し直す。
+  - `screencapture`・`open`・`osascript` は、`lib/macos.mjs` の `execLimited` で上限を付けて動かす。`open` は Mawok が固まったときにも戻らないので、画面が止まっていなければ、そのテストだけを失敗にして続ける。画面の撮影（`just capture-macos-vm`）も同じ関数を使う。
 - **失敗時の記録**: テストの本体・`before`・`after` が落ちると、後始末で閉じる前に、その時点の画面（`.png`）と、エラーの文・窓の一覧（`.json`）を残す（`lib/macos-failure-capture.mjs`）。`scripts/macos-vm-check.sh` が `e2e/screenshots/macos-failures/` を VM から持ち帰る。
   - Mawok・計算機・TextEdit・システム設定を開いて使えるようにするまでに落ちたときと、Mawok が終了の要求で終わらなかったときは、そのアプリの分も残す。`.json` の `app` にプロセスの有無と ID・ウィンドウサーバーの一覧にある窓・System Events から見える窓の数（読めなければそのエラー）、`.sample-<ID>.txt` にスタック、`.log` に2分前からの OS のログが入る。
   - 本体の中の `finally` や `catch` で、開いたものを閉じる・設定を戻すときは、片付ける前に残るよう、落ちうる所を `lib/macos.mjs` の `recordBeforeCleanup` で包む。フックが動くのは、本体の片付けの後のため。
@@ -147,6 +149,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
+  - `no-tray`: GNOME でトレイを出す拡張を切り、テキストウィンドウから設定を開いて「Mawok を終了」で終わることを見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
   - `transparent`: 背景の透過を、ほかの OS と同じ見方で見る。画面を VM の外から撮るので、`linux/*.test.mjs` でなく `scripts/linux-vm-check.sh` が行う。
   - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
@@ -155,7 +158,8 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - Mozc は、IBus では既定で直接入力から始まるので、`~/.config/mozc/ibus_config.textproto` の `active_on_launch` を True にして Mozc を起動し直し、終わったら戻す。fcitx5 が動いていなければ、一時の設定で起動し、終わったら止める。
   - GNOME の Wayland では、wl-copy・wl-paste が一瞬フォーカスを取り、変換を消す。クリップボードの目印は窓を出す前に置き、中身は窓を隠してから読む。
 - **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
-- **窓とフォーカス**: Hyprland は hyprctl。アプリの窓はアクセシビリティ（AT-SPI）に出ないので、GNOME では vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
+- **窓とフォーカス**: Hyprland は hyprctl。GNOME では、アプリの窓がアクセシビリティ（AT-SPI）に出るのは支援の道具を使う設定がオンの間だけなので、vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
+- **窓の中の要素**: GNOME では、支援の道具を使う設定をオンにしてから（`lib/linux-gnome.mjs` の `exposeElements`）、`lib/atspi.py` で名前と役割から探して押す。設定の終了のボタンと、撮影で選ぶ設定の分類に使う。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
 - **X11**: `ubuntu-2404` では、Wayland の後に Xorg のセッションに替えて同じテストを流し直し、`xprop` で WM_CLASS と「常に最前面に表示」（`_NET_WM_STATE_ABOVE`）を見る。
 - **記録**: テストの出力・落ちた時点の窓の一覧・Mawok のログ・テキストウィンドウと設定の画面を、`target/vm-checks/<VM>/<日時>-linux/<wayland|x11>/` に置く。GNOME の Wayland では VM の中から確かめなしに画面を撮れないので、画面はホストから QMP で撮る。

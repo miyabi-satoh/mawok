@@ -18,6 +18,7 @@ import {
 import { watchCrashes } from './lib/macos-crash-record.mjs';
 import {
 	exitOnError,
+	killRunning,
 	parseArgs,
 	run,
 	runTests,
@@ -104,7 +105,20 @@ const stopWatching = watchSystemDialogs((windows) => {
 				console.error(`[macos-check] ダイアログを記録できません: ${error.message}`)
 			);
 	}
-});
+}, giveUp);
+
+/**
+ * 画面が止まったら、残りのテストも後始末もせずに、全体を失敗で終わらせる。同じ VM では続きも後始末も、上限まで待って落ちるだけになる。
+ * VM の複製は流し手が消す。VM の外で回したときは、残った控えから次の回の始めに戻す
+ */
+function giveUp() {
+	console.error(
+		'[macos-check] 窓の一覧の問い合わせ (CGWindowListCopyWindowInfo) が 60 秒たっても戻りません。画面 (WindowServer) が止まったとみて、残りのテストも後始末もせずに終わります。Mawok の不具合ではないので、確認を実行し直してください'
+	);
+	killRunning();
+	process.exit(1);
+}
+
 // 中断されたら、テスト側の後始末を待ってから、利用者の状態を戻す
 waitForChildOnInterrupt();
 try {

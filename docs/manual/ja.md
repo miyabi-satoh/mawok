@@ -14,6 +14,7 @@
 
 ほかに、定型文を挿入したり、前にコピーしたテキストを呼び戻したりできます。
 Mawok は{macos:メニューバー}{windows:システム トレイ}{linux:システムトレイ}に常駐します。ログイン時に起動するかは、設定の「一般」の「ログイン時に起動」で選べます。
+終了するには、{macos:メニューバー}{windows:システム トレイ}{linux:システムトレイ}のメニューの「終了」を選ぶか、設定の「一般」の「Mawok を終了」を押します。
 
 ::: linux
 ## ホットキーを割り当てる
@@ -128,7 +129,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 - **デスクトップの設定で割り当てたキーが効かない**: デスクトップのほかのショートカットが同じキーを使っています。別のキーにします。
 - **日本語入力がオンのときだけ、ホットキーが効かない**: GNOME では、日本語入力の Mozc が `Ctrl+Shift+Space` を全角スペースの入力に使います。ホットキーを `Ctrl+Alt+Space` などに変えます。変換の途中では、確定してから押します。
 - **テキストウィンドウを閉じても、元のアプリに戻らない**: 閉じた後にどのウィンドウに移るかは、デスクトップが決めます。元のアプリをクリックしてから貼り付けます。
-- **システムトレイに Mawok のアイコンが出ない**: GNOME では、`gnome-extensions enable ubuntu-appindicators@ubuntu.com` を実行して、システムトレイを出す拡張機能をオンにします。Hyprland では、バー (waybar など) の設定にシステムトレイを追加します。
+- **システムトレイに Mawok のアイコンが出ない**: GNOME では、`gnome-extensions enable ubuntu-appindicators@ubuntu.com` を実行して、システムトレイを出す拡張機能をオンにします。Hyprland では、バー (waybar など) の設定にシステムトレイを追加します。アイコンが出ないままでも、テキストウィンドウで `Ctrl+,` を押して設定を開けば、設定の変更も終了もできます。
 - **Hyprland で、ログイン時に Mawok が起動しない**: Hyprland を uwsm から起動していないと、「ログイン時に起動」は効きません。`hyprland.lua` には `hl.on("hyprland.start", function() hl.exec_cmd("mawok") end)` を、`hyprland.conf` には `exec-once = mawok` を追加します。
 :::
 - **「設定のファイル 〜 を読めません」と出る**: ファイルの中身に書き間違いがあります。ログに、読めない行の番号が残っています。直して保存すると、すぐに読み直します。直せなければ、設定の「このアプリについて」で「バックアップから戻す...」を押して前の設定に戻します。
@@ -173,7 +174,7 @@ sudo apt install mawok
 :::
 
 ::: linux
-1. 設定の「一般」で「ログイン時に起動」をオフにします。
-2. システムトレイのメニューの「終了」で終了し、`sudo apt remove mawok` を実行します。apt リポジトリも外すなら、`sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg` を実行します。
+1. 設定の「一般」で「ログイン時に起動」をオフにし、「Mawok を終了」を押します。
+2. `sudo apt remove mawok` を実行します。apt リポジトリも外すなら、`sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg` を実行します。
 3. 設定と履歴も消すなら、`~/.config/com.amiiby.mawok/` と `~/.local/share/com.amiiby.mawok/` を消します。設定の保存先を変えていたら、そのフォルダーの設定のファイルと `history` フォルダーも消します。
 :::

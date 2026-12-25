@@ -387,6 +387,7 @@ fn follow_system_theme(window: &Window) {
 /// FIX: gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に
 /// 届いた入力で「app was released」の ERROR をログに出す
 pub fn quit(cx: &mut App) {
+    cx.global_mut::<crate::hooks::Hooks>().0.quitting();
     #[cfg(windows)]
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
         cx.spawn(async move |cx| {

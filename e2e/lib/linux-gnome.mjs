@@ -12,7 +12,7 @@ import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
-// GNOME の確かめの画面 (portal のホットキーの「Add」) は、アクセシビリティ (AT-SPI。atspi.py) で押す
+// GNOME の確かめの画面 (portal のホットキーの「Add」) と Mawok の窓の中は、アクセシビリティ (AT-SPI。atspi.py) で押す
 const ATSPI = path.join(import.meta.dirname, 'atspi.py');
 const OTHER_APP = 'gnome-text-editor';
 const MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
@@ -23,6 +23,77 @@ const TOGGLE_BINDING = '<Control><Alt>m';
 
 async function atspi(...args) {
 	return (await execFileAsync('python3', [ATSPI, ...args])).stdout;
+}
+
+/**
+ * Mawok に、窓の中の要素をアクセシビリティへ出させる。アプリ (accesskit) は、支援の道具を使う設定がオンの間だけ出す。
+ * 動いている Mawok にも効く。戻す関数を返す
+ */
+export async function exposeElements() {
+	const key = ['org.gnome.desktop.interface', 'toolkit-accessibility'];
+	const before = await gsettings('get', ...key);
+	await gsettings('set', ...key, 'true');
+	return () => gsettings('set', ...key, before);
+}
+
+/** Mawok の窓の中の、名前のある要素 (`{ role, name, selected }`)。役割の名前は AT-SPI のもの (タブは `page tab`、ボタンは `button`) */
+async function elements() {
+	// ほかのアプリが終わりかけていると、読みに失敗することがある。待つ側が読み直すので、無いものとして返す
+	return atspi('elements', 'mawok').then(JSON.parse, (error) => {
+		console.error(`Mawok の要素を読めませんでした: ${error.stderr?.trim() || error.message}`);
+		return [];
+	});
+}
+
+/** Mawok の窓の中に、役割 `role`・名前 `name` の要素が出るまで待って押す */
+export async function pressElement(role, name) {
+	await waitFor(elements, (all) => all.some((e) => e.role === role && e.name === name), {
+		timeout: 15_000,
+		interval: 300,
+		label: `${role}「${name}」が出る`
+	});
+	await atspi('press-in', 'mawok', role, name);
+}
+
+/** 設定の窓で分類 `name` を押し、その分類だけが選んだ状態になるまで待つ */
+export async function selectSettingsCategory(name) {
+	await pressElement('page tab', name);
+	await waitFor(
+		async () => (await elements()).filter((e) => e.role === 'page tab' && e.selected),
+		(selected) => selected.length === 1 && selected[0].name === name,
+		{ label: `設定の分類「${name}」だけが選ばれる` }
+	);
+}
+
+/** トレイのアイコンを受け付けるデスクトップか (受け手の D-Bus の名前があるか) */
+async function trayAvailable() {
+	const { stdout } = await execFileAsync('busctl', [
+		...['--user', '--json=short', 'call', 'org.freedesktop.DBus', '/org/freedesktop/DBus'],
+		...['org.freedesktop.DBus', 'NameHasOwner', 's', 'org.kde.StatusNotifierWatcher']
+	]);
+	return JSON.parse(stdout).data[0];
+}
+
+/** トレイを出す拡張を切り、トレイの無い素の GNOME と同じにする。戻す関数を返す */
+export async function disableTray() {
+	const { stdout } = await execFileAsync('gnome-extensions', ['list', '--enabled']);
+	const extensions = stdout.split('\n').filter((id) => /appindicator/i.test(id));
+	if (extensions.length === 0) throw new Error('トレイを出す拡張が入っていません');
+	const enable = async () => {
+		for (const id of extensions) await execFileAsync('gnome-extensions', ['enable', id]);
+		await waitFor(trayAvailable, Boolean, { timeout: 15_000, label: 'トレイが戻る' });
+	};
+	try {
+		for (const id of extensions) await execFileAsync('gnome-extensions', ['disable', id]);
+		await waitFor(trayAvailable, (available) => !available, {
+			timeout: 15_000,
+			label: 'トレイが無くなる'
+		});
+	} catch (error) {
+		await enable().catch(() => {});
+		throw error;
+	}
+	return enable;
 }
 
 /** vm-checks の GNOME 拡張の返す、画面の大きさ (`stage`) と窓 (`windows`。重なりの下から上の順)。座標は論理の座標 */
