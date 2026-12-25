@@ -43,6 +43,8 @@ pub struct DraftState {
     /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
     shown_lang: Option<Lang>,
     hidden_at: Option<u64>,
+    /// コピーして隠したか。入力欄は、次に出すときに空にする
+    clear_on_show: bool,
     focused_once: bool,
     /// アプリのタイトルバーで左ボタンを押してから、動かす間に外れたフォーカスが戻るか、ボタンを離すまで。窓を動かしている途中とみる
     moving_by_title_bar: bool,
@@ -134,6 +136,12 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     let Some(handle) = cx.global::<DraftState>().window else {
         return;
     };
+    // 待つ間に利用者がキーを押しても見分けられるよう、知らせが届いた時点で見る
+    let by_settling = crate::windows::deactivated_by_settling(cx);
+    log::info!("text window lost focus (by settling: {by_settling})");
+    if !by_settling {
+        crate::windows::settling_done(cx);
+    }
     cx.spawn(async move |cx| {
         cx.background_executor()
             .timer(Duration::from_millis(150))
@@ -144,7 +152,6 @@ pub(crate) fn schedule_blur(cx: &mut App) {
             }
             let settings_focused = crate::windows::settings_focused(cx);
             let settings_opening = crate::windows::settings_opening(cx);
-            let just_settled = crate::windows::just_settled(cx);
             let _ = handle.update(cx, |_, window, cx| {
                 let state = cx.global::<DraftState>();
                 let check = BlurCheck {
@@ -158,10 +165,10 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     moving_window: state.moving_by_title_bar,
                 };
                 // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
-                // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする。
-                // 閉じてから SETTLE_GRACE の間に本当にほかのアプリへ移ったときも前面に戻るが、見分ける手段がない
-                if just_settled && draft_window::should_hide_on_blur(check) {
+                // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする
+                if by_settling && draft_window::should_hide_on_blur(check) {
                     log::info!("refocus after settling");
+                    crate::windows::settling_done(cx);
                     cx.defer(crate::windows::refocus_draft);
                     return;
                 }
@@ -185,7 +192,7 @@ fn state_path(cx: &App) -> std::path::PathBuf {
         .with_file_name("window-state.json")
 }
 
-/// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて入力欄を空にする。
+/// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて、入力欄を次に出すときに空にする。
 /// クリップボードへ渡せなかったら、隠さずにエラーを出し、入力欄へフォーカスを戻す
 pub(crate) fn hide(
     copy: bool,
@@ -194,6 +201,10 @@ pub(crate) fn hide(
     window: &mut Window,
     cx: &mut App,
 ) {
+    // 窓は受け口から戻った後に消えるので、その前に届いた2つめの操作は無視する
+    if cx.global::<DraftState>().window != Some(window.window_handle()) {
+        return;
+    }
     // 利用者が自分で隠したので、設定を閉じても出し直さない。設定のために隠すときは、hide_for_settings が隠した後に立てる
     cx.global_mut::<DraftState>().hidden_for_settings = false;
     // FIX: Windows の IME は、変換を残したまま前面がほかのアプリへ移ると、残りを確定して入力欄へ送る。入力欄は窓を作り直しても残るので、
@@ -230,9 +241,11 @@ pub(crate) fn hide(
         if copied && state.history.record(&value) {
             crate::history_file::save(cx);
         }
-        input.update(cx, |input, cx| input.set_value("", window, cx));
+        // ADR: ここでは空にしない。窓が消えるまでの間に描き直されると、空の入力欄の案内文が見える
+        cx.global_mut::<DraftState>().clear_on_show = true;
         log::info!("commit");
     }
+    crate::windows::settling_done(cx);
     let at = now_ms(cx);
     // ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
     #[cfg(windows)]
@@ -283,6 +296,10 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         .input
         .clone()
         .unwrap_or_else(|| cx.new(|cx| TextareaState::new(window, cx)));
+    // コピーした分は履歴に入っているので、書きかけとしては入れない。窓が消える間に IME が確定した文字も、ここで一緒に消える
+    if std::mem::take(&mut cx.global_mut::<DraftState>().clear_on_show) {
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
     let clear = draft_window::should_clear_on_show(
         true,
         false,

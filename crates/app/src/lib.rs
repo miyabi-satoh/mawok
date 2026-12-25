@@ -10,6 +10,8 @@ pub mod history_file;
 pub mod hooks;
 pub mod hotkey;
 mod info_window;
+#[cfg(target_os = "macos")]
+mod key_log;
 pub mod keys;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -190,7 +192,10 @@ pub fn run() {
         });
     }
     #[cfg(target_os = "macos")]
-    view_log::start_if_requested();
+    {
+        view_log::start_if_requested();
+        key_log::start_if_requested();
+    }
     app.run(move |cx| {
         platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);

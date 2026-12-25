@@ -7,32 +7,65 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSScreen, NSView, NSWindow, NSWindowButton,
+    NSApplication, NSEvent, NSEventMask, NSEventType, NSScreen, NSView, NSWindow, NSWindowButton,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     ptr::NonNull,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
 static LAST_KEY_CODE: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Mawok に最後に届いた、キーかマウスのボタンを押した時刻（起動してからの秒数の `f64` のビット）
+static LAST_PRESS_RECEIVED: AtomicU64 = AtomicU64::new(0);
 
 pub fn install_key_monitor() {
     let block = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit が渡したイベントをそのまま返す。
-        LAST_KEY_CODE.store(
-            unsafe { event.as_ref() }.keyCode() as u32,
-            Ordering::Relaxed,
-        );
+        let pressed = unsafe { event.as_ref() };
+        LAST_PRESS_RECEIVED.store(pressed.timestamp().to_bits(), Ordering::Relaxed);
+        // キーの番号は、マウスのイベントから読むと例外になる
+        if pressed.r#type() == NSEventType::KeyDown {
+            LAST_KEY_CODE.store(pressed.keyCode() as u32, Ordering::Relaxed);
+        }
         event.as_ptr()
     });
+    let presses = NSEventMask::KeyDown
+        | NSEventMask::LeftMouseDown
+        | NSEventMask::RightMouseDown
+        | NSEventMask::OtherMouseDown;
     // SAFETY: イベントを変更せずに返す。モニターはアプリの終了まで保持する。
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
-    };
+    let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(presses, &block) };
     std::mem::forget(monitor);
+}
+
+/// 利用者が、Mawok のほかへ向けて最後にキーかマウスのボタンを押してからの時間。最後に押したのが Mawok に届いていれば、`None`。
+/// Cmd+Tab・Dock や、ほかのアプリの窓のクリックは、Mawok には届かない
+pub fn since_last_press_elsewhere() -> Option<std::time::Duration> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    }
+    /// 本物の入力装置と、アプリが合成した入力の両方（kCGEventSourceStateCombinedSessionState）
+    const COMBINED_SESSION: i32 = 0;
+    /// 左・右・ほかのボタンとキー（kCGEventLeftMouseDown・RightMouseDown・OtherMouseDown・KeyDown）。離したことは数えない
+    const PRESSES: [u32; 4] = [1, 3, 25, 10];
+    /// 同じ操作の時刻を、2つの API で読んだときのずれの幅
+    const SAME_PRESS: f64 = 0.01;
+    let seconds = PRESSES
+        .into_iter()
+        // SAFETY: 数だけを受け取り、時間を返す。許可は要らない。
+        .map(|press| unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, press) })
+        .fold(f64::INFINITY, f64::min);
+    // NSEvent の時刻と同じ、起動してからの秒数
+    let pressed_at = objc2_foundation::NSProcessInfo::processInfo().systemUptime() - seconds;
+    let received_at = f64::from_bits(LAST_PRESS_RECEIVED.load(Ordering::Relaxed));
+    if pressed_at <= received_at + SAME_PRESS {
+        return None;
+    }
+    std::time::Duration::try_from_secs_f64(seconds).ok()
 }
 
 /// VoiceOver などがフォーカスのある要素を聞く先（窓）から、中身のビューへ取り次ぐ。

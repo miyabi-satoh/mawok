@@ -27,7 +27,7 @@ pub struct Windows {
     /// 使い方・第三者のソフトウェアのウィンドウを作っている間
     pub(crate) manual_opening: Option<Opening>,
     pub(crate) licenses_opening: Option<Opening>,
-    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。直後に届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
+    /// テキストウィンドウを出したまま、常駐のアプリに戻した時刻（macOS）。その操作で届く非アクティブの知らせを、ほかのアプリへ移ったのと見分ける
     pub settled_at: Option<std::time::Instant>,
 }
 impl Global for Windows {}
@@ -42,14 +42,26 @@ pub(crate) struct Opening {
     pub refocus: bool,
 }
 
-/// 常駐のアプリに戻した後、OS の非アクティブの知らせが届きうる間
-const SETTLE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// 常駐のアプリに戻した直後か
-pub fn just_settled(cx: &App) -> bool {
+/// 今届いた非アクティブの知らせが、常駐のアプリに戻した操作で起きたものか。
+/// ADR: 戻してからの時間でなく、戻した後に利用者が Mawok のほかへ向けてキーかマウスのボタンを押したかで見分ける。知らせが届くまでの時間は
+/// マシンの混み具合で延び、上限を決められない。ほかのアプリへ移る操作（クリック・Cmd+Tab）は、必ず知らせより先に押される
+pub(crate) fn deactivated_by_settling(cx: &App) -> bool {
     cx.try_global::<Windows>()
         .and_then(|windows| windows.settled_at)
-        .is_some_and(|at| at.elapsed() < SETTLE_GRACE)
+        .is_some_and(|at| {
+            !cx.global::<crate::hooks::Hooks>()
+                .0
+                .pressed_elsewhere_since(at)
+        })
+}
+
+/// 常駐のアプリに戻した操作の知らせを待つのをやめる。知らせを受け取ったとき・利用者がほかのアプリへ移ったとき・テキストウィンドウを隠すときに呼ぶ
+pub(crate) fn settling_done(cx: &mut App) {
+    if let Some(windows) = cx.try_global::<Windows>()
+        && windows.settled_at.is_some()
+    {
+        cx.global_mut::<Windows>().settled_at = None;
+    }
 }
 
 /// 設定・使い方・第三者のソフトウェアの、既定と最小の大きさ
@@ -154,7 +166,7 @@ fn settle_activation_policy(cx: &mut App) {
             || windows.settings_opening
             || windows.manual.is_some()
             || windows.manual_opening.is_some();
-        // テキストウィンドウが出ているときだけ、直後の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
+        // テキストウィンドウが出ているときだけ、この操作の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
         if !open && cx.global::<DraftState>().window.is_some() {
             cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
         }

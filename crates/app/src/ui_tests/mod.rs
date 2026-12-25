@@ -251,6 +251,8 @@ struct Calls {
     hotkey_by_desktop: bool,
     desktop_hotkey: Option<DesktopHotkey>,
     configure_desktop_hotkey: usize,
+    /// 常駐のアプリに戻した後に、利用者が Mawok のほかへ向けてキーかマウスのボタンを押したか
+    pressed_elsewhere: bool,
 }
 struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
@@ -282,6 +284,9 @@ impl OsHooks for Fake {
     }
     fn now_ms(&self) -> u64 {
         self.0.borrow().now
+    }
+    fn pressed_elsewhere_since(&self, _at: std::time::Instant) -> bool {
+        self.0.borrow().pressed_elsewhere
     }
     fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
         let mut calls = self.0.borrow_mut();
@@ -814,13 +819,21 @@ fn コピーのキーは整えた内容と履歴の印を渡す(cx: &mut TestApp
         cx.update_window(handle, |_, window, cx| {
             window.input("hello  ", cx);
             window.press(&primary("enter"), cx);
+            // 窓が消えるまでの間に描き直されても、案内文が見えない。続けて押したコピーのキーは、2回目のコピーにしない
+            assert_eq!(text_in(cx), "hello  ");
+            window.press(&primary("enter"), cx);
         })
         .unwrap();
         cx.run_until_parked();
         assert_eq!(calls.borrow().copies, vec![("world".into(), conceal)]);
         assert_eq!(calls.borrow().returns, 1);
         assert!(text_window(cx).is_none());
+        toggle(cx);
         assert_eq!(text(cx), "");
+        assert_eq!(
+            cx.update(|cx| cx.global::<DraftState>().history.entries().len()),
+            1
+        );
     }
 }
 
@@ -968,24 +981,54 @@ fn フォーカスを離れたとき設定に応じて150ミリ秒後に隠す(
     }
 }
 
-#[gpui_kit::test]
-fn 設定を閉じた直後の通知では隠さない(cx: &mut TestAppContext) {
-    let dir = TempDir::new("mawok-blur-after-settling");
-    let calls = setup(cx, &dir);
+/// テキストウィンドウを出したまま、設定を閉じて常駐のアプリに戻した状態にする
+fn settled(cx: &mut TestAppContext, dir: &TempDir) -> (Rc<RefCell<Calls>>, AnyWindowHandle) {
+    let calls = setup(cx, dir);
     toggle(cx);
     let handle = text_window(cx).unwrap();
-    cx.update_window(handle, |_, window, _| window.activate_window())
-        .unwrap();
-    cx.run_until_parked();
+    activate(cx, handle);
     cx.update(|cx| {
         cx.set_global(crate::windows::Windows {
             settled_at: Some(std::time::Instant::now()),
             ..Default::default()
         });
     });
-    lose_focus(cx, handle);
+    (calls, handle)
+}
+
+fn activate(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた操作の通知では隠さず次に外れたら隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-blur-after-settling");
+    let (calls, handle) = settled(cx, &dir);
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    // 隠すかを決めるまでの間に押したキーは、通知の原因ではない
+    calls.borrow_mut().pressed_elsewhere = true;
+    advance(cx, Duration::from_millis(150));
     assert!(text_window(cx).is_some());
+    calls.borrow_mut().pressed_elsewhere = false;
+    activate(cx, handle);
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().returns, 0);
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた後に利用者がほかのアプリへ移ったら隠す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-switch-after-settling");
+    let (calls, handle) = settled(cx, &dir);
+    calls.borrow_mut().pressed_elsewhere = true;
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
 }
 
 #[gpui_kit::test]
