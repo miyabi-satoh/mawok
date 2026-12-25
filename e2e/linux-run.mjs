@@ -30,8 +30,14 @@ try {
 	process.exit(1);
 }
 
-const { FAILURE_CAPTURE_ARGS, FAILURE_DIR, holdUserState, preflight, restoreUserState } =
-	await import('./lib/linux.mjs');
+const {
+	FAILURE_CAPTURE_ARGS,
+	FAILURE_DIR,
+	holdUserState,
+	preflight,
+	recordBeforeCleanup,
+	restoreUserState
+} = await import('./lib/linux.mjs');
 
 try {
 	await preflight();
@@ -47,7 +53,7 @@ await fs.rm(FAILURE_DIR, { recursive: true, force: true });
 // 常用の Mawok と同時には動かせない (単一起動とホットキーが OS の上で1つ) ので、始めに止める。終わっても起動し直さない
 try {
 	// 控えの途中で落ちても、取れた分は finally で戻す
-	await holdUserState();
+	await recordBeforeCleanup('利用者の状態を控える', holdUserState);
 	process.exitCode = await runTests(
 		testFiles('linux', options.tests, e2eDir),
 		e2eDir,

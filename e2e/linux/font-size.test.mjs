@@ -10,6 +10,7 @@ import {
 	launchApp,
 	pressKeys,
 	quitMawok,
+	recordBeforeCleanup,
 	setKeyboardLayout,
 	showDraft,
 	waitDraftVisible
@@ -50,7 +51,7 @@ test.describe('Linux: 文字の大きさのキー', () => {
 
 	test.after(async () => {
 		try {
-			await quitMawok();
+			await recordBeforeCleanup('Mawok を終了する', quitMawok);
 		} finally {
 			await restoreLayout?.();
 		}

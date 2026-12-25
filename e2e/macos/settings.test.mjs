@@ -108,6 +108,16 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await hideDraft();
 	});
 
+	test('4. の 4.: 設定を閉じて下書きに戻った後、ほかのアプリの窓をクリックすると、下書きは隠れる', async () => {
+		await openSettings();
+		await pressHotkey();
+		await waitDraftFocused('設定を開いたまま、ホットキーで下書きが出る');
+		await closeSettings();
+		await waitDraftFocused('設定を閉じた後も、下書きにフォーカスが戻る');
+		await other.clickWindow();
+		await waitDraftHidden('ほかのアプリへ移ると、下書きが隠れる');
+	});
+
 	test('4. の 5.: 設定を開いたまま下書きで Cmd+, を押すと設定が閉じ、メニューの「設定…」は前に出すだけで閉じない', async () => {
 		await openSettings();
 		await pressTrayMenuItem(TRAY_MENU_JA.settings);

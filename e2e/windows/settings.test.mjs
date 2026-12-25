@@ -6,12 +6,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
 import { markLog, readLogSince } from '../lib/files.mjs';
 import { moveWindow } from '../lib/window.mjs';
+import { recordBeforeCleanup } from '../lib/windows-failure.mjs';
 import {
 	OUT_DIR,
 	STARTUP_TASK_STATE,
@@ -41,7 +42,7 @@ const AUTOSTART = 'ログイン時に起動';
 const AUTOSTART_PROBLEM =
 	'ログイン時の起動を設定できません。Windows の設定の「スタートアップ アプリ」でオフになっています。そこでオンにしてください。';
 
-describe('設定ウィンドウから OS に頼む所', () => {
+test.describe('設定ウィンドウから OS に頼む所', () => {
 	let pkg;
 	let mark;
 	let settings;
@@ -58,13 +59,13 @@ describe('設定ウィンドウから OS に頼む所', () => {
 		}
 	}
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 		settings = await openSettings();
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await closeSystemSettings().catch(() => {});
 		await stopMawok();
 	});
@@ -120,11 +121,13 @@ describe('設定ウィンドウから OS に頼む所', () => {
 			const pid = await mawokPid();
 			const { hwnd } = await openMawokTrayMenu(pid, 'Mawok ⚠');
 			try {
-				const items = (await readTrayMenu(hwnd)).map((item) => item.text);
-				assert.ok(
-					items.includes('⚠ ログイン時の起動を設定できません'),
-					`トレイのメニュー: ${items.join(', ')}`
-				);
+				await recordBeforeCleanup(t.fullName, async () => {
+					const items = (await readTrayMenu(hwnd)).map((item) => item.text);
+					assert.ok(
+						items.includes('⚠ ログイン時の起動を設定できません'),
+						`トレイのメニュー: ${items.join(', ')}`
+					);
+				});
 			} finally {
 				// Windows 10 では e2e/lib/tray.mjs の closeTrayMenu で閉じなかったので、開いている設定ウィンドウを出す項目を押して閉じる
 				await clickTrayMenuItem(hwnd, TRAY_MENU_JA.settings);

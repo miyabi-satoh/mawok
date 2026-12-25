@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
-import { recordFailure } from './failure-record.mjs';
+import { createFailureRecorder, recordFailure } from './failure-record.mjs';
 import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
@@ -49,7 +49,7 @@ const PACKAGED_DESKTOP_FILE = path.resolve(
 const BACKUP_DIR = recordPath('.linux-backup');
 /** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
 export const FAILURE_DIR = path.resolve(import.meta.dirname, '..', 'screenshots', 'linux-failures');
-/** 入口が各テストファイルの `node` に渡す引数。落ちたテストに captureFailure を掛けるフックを先に読み込む */
+/** 入口が各テストファイルの `node` に渡す引数。落ちた時点の様子を残すフックを先に読み込む */
 export const FAILURE_CAPTURE_ARGS = ['--import', './lib/linux-failure-capture.mjs'];
 
 const YDOTOOL_SOCKET =
@@ -750,13 +750,19 @@ export function launchOtherWindow() {
 
 // ── 落ちたときの記録 ──
 
-/** 落ちた時点の画面と、窓の一覧とフォーカスを `FAILURE_DIR` に置き、置いた先を返す。どれも投げない */
-export function captureFailure(name) {
+/** 落ちた時点の画面と、エラーの文・Mawok のプロセス・窓の一覧とフォーカスを `FAILURE_DIR` に置き、置いた先を返す。どれも投げない */
+function captureFailure(name, { error } = {}) {
 	return recordFailure({
 		dir: FAILURE_DIR,
 		name,
 		tag: 'linux-check',
 		screenshot: (file) => desktop.screenshot(file),
-		state: () => desktop.state()
+		state: async () => ({
+			error: error instanceof Error ? error.stack : String(error),
+			mawokPids: await mawokPids().catch((failure) => ({ error: failure.message })),
+			...(await desktop.state().catch((failure) => ({ stateError: failure.message })))
+		})
 	});
 }
+
+export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);

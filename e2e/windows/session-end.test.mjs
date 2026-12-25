@@ -3,7 +3,7 @@
 // 本物のサインアウトとの違いは lParam (ENDSESSION_CLOSEAPP) で、Mawok は読まない
 
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { markLog, readLogSince } from '../lib/files.mjs';
 import { isMawokRunning } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -21,7 +21,7 @@ import {
 	typeText
 } from './lib.mjs';
 
-describe('サインアウト・シャットダウンの終了の知らせ', () => {
+test.describe('サインアウト・シャットダウンの終了の知らせ', () => {
 	let pkg;
 
 	/** 終了の知らせを送り、プロセスが終わって、終了の処理のログ (exit) が1回だけ出ることを見る */
@@ -38,11 +38,11 @@ describe('サインアウト・シャットダウンの終了の知らせ', () =
 		assert.ok(!log.includes('[ERROR]'), `${label}: ERROR の行が無い (ログ: ${log})`);
 	}
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await stopMawok();
 	});
 

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import {
 	closeFileDialogIfAny,
 	enterFileName,
@@ -32,19 +32,19 @@ import {
 	waitDraftHidden
 } from './lib.mjs';
 
-describe('開く・保存のファイルの窓', () => {
+test.describe('開く・保存のファイルの窓', () => {
 	let pkg;
 	let mark;
 	let draft;
 	const saved = path.join(os.tmpdir(), 'mawok-save.txt');
 
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 		fs.rmSync(saved, { force: true });
 	});
 
-	after(async () => {
+	test.after(async () => {
 		await closeFileDialogIfAny().catch(() => {});
 		await stopMawok();
 	});

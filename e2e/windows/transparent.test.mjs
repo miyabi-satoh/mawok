@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { powerShellArgs } from '../lib/os.mjs';
 import { checkInitiallyTransparent, checkToggling } from '../lib/transparency.mjs';
@@ -62,9 +62,9 @@ $form.Add_Shown({ $form.TopMost = $false; [Console]::Out.WriteLine('shown'); [Co
 	return child;
 }
 
-describe('テキストウィンドウの背景の透過', () => {
+test.describe('テキストウィンドウの背景の透過', () => {
 	let pkg, mark, backdrop;
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage({
 			...BASE_SETTINGS,
 			theme: 'light',
@@ -73,7 +73,7 @@ describe('テキストウィンドウの背景の透過', () => {
 		mark = await launch(pkg);
 		backdrop = await openBackdrop();
 	});
-	after(async () => {
+	test.after(async () => {
 		backdrop?.kill();
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);

@@ -125,12 +125,17 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await keystroke('a', ['command down']);
 		await keystroke('saved.txt');
 		await goTo(dir);
-		await confirm();
-		await expectDialogClosed();
-		await waitFileText(file, 'to-save', '保存したファイルの中身');
-		await waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
+		// 知らせは3秒で消えるので、決める前から待ち、ほかの確認は後にする
+		const notice = waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
+			timeout: 15_000,
 			label: '保存の知らせ'
 		});
+		// 決める操作が終わってから下で受け取る。その前に落ちても、受け手のない失敗にしない
+		notice.catch(() => {});
+		await confirm();
+		await notice;
+		await expectDialogClosed();
+		await waitFileText(file, 'to-save', '保存したファイルの中身');
 		await expectCanType('to-save');
 	});
 

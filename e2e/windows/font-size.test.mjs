@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import test from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -49,13 +49,13 @@ ConvertTo-Json -Compress -InputObject @{ vk = $vk; count = $count; text = $text.
 	return JSON.parse(stdout.trim());
 }
 
-describe('文字の大きさのキー', () => {
+test.describe('文字の大きさのキー', () => {
 	let pkg, mark;
-	before(async () => {
+	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
 	});
-	after(async () => {
+	test.after(async () => {
 		await stopMawok();
 		writeSettings(pkg, BASE_SETTINGS);
 	});

@@ -23,6 +23,7 @@ import {
 } from '../lib/os.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import * as trayLib from '../lib/tray.mjs';
+import { captureScreen, OUT_DIR, recordBeforeCleanup } from '../lib/windows-failure.mjs';
 import {
 	closeWindow,
 	raiseWindow,
@@ -33,15 +34,12 @@ import {
 	WINDOW_TYPE
 } from '../lib/window.mjs';
 
-export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle };
+export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle, OUT_DIR };
 
 /** packaging/windows/AppxManifest.xml の識別子 (scripts/msix.ps1 が埋める Name と、Application の Id・StartupTask の TaskId) */
 export const PACKAGE_NAME = 'amiiby.Mawok';
 const APPLICATION_ID = 'Mawok';
 const STARTUP_TASK_ID = 'Mawok';
-
-/** 記録 (画面・ログ) の置き場。流し手が手元へ持ち帰る */
-export const OUT_DIR = process.env.MAWOK_CHECK_OUT ?? path.resolve('out');
 
 /**
  * 入っている MSIX 版。入っていなければ null
@@ -348,22 +346,11 @@ export function assertNoErrorLog(pkg, mark, label) {
 	assert.deepEqual(lines, [], `${label}: ログに ERROR の行があります`);
 }
 
-/** 画面全体を撮って OUT_DIR に PNG で残す (失敗の手がかりと、人が見る画面) */
+/** 画面全体を撮って OUT_DIR に PNG で残す (人が見る画面) */
 export async function screenshot(name) {
 	fs.mkdirSync(OUT_DIR, { recursive: true });
 	const file = path.join(OUT_DIR, `${name}.png`);
-	await runPowerShell(
-		`
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$bitmap.Save($args[0], [System.Drawing.Imaging.ImageFormat]::Png)
-$graphics.Dispose(); $bitmap.Dispose()
-`,
-		[file]
-	);
+	await captureScreen(file);
 	return file;
 }
 
@@ -400,15 +387,10 @@ $graphics.Dispose(); $bitmap.Dispose()
 	return file;
 }
 
-/** テストが落ちたら画面を撮る。`t` は node:test のテストの文脈。`cleanup` は、画面を撮った後に、成否によらず行う片付け */
+/** テストが落ちたら、片付ける前の様子を残す。`t` は node:test のテストの文脈。`cleanup` は、成否によらず最後に行う片付け */
 export async function captureOnFailure(t, fn, cleanup = async () => {}) {
 	try {
-		await fn();
-	} catch (error) {
-		await screenshot(`failure-${t.name.replace(/[^\p{L}\p{N}-]+/gu, '_').slice(0, 60)}`).catch(
-			() => {}
-		);
-		throw error;
+		await recordBeforeCleanup(t.fullName, fn);
 	} finally {
 		await cleanup();
 	}

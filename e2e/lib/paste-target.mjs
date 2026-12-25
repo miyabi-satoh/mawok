@@ -9,6 +9,7 @@ import {
 import { clickWindow, sendKeyCombo, VK } from './input.mjs';
 import { raiseWindow, UIA_WINDOW } from './window.mjs';
 import { waitFor } from './wait.mjs';
+import { recordBeforeCleanup } from './windows-failure.mjs';
 
 // 貼り付け先のアプリ。複数行のテキストボックスを1つだけ持つウィンドウを、PowerShell (WPF) で
 // 別のプロセスとして起動する。メモ帳を使わないのは、Windows 11 のメモ帳が閉じても書きかけのタブを
@@ -78,30 +79,32 @@ export async function launchPasteTarget({
 	});
 	const exited = new Promise((resolve) => child.once('exit', resolve));
 
-	const hwnd = await new Promise((resolve, reject) => {
+	let timeout;
+	const opened = new Promise((resolve, reject) => {
 		let buffered = '';
-		const fail = (error) => {
-			clearTimeout(timeout);
-			child.kill();
-			reject(error);
-		};
-		const timeout = setTimeout(
-			() => fail(new Error('貼り付け先のウィンドウがタイムアウト内に出ませんでした')),
+		timeout = setTimeout(
+			() => reject(new Error('貼り付け先のウィンドウがタイムアウト内に出ませんでした')),
 			LAUNCH_TIMEOUT_MS
 		);
 		child.stdout.on('data', (chunk) => {
 			buffered += chunk.toString();
 			const line = buffered.match(/^(\d+)\r?\n/);
-			if (line) {
-				clearTimeout(timeout);
-				resolve(line[1]);
-			}
+			if (line) resolve(line[1]);
 		});
-		child.once('error', fail);
+		child.once('error', reject);
 		child.once('exit', (code) =>
-			fail(new Error(`貼り付け先のウィンドウが出る前にプロセスが終わりました (code=${code})`))
+			reject(new Error(`貼り付け先のウィンドウが出る前にプロセスが終わりました (code=${code})`))
 		);
 	});
+	let hwnd;
+	try {
+		hwnd = await recordBeforeCleanup('貼り付け先を開く', () => opened);
+	} catch (error) {
+		child.kill();
+		throw error;
+	} finally {
+		clearTimeout(timeout);
+	}
 
 	return {
 		hwnd,
