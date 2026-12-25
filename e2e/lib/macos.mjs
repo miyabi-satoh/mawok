@@ -1319,9 +1319,14 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
 /**
  * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
  * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (ログイン時の起動が効いているかを読むとき)。
- * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す
+ * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す。
+ * 起動できなければ、呼んだ側が終了する前に、Mawok の様子を残す
  */
-export async function launchMawok({ regular = false, reason, activate } = {}) {
+export function launchMawok(options) {
+	return recordBeforeCleanup('Mawok の起動', () => launchAndWait(options), { app: PROCESS_NAME });
+}
+
+async function launchAndWait({ regular = false, reason, activate } = {}) {
 	const mark = markLog(LOG_PATH);
 	// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
 	await waitFor(
