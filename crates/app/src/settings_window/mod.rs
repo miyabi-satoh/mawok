@@ -548,6 +548,10 @@ impl SettingsView {
         if self.snippets.drop_blanks() {
             self.save_snippets(cx);
         }
+        // スクロールの位置は分類で共有しているので、前の分類の途中の位置を持ち越さない
+        if self.category != category {
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        }
         self.category = category;
         cx.notify();
     }

@@ -1,7 +1,7 @@
 //! 設定の窓の画面のテスト。
 use gpui_kit::{
     AnyWindowHandle, App, Entity, Focusable as _, TestAppContext, component::slider::SliderEvent,
-    test::TestWindowExt,
+    point, px, test::TestWindowExt,
 };
 use mawok_core::{
     config::Config,
@@ -174,6 +174,28 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
         assert!(shows(cx, handle, label.text(lang)), "{id}");
         assert!(exists(cx, handle, item), "{id}");
     }
+}
+
+#[gpui_kit::test]
+fn 分類を選ぶと_前の分類でスクロールした位置を持ち越さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-category-scroll");
+    setup(cx, &dir);
+    let handle = open(cx);
+    // どの分類も入りきらない高さにする
+    resize(cx, handle, (900., 200.));
+    let view = view(cx);
+    let offset =
+        |cx: &mut TestAppContext| view.read_with(cx, |view, _| f32::from(view.scroll.offset().y));
+    view.update(cx, |view, cx| {
+        view.scroll.set_offset(point(px(0.), px(-100.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(offset(cx), -100.);
+    category(cx, handle, "category-keys");
+    assert_eq!(offset(cx), 0.);
 }
 
 #[gpui_kit::test]
