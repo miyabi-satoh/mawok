@@ -314,7 +314,7 @@ fn 送った後の手のスクロールを戻さない(cx: &mut TestAppContext) 
     let dir = TempDir::new("mawok-a11y-keep");
     setup(cx, &dir);
     let handle = open_settings(cx);
-    assert_tab_reveals(cx, handle, 22, "tab");
+    assert_tab_reveals(cx, handle, 17, "tab");
     let top = |cx: &mut TestAppContext| {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
