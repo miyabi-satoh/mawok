@@ -1109,23 +1109,32 @@ export async function loginItemsAtLogin() {
 			() =>
 				waitFor(
 					async () => {
+						const [pid] = await processPids(SYSTEM_SETTINGS);
+						if (pid === undefined) return null;
 						const texts = await jxa(
-							`
-	const p = se.processes.byName(args.app);
-	if (!p.exists() || p.windows().length === 0) return null;
-	const texts = [];
-	for (const e of p.windows()[0].entireContents()) {
-		try { if (e.role() === 'AXStaticText') texts.push(String(e.value())); } catch (error) {}
-	}
+							`${AX_PRELUDE}
+	const windows = axGet($.AXUIElementCreateApplication(args.pid), 'AXWindows');
+	if (windows === null || windows.count === 0) return null;
 	// 節の説明の文と、次の節 (バックグラウンドでの実行) の説明の文のあいだが、ログイン時に開く項目。
-	// 次の節まで出ていなければ、まだ並べ終えていない
-	const start = texts.findIndex((t) => t.startsWith('以下の項目がログイン時に自動的に開きます'));
-	// 説明の文は、前のものが macOS 26 まで、後のものが 27 から
+	// 次の節まで出ていなければ、まだ並べ終えていない。その後に続く機能拡張の長い一覧は読まない
+	const start = '以下の項目がログイン時に自動的に開きます';
+	// 次の節の説明の文は、前のものが macOS 26 まで、後のものが 27 から
 	const next = ['アプリは閉じたあともバックグラウンドで動作し', 'これらのアプリは、データの同期'];
-	const end = texts.findIndex((t) => next.some((head) => t.startsWith(head)));
-	return start < 0 || end < start ? null : texts.slice(start + 1, end);
+	let texts = null;
+	const complete = axWalk(windows.objectAtIndex(0), (el) => {
+		if (axPlain(el, 'AXRole') !== 'AXStaticText') return false;
+		const text = String(axPlain(el, 'AXValue') ?? '');
+		if (texts === null) {
+			if (text.startsWith(start)) texts = [];
+			return false;
+		}
+		if (next.some((head) => text.startsWith(head))) return true;
+		texts.push(text);
+		return false;
+	});
+	return complete ? texts : null;
 `,
-							{ app: SYSTEM_SETTINGS }
+							{ pid }
 						);
 						const settled = texts !== null && JSON.stringify(texts) === JSON.stringify(previous);
 						previous = texts;
