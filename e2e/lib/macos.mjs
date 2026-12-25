@@ -144,6 +144,11 @@ function run(argv) {
 	const result = (() => { ${body} })();
 	return JSON.stringify(result === undefined ? null : result);
 }`;
+	return runJxa(script, args, timeout);
+}
+
+/** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を動かし、戻り値を JSON で受け取る */
+async function runJxa(script, args, timeout) {
 	const { stdout } = await execFileAsync(
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
@@ -160,29 +165,152 @@ export function frontmostApp() {
 
 /** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
 export const FAILURE_DIR = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-failures');
-/** 入口が各テストファイルの `node` に渡す引数。落ちたテストに captureFailure を掛けるフックを先に読み込む */
+/** 入口が各テストファイルの `node` に渡す引数。落ちたテストに recordError を掛けるフックを先に読み込む */
 export const FAILURE_CAPTURE_ARGS = ['--import', './lib/macos-failure-capture.mjs'];
+
+/** 子プロセスのエラーの短い説明。`message` には渡したスクリプトの全文が入るので、標準エラーだけを使う */
+function commandErrorText(error) {
+	if (error.killed) return '時間内に終わらないので打ち切りました';
+	return error.stderr?.trim() || error.message;
+}
+
+/** `read` の結果。読めなければ、投げずに `{ error }` を返す (読めなかったことも記録に残す) */
+function readOrError(read) {
+	return read().catch((error) => ({ error: commandErrorText(error) }));
+}
+
+/**
+ * ウィンドウサーバーの一覧にある窓を、手前から順に返す。`pids` を渡すと、そのプロセスの窓を、画面に出ていないものも含めて返す。
+ * 渡さなければ、画面に出ているふつうの層の窓を返す。System Events が答えないときも読めるよう、`jxa` の前置きを通さない
+ */
+function serverWindows(pids = null) {
+	return runJxa(
+		`
+ObjC.import('CoreGraphics');
+function run(argv) {
+	const { pids } = JSON.parse(argv[0]);
+	const option = pids === null
+		? $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements
+		: $.kCGWindowListOptionAll;
+	const ref = $.CGWindowListCopyWindowInfo(option, $.kCGNullWindowID);
+	const windows = ObjC.deepUnwrap(ObjC.castRefToObject(ref))
+		.filter((w) => (pids === null ? w.kCGWindowLayer === 0 : pids.includes(w.kCGWindowOwnerPID)))
+		.map((w) => ({
+			app: w.kCGWindowOwnerName,
+			title: w.kCGWindowName ?? null,
+			bounds: w.kCGWindowBounds,
+			...(pids === null ? {} : { pid: w.kCGWindowOwnerPID, layer: w.kCGWindowLayer, onScreen: Boolean(w.kCGWindowIsOnscreen), alpha: w.kCGWindowAlpha })
+		}));
+	return JSON.stringify(windows);
+}`,
+		{ pids },
+		30_000
+	);
+}
+
+/** 名前のアプリの様子。起動していないのか、窓を出していないのか、System Events から読めないのかを見分けられるようにする */
+async function appState(name, pids) {
+	return {
+		name,
+		pids,
+		processes:
+			pids.length === 0
+				? []
+				: await readOrError(async () => {
+						const { stdout } = await execFileAsync('ps', [
+							...['-o', 'pid=,stat=,etime=,command=', '-p'],
+							pids.join(',')
+						]);
+						return stdout.trim().split('\n');
+					}),
+		serverWindows: await readOrError(() => serverWindows(pids)),
+		systemEvents: await readOrError(() =>
+			jxa(
+				`
+	const p = se.processes.byName(args.name);
+	if (!p.exists()) return { exists: false };
+	const windows = p.windows.name();
+	return { exists: true, visible: p.visible(), frontmost: p.frontmost(), windowCount: windows.length, windows };
+`,
+				{ name }
+			)
+		)
+	};
+}
 
 /**
  * 落ちた時点の画面 (主のディスプレイ) と、画面に出ている窓の一覧を `FAILURE_DIR` に置き、置いた先を返す。
- * 窓の一覧は手前から順で、クリックがどの窓に落ちたかや、前面がどこかを後から読めるようにする
+ * 窓の一覧は手前から順で、クリックがどの窓に落ちたかや、前面がどこかを後から読めるようにする。
+ * `app` (プロセス名) を渡すと、そのアプリの様子・スタック・直前からの OS のログも置く
  */
-export function captureFailure(name) {
+async function captureFailure(name, { app } = {}) {
+	const since = Math.floor(Date.now() / 1000) - 120;
+	const pids = app === undefined ? [] : await processPids(app).catch(() => []);
 	return recordFailure({
 		dir: FAILURE_DIR,
 		name,
 		tag: 'macos-check',
 		// 許可の確認などで止まっても、残りのテストが固まらないよう打ち切る
 		screenshot: (file) => execFileAsync('screencapture', ['-x', '-m', file], { timeout: 30_000 }),
-		state: () =>
-			jxa(`
-	const ref = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID);
-	const windows = ObjC.deepUnwrap(ObjC.castRefToObject(ref))
-		.filter((w) => w.kCGWindowLayer === 0)
-		.map((w) => ({ app: w.kCGWindowOwnerName, title: w.kCGWindowName ?? null, bounds: w.kCGWindowBounds }));
-	return { front: front(), windows };
-`)
+		state: async () => ({
+			windows: await readOrError(() => serverWindows()),
+			front: await readOrError(frontmostApp),
+			...(app === undefined ? {} : { app: await appState(app, pids) })
+		}),
+		extras:
+			app === undefined
+				? []
+				: [
+						...pids.map((pid) => ({
+							suffix: `.sample-${pid}.txt`,
+							label: `${app} のスタック`,
+							write: (file) =>
+								execFileAsync('sample', [String(pid), '1', '-file', file], { timeout: 30_000 })
+						})),
+						{
+							suffix: '.log',
+							label: `${app} の OS のログ`,
+							// 起動を頼まれた側 (launchd など) の行も残す。アプリが起動していなければ、自分の行は無い
+							write: async (file) => {
+								const { stdout } = await execFileAsync(
+									'/usr/bin/log',
+									[
+										...['show', '--start', `@${since}`, '--style', 'compact', '--predicate'],
+										`process == "${app}" OR eventMessage CONTAINS[c] "${app}"`
+									],
+									{ timeout: 60_000, maxBuffer: 64 * 1024 * 1024 }
+								);
+								await fs.writeFile(file, stdout);
+							}
+						}
+					]
 	});
+}
+
+/** 記録を残したエラーと、置いた先 */
+const recorded = new WeakMap();
+
+/**
+ * `error` で落ちた時点の様子を残し、置いた先を返す (`captureFailure`)。同じエラーを片付けの前に残していれば、
+ * 片付けた後の様子で撮り直さず、前に置いた先を返す
+ */
+export async function recordError(error, name, options) {
+	const saved = recorded.get(error) ?? (await captureFailure(name, options));
+	if (error instanceof Error) recorded.set(error, saved);
+	return saved;
+}
+
+/**
+ * `run` を動かし、落ちたら、呼んだ側の catch や finally が片付ける前に様子を残す。落ちたときに開いたものを閉じる・設定を戻す所は、
+ * これで包んだ外で片付ける。`app` には、開くのを待つほかのアプリのプロセス名を渡す
+ */
+export async function recordBeforeCleanup(name, run, options) {
+	try {
+		return await run();
+	} catch (error) {
+		await recordError(error, name, options);
+		throw error;
+	}
 }
 
 /** 文字を打つ。`modifiers` は `['command down', 'shift down']` の形 */
@@ -976,10 +1104,13 @@ export async function loginItemsAtLogin() {
 		'x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
 	]);
 	try {
-		return await waitFor(
-			async () => {
-				const texts = await jxa(
-					`
+		return await recordBeforeCleanup(
+			'システム設定のログイン項目を読む',
+			() =>
+				waitFor(
+					async () => {
+						const texts = await jxa(
+							`
 	const p = se.processes.byName(args.app);
 	if (!p.exists() || p.windows().length === 0) return null;
 	const texts = [];
@@ -994,14 +1125,16 @@ export async function loginItemsAtLogin() {
 	const end = texts.findIndex((t) => next.some((head) => t.startsWith(head)));
 	return start < 0 || end < start ? null : texts.slice(start + 1, end);
 `,
-					{ app: SYSTEM_SETTINGS }
-				);
-				const settled = texts !== null && JSON.stringify(texts) === JSON.stringify(previous);
-				previous = texts;
-				return settled ? texts : null;
-			},
-			(texts) => texts !== null,
-			{ timeout: 30_000, interval: 1000, label: 'システム設定のログイン項目' }
+							{ app: SYSTEM_SETTINGS }
+						);
+						const settled = texts !== null && JSON.stringify(texts) === JSON.stringify(previous);
+						previous = texts;
+						return settled ? texts : null;
+					},
+					(texts) => texts !== null,
+					{ timeout: 30_000, interval: 1000, label: 'システム設定のログイン項目' }
+				),
+			{ app: SYSTEM_SETTINGS }
 		);
 	} finally {
 		await execFileAsync('osascript', ['-e', `tell application "${SYSTEM_SETTINGS}" to quit`]);
@@ -1130,6 +1263,9 @@ export async function quitMawok() {
 	);
 	if (ended) return;
 	console.warn('[macos-check] 終了の要求で Mawok が終わらなかったので、合図で止めます');
+	// 止めると、終わらなかった理由を調べられなくなる
+	const saved = await captureFailure('終了の要求で Mawok が終わらない', { app: PROCESS_NAME });
+	if (saved.length > 0) console.warn(`[macos-check] 止める前の記録: ${saved.join(', ')}`);
 	await execFileAsync('pkill', ['-x', PROCESS_NAME]).catch(() => {});
 	await waitFor(isMawokRunning, (running) => !running, {
 		timeout: 10_000,
@@ -1210,10 +1346,12 @@ export async function launchMawok({ regular = false, reason, activate } = {}) {
 		label: 'プロファイルのログ'
 	}).catch(() => false);
 	if (!sawProfile) {
-		await quitMawok();
-		throw new Error(
+		const error = new Error(
 			`${APP_BUNDLE} が ${PROFILE_ENV} を見ていません。プロファイルを知らない版が入っているか、プロファイルの読み方 (docs/platform.md「プロファイル」) が壊れています`
 		);
+		await recordError(error, 'プロファイルのログが出ない', { app: PROCESS_NAME });
+		await quitMawok();
+		throw error;
 	}
 	// 起動のログまで待つ
 	const ready = ' started (macos ';
@@ -1261,15 +1399,17 @@ function moveWindowToMainDisplay(name, x = 160) {
 	return jxa('se.processes.byName(args.name).windows[0].position = [args.x, 160];', { name, x });
 }
 
-/** 名前のアプリのウィンドウが出るまで待つ */
+/** 名前のアプリのウィンドウが出るまで待つ。読む値は、ウィンドウの数か、プロセスが無ければ null、読めなければ `{ error }` */
 function waitAppWindow(name) {
 	return waitFor(
 		() =>
-			jxa(
-				'const p = se.processes.byName(args.name); return p.exists() && p.windows().length > 0;',
-				{ name }
-			).catch(() => false),
-		Boolean,
+			readOrError(() =>
+				jxa(
+					'const p = se.processes.byName(args.name); return p.exists() ? p.windows().length : null;',
+					{ name }
+				)
+			),
+		(count) => typeof count === 'number' && count > 0,
 		{ timeout: 15_000, interval: 300, label: `${name} のウィンドウ` }
 	);
 }
@@ -1622,13 +1762,18 @@ export async function restoreUserState() {
 	await fs.mkdir(DATA_DIR, { recursive: true });
 	await writeSettings(DATA_DIR, { language: 'ja', autostart: false });
 	// 起動できなくても (プロファイルを見ない版を指していたなど)、控えたファイルとクリップボードは戻す
-	await launchMawok()
-		.then(() => state.autostartOn && turnOnAutostartInSettings())
-		.catch((error) =>
-			console.warn(
-				`ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : ''}`
-			)
-		);
+	await recordBeforeCleanup(
+		'ログイン項目を戻す',
+		async () => {
+			await launchMawok();
+			if (state.autostartOn) await turnOnAutostartInSettings();
+		},
+		{ app: PROCESS_NAME }
+	).catch((error) =>
+		console.warn(
+			`ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : ''}`
+		)
+	);
 	await quitMawok();
 	const held = JSON.parse(await fs.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8'));
 	await restoreConfigDir(DATA_DIR, held);
@@ -1697,8 +1842,10 @@ export async function changeTestConfig(extra = {}) {
 export async function withTestConfig(base, extra, run) {
 	let passed = false;
 	try {
-		await changeTestConfig({ ...base, ...extra });
-		await run();
+		await recordBeforeCleanup('設定を替えている間', async () => {
+			await changeTestConfig({ ...base, ...extra });
+			await run();
+		});
 		passed = true;
 	} finally {
 		await changeTestConfig(base).catch((error) => {
@@ -1760,10 +1907,16 @@ export async function launchOtherApp() {
 		if (!wasRunning) await execFileAsync('pkill', ['-x', OTHER_APP]).catch(() => {});
 	};
 	try {
-		await execFileAsync('open', ['-a', OTHER_APP]);
-		await waitAppWindow(OTHER_APP);
-		await moveWindowToMainDisplay(OTHER_APP);
-		await activateApp(OTHER_APP);
+		await recordBeforeCleanup(
+			`${OTHER_APP} を開く`,
+			async () => {
+				await execFileAsync('open', ['-a', OTHER_APP], { timeout: 30_000 });
+				await waitAppWindow(OTHER_APP);
+				await moveWindowToMainDisplay(OTHER_APP);
+				await activateApp(OTHER_APP);
+			},
+			{ app: OTHER_APP }
+		);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
 		await close();
@@ -1843,11 +1996,17 @@ export async function launchPasteTarget() {
 	};
 	try {
 		await fs.writeFile(file, '');
-		// -F: 前に開いていたウィンドウを復元しない
-		await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file]);
-		await waitAppWindow(PASTE_TARGET);
-		await moveWindowToMainDisplay(PASTE_TARGET, 10);
-		await activateApp(PASTE_TARGET);
+		await recordBeforeCleanup(
+			`${PASTE_TARGET} を開く`,
+			async () => {
+				// -F: 前に開いていたウィンドウを復元しない
+				await execFileAsync('open', ['-F', '-a', PASTE_TARGET, file], { timeout: 30_000 });
+				await waitAppWindow(PASTE_TARGET);
+				await moveWindowToMainDisplay(PASTE_TARGET, 10);
+				await activateApp(PASTE_TARGET);
+			},
+			{ app: PASTE_TARGET }
+		);
 	} catch (error) {
 		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
 		await close();

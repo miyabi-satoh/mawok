@@ -20,6 +20,7 @@ import {
 	pressInSettings,
 	quitMawok,
 	readTrayMenu,
+	recordBeforeCleanup,
 	relaunchWithTestConfig,
 	writeConfigBytes,
 	writeTestConfig,
@@ -74,7 +75,7 @@ test.describe('macOS: 設定の置き場', () => {
 		assert.deepEqual(await readWarnings(), ['設定のファイルを読めません']);
 	});
 
-	test('設定の「ログを Finder で表示」で、ログのフォルダーが Finder で開き、ログが選ばれている', async () => {
+	test('設定の「ログを Finder で表示」で、ログのフォルダーが Finder で開き、ログが選ばれている', async (t) => {
 		await launchReadable();
 		// 前から開いていたログのフォルダーのウィンドウは、利用者のものなので閉じない
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
@@ -83,21 +84,25 @@ test.describe('macOS: 設定の置き場', () => {
 		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
 		await pressInSettings('AXButton', 'ログを Finder で表示');
 		try {
-			await waitFor(frontmostApp, (front) => front === 'Finder', { label: 'Finder が前面に出る' });
-			assert.deepEqual(
-				await waitFor(
-					() => finderSelection(PROFILE_IDENTIFIER),
-					(selected) => selected !== null,
-					{ label: 'ログのフォルダーの Finder のウィンドウ' }
-				),
-				['Mawok.log']
-			);
+			await recordBeforeCleanup(t.fullName, async () => {
+				await waitFor(frontmostApp, (front) => front === 'Finder', {
+					label: 'Finder が前面に出る'
+				});
+				assert.deepEqual(
+					await waitFor(
+						() => finderSelection(PROFILE_IDENTIFIER),
+						(selected) => selected !== null,
+						{ label: 'ログのフォルダーの Finder のウィンドウ' }
+					),
+					['Mawok.log']
+				);
+			});
 		} finally {
 			if (!openedBefore) await closeRevealed();
 		}
 	});
 
-	test('設定の「設定の保存先を Finder で表示」で、保存先のフォルダーが Finder で開き、設定のファイルが選ばれている', async () => {
+	test('設定の「設定の保存先を Finder で表示」で、保存先のフォルダーが Finder で開き、設定のファイルが選ばれている', async (t) => {
 		await launchReadable();
 		// 保存先はプロファイルの既定の置き場で、ログと同じ名前のフォルダー
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
@@ -106,19 +111,23 @@ test.describe('macOS: 設定の置き場', () => {
 		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
 		await pressInSettings('AXButton', '設定の保存先を Finder で表示');
 		try {
-			await waitFor(frontmostApp, (front) => front === 'Finder', { label: 'Finder が前面に出る' });
-			// ログと同じ名前のフォルダーなので、前のテストのログの選択が残っていれば、それを読み違えないよう選ばれるまで待つ
-			await waitFor(
-				() => finderSelection(PROFILE_IDENTIFIER),
-				(selected) => selected?.length === 1 && selected[0] === 'settings.toml',
-				{ label: '保存先のフォルダーの Finder のウィンドウで、設定のファイルが選ばれる' }
-			);
+			await recordBeforeCleanup(t.fullName, async () => {
+				await waitFor(frontmostApp, (front) => front === 'Finder', {
+					label: 'Finder が前面に出る'
+				});
+				// ログと同じ名前のフォルダーなので、前のテストのログの選択が残っていれば、それを読み違えないよう選ばれるまで待つ
+				await waitFor(
+					() => finderSelection(PROFILE_IDENTIFIER),
+					(selected) => selected?.length === 1 && selected[0] === 'settings.toml',
+					{ label: '保存先のフォルダーの Finder のウィンドウで、設定のファイルが選ばれる' }
+				);
+			});
 		} finally {
 			if (!openedBefore) await closeRevealed();
 		}
 	});
 
-	test('設定のファイルがサンドボックスの外への symlink なら、「アクセスを許可...」の窓が先のフォルダーで開き、「開く」だけで読める', async () => {
+	test('設定のファイルがサンドボックスの外への symlink なら、「アクセスを許可...」の窓が先のフォルダーで開き、「開く」だけで読める', async (t) => {
 		// 先はホームの下に置く。コンテナの外で、窓で許可されるまでサンドボックスが読ませない。毎回新しい名前にし、
 		// 窓が前に開いた場所 (macOS が覚える) で開いて通ってしまわないようにする
 		const outside = await fs.realpath(
@@ -127,38 +136,40 @@ test.describe('macOS: 設定の置き場', () => {
 		const link = path.join(DATA_DIR, SETTINGS_FILE);
 		readable = false;
 		try {
-			await quitMawok();
-			await writeTestConfig({ language: 'ja' });
-			await fs.rename(link, path.join(outside, SETTINGS_FILE));
-			await fs.symlink(path.join(outside, SETTINGS_FILE), link);
-			await launchMawok();
-			await openSettings('一般', 'アクセスを許可');
-			await pressInSettings('AXButton', 'アクセスを許可');
-			const panel = await waitFor(folderPanelElements, (elements) => elements !== null, {
-				timeout: 10_000,
-				label: 'フォルダーの窓が出る'
+			await recordBeforeCleanup(t.fullName, async () => {
+				await quitMawok();
+				await writeTestConfig({ language: 'ja' });
+				await fs.rename(link, path.join(outside, SETTINGS_FILE));
+				await fs.symlink(path.join(outside, SETTINGS_FILE), link);
+				await launchMawok();
+				await openSettings('一般', 'アクセスを許可');
+				await pressInSettings('AXButton', 'アクセスを許可');
+				const panel = await waitFor(folderPanelElements, (elements) => elements !== null, {
+					timeout: 10_000,
+					label: 'フォルダーの窓が出る'
+				});
+				const shown = (role, name) => panel.find((e) => e.role === role && e.name === name);
+				assert.equal(
+					shown('AXPopUpButton', '場所:')?.value,
+					path.basename(outside),
+					'先のフォルダーで開く'
+				);
+				assert.ok(
+					panel.some(
+						(e) => e.role === 'AXStaticText' && e.value === '「開く」でアクセスを許可します。'
+					),
+					`窓の上に案内が出る: ${JSON.stringify(panel.filter((e) => e.role === 'AXStaticText'))}`
+				);
+				await pressFolderPanelButton('開く');
+				await waitFor(
+					() => elementName(SETTINGS_TITLE, 'AXButton', 'アクセスを許可'),
+					(name) => name === null,
+					{
+						label: '許可されて、「アクセスを許可...」のボタンが消える'
+					}
+				);
+				assert.deepEqual(await readWarnings(), []);
 			});
-			const shown = (role, name) => panel.find((e) => e.role === role && e.name === name);
-			assert.equal(
-				shown('AXPopUpButton', '場所:')?.value,
-				path.basename(outside),
-				'先のフォルダーで開く'
-			);
-			assert.ok(
-				panel.some(
-					(e) => e.role === 'AXStaticText' && e.value === '「開く」でアクセスを許可します。'
-				),
-				`窓の上に案内が出る: ${JSON.stringify(panel.filter((e) => e.role === 'AXStaticText'))}`
-			);
-			await pressFolderPanelButton('開く');
-			await waitFor(
-				() => elementName(SETTINGS_TITLE, 'AXButton', 'アクセスを許可'),
-				(name) => name === null,
-				{
-					label: '許可されて、「アクセスを許可...」のボタンが消える'
-				}
-			);
-			assert.deepEqual(await readWarnings(), []);
 		} finally {
 			await quitMawok();
 			// symlink を消してから戻す。残すと、控えを戻すときに先のファイルへ書き込む
