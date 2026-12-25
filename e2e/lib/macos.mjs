@@ -170,8 +170,8 @@ export const FAILURE_CAPTURE_ARGS = ['--import', './lib/macos-failure-capture.mj
 
 /** 子プロセスのエラーの短い説明。`message` には渡したスクリプトの全文が入るので、標準エラーだけを使う */
 function commandErrorText(error) {
-	if (error.killed) return '時間内に終わらないので打ち切りました';
-	return error.stderr?.trim() || error.message;
+	if (error?.killed) return '時間内に終わらないので打ち切りました';
+	return error?.stderr?.trim() || String(error?.message ?? error);
 }
 
 /** `read` の結果。読めなければ、投げずに `{ error }` を返す (読めなかったことも記録に残す) */
@@ -241,9 +241,10 @@ async function appState(name, pids) {
 /**
  * 落ちた時点の画面 (主のディスプレイ) と、画面に出ている窓の一覧を `FAILURE_DIR` に置き、置いた先を返す。
  * 窓の一覧は手前から順で、クリックがどの窓に落ちたかや、前面がどこかを後から読めるようにする。
- * `app` (プロセス名) を渡すと、そのアプリの様子・スタック・直前からの OS のログも置く
+ * `app` (プロセス名) を渡すと、そのアプリの様子・スタック・直前からの OS のログも置く。`error` の文も残す (片付けも落ちると、
+ * テストの結果には片付けのエラーだけが出ることがある)
  */
-async function captureFailure(name, { app } = {}) {
+async function captureFailure(name, { app, error } = {}) {
 	const since = Math.floor(Date.now() / 1000) - 120;
 	const pids = app === undefined ? [] : await processPids(app).catch(() => []);
 	return recordFailure({
@@ -253,6 +254,7 @@ async function captureFailure(name, { app } = {}) {
 		// 許可の確認などで止まっても、残りのテストが固まらないよう打ち切る
 		screenshot: (file) => execFileAsync('screencapture', ['-x', '-m', file], { timeout: 30_000 }),
 		state: async () => ({
+			...(error === undefined ? {} : { error: commandErrorText(error) }),
 			windows: await readOrError(() => serverWindows()),
 			front: await readOrError(frontmostApp),
 			...(app === undefined ? {} : { app: await appState(app, pids) })
@@ -295,7 +297,7 @@ const recorded = new WeakMap();
  * 片付けた後の様子で撮り直さず、前に置いた先を返す
  */
 export async function recordError(error, name, options) {
-	const saved = recorded.get(error) ?? (await captureFailure(name, options));
+	const saved = recorded.get(error) ?? (await captureFailure(name, { ...options, error }));
 	if (error instanceof Error) recorded.set(error, saved);
 	return saved;
 }
@@ -1087,6 +1089,17 @@ export function moveMouse({ x, y }) {
 
 const SYSTEM_SETTINGS = 'System Settings';
 
+async function quitSystemSettings() {
+	await execFileAsync('osascript', ['-e', `tell application "${SYSTEM_SETTINGS}" to quit`], {
+		timeout: 30_000
+	});
+	await waitFor(
+		() => processPids(SYSTEM_SETTINGS),
+		(pids) => pids.length === 0,
+		{ label: 'システム設定が終了する' }
+	);
+}
+
 /**
  * システム設定の「ログイン項目と機能拡張」の「ログイン時に開く」の節に出ている文 (`Mawok.app` などの名前と、その種類)。
  * 登録の一覧はほかのアプリからは読めず、`sfltool dumpbtm` は管理者のパスワードを求めるので、システム設定の画面を読む。
@@ -1100,8 +1113,9 @@ export async function loginItemsAtLogin() {
 			'システム設定が開いています。ログイン項目を読み直すのに使うので、終了してから回してください'
 		);
 	}
+	let passed = false;
 	try {
-		return await recordBeforeCleanup(
+		const items = await recordBeforeCleanup(
 			'システム設定のログイン項目を読む',
 			async () => {
 				await execFileAsync(
@@ -1149,15 +1163,14 @@ export async function loginItemsAtLogin() {
 			},
 			{ app: SYSTEM_SETTINGS }
 		);
+		passed = true;
+		return items;
 	} finally {
-		await execFileAsync('osascript', ['-e', `tell application "${SYSTEM_SETTINGS}" to quit`]);
-		await waitFor(
-			() => processPids(SYSTEM_SETTINGS),
-			(pids) => pids.length === 0,
-			{
-				label: 'システム設定が終了する'
-			}
-		);
+		await quitSystemSettings().catch((error) => {
+			// 先に落ちた理由を、終了できなかったことで隠さない
+			if (passed) throw error;
+			console.warn(`[macos-check] システム設定を終了できませんでした: ${commandErrorText(error)}`);
+		});
 	}
 }
 

@@ -45,7 +45,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 - **前面のアプリの読み方**: キー入力が Mawok に入るなら、Mawok を前面とみなす。テキストウィンドウはアプリを前面にしないパネルで出すので、`NSWorkspace` でも System Events の `frontmost` でも前のアプリのままになるが、Mawok のプロセスのアクセシビリティの `AXFrontmost` は true になる（2026-10 に macOS 26 で確かめた）。設定を開いたときのようにアプリごと前面になったときは、`NSWorkspace` の `frontmostApplication` で読む（こちらはアプリを終了した後などに古い値を返すことがあるので、ほかのアプリは System Events で読む）。`lib/macos.mjs` の `front()`。
 
-- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、後始末で閉じる前に、その時点の画面（`.png`）と窓の一覧（`.json`）を残す（`lib/macos-failure-capture.mjs`）。`scripts/macos-vm-check.sh` が `e2e/screenshots/macos-failures/` を VM から持ち帰る。
+- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、後始末で閉じる前に、その時点の画面（`.png`）と、エラーの文・窓の一覧（`.json`）を残す（`lib/macos-failure-capture.mjs`）。`scripts/macos-vm-check.sh` が `e2e/screenshots/macos-failures/` を VM から持ち帰る。
   - Mawok・計算機・TextEdit・システム設定を開いて使えるようにするまでに落ちたときと、Mawok が終了の要求で終わらなかったときは、そのアプリの分も残す。`.json` の `app` にプロセスの有無と ID・ウィンドウサーバーの一覧にある窓・System Events から見える窓の数（読めなければそのエラー）、`.sample-<ID>.txt` にスタック、`.log` に2分前からの OS のログが入る。
   - 本体の中の `finally` や `catch` で、開いたものを閉じる・設定を戻すときは、片付ける前に残るよう、落ちうる所を `lib/macos.mjs` の `recordBeforeCleanup` で包む。フックが動くのは、本体の片付けの後のため。
 - **文字の大きさの見た目**: `macos/font-size.test.mjs` は、テキストウィンドウの文字の大きさをライトとダークで撮る。画面は `e2e/screenshots/macos-font-size/` から持ち帰る。
