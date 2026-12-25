@@ -108,10 +108,7 @@ pub fn forward_accessibility_focus() {
 }
 
 pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
-    let code = LAST_KEY_CODE.swap(u32::MAX, Ordering::Relaxed);
-    CODES
-        .iter()
-        .find_map(|(value, name)| (*value == code).then_some(*name))
+    super::code_name(CODES, LAST_KEY_CODE.swap(u32::MAX, Ordering::Relaxed))
 }
 
 include!("macos_codes.rs");
@@ -193,9 +190,14 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
+/// 窓の層。最前面に保つなら NSFloatingWindowLevel、でなければ NSNormalWindowLevel
+fn level(topmost: bool) -> isize {
+    if topmost { 3 } else { 0 }
+}
+
 pub fn set_topmost(window: &Window, enabled: bool, _: &mut App) {
     if let Some(window) = ns_window(window) {
-        window.setLevel(if enabled { 3 } else { 0 });
+        window.setLevel(level(enabled));
     }
 }
 
@@ -223,7 +225,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, _: &mut
     );
     // 設定を開いたままほかのアプリへ移っても、出したままにする（パネルは、アプリが非アクティブになると隠れるのが既定）
     window.setHidesOnDeactivate(false);
-    window.setLevel(if topmost { 3 } else { 0 });
+    window.setLevel(level(topmost));
     track_frame(&window, "main", pointer_display);
 }
 

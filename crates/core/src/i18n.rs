@@ -33,7 +33,7 @@ impl Lang {
         }
     }
 
-    /// トレイの、下書きウィンドウを出し入れする項目
+    /// トレイの、テキストウィンドウを出し入れする項目
     pub fn toggle_draft(self) -> &'static str {
         match self {
             Lang::En => "Show/Hide Text Window",

@@ -11,7 +11,7 @@ use objc2_app_kit::{NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNoti
 use objc2_foundation::{NSNotificationCenter, NSNotificationName};
 
 /// メニューを開いたときに `on_begin`、閉じたときに `on_end` を呼ぶ。どちらもメインスレッドで呼ばれる。
-/// どのメニューかは絞らない（下書きの入力欄の右クリックのメニューでも呼ばれる。開いている間ホットキーが効かないだけで困らない）。
+/// どのメニューかは絞らない（テキストウィンドウの入力欄の右クリックのメニューでも呼ばれる。開いている間ホットキーが効かないだけで困らない）。
 /// アプリが動いている間ずっと受けるので、登録は解かない
 pub fn observe(on_begin: impl Fn() + 'static, on_end: impl Fn() + 'static) {
     // SAFETY: 通知の名前は AppKit が定義する定数で、アプリが動いている間は有効

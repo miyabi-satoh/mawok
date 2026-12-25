@@ -429,8 +429,7 @@ impl InfoView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let code = crate::platform::physical_code(&event.keystroke);
-        let key = crate::keys::from_gpui(event, code, false);
+        let key = crate::keys::pressed(event, false);
         if is_close_window_key(&key, Platform::current()) {
             cx.stop_propagation();
             // この窓を更新している最中なので、受け口から戻ってから閉じる
@@ -1032,10 +1031,7 @@ impl Render for InfoView {
             .child(content);
         let kind = self.kind;
         let lang = crate::settings::lang(cx);
-        let title = match kind {
-            InfoKind::Manual => lang.manual(),
-            InfoKind::Licenses => lang.licenses_title(),
-        };
+        let title = crate::windows::info_title(kind, lang);
         crate::title_bar::wrap(
             content.into_any_element(),
             title,

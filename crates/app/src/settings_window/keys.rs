@@ -193,7 +193,7 @@ impl SettingsView {
                         .bg(cx.theme().muted)
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_sm()
-                        .child(text("mawok --toggle")),
+                        .child(text(format!("mawok {}", mawok_core::launch::TOGGLE_ARG))),
                 )
         } else {
             let recording = self.recording == Some(Recording::Hotkey);
@@ -248,13 +248,9 @@ impl SettingsView {
         for action in DRAFT_ACTIONS_IN_SETTINGS {
             let key = config.text_window_keys.get(action).to_owned();
             let label = draft_action_label(action, lang);
-            // 変えた項目の一覧は画面の書き方（`historyOlder`）で名前を作るので、同じ書き方で照らす
             let modified = modified(
                 &config,
-                &format!(
-                    "text_window_keys.{}",
-                    mawok_core::config::choice_name(&action)
-                ),
+                &mawok_core::config::modified_draft_key_name(action),
             );
             let recording = self.recording == Some(Recording::Action(action));
             let control: AnyElement = if recording {
@@ -332,25 +328,39 @@ impl SettingsView {
         ))
     }
 
-    /// 操作のキーを既定に戻す。既定のキーをほかで使っていれば、戻さずにその旨を出す
-    fn reset_draft_key(&mut self, action: DraftAction, cx: &mut Context<Self>) {
+    /// 操作のキーを変える。記録をやめ、止めていたホットキーを戻す
+    fn change_draft_key(
+        &mut self,
+        action: DraftAction,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         self.key_error = None;
         self.recording = None;
-        let result = actions::reset_draft_key(cx, action);
+        let result = actions::set_draft_key(cx, action, key);
         crate::hotkey::resume(cx);
-        if let Err(code) = result {
-            let key = DraftKeys::default().get(action).to_owned();
-            self.key_error = Some((action, self.key_message(&code, &key, cx)));
+        result
+    }
+
+    /// 操作にキーを割り当てる。ほかで使っているなどで割り当てられなければ、変えずにその旨を行に出す
+    pub(super) fn assign_draft_key(
+        &mut self,
+        action: DraftAction,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(code) = self.change_draft_key(action, key, cx) {
+            self.key_error = Some((action, self.key_message(&code, key, cx)));
         }
         cx.notify();
     }
 
+    fn reset_draft_key(&mut self, action: DraftAction, cx: &mut Context<Self>) {
+        self.assign_draft_key(action, DraftKeys::default().get(action), cx);
+    }
+
     fn clear_draft_key(&mut self, action: DraftAction, cx: &mut Context<Self>) {
-        self.key_error = None;
-        self.recording = None;
-        let result = actions::set_draft_key(cx, action, "");
-        crate::hotkey::resume(cx);
-        if let Err(code) = result {
+        if let Err(code) = self.change_draft_key(action, "", cx) {
             self.show_error(
                 mawok_core::ui::errors::settings_failure(&code, lang(cx)),
                 cx,

@@ -29,8 +29,8 @@ pub fn fit(window: Rect, areas: &[Rect]) -> (i32, i32) {
     if window.overlap_area(area) == 0 {
         let main = &areas[0];
         return (
-            main.x + (main.width - window.width).max(0) / 2,
-            main.y + (main.height - window.height).max(0) / 2,
+            center_axis(window.width, main.x, main.width),
+            center_axis(window.height, main.y, main.height),
         );
     }
     (
@@ -90,8 +90,8 @@ pub fn move_to_display_at(
         }
         // 今どのディスプレイにも載っていなければ、移す先の中央に置く
         None => (
-            to.x + (to.width - width).max(0) / 2,
-            to.y + (to.height - height).max(0) / 2,
+            center_axis(width, to.x, to.width),
+            center_axis(height, to.y, to.height),
         ),
     };
     Some((
@@ -150,6 +150,11 @@ fn relative_axis(
     let to_room = i64::from((to_area - to_length).max(0));
     let offset = i64::from(position - start).clamp(0, room);
     to_start + (offset * to_room / room) as i32
+}
+
+// 作業領域より大きいウィンドウは、左端（上端）に揃える
+fn center_axis(length: i32, start: i32, area_length: i32) -> i32 {
+    start + (area_length - length).max(0) / 2
 }
 
 // ディスプレイより大きいウィンドウは、左端（上端）に揃える

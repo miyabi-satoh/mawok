@@ -3,16 +3,17 @@
 use super::{
     keys::{has_no_modifiers, is_ime_key, KeyEvent},
     list_filter::matches_filter,
-    snippets::{first_line, NamedText},
+    snippets::{first_line, lines, NamedText},
 };
-use crate::{config::DEFAULT_DRAFT_HISTORY_SIZE, history_store::HistoryOp};
+use crate::{
+    config::DEFAULT_DRAFT_HISTORY_SIZE,
+    history_store::{keep_pinned, HistoryOp},
+};
 use std::collections::HashSet;
 
 /// 検索の一覧の1件。名前の無い定型文と同じ形にし、index は履歴を選ぶ位置として使う。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryItem {
-    /// 定型文と同じ形にするための空の名前。
-    pub name: String,
     /// 履歴の本文。
     pub body: String,
     /// DraftHistory::jump に渡す位置。
@@ -23,7 +24,7 @@ pub struct HistoryItem {
 
 impl NamedText for HistoryItem {
     fn name(&self) -> &str {
-        &self.name
+        ""
     }
 
     fn body(&self) -> &str {
@@ -38,7 +39,6 @@ pub fn history_items(entries: &[String], pinned: &HashSet<String>) -> Vec<Histor
     for (index, body) in entries.iter().enumerate().rev() {
         if seen.insert(body) {
             items.push(HistoryItem {
-                name: String::new(),
                 body: body.clone(),
                 index,
                 pinned: pinned.contains(body),
@@ -58,8 +58,7 @@ pub fn history_preview(body: &str, query: &str) -> String {
     if matches_filter(query, &[label]) {
         return String::new();
     }
-    body.split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+    lines(body)
         .find(|line| *line != label && matches_filter(query, &[line]))
         .unwrap_or("")
         .trim()
@@ -87,14 +86,13 @@ pub fn history_direction(event: &KeyEvent) -> Option<HistoryDirection> {
     }
 }
 
-/// 下書きの履歴。コピーして隠した下書きを覚え、履歴の本文は history_file.rs がディスクにも保存する。
+/// テキストの履歴。コピーして隠したテキストを覚え、履歴の本文は history_file.rs がディスクにも保存する。
 pub struct DraftHistory {
     entries: Vec<String>,
     index: Option<usize>,
     pinned: HashSet<String>,
     draft: String,
     size: usize,
-    recorded: Option<Vec<String>>,
     reloaded: Option<Vec<String>>,
     ops: Vec<HistoryOp>,
 }
@@ -114,7 +112,6 @@ impl DraftHistory {
             pinned: HashSet::new(),
             draft: String::new(),
             size,
-            recorded: None,
             reloaded: None,
             ops: vec![],
         }
@@ -195,7 +192,7 @@ impl DraftHistory {
         changed
     }
 
-    /// コピーした下書きを覚える。直前に覚えたものと同じなら足さない。
+    /// コピーしたテキストを覚える。直前に覚えたものと同じなら足さない。
     pub fn record(&mut self, text: &str) -> bool {
         self.stop_browsing();
         if self.size == 0 || self.entries.last().is_some_and(|entry| entry == text) {
@@ -204,9 +201,6 @@ impl DraftHistory {
         let mut entries = self.entries.clone();
         entries.push(text.into());
         self.entries = self.fit(&entries);
-        if let Some(recorded) = &mut self.recorded {
-            recorded.push(text.into());
-        }
         self.ops.push(HistoryOp::Record { text: text.into() });
         true
     }
@@ -231,9 +225,6 @@ impl DraftHistory {
         if let Some(entries) = &mut self.reloaded {
             entries.retain(|entry| entry != &text);
         }
-        if let Some(entries) = &mut self.recorded {
-            entries.retain(|entry| entry != &text);
-        }
         self.pinned.remove(&text);
         self.ops.push(HistoryOp::Delete { text });
         self.stop_browsing();
@@ -245,16 +236,10 @@ impl DraftHistory {
         std::mem::take(&mut self.ops)
     }
 
-    /// ほかのデバイスの履歴を混ぜて替わった履歴の読み直しを始める。
-    pub fn begin_reload(&mut self) {
-        self.recorded.get_or_insert_with(Vec::new);
-    }
-
-    /// 読み直した履歴に入れ替える。読み直している間に覚えたものは、新しい方として後ろに残す。
-    /// たどっている途中なら、出している履歴の位置がずれないよう、たどり終えてから入れ替える。読み直している間に覚えたものがあって、保存が要るかを返す。
-    pub fn finish_reload(&mut self, mut entries: Vec<String>, pinned: Vec<String>) -> bool {
+    /// ほかのデバイスの履歴を混ぜて替わった、読み直した履歴に入れ替える。まだ保存していない操作は当て直し、覚えたものは新しい方として後ろに残す。
+    /// たどっている途中なら、出している履歴の位置がずれないよう、たどり終えてから入れ替える。
+    pub fn reload(&mut self, mut entries: Vec<String>, pinned: Vec<String>) {
         self.set_pins(pinned);
-        let recorded = self.recorded.take().unwrap_or_default();
         for op in &self.ops {
             match op {
                 HistoryOp::Record { text } => entries.push(text.clone()),
@@ -266,7 +251,6 @@ impl DraftHistory {
         if self.index.is_none() {
             self.apply_reloaded();
         }
-        !recorded.is_empty()
     }
 
     fn apply_reloaded(&mut self) {
@@ -290,21 +274,7 @@ impl DraftHistory {
             .filter(|entry| self.pinned.contains(*entry))
             .cloned()
             .collect();
-        let mut slots = self.size.saturating_sub(pins.len());
-        let mut seen = HashSet::new();
-        fitted.reverse();
-        fitted.retain(|entry| {
-            if pins.contains(entry) {
-                seen.insert(entry.clone())
-            } else if slots > 0 {
-                slots -= 1;
-                true
-            } else {
-                false
-            }
-        });
-        fitted.reverse();
-        fitted
+        keep_pinned(fitted, String::as_str, &pins, self.size)
     }
 
     fn set_pins(&mut self, pinned: Vec<String>) {
@@ -336,9 +306,6 @@ impl DraftHistory {
         self.entries.retain(|entry| self.pinned.contains(entry));
         self.ops.clear();
         self.reloaded = None;
-        if let Some(recorded) = &mut self.recorded {
-            recorded.clear();
-        }
         self.stop_browsing();
     }
 
@@ -415,19 +382,16 @@ mod tests {
             history_items(&entries, &HashSet::new()),
             vec![
                 HistoryItem {
-                    name: "".into(),
                     body: "git log".into(),
                     index: 3,
                     pinned: false
                 },
                 HistoryItem {
-                    name: "".into(),
                     body: "git status".into(),
                     index: 2,
                     pinned: false
                 },
                 HistoryItem {
-                    name: "".into(),
                     body: "git diff".into(),
                     index: 1,
                     pinned: false
@@ -496,8 +460,7 @@ mod tests {
         let mut h = DraftHistory::new(1);
         h.load(strings(&["Q"]), vec![]);
         h.jump(0, "");
-        h.begin_reload();
-        h.finish_reload(strings(&["P"]), strings(&["P"]));
+        h.reload(strings(&["P"]), strings(&["P"]));
         assert!(!h.can_pin());
         assert!(!h.toggle_pin());
     }
@@ -699,8 +662,7 @@ mod tests {
         h.record("git status");
         h.older("");
         h.delete();
-        h.begin_reload();
-        h.finish_reload(strings(&["git status", "git log"]), vec![]);
+        h.reload(strings(&["git status", "git log"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log"]));
     }
 
@@ -712,8 +674,7 @@ mod tests {
         h.older("");
         h.toggle_pin();
         h.delete();
-        h.begin_reload();
-        h.finish_reload(strings(&["P"]), strings(&["P"]));
+        h.reload(strings(&["P"]), strings(&["P"]));
         assert!(h.entries().is_empty());
         assert!(!h.is_pinned("P"));
     }
@@ -727,20 +688,18 @@ mod tests {
         h.older("");
         h.delete();
         h.record("git status");
-        h.begin_reload();
-        h.finish_reload(strings(&["git status", "git log"]), vec![]);
+        h.reload(strings(&["git status", "git log"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log", "git status"]));
     }
 
     #[test]
-    fn keeps_record_after_delete_during_reload() {
+    fn keeps_text_recorded_again_after_delete_on_reload() {
         let mut h = DraftHistory::default();
         h.record("git status");
         h.older("");
         h.delete();
-        h.begin_reload();
         h.record("git status");
-        h.finish_reload(strings(&["git status", "git log"]), vec![]);
+        h.reload(strings(&["git status", "git log"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log", "git status"]));
     }
 
@@ -801,35 +760,31 @@ mod tests {
     #[test]
     fn reload_replaces_entries() {
         let mut h = rec(&["git status"]);
-        h.begin_reload();
-        assert!(!h.finish_reload(strings(&["git log", "git status", "git diff"]), vec![]));
+        h.reload(strings(&["git log", "git status", "git diff"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log", "git status", "git diff"]));
     }
 
     #[test]
-    fn reload_keeps_records_made_during_reload() {
+    fn reload_keeps_unsaved_records() {
         let mut h = rec(&["git status"]);
-        h.begin_reload();
         h.record("git push");
-        assert!(h.finish_reload(strings(&["git log", "git status"]), vec![]));
+        h.reload(strings(&["git log", "git status"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log", "git status", "git push"]));
     }
 
     #[test]
     fn reload_does_not_duplicate_last_entry() {
         let mut h = rec(&["git status"]);
-        h.begin_reload();
         h.record("git push");
-        h.finish_reload(strings(&["git status", "git push"]), vec![]);
+        h.reload(strings(&["git status", "git push"]), vec![]);
         assert_eq!(h.entries(), strings(&["git status", "git push"]));
     }
 
     #[test]
     fn reload_respects_size_limit() {
         let mut h = DraftHistory::new(2);
-        h.begin_reload();
         h.record("git push");
-        h.finish_reload(strings(&["git log", "git status"]), vec![]);
+        h.reload(strings(&["git log", "git status"]), vec![]);
         assert_eq!(h.entries(), strings(&["git status", "git push"]));
     }
 
@@ -837,8 +792,7 @@ mod tests {
     fn reload_waits_until_browsing_ends() {
         let mut h = rec(&["git status", "git diff"]);
         assert_eq!(h.older("書きかけ").as_deref(), Some("git diff"));
-        h.begin_reload();
-        h.finish_reload(
+        h.reload(
             strings(&["git log", "git status", "git diff", "git push"]),
             vec![],
         );
@@ -854,8 +808,7 @@ mod tests {
     fn entries_returns_reload_while_browsing() {
         let mut h = rec(&["git status"]);
         h.older("");
-        h.begin_reload();
-        h.finish_reload(strings(&["git log", "git status"]), vec![]);
+        h.reload(strings(&["git log", "git status"]), vec![]);
         assert_eq!(h.entries(), strings(&["git log", "git status"]));
     }
 
@@ -863,20 +816,18 @@ mod tests {
     fn recording_while_browsing_applies_reload_first() {
         let mut h = rec(&["git status"]);
         h.older("");
-        h.begin_reload();
-        h.finish_reload(strings(&["git log", "git status"]), vec![]);
+        h.reload(strings(&["git log", "git status"]), vec![]);
         h.record("git push");
         assert_eq!(h.entries(), strings(&["git log", "git status", "git push"]));
     }
 
     #[test]
-    fn clear_during_reload_does_not_restore_previous_records() {
+    fn clear_before_reload_does_not_restore_unsaved_records() {
         let mut h = rec(&["git status"]);
-        h.begin_reload();
         h.record("git push");
         h.clear();
         h.record("git pull");
-        assert!(h.finish_reload(vec![], vec![]));
+        h.reload(vec![], vec![]);
         assert_eq!(h.entries(), strings(&["git pull"]));
     }
 
@@ -884,8 +835,7 @@ mod tests {
     fn clear_while_reload_waits_discards_reloaded_entries() {
         let mut h = rec(&["git status"]);
         h.older("");
-        h.begin_reload();
-        h.finish_reload(strings(&["git log", "git status"]), vec![]);
+        h.reload(strings(&["git log", "git status"]), vec![]);
         h.clear();
         assert!(h.entries().is_empty());
         assert!(!h.has_entries());

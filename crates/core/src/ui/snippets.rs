@@ -30,10 +30,15 @@ pub fn new_snippet(name: &str, body: &str) -> Snippet {
     }
 }
 
-/// 本文の最初の空でない行。なければ空文字。
-pub fn first_line(body: &str) -> &str {
+/// 本文の行。改行は LF と CRLF のどちらでもよい。
+pub(crate) fn lines(body: &str) -> impl Iterator<Item = &str> {
     body.split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+/// 本文の最初の空でない行。なければ空文字。
+pub fn first_line(body: &str) -> &str {
+    lines(body)
         .find(|line| !line.trim().is_empty())
         .unwrap_or("")
 }

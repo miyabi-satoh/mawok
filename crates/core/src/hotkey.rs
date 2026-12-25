@@ -1,7 +1,7 @@
 //! ホットキーの差し替え。新しいキーを登録できたときだけ古いキーを解除し、登録できなければ元のキーのまま使い続ける。
 //! 空文字はホットキーを外した状態で、何も登録しない
 
-/// ホットキーを登録・解除する役。アプリでは OS への登録（hooks.rs）、テストでは偽物を使う
+/// ホットキーを登録・解除する役。アプリでは OS への登録を頼む `Adapter`（crates/app/src/hotkey.rs）、テストでは偽物を使う
 pub trait Registrar {
     fn register(&mut self, hotkey: &str) -> Result<(), String>;
     fn unregister(&mut self, hotkey: &str) -> Result<(), String>;

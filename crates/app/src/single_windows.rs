@@ -26,11 +26,12 @@ pub fn claim(identifier: &str) -> Result<Claim, String> {
         .map_err(|e| e.to_string())?;
     for _ in 0..5 {
         if let Ok(mut stream) = Stream::connect(name.clone()) {
-            let command = if std::env::args().any(|arg| arg == "--toggle") {
-                &b"toggle\n"[..]
-            } else {
-                &b"show\n"[..]
-            };
+            let command =
+                if mawok_core::launch::toggle_requested(&std::env::args().collect::<Vec<_>>()) {
+                    &b"toggle\n"[..]
+                } else {
+                    &b"show\n"[..]
+                };
             // FIX: 前面を替える許しは、起動した側（エクスプローラーなどから起動された2つ目）にしか無い。
             // 先のプロセスが既にある窓を前に出せるよう、知らせる前に許しを渡す
             let _ = unsafe {

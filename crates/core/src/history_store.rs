@@ -2,7 +2,7 @@
 //! （docs/config.md「履歴」）。各デバイスは自分のファイルだけを書き、読むときにすべてのファイルを混ぜる
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -76,12 +76,7 @@ pub struct History {
 pub fn tomb_key(text: &str) -> String {
     use sha2::Digest as _;
     let digest = sha2::Sha256::digest(text.as_bytes());
-    let mut key = String::with_capacity(TOMB_PREFIX.len() + 64);
-    key.push_str(TOMB_PREFIX);
-    for byte in digest.iter() {
-        key.push_str(&format!("{byte:02x}"));
-    }
-    key
+    format!("{TOMB_PREFIX}{}", crate::hex::to_hex(&digest))
 }
 
 const TOMB_PREFIX: &str = "sha256:";
@@ -96,6 +91,32 @@ fn tomb_key_of(tomb: &str) -> String {
     } else {
         tomb_key(tomb)
     }
+}
+
+/// 古い順の `rows` を、`max` 件に収める。`pins`（`rows` にある、ピン留めの本文）は、新しい1件ずつを `max` を超えても残し、
+/// 残りの枠に、ほかの行を新しいものから入れる
+pub(crate) fn keep_pinned<T>(
+    mut rows: Vec<T>,
+    text_of: impl Fn(&T) -> &str,
+    pins: &HashSet<String>,
+    max: usize,
+) -> Vec<T> {
+    let mut slots = max.saturating_sub(pins.len());
+    let mut seen_pins = HashSet::new();
+    rows.reverse();
+    rows.retain(|row| {
+        let text = text_of(row);
+        if pins.contains(text) {
+            seen_pins.insert(text.to_owned())
+        } else if slots > 0 {
+            slots -= 1;
+            true
+        } else {
+            false
+        }
+    });
+    rows.reverse();
+    rows
 }
 
 impl History {
@@ -120,7 +141,7 @@ impl History {
                 *mark = (entry.at, pinned);
             }
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         self.entries
             .iter()
             .filter(|entry| {
@@ -139,25 +160,8 @@ impl History {
             self.unpinned.clear();
             return self;
         }
-        let pins: std::collections::HashSet<String> = self.pinned_texts().into_iter().collect();
-        let mut slots = max_entries.saturating_sub(pins.len());
-        let mut seen_pins = std::collections::HashSet::new();
-        self.entries = self
-            .entries
-            .into_iter()
-            .rev()
-            .filter(|entry| {
-                if pins.contains(&entry.text) {
-                    seen_pins.insert(entry.text.clone())
-                } else if slots > 0 {
-                    slots -= 1;
-                    true
-                } else {
-                    false
-                }
-            })
-            .collect();
-        self.entries.reverse();
+        let pins: HashSet<String> = self.pinned_texts().into_iter().collect();
+        self.entries = keep_pinned(self.entries, |entry| &entry.text, &pins, max_entries);
         self
     }
 
@@ -264,7 +268,7 @@ impl History {
                 .chain(&self.deleted),
         ));
         let kept = self.pinned_texts();
-        let kept_set: std::collections::HashSet<&str> = kept.iter().map(String::as_str).collect();
+        let kept_set: HashSet<&str> = kept.iter().map(String::as_str).collect();
         let mut entries: Vec<Entry> = self
             .entries
             .iter()
@@ -319,7 +323,7 @@ pub fn merge(local: &History, remote: &History) -> History {
         .iter()
         .map(|entry| (entry.text.as_str(), entry.at))
         .collect();
-    let active_pins: std::collections::HashSet<&str> = pinned
+    let active_pins: HashSet<&str> = pinned
         .iter()
         .filter(|entry| {
             unpin_times
@@ -346,7 +350,7 @@ pub fn merge(local: &History, remote: &History) -> History {
 }
 
 /// 1件ずつ消した記録を合わせる。同じ本文は消した時刻の新しい方を残し、履歴を消した時刻までのものは落とす
-/// （それより前に覚えた本文は、履歴を消した時刻で見せなくなっている）。並びは本文の順で、渡す順に依らない
+/// （それより前に覚えた本文は、履歴を消した時刻で見せなくなっている）。並びは本文の順で、渡す順に依らない。
 /// 前の版が本文のまま残した墓標は、ハッシュに直す
 fn merge_deleted(local: &[Entry], remote: &[Entry], cleared_at: u64) -> Vec<Entry> {
     let keyed: Vec<Entry> = local

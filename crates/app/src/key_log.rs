@@ -12,7 +12,7 @@ use objc2_foundation::{NSRange, NSString};
 const ENV: &str = "MAWOK_LOG_KEYS";
 
 pub fn start_if_requested() {
-    if std::env::var_os(ENV).is_none_or(|value| value != "1") {
+    if !crate::e2e_log::requested(ENV) {
         return;
     }
     let (Some(view), Some(context)) = (
@@ -47,7 +47,7 @@ macro_rules! log_calls {
                 // SAFETY: ブロックは解放しない。引数は、セレクターを除いて元のメソッドと同じ並び。
                 unsafe {
                     method.set_implementation(objc2::ffi::imp_implementationWithBlock(
-                        block2::RcBlock::into_raw(block).cast(),
+                        crate::e2e_log::leak(block),
                     ));
                 }
                 1

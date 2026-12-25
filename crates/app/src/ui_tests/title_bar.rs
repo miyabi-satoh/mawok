@@ -1,11 +1,11 @@
-use super::{advance, lang, lose_focus, setup, text_window, toggle};
-use crate::{
-    draft::{self, DraftState},
-    windows::{self, Windows},
+use super::{
+    activate, advance, info, lang, lose_focus, on, open_settings, open_text_window, setup,
+    text_window,
 };
+use crate::info_window::InfoKind;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Decorations, Modifiers, MouseButton, Pixels, Point,
-    TestAppContext, VisualTestContext, Window, point, px, test::TestWindowExt as _,
+    AnyWindowHandle, Decorations, Modifiers, MouseButton, Pixels, Point, TestAppContext,
+    VisualTestContext, Window, point, px, test::TestWindowExt as _,
 };
 use mawok_core::test_support::TempDir;
 use std::time::Duration;
@@ -26,6 +26,31 @@ fn title_point(window: &mut Window) -> Point<Pixels> {
     point(bounds.origin.x + px(60.), bounds.center().y)
 }
 
+/// テキストウィンドウを出し、タイトルバーで左ボタンを押したところまで進める。`front` なら、押す前から前面にしておく。
+/// 返すのは、窓と押した位置
+fn dragging_bar(
+    cx: &mut TestAppContext,
+    dir: &TempDir,
+    front: bool,
+) -> (AnyWindowHandle, Point<Pixels>) {
+    setup(cx, dir);
+    let handle = open_text_window(cx);
+    client_decorations(cx, handle);
+    let bar = on(cx, handle, |window, cx| {
+        if front {
+            window.activate_window();
+        }
+        window.render_frame(cx);
+        title_point(window)
+    });
+    VisualTestContext::from_window(handle, cx).simulate_mouse_down(
+        bar,
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    (handle, bar)
+}
+
 #[gpui_kit::test]
 fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mut TestAppContext) {
     let dir = TempDir::new("title-bars");
@@ -37,21 +62,14 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
         (2, lang.manual()),
         (3, lang.licenses_title()),
     ] {
-        cx.update(|cx| match kind {
-            0 => draft::toggle(cx),
-            1 => windows::open_settings(cx, None),
-            2 => windows::open_manual(cx),
-            _ => windows::open_licenses(cx),
-        });
-        cx.run_until_parked();
-        let handle: AnyWindowHandle = cx.update(|cx| match kind {
-            0 => cx.global::<DraftState>().window.unwrap(),
-            1 => windows::settings_window(cx).unwrap(),
-            2 => cx.global::<Windows>().manual.as_ref().unwrap().0,
-            _ => cx.global::<Windows>().licenses.as_ref().unwrap().0,
-        });
+        let handle = match kind {
+            0 => open_text_window(cx),
+            1 => open_settings(cx),
+            2 => info::open(cx, InfoKind::Manual),
+            _ => info::open(cx, InfoKind::Licenses),
+        };
         client_decorations(cx, handle);
-        cx.update_window(handle, |_, window, cx| {
+        on(cx, handle, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("title-bar").is_some());
             assert!(
@@ -59,14 +77,12 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
                     .iter()
                     .any(|text| text.text() == title)
             );
-        })
-        .unwrap();
+        });
         cx.simulate_window_decorations_change(handle, Decorations::Server);
-        cx.update_window(handle, |_, window, cx| {
+        on(cx, handle, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("title-bar").is_none());
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -75,28 +91,23 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
 fn タイトルバーでテキストを残して隠し設定を閉じる(cx: &mut TestAppContext) {
     let dir = TempDir::new("title-bar-close");
     setup(cx, &dir);
-    toggle(cx);
-    let handle = text_window(cx).unwrap();
+    let handle = open_text_window(cx);
     client_decorations(cx, handle);
-    cx.update_window(handle, |_, window, cx| {
+    on(cx, handle, |window, cx| {
         window.input("hello", cx);
         window.render_frame(cx);
         window.click("close", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    });
     assert!(text_window(cx).is_none());
-    toggle(cx);
+    open_text_window(cx);
     assert_eq!(super::text(cx), "hello");
-    let settings = super::open_settings(cx);
+    let settings = open_settings(cx);
     client_decorations(cx, settings);
-    cx.update_window(settings, |_, window, cx| {
+    on(cx, settings, |window, cx| {
         window.render_frame(cx);
         window.click("close", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert!(cx.update(|cx| windows::settings_window(cx).is_none()));
+    });
+    assert!(!super::settings_shown(cx));
 }
 
 #[gpui_kit::test]
@@ -104,31 +115,16 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("title-bar-move");
-    setup(cx, &dir);
-    toggle(cx);
-    let handle = text_window(cx).unwrap();
-    client_decorations(cx, handle);
-    let bar = cx
-        .update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            title_point(window)
-        })
-        .unwrap();
     // 押して動かすと、TitleBar がデスクトップに窓の移動を頼み、動かす間、デスクトップはボタンを離した知らせを届けない。
     // テストの窓は移動を頼まれると止まるので、押したところまでを見る。前面でない窓（GNOME 46 が出した窓にフォーカスを
     // 渡さなかったとき）を押すと、押したことで前面になってから、動かす間にフォーカスが外れる
-    let mut visual = VisualTestContext::from_window(handle, cx);
-    visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
-    cx.update_window(handle, |_, window, _| window.activate_window())
-        .unwrap();
-    cx.run_until_parked();
+    let (handle, _) = dragging_bar(cx, &dir, false);
+    activate(cx, handle);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_some());
 
     // 動かし終えてフォーカスが戻った後に、ほかへ移ったら隠す
-    cx.update_window(handle, |_, window, _| window.activate_window())
-        .unwrap();
-    cx.run_until_parked();
+    activate(cx, handle);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
 }
@@ -138,21 +134,9 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("title-bar-move-end");
-    setup(cx, &dir);
-    toggle(cx);
-    let handle = text_window(cx).unwrap();
-    client_decorations(cx, handle);
-    let bar = cx
-        .update_window(handle, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            title_point(window)
-        })
-        .unwrap();
-    cx.run_until_parked();
     // 動かす間にフォーカスを外さないデスクトップでは、離した知らせも、フォーカスが戻る知らせも届かない
+    let (handle, bar) = dragging_bar(cx, &dir, true);
     let mut visual = VisualTestContext::from_window(handle, cx);
-    visual.simulate_mouse_down(bar, MouseButton::Left, Modifiers::default());
     visual.simulate_mouse_move(bar, None, Modifiers::default());
     visual.deactivate_window();
     advance(cx, Duration::from_millis(150));

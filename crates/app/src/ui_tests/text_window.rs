@@ -2,15 +2,14 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyWindowHandle, ElementInputHandler, Entity, Focusable as _, TestAppContext,
-    WindowBackgroundAppearance, point, px,
-    test::{TestEventExt, TestInput, TestWindowExt},
+    AnyWindowHandle, Entity, Focusable as _, TestAppContext, WindowBackgroundAppearance, point, px,
+    test::{TestEventExt, TestWindowExt},
 };
 use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
-    advance, click, config, configure, lang, on, painted_alpha, press, primary, replacement, saved,
-    setup, snippet, text, text_window, texts, toggle,
+    advance, click, compose_into, config, configure, desktop_hotkey, lang, on, open_text_window,
+    painted_alpha, press, primary, replacement, saved, setup, snippet, text, text_window, texts,
 };
 use crate::{
     draft::{self, DraftState},
@@ -18,12 +17,6 @@ use crate::{
     palette::PaletteKind,
     settings::Settings,
 };
-
-/// テキストウィンドウを出す
-fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
-    toggle(cx);
-    text_window(cx).expect("window opened")
-}
 
 fn view(cx: &mut TestAppContext) -> Entity<DraftView> {
     cx.update(|cx| {
@@ -99,10 +92,10 @@ fn reload_history(cx: &mut TestAppContext) {
 
 /// 書いてコピーのキーで隠し、出し直す。履歴に1件足すのに使う
 fn copy(cx: &mut TestAppContext, text: &str) -> AnyWindowHandle {
-    let handle = text_window(cx).unwrap_or_else(|| open(cx));
+    let handle = text_window(cx).unwrap_or_else(|| open_text_window(cx));
     type_in(cx, handle, text);
     press(cx, handle, &primary("enter"));
-    open(cx)
+    open_text_window(cx)
 }
 
 fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
@@ -112,8 +105,7 @@ fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
 fn compose(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
     on(cx, handle, |window, cx| {
         let input = cx.global::<DraftState>().input.clone().unwrap();
-        let handler = ElementInputHandler::new(window.bounds(), input.clone());
-        TestInput::new(handler, window).compose_text(None, text, Some(0..0), cx);
+        compose_into(&input, text, 0..0, window, cx);
         assert!(input.read(cx).is_composing());
     });
 }
@@ -135,7 +127,7 @@ fn disabled(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) 
 fn 文字の大きさのキーで変えて保存し_端では変えない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-font-size-keys");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     press(cx, handle, &primary("="));
     assert_eq!(config(cx, |c| c.text_font_size), 17);
     // 保存したファイルから読み直しても同じ
@@ -162,7 +154,7 @@ fn マウスを動かすと文字の大きさのボタンが出て_キーや2秒
 ) {
     let dir = TempDir::new("mawok-font-size-buttons");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     assert!(!exists(cx, handle, "draft-font-larger"));
     on(cx, handle, |window, cx| {
         window.pointer_move(point(px(100.), px(100.)), None, cx)
@@ -204,7 +196,7 @@ fn 背景を透かすと_窓と入力欄の塗りだけが薄くなる(cx: &mut 
             c.theme = theme;
             c.text_window_opacity = 100;
         });
-        let handle = text_window(cx).unwrap_or_else(|| open(cx));
+        let handle = text_window(cx).unwrap_or_else(|| open_text_window(cx));
         let appearance = |cx: &mut TestAppContext| cx.update(|cx| draft::background_appearance(cx));
         assert_eq!(painted_alpha(cx, handle), 1., "{theme:?}");
         // 透かさない間は、OS に不透明な窓として渡す
@@ -222,16 +214,13 @@ fn 背景を透かすと_窓と入力欄の塗りだけが薄くなる(cx: &mut 
 fn 空の入力欄の案内にデスクトップのキーを出す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-guidance-desktop-hotkey");
     let calls = setup(cx, &dir);
-    {
-        let mut calls = calls.borrow_mut();
-        calls.hotkey_by_desktop = true;
-        calls.desktop_hotkey = Some(crate::hooks::DesktopHotkey {
-            trigger: "Ctrl+Shift+Space".into(),
-            keys: Some("CommandOrControl+Shift+Space".into()),
-            configurable: true,
-        });
-    }
-    let handle = open(cx);
+    desktop_hotkey(
+        &calls,
+        "Ctrl+Shift+Space",
+        Some("CommandOrControl+Shift+Space"),
+        true,
+    );
+    let handle = open_text_window(cx);
     let key = mawok_core::ui::keys::format_keys(
         "CommandOrControl+Shift+Space",
         mawok_core::draft_keys::Platform::current(),
@@ -246,7 +235,7 @@ fn 空の入力欄に案内を出し_打つと消え_空にすると戻る(
 ) {
     let dir = TempDir::new("mawok-guidance");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     assert!(exists(cx, handle, "draft-guidance"));
     type_in(cx, handle, "a");
     assert!(!exists(cx, handle, "draft-guidance"));
@@ -261,7 +250,7 @@ fn 空の入力欄に案内を出し_打つと消え_空にすると戻る(
 fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-buttons");
     let calls = setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     for id in [
         "draft-snippets",
         "draft-settings",
@@ -278,7 +267,7 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
     type_in(cx, handle, "one");
     click(cx, handle, "draft-copy");
     assert_eq!(calls.borrow().copies[0].0, "one");
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     assert!(exists(cx, handle, "draft-older"));
     assert!(!disabled(cx, handle, "draft-older"));
     assert!(disabled(cx, handle, "draft-newer"));
@@ -296,7 +285,7 @@ fn コピーできなければエラーの帯を出してテキストとフォ�
     let dir = TempDir::new("mawok-copy-failed");
     let calls = setup(cx, &dir);
     calls.borrow_mut().copy_error = Some("os error: access denied".into());
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "keep");
     click(cx, handle, "draft-copy");
     assert!(text_window(cx).is_some());
@@ -321,10 +310,10 @@ fn ファイルの窓を出したまま閉じても_出し直すとファイル�
 ) {
     let dir = TempDir::new("mawok-file-dialog-left");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     cx.update(|cx| cx.global_mut::<DraftState>().file_dialog_open = true);
     press(cx, handle, "escape");
-    open(cx);
+    open_text_window(cx);
     assert!(!cx.update(|cx| cx.global::<DraftState>().file_dialog_open));
 }
 
@@ -332,7 +321,7 @@ fn ファイルの窓を出したまま閉じても_出し直すとファイル�
 fn tab_はタブ文字を入れ_フォーカスを入力欄に残す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-tab");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "a");
     press(cx, handle, "tab");
     type_in(cx, handle, "b");
@@ -347,7 +336,7 @@ fn 設定で変えたキーでコピーし_元のキーではコピーしない(
     let dir = TempDir::new("mawok-custom-copy-key");
     let calls = setup(cx, &dir);
     configure(cx, |c| c.text_window_keys.copy = "Alt+KeyC".into());
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "x");
     press(cx, handle, &primary("enter"));
     assert!(calls.borrow().copies.is_empty());
@@ -359,7 +348,7 @@ fn 設定で変えたキーでコピーし_元のキーではコピーしない(
 fn 今は使えない操作のキーでは何もしない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-unusable-key");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "draft");
     press(cx, handle, &primary("alt-up"));
     // 履歴が空なら検索の一覧も開かない
@@ -486,7 +475,7 @@ fn 出した履歴を書き換えると_たどるのをやめる(cx: &mut TestAp
 fn 新規で書きかけを履歴に入れて空にし_前で戻せる(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-new");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "draft");
     press(cx, handle, &primary("n"));
     assert_eq!(text(cx), "");
@@ -593,7 +582,7 @@ fn 多い履歴は少しずつ描き_下キーで端まで行くと続きを描�
             history.record(&format!("entry {index}"));
         }
     });
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     press(cx, handle, &primary("r"));
     assert_eq!(palette_labels(cx).len(), 100);
     on(cx, handle, |window, cx| {
@@ -614,11 +603,8 @@ fn 件数を0にすると_コピーしても覚えず_ファイルも消す(
     configure(cx, |c| c.text_history_size = 0);
     assert!(history(cx).is_empty());
     assert!(!exists(cx, handle, "draft-older"));
-    let saved = cx.update(|cx| {
-        let settings = cx.global::<Settings>();
-        let path = mawok_core::history_store::path_in(&settings.directory, &settings.device.id);
-        mawok_core::history_store::load_merged(&path)
-    });
+    let saved =
+        cx.update(|cx| mawok_core::history_store::load_merged(&crate::history_file::path(cx)));
     assert!(saved.is_ok_and(|history| history.entries.is_empty()));
     let handle = copy(cx, "new");
     press(cx, handle, "up");
@@ -656,7 +642,7 @@ fn 定型文の一覧を出し_絞り込んでカーソルの位置に差し込�
             },
         ]
     });
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "ab");
     press(cx, handle, "left");
     press(cx, handle, &primary("k"));
@@ -682,7 +668,7 @@ fn 範囲を選んでいたら置き換え_下キーで次を選ぶ(cx: &mut Tes
     configure(cx, |c| {
         c.snippets = vec![snippet("a", "AAA"), snippet("b", "BBB")]
     });
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "xyz");
     set_selection(cx, 1..2);
     click(cx, handle, "draft-snippets");
@@ -698,7 +684,7 @@ fn 絞り込みを変えたら先頭を選んだ状態に戻す(cx: &mut TestApp
     configure(cx, |c| {
         c.snippets = vec![snippet("ab", "1"), snippet("ac", "2"), snippet("ad", "3")]
     });
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     press(cx, handle, &primary("k"));
     press(cx, handle, "down");
     press(cx, handle, "down");
@@ -714,7 +700,7 @@ fn 一覧はesc_もう一度のキー_外のクリックで閉じ_カーソル�
     let dir = TempDir::new("mawok-snippets-close");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "AAA")]);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "hello");
     set_selection(cx, 1..3);
     press(cx, handle, &primary("k"));
@@ -741,7 +727,7 @@ fn 一覧を出している間は_コピーのキーも_tab_も一覧の外へ�
     let dir = TempDir::new("mawok-snippets-keys");
     let calls = setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "AAA")]);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "text");
     press(cx, handle, &primary("k"));
     press(cx, handle, &primary("enter"));
@@ -758,13 +744,12 @@ fn 変換中の_enter_と_esc_では差し込みも閉じもしない(cx: &mut T
     let dir = TempDir::new("mawok-snippets-ime");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("あ", "AAA")]);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     press(cx, handle, &primary("k"));
     let view = view(cx);
     on(cx, handle, |window, cx| {
         let filter = view.read(cx).palette_filter(cx);
-        let handler = ElementInputHandler::new(window.bounds(), filter.clone());
-        TestInput::new(handler, window).compose_text(None, "あ", Some(0..0), cx);
+        compose_into(&filter, "あ", 0..0, window, cx);
         window.press("enter", cx);
     });
     assert_eq!(palette(cx), Some(PaletteKind::Snippets));
@@ -780,7 +765,7 @@ fn 一致する定型文がなければその旨を_定型文がなければ登�
 ) {
     let dir = TempDir::new("mawok-snippets-empty");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     let lang = lang(cx);
     press(cx, handle, &primary("k"));
     let keys = config(cx, |c| c.text_window_keys.settings.clone());
@@ -816,7 +801,7 @@ fn 末尾の項目でテキストを登録して知らせ_同じ本文ならそ�
 ) {
     let dir = TempDir::new("mawok-snippets-register");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     let lang = lang(cx);
     type_in(cx, handle, "my text");
     press(cx, handle, "left");
@@ -851,7 +836,7 @@ fn 選んだ範囲を_絞り込みに打った名前で登録する(cx: &mut Tes
     let dir = TempDir::new("mawok-snippets-register-named");
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("other", "x")]);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     let lang = lang(cx);
     type_in(cx, handle, "hello world");
     set_selection(cx, 6..11);
@@ -880,7 +865,7 @@ fn 一覧を出したまま隠れて出し直すと_入力欄から始まり知�
 ) {
     let dir = TempDir::new("mawok-snippets-reshow");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "text");
     press(cx, handle, &primary("k"));
     press(cx, handle, "enter");
@@ -891,7 +876,7 @@ fn 一覧を出したまま隠れて出し直すと_入力欄から始まり知�
     on(cx, handle, |window, cx| {
         draft::hide(false, false, input, window, cx)
     });
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     assert_eq!(palette(cx), None);
     assert!(input_focused(cx, handle));
     assert_eq!(notice(cx), None);
@@ -916,7 +901,7 @@ fn 差し込むと履歴をたどるのをやめる(cx: &mut TestAppContext) {
 fn 登録できなければエラーの帯で知らせる(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-snippets-register-failed");
     setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     // 設定の保存先を書けなくする
     let path = cx.update(|cx| cx.global::<Settings>().directory.clone());
     std::fs::remove_dir_all(&path).ok();
@@ -937,7 +922,7 @@ fn 表示言語が変わったら_前の言語の知らせとエラーを消す(
 ) {
     let dir = TempDir::new("mawok-lang-change");
     let calls = setup(cx, &dir);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "text");
     press(cx, handle, &primary("k"));
     press(cx, handle, "enter");
@@ -965,7 +950,7 @@ fn 開くキーで選んだファイルをテキストにし_書きかけは履�
     setup(cx, &dir);
     let file = dir.join("note.txt");
     std::fs::write(&file, "\u{feff}line1\r\nline2").unwrap();
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "draft");
     press(cx, handle, &primary("o"));
     cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
@@ -989,7 +974,7 @@ fn utf8_でないファイルは開けない旨を出す(cx: &mut TestAppContext
     setup(cx, &dir);
     let file = dir.join("binary.bin");
     std::fs::write(&file, [0xff, 0xfe, 0x00, 0xd8]).unwrap();
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "keep");
     press(cx, handle, &primary("o"));
     cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
@@ -1009,7 +994,7 @@ fn 保存のキーでテキストを書き出し_ファイルの名前を知ら�
     let dir = TempDir::new("mawok-save-file");
     setup(cx, &dir);
     let file = dir.join("saved.txt");
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "a\nb");
     press(cx, handle, &primary("s"));
     let target = file.clone();
@@ -1033,7 +1018,7 @@ fn 置き換え辞書で書き換わる範囲をハイライトする(cx: &mut T
     let dir = TempDir::new("mawok-replacement-highlight");
     setup(cx, &dir);
     configure(cx, |c| c.replacements = vec![replacement("いう", "言う")]);
-    let handle = open(cx);
+    let handle = open_text_window(cx);
     type_in(cx, handle, "こうい う、という");
     let view = view(cx);
     let ranges = cx.update(|cx| view.read(cx).highlight_ranges());

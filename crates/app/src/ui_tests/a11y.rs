@@ -5,7 +5,9 @@ use gpui_kit::{
 use mawok_core::{i18n::Lang, messages::Msg, test_support::TempDir};
 use serde_json::Value;
 
-use super::{click, configure, info, lang, open_settings, setup, text_window};
+use super::{
+    click, configure, info, lang, on, open_settings, open_text_window, press, primary, setup,
+};
 use crate::{info_window::InfoKind, settings_window::Category, windows};
 
 /// 読み上げに渡す木のノード。役割・名前・値
@@ -112,9 +114,7 @@ fn check(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-a11y");
     setup(cx, &dir);
-    cx.update(crate::draft::show);
-    cx.run_until_parked();
-    let draft = text_window(cx).unwrap();
+    let draft = open_text_window(cx);
     check(cx, draft, "テキストウィンドウ");
 
     let settings = open_settings(cx);
@@ -176,12 +176,10 @@ fn 目次と表と一覧は名前の付いた群として出る(cx: &mut TestApp
         );
     }
 
-    cx.update(crate::draft::show);
-    cx.run_until_parked();
-    let draft = text_window(cx).unwrap();
+    let draft = open_text_window(cx);
     let name = Msg::SnippetsList.text(lang);
     assert!(!labels(&nodes(cx, draft), "Group").contains(&name.to_owned()));
-    super::press(cx, draft, &super::primary("k"));
+    press(cx, draft, &primary("k"));
     let groups = labels(&nodes(cx, draft), "Group");
     assert_eq!(
         groups.iter().filter(|label| *label == name).count(),
@@ -241,13 +239,11 @@ fn 確認のダイアログに名前があり英語のままの閉じるボタ�
     let dir = TempDir::new("mawok-a11y-dialog");
     setup(cx, &dir);
     let handle = open_settings(cx);
-    cx.update_window(handle, |_, window, cx| {
+    on(cx, handle, |window, cx| {
         window.click("category-about", cx);
         window.render_frame(cx);
         window.click("backup-restore-open", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    });
     let nodes = nodes(cx, handle);
     let title = Msg::BackupRestoreTitle.text(lang(cx));
     assert!(
@@ -267,28 +263,22 @@ fn 確認のダイアログに名前があり英語のままの閉じるボタ�
 /// Tab で移った先が、窓の中に見えているか
 fn assert_tab_reveals(cx: &mut TestAppContext, handle: AnyWindowHandle, presses: usize, key: &str) {
     for index in 0..presses {
-        cx.update_window(handle, |_, window, cx| window.press(key, cx))
-            .unwrap();
-        cx.run_until_parked();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-        cx.run_until_parked();
-        let hidden: Vec<_> = cx
-            .update_window(handle, |_, window, cx| {
-                window.render_frame(cx);
-                let height = window.viewport_size().height;
-                test_support::snapshots(window)
-                    .into_iter()
-                    .filter(|e| e.role().is_some() && e.focused() == Some(true))
-                    .filter(|e| {
-                        !e.visible()
-                            || e.bounds().top() < gpui_kit::px(0.)
-                            || e.bounds().bottom() > height
-                    })
-                    .map(|e| format!("{:?}", e.path().last()))
-                    .collect()
-            })
-            .unwrap();
+        press(cx, handle, key);
+        on(cx, handle, |window, cx| window.render_frame(cx));
+        let hidden: Vec<_> = on(cx, handle, |window, cx| {
+            window.render_frame(cx);
+            let height = window.viewport_size().height;
+            test_support::snapshots(window)
+                .into_iter()
+                .filter(|e| e.role().is_some() && e.focused() == Some(true))
+                .filter(|e| {
+                    !e.visible()
+                        || e.bounds().top() < gpui_kit::px(0.)
+                        || e.bounds().bottom() > height
+                })
+                .map(|e| format!("{:?}", e.path().last()))
+                .collect()
+        });
         assert!(hidden.is_empty(), "{key} {index} 回目: {hidden:?}");
     }
 }
@@ -316,22 +306,19 @@ fn 送った後の手のスクロールを戻さない(cx: &mut TestAppContext) 
     let handle = open_settings(cx);
     assert_tab_reveals(cx, handle, 22, "tab");
     let top = |cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, window, cx| {
+        on(cx, handle, |window, cx| {
             window.render_frame(cx);
             window.find("category-title").bounds().top()
         })
-        .unwrap()
     };
     let revealed = top(cx);
-    cx.update_window(handle, |_, window, cx| {
+    on(cx, handle, |window, cx| {
         window.scroll(
             "content-scroll",
             gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(60.))),
             cx,
         )
-    })
-    .unwrap();
-    cx.run_until_parked();
+    });
     let moved = top(cx);
     assert!(moved > revealed);
     assert_eq!(top(cx), moved);

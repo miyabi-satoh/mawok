@@ -34,7 +34,7 @@ macro_rules! messages {
 
 impl Msg {
     /// `lang` での文言の `{名前}` を、`args` の同じ名前の値で埋める。`args` に無い名前はそのまま残す。
-    /// テストでは、名前の過不足を落とす（埋め忘れた文が画面に出るため）
+    /// このクレートのテストでは、名前の過不足を落とす（埋め忘れた文が画面に出るため）。ほかのクレートのテストからは見ない
     pub fn fmt(self, lang: Lang, args: &[(&str, &dyn Display)]) -> String {
         let text = self.text(lang);
         if cfg!(test) {

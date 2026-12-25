@@ -20,7 +20,7 @@ use gpui_kit::{
         color_picker::{ColorPickerEvent, ColorPickerState},
         input::{InputEvent, InputState, TextareaState},
         scroll::ScrollableElement as _,
-        slider::{SliderEvent, SliderState},
+        slider::{SliderEvent, SliderState, SliderValue},
     },
     prelude::FluentBuilder as _,
     *,
@@ -33,6 +33,7 @@ use mawok_core::{
     text::Replacement,
     ui::{
         color::{DEFAULT_TEXT_COLOR_DARK, DEFAULT_TEXT_COLOR_LIGHT},
+        guidance::{draft_guidance, guidance_hotkey},
         keys::{is_close_window_key, is_ime_key},
         list_filter::matched_keys,
         row_list::{RowKey, RowList},
@@ -218,7 +219,6 @@ pub struct SettingsView {
     pub(crate) replacement_filter: Entity<InputState>,
     /// 絞り込みに当たった行。None なら絞り込んでいない。
     /// ADR: 語を変えたときにだけ求め直す。行を書き換えるたびに求め直すと、当たらなくなった行が打っている途中で消える
-    ///
     pub(crate) replacement_matched: Option<HashSet<RowKey>>,
     pub(crate) snippets: RowList<Snippet>,
     pub(crate) snippet_inputs: HashMap<RowKey, SnippetInputs>,
@@ -291,12 +291,34 @@ pub(crate) fn committed_integer(input: &str, min: u16, max: u16) -> Option<u16> 
     Some(value.round().clamp(f64::from(min), f64::from(max)) as u16)
 }
 
+/// 離れるまで保存しない欄に打った値を確定する操作か
+fn is_commit(event: &InputEvent) -> bool {
+    matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
+}
+
+/// つまみの位置の不透明度（%）
+fn opacity_of(value: &SliderValue) -> u8 {
+    value.end().round() as u8
+}
+
 fn is_blank_replacement(replacement: &Replacement) -> bool {
     replacement.from.is_empty() && replacement.to.is_empty()
 }
 
 fn is_blank_snippet(snippet: &Snippet) -> bool {
     snippet.name.trim().is_empty() && snippet.body.trim().is_empty()
+}
+
+/// 選んだ値を設定に入れて保存する、選ぶ部品の受け口
+pub(crate) fn saver<T: 'static>(
+    view: WeakEntity<SettingsView>,
+    set: impl Fn(&mut Config, T) + 'static,
+) -> impl Fn(T, &mut Window, &mut App) + 'static {
+    move |value, _, cx| {
+        let _ = view.update(cx, |this, cx| {
+            this.save(cx, |config| set(config, value));
+        });
+    }
 }
 
 /// "#rrggbb" を色にする
@@ -358,7 +380,7 @@ impl SettingsView {
             &history_size,
             window,
             |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                if is_commit(event) {
                     this.commit_history_size(window, cx);
                 }
             },
@@ -367,7 +389,7 @@ impl SettingsView {
             &font_size,
             window,
             |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                if is_commit(event) {
                     this.commit_font_size(window, cx);
                 }
             },
@@ -376,12 +398,12 @@ impl SettingsView {
             cx.subscribe_in(&opacity, window, |this, _, event, window, cx| match event {
                 // つまみを動かしている間は、出ているテキストウィンドウに見せるだけで保存しない。動かすたびに設定のファイルを書くことになるため
                 SliderEvent::Change(value) => {
-                    let opacity = value.end().round() as u8;
+                    let opacity = opacity_of(value);
                     cx.defer(move |cx| crate::draft::preview_opacity(Some(opacity), cx));
                     cx.notify();
                 }
                 SliderEvent::Release(value) => {
-                    let opacity = value.end().round() as u8;
+                    let opacity = opacity_of(value);
                     this.synced_opacity = opacity;
                     // 保存できなければ、つまみを今の値に戻す
                     if !this.save(cx, move |config| config.text_window_opacity = opacity) {
@@ -610,8 +632,8 @@ impl SettingsView {
     /// 画面側で持っている一覧と欄を、新しい設定から写し直す。打っている途中の値（離れるまで保存しない件数、読めない色）は消さない
     pub fn recopy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = cx.global::<Settings>().config.clone();
-        self.replacements.recopy(config.replacements.clone(), false);
-        self.snippets.recopy(config.snippets.clone(), false);
+        self.replacements.recopy(config.replacements.clone());
+        self.snippets.recopy(config.snippets.clone());
         self.guidance_value = config.input_guidance.clone();
         let font_family = self.font_family.clone();
         self.set_input(&font_family, config.text_font_family.clone(), window, cx);
@@ -704,7 +726,6 @@ impl SettingsView {
         if size == current {
             return;
         }
-        self.history_size_error = None;
         self.error = None;
         match actions::set_history_size(cx, size) {
             Ok(()) => {}
@@ -972,9 +993,8 @@ impl SettingsView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let code = crate::platform::physical_code(&event.keystroke);
         let composing = self.composing(window, cx);
-        let key = crate::keys::from_gpui(event, code, composing);
+        let key = crate::keys::pressed(event, composing);
         let platform = Platform::current();
         if let Some(target) = self.recording {
             // IME が処理したキー（変換中の Esc など）は、変換の操作なので記録にも中止にも使わない
@@ -1077,18 +1097,9 @@ impl SettingsView {
             }
             return;
         };
-        self.recording = None;
         match target {
             Recording::Hotkey => self.set_hotkey(&accelerator, cx),
-            Recording::Action(action) => {
-                self.key_error = None;
-                let result = actions::set_draft_key(cx, action, &accelerator);
-                crate::hotkey::resume(cx);
-                if let Err(code) = result {
-                    self.key_error = Some((action, self.key_message(&code, &accelerator, cx)));
-                }
-                cx.notify();
-            }
+            Recording::Action(action) => self.assign_draft_key(action, &accelerator, cx),
         }
     }
 
@@ -1138,11 +1149,9 @@ pub(crate) fn guidance_text(setting: Option<&str>, cx: &App) -> String {
             .desktop_hotkey()
             .and_then(|d| d.keys),
     );
-    mawok_core::ui::guidance::view_guidance(
+    draft_guidance(
         setting,
-        &config.hotkey,
-        by_desktop,
-        desktop_keys.as_deref(),
+        guidance_hotkey(&config.hotkey, by_desktop, desktop_keys.as_deref()),
         &config.text_window_keys,
         Platform::current(),
         settings.problems.hotkey,
@@ -1277,19 +1286,32 @@ pub(crate) fn field_error(
         .child(text(value))
 }
 
-/// 問題や失敗の知らせ。
-/// FIX: gpui-kit の Alert は、読み上げに出る要素（役割 Alert）に文を渡さず、名前が空になる。包む要素を、文を持つ Label にする
+/// 問題や失敗の知らせ
 pub(crate) fn problem_alert(
     id: impl Into<ElementId>,
     value: impl Into<SharedString>,
 ) -> ObservedElement<Stateful<Div>> {
     let value: SharedString = value.into();
+    spoken_alert(
+        id,
+        value.clone(),
+        Alert::error("alert", value.clone()).test_text(value),
+    )
+    .test_support()
+}
+
+/// 問題や失敗の知らせ（`alert`）を、読み上げに出す文（`spoken`）を持つ要素で包む。
+/// FIX: gpui-kit の Alert は、読み上げに出る要素（役割 Alert）に文を渡さず、名前が空になる。包む要素を、文を持つ Label にする
+pub(crate) fn spoken_alert(
+    id: impl Into<ElementId>,
+    spoken: impl Into<SharedString>,
+    alert: impl IntoElement,
+) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Label)
-        .aria_value(value.clone())
-        .test_support()
-        .child(Alert::error("alert", value.clone()).test_text(value))
+        .aria_value(spoken)
+        .child(alert)
 }
 
 pub(crate) fn outline_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -1437,18 +1459,15 @@ impl Render for SettingsView {
                     // 長い一覧の下でも見えるよう、知らせは画面の下に留める
                     .when_some(self.error.clone(), |this, error| {
                         this.child(
-                            div()
-                                .id("settings-error")
-                                // 読み上げに文を渡す（problem_alert と同じ）
-                                .role(Role::Label)
-                                .aria_value(error.clone())
-                                .test_support()
-                                .px_6()
-                                .pb_4()
-                                .child(
-                                    Alert::error("settings-error-alert", error.clone())
-                                        .test_text(error),
-                                ),
+                            spoken_alert(
+                                "settings-error",
+                                error.clone(),
+                                Alert::error("settings-error-alert", error.clone())
+                                    .test_text(error),
+                            )
+                            .test_support()
+                            .px_6()
+                            .pb_4(),
                         )
                     }),
             );

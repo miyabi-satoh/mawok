@@ -6,6 +6,8 @@ pub mod autostart;
 pub mod backup;
 pub mod draft;
 mod draft_view;
+#[cfg(target_os = "macos")]
+mod e2e_log;
 pub mod history_file;
 pub mod hooks;
 pub mod hotkey;
@@ -157,7 +159,8 @@ pub fn run() {
     }
     let settings = settings::Settings::load(&paths);
     let first_launch = settings.first_launch;
-    let show = first_launch || std::env::args().any(|arg| arg == "--toggle");
+    let show =
+        first_launch || mawok_core::launch::toggle_requested(&std::env::args().collect::<Vec<_>>());
     #[cfg(target_os = "linux")]
     let show = if hotkey::uses_portal() {
         let lang = settings.lang();

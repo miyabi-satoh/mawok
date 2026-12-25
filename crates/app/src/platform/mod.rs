@@ -27,6 +27,14 @@ pub use windows::{
     set_title_bar_dark, set_topmost,
 };
 
+/// OS のキーの番号（`code`）を、キーの位置の名前にする
+#[cfg(any(target_os = "macos", windows))]
+fn code_name(codes: &[(u32, &'static str)], code: u32) -> Option<&'static str> {
+    codes
+        .iter()
+        .find_map(|(value, name)| (*value == code).then_some(*name))
+}
+
 /// 保存先の、まだ落としていない iCloud Drive のファイル（`settings_files::is_not_downloaded`）を落とし始める。
 /// macOS 13 までは、落としていないファイルを置き換えで置き、読むだけでは落とさないため。落ちたら、見張りか見回りが読む。
 /// ほかの OS と macOS 14 からは、置き換えを作らないので何もしない

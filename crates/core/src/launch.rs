@@ -1,6 +1,14 @@
-//! 起動したときの判断。初めての起動として出すかと、ログイン項目の扱い
+//! 起動したときの判断。引数で頼まれたことと、初めての起動として出すか、ログイン項目の扱い
 
-/// 初めての起動として下書きを出すか。このデバイスの設定のファイルがなかったうえで、作れたときだけ。
+/// テキストウィンドウを出す・隠す引数。ホットキーを押したのと同じ動きにする
+pub const TOGGLE_ARG: &str = "--toggle";
+
+/// 引数に `--toggle` があるか
+pub fn toggle_requested(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == TOGGLE_ARG)
+}
+
+/// 初めての起動としてテキストウィンドウを出すか。このデバイスの設定のファイルがなかったうえで、作れたときだけ。
 /// 作れなかったら、次の起動でもファイルがなく、起動のたびに出てしまうため。設定の置き場は見ない。
 /// ほかのデバイスと同期した置き場を選んでいても、このデバイスで初めて起動したなら、使い方を伝えるため
 pub fn is_first_launch(device_missing: bool, device_saved: bool) -> bool {
@@ -40,6 +48,15 @@ pub fn autostart_at_launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggle_is_requested_only_by_its_own_argument() {
+        let args =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|arg| arg.to_string()).collect() };
+        assert!(toggle_requested(&args(&["mawok", "--toggle"])));
+        assert!(!toggle_requested(&args(&["mawok"])));
+        assert!(!toggle_requested(&args(&["mawok", "--toggled"])));
+    }
 
     #[test]
     fn shows_draft_only_when_the_device_file_was_created() {
