@@ -850,7 +850,8 @@ export async function closeSettings() {
 /** 下書きウィンドウが前面に出て、入力欄にフォーカスが入るまで待つ */
 export function waitDraftFocused(label = '下書きウィンドウが出て、入力欄にフォーカスが入る') {
 	return waitFor(draftState, (s) => s.visible && s.frontmost && s.focusedRole === 'AXTextArea', {
-		timeout: 10_000,
+		// 起動した後に初めて読むときは、アプリがアクセシビリティを有効にするまで入力欄が出ない。混んだ VM では、押してから 12 秒かかった
+		timeout: 30_000,
 		label
 	});
 }
