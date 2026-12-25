@@ -44,7 +44,7 @@ pub trait OsHooks {
             .unwrap_or_default()
             .as_millis() as u64
     }
-    /// `at` より後に、利用者が Mawok のほかへ向けてキーかマウスのボタンを押したか。macOS だけで読む
+    /// `at` より後に、利用者がほかのアプリへ移る操作（ほかのアプリのクリック・Cmd+Tab など）をしたか。macOS だけで読む
     fn pressed_elsewhere_since(&self, _at: std::time::Instant) -> bool {
         true
     }
@@ -213,7 +213,7 @@ impl RealOs {
 impl OsHooks for RealOs {
     #[cfg(target_os = "macos")]
     fn pressed_elsewhere_since(&self, at: std::time::Instant) -> bool {
-        crate::platform::since_last_press_elsewhere().is_some_and(|since| since < at.elapsed())
+        crate::platform::since_last_leaving_press() < at.elapsed()
     }
     #[cfg(target_os = "linux")]
     fn desktop_hotkey(&self) -> Option<DesktopHotkey> {

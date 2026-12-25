@@ -185,12 +185,8 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     let Some(handle) = cx.global::<DraftState>().window else {
         return;
     };
-    // 待つ間に利用者がキーを押しても見分けられるよう、知らせが届いた時点で見る
-    let by_settling = crate::windows::deactivated_by_settling(cx);
-    log::info!("text window lost focus (by settling: {by_settling})");
-    if !by_settling {
-        crate::windows::settling_done(cx);
-    }
+    // 知らせは続けて2つ届くことがある。1つめの後始末で消えても2つめを見分けられるよう、届いた時点で覚える
+    let settled_at = crate::windows::settled_at(cx);
     cx.spawn(async move |cx| {
         cx.background_executor()
             .timer(Duration::from_millis(150))
@@ -198,6 +194,14 @@ pub(crate) fn schedule_blur(cx: &mut App) {
         cx.update(|cx| {
             if cx.global::<DraftState>().window != Some(handle) {
                 return;
+            }
+            // ほかのアプリを押したことは、フォーカスを失った知らせより後に届くことがあるので、待った後に見る
+            let by_settling = settled_at
+                .or(crate::windows::settled_at(cx))
+                .is_some_and(|at| crate::windows::deactivated_by_settling(at, cx));
+            log::info!("text window lost focus (by settling: {by_settling})");
+            if !by_settling {
+                crate::windows::settling_done(cx);
             }
             let settings_open = crate::windows::settings_open(cx);
             let _ = handle.update(cx, |_, window, cx| {
