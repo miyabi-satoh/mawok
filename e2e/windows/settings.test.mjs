@@ -1,6 +1,7 @@
 // 設定ウィンドウから OS に頼む所 (e2e/README.md「Windows の確認」)。画面の部品は UI Automation (accesskit) で押す。
 // - 「ログイン時に起動」で StartupTask が有効・無効になる
 // - 「スタートアップ アプリ」で切られている (DisabledByUser) と、Windows の設定が開き、設定画面とトレイの ⚠ に知らせが出る
+// - 「Mawok を終了」で、終了の処理を通って終わる
 // - 「設定の保存先をエクスプローラーで表示」「ログをエクスプローラーで表示」が、回された先 (LocalCache) の実物を選んで開く
 
 import assert from 'node:assert/strict';
@@ -10,8 +11,8 @@ import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
-import { markLog, readLogSince } from '../lib/files.mjs';
-import { mawokPid } from '../lib/os.mjs';
+import { countExitLines, markLog, readLogSince } from '../lib/files.mjs';
+import { mawokPid, waitMawokExited } from '../lib/os.mjs';
 import { moveWindow } from '../lib/window.mjs';
 import { recordBeforeCleanup } from '../lib/windows-failure.mjs';
 import {
@@ -39,6 +40,7 @@ import {
 } from './lib.mjs';
 
 const AUTOSTART = 'ログイン時に起動';
+const QUIT = 'Mawok を終了';
 /** crates/core/src/messages.rs の SettingsAutostartFailedReason に、i18n.rs の autostart_turned_off_in_windows を入れた文 */
 const AUTOSTART_PROBLEM =
 	'ログイン時の起動を設定できません。Windows の設定の「スタートアップ アプリ」でオフになっています。そこでオンにしてください。';
@@ -160,7 +162,12 @@ test.describe('設定ウィンドウから OS に頼む所', () => {
 		);
 	});
 
-	test('設定の操作のログに ERROR の行が無い', () => {
-		assertNoErrorLog(pkg, mark, '設定ウィンドウ');
+	test('「Mawok を終了」で終わる。ここまでのログに ERROR の行が無い', async () => {
+		await press('一般');
+		await waitUiaElements(settings, QUIT, '「一般」に終了のボタンが出る');
+		await press(QUIT);
+		await waitMawokExited('設定の「Mawok を終了」で終わる');
+		assert.equal(countExitLines(readLogSince(logFile(pkg), mark)), 1, '終了の記録が1回');
+		assertNoErrorLog(pkg, mark, '設定ウィンドウの操作から終了まで');
 	});
 });

@@ -193,7 +193,8 @@ impl SettingsView {
 
         // ADR: 終了はトレイのメニューにもあるが、トレイを出さないデスクトップやアイコンが隠れている Windows でも終えられるよう、ここにも置く
         let quit = row("quit", false, cx)
-            .child(div().child(
+            .child(field(
+                lang.quit(),
                 outline_button("quit-app", Msg::SettingsQuit.text(lang)).on_click(cx.listener(
                     |this, _, window, cx| {
                         // 窓を閉じるときと同じく、打ちかけの欄を保存してから終える

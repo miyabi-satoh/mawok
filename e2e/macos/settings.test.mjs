@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DRAFT_TITLE, SETTINGS_MIN_SIZE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { EXIT_LOG_LINE, markLog, readLogSince } from '../lib/files.mjs';
 import {
 	TITLE_BAR_HEIGHT,
 	KEY,
+	LOG_PATH,
 	closeSettings,
 	draftWindowLayer,
 	elementFrames,
@@ -27,6 +29,7 @@ import {
 	showDraftWith,
 	waitDraftFocused,
 	waitDraftHidden,
+	waitMawokExited,
 	waitSettingsFocused,
 	waitSettingsWindow,
 	windowFrame,
@@ -230,5 +233,14 @@ test.describe('macOS: 設定ウィンドウ', () => {
 			`最初の行が上へずれている (行の上端 ${firstTop} → ${rows[0].y})`
 		);
 		await closeSettingsWithKey();
+	});
+
+	test('設定の「一般」の「Mawok を終了」で終了する', async () => {
+		await openSettings('一般', 'Mawok を終了');
+		const mark = markLog(LOG_PATH);
+		// 押した答えが返る前にアプリが終わることがあるので、押せたかは終わったことで見る
+		await pressWindowElement(SETTINGS_TITLE, 'AXButton', 'Mawok を終了').catch(() => {});
+		await waitMawokExited('設定の「Mawok を終了」で終了する');
+		assert.match(readLogSince(LOG_PATH, mark), EXIT_LOG_LINE, '終了の処理を通って終わる');
 	});
 });

@@ -78,6 +78,7 @@ impl Lang {
         }
     }
 
+    /// メニューの項目と、設定の終了の行の名前
     pub fn quit(self) -> &'static str {
         match self {
             Lang::En => "Quit",
