@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::{
-    base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
+    base::{ObservedElement, Tab, Tabs, TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Icon, IconName, WindowExt as _,
         alert::Alert,
@@ -1363,10 +1363,9 @@ impl Render for SettingsView {
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
-                div()
-                    .id("categories")
-                    .test_support()
-                    .role(Role::TabList)
+                // キーは gpui-kit の Tabs に任せる。Tab で一覧に1回だけ止まり、上下キーで移って Enter・Space で選ぶ
+                Tabs::new("categories")
+                    .axis(Axis::Vertical)
                     .flex()
                     .flex_col()
                     .gap_0p5()
@@ -1378,49 +1377,56 @@ impl Render for SettingsView {
                     .bg(theme.sidebar)
                     .children(Category::ALL.into_iter().map(|category| {
                         let active = category == current;
-                        // 押す所は Tab で移れて Enter・Space で押せるボタンにし、読み上げにはタブとして出す。
-                        // ボタンの役割のままでは、選んだ状態が macOS と Windows の読み上げに出ない
+                        let hover = if theme.mode.is_dark() {
+                            theme.accent.opacity(0.5)
+                        } else {
+                            theme.accent
+                        };
+                        let pressed = theme.tokens.button_active;
+                        let ring = theme.ring;
                         div()
                             .id(category.id())
                             .test_support()
                             .when(category == Category::About, |this| this.mt_auto())
                             .child(
-                                Button::new(SharedString::from(format!(
-                                    "category-{}",
-                                    category.id()
-                                )))
-                                .role(Role::Tab)
-                                // タブの名前は、中の文から補われない
-                                .accessibility_label(category.label().text(lang))
-                                .aria_selected(active)
-                                .ghost()
-                                .w_full()
-                                .rounded_md()
-                                .font_weight(FontWeight::NORMAL)
-                                .when(active, |this| {
-                                    this.bg(theme.sidebar_accent)
-                                        .text_color(theme.sidebar_accent_foreground)
-                                })
-                                // ボタンは中身を中央に寄せるので、行いっぱいの箱で左に寄せる
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(category.icon().size_4())
-                                        .child(text(category.label().text(lang))),
-                                )
-                                .on_click(cx.listener(
-                                    move |this, event: &ClickEvent, window, cx| {
-                                        // マウスで押してもボタンはフォーカスを取らない。前の分類の入力欄にフォーカスが残ると、
-                                        // 消えた欄にキーが届き、Tab も見えている項目へ移らないので、外す
-                                        if !event.is_keyboard() {
-                                            window.blur(cx);
+                                Tab::new(SharedString::from(format!("category-{}", category.id())))
+                                    // タブの名前は、中の文から補われない
+                                    .accessibility_label(category.label().text(lang))
+                                    .selected(active)
+                                    .w_full()
+                                    .h_8()
+                                    .px_2p5()
+                                    .gap_2()
+                                    .justify_start()
+                                    .rounded_md()
+                                    .text_sm()
+                                    .line_height(relative(1.25))
+                                    .whitespace_nowrap()
+                                    .map(|this| {
+                                        if active {
+                                            this.bg(theme.sidebar_accent)
+                                                .text_color(theme.sidebar_accent_foreground)
+                                        } else {
+                                            this.text_color(theme.secondary_foreground)
+                                                .hover(move |style| style.bg(hover))
+                                                .active(move |style| style.bg(pressed))
                                         }
+                                    })
+                                    // 素の部品は枠を持たないので、キーで移ったときの枠を gpui-kit の見た目付きのタブと同じ形で付ける
+                                    .focus_visible(move |style| {
+                                        style.shadow(vec![BoxShadow {
+                                            color: ring,
+                                            offset: point(px(0.), px(0.)),
+                                            blur_radius: px(0.),
+                                            spread_radius: px(2.),
+                                            inset: true,
+                                        }])
+                                    })
+                                    .child(category.icon().size_4())
+                                    .child(text(category.label().text(lang)))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         this.show_category(category, cx)
-                                    },
-                                )),
+                                    })),
                             )
                     })),
             )

@@ -19,7 +19,7 @@ use super::{
 use crate::{
     draft::DraftState,
     settings::{self, Settings},
-    settings_window::SettingsView,
+    settings_window::{Category, SettingsView},
     windows,
 };
 
@@ -1797,14 +1797,46 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
 // --- キーボードだけでの操作 ---
 
 #[gpui_kit::test]
-fn 分類はtabで移り_enterで切り替える(cx: &mut TestAppContext) {
+fn 分類は上下キーで移り_enterかspaceで切り替える(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-keyboard-category");
     setup(cx, &dir);
     let handle = open(cx);
-    assert!(tab_to(cx, handle, "category-keys"));
+    assert!(tab_to(cx, handle, "category-general"));
+    press(cx, handle, "down");
+    assert_eq!(snapshot(cx, handle, "category-keys").focused(), Some(true));
+    // 移っただけでは切り替えない
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
     press(cx, handle, "enter");
     assert_eq!(snapshot(cx, handle, "category-keys").selected(), Some(true));
     assert!(exists(cx, handle, "text-window-keys"));
+    press(cx, handle, "up");
+    press(cx, handle, "space");
+    assert_eq!(
+        snapshot(cx, handle, "category-general").selected(),
+        Some(true)
+    );
+}
+
+#[gpui_kit::test]
+fn 分類の一覧にはtabで1回だけ止まる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-settings-category-tab-stop");
+    setup(cx, &dir);
+    let handle = open(cx);
+    category(cx, handle, "category-draft");
+    assert!(tab_to(cx, handle, "category-draft"));
+    press(cx, handle, "tab");
+    let focused: Vec<_> = Category::ALL
+        .into_iter()
+        .map(Category::id)
+        .filter(|id| snapshot(cx, handle, format!("category-{id}")).focused() == Some(true))
+        .collect();
+    assert!(focused.is_empty(), "{focused:?}");
+    // 逆向きに戻ると、選んでいる分類に止まる
+    press(cx, handle, "shift-tab");
+    assert_eq!(snapshot(cx, handle, "category-draft").focused(), Some(true));
 }
 
 #[gpui_kit::test]
@@ -1824,7 +1856,8 @@ fn 入力欄にいる間に分類をマウスで切り替えると_欄からフ�
     assert!(!left_in_field);
     // 離れたときに打った値は保存してある
     assert_eq!(saved(&dir).text_font_family, "Mono");
-    assert!(tab_to(cx, handle, "category-general"));
+    assert_eq!(snapshot(cx, handle, "category-copy").focused(), Some(true));
+    assert!(tab_to(cx, handle, "exclude-history-switch"));
 }
 
 #[gpui_kit::test]
