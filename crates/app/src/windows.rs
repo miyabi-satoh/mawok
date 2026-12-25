@@ -383,10 +383,11 @@ fn follow_system_theme(window: &Window) {
         .detach();
 }
 
-/// アプリを終える。Windows では、出ている窓を消してから終える。
+/// アプリを終える。窓の画面を更新している間（ボタンの受け口など）からは、`cx.defer` で抜けてから呼ぶ。Windows では、出ている窓を消してから終える。
 /// FIX: gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に
 /// 届いた入力で「app was released」の ERROR をログに出す
 pub fn quit(cx: &mut App) {
+    save_open_windows(cx);
     cx.global_mut::<crate::hooks::Hooks>().0.quitting();
     #[cfg(windows)]
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
@@ -401,6 +402,34 @@ pub fn quit(cx: &mut App) {
         return;
     }
     cx.quit();
+}
+
+/// 開いたまま終える窓の、閉じるときに保存するもの（設定の打ちかけの欄と、窓の位置と大きさ）を保存する
+fn save_open_windows(cx: &mut App) {
+    let windows = cx.try_global::<Windows>();
+    let settings = windows.and_then(|windows| windows.settings.clone());
+    let infos = windows.map(|windows| {
+        [
+            (InfoKind::Manual, windows.manual.clone()),
+            (InfoKind::Licenses, windows.licenses.clone()),
+        ]
+    });
+    if let Some((handle, view)) = settings {
+        let _ = handle.update(cx, |_, window, cx| {
+            let _ = view.update(cx, |view, cx| view.commit_pending(window, cx));
+            remember_bounds("settings", window, cx);
+        });
+    }
+    for (kind, info) in infos.into_iter().flatten() {
+        if let Some((handle, _)) = info {
+            let _ = handle.update(cx, |_, window, cx| {
+                remember_bounds(info_name(kind), window, cx)
+            });
+        }
+    }
+    if let Some(handle) = cx.try_global::<DraftState>().and_then(|state| state.window) {
+        let _ = handle.update(cx, |_, window, cx| draft::remember_bounds(window, cx));
+    }
 }
 
 /// 設定ウィンドウを閉じるときの後始末。打ちかけの欄を保存し、第三者のソフトウェアの窓も閉じ、出ているテキストウィンドウにフォーカスを戻す

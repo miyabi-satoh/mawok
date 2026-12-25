@@ -195,13 +195,8 @@ impl SettingsView {
         let quit = row("quit", false, cx)
             .child(field(
                 lang.quit(),
-                outline_button("quit-app", Msg::SettingsQuit.text(lang)).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        // 窓を閉じるときと同じく、打ちかけの欄を保存してから終える
-                        this.commit_pending(window, cx);
-                        crate::windows::quit(cx);
-                    },
-                )),
+                outline_button("quit-app", Msg::SettingsQuit.text(lang))
+                    .on_click(|_, _, cx| cx.defer(crate::windows::quit)),
             ))
             .into_any_element();
 
