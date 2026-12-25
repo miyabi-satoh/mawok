@@ -94,7 +94,7 @@ zbus = "5.19.0"
 # 外観（ダークモード）を portal に聞く（rencon の theme と同じ形）
 ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "settings"] }
 # ログアウトで受ける SIGTERM・SIGINT を、ふつうの終了の処理に渡す
-signal-hook = "0.3.18"
+signal-hook = "0.4.6"
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 # Wayland で、キーの物理的な位置を配列（wl_keyboard の keymap）から逆に引く（GPUI のキーは位置を持たない）。
 # X11 は同じ逆引きを X11 の keymap で行う
