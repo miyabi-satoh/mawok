@@ -67,7 +67,7 @@ async function shot(name, title) {
 async function category(title, name) {
 	await waitFor(
 		() =>
-			pressWindowElement(title, 'AXButton', name).then(
+			pressWindowElement(title, 'AXRadioButton', name).then(
 				() => true,
 				() => false
 			),
