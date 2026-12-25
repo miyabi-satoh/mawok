@@ -545,6 +545,9 @@ fn 背景の不透明度は_つまみを動かす間テキストウィンドウ�
     assert_eq!(alpha(cx), 80.);
     press(cx, handle, "escape");
     assert_eq!(alpha(cx), 30.);
+    // 閉じた後に届いたつまみの動きは反映しない
+    cx.update(|cx| crate::draft::preview_opacity(Some(80), cx));
+    assert_eq!(alpha(cx), 30.);
 }
 
 #[gpui_kit::test]

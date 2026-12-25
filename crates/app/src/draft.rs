@@ -69,6 +69,8 @@ pub(crate) fn background_alpha(cx: &App) -> f32 {
 
 /// 設定のつまみを動かしている間、背景の不透明度をその場で見せる。None なら保存した値に戻す
 pub(crate) fn preview_opacity(opacity: Option<u8>, cx: &mut App) {
+    // 設定を閉じてから窓が消えるまでの間にも、つまみの動きが届くことがある。受けると、戻す機会がなく残る
+    let opacity = opacity.filter(|_| crate::windows::settings_open(cx));
     let state = cx.global_mut::<DraftState>();
     if std::mem::replace(&mut state.opacity_preview, opacity) == opacity {
         return;

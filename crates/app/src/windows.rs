@@ -42,9 +42,14 @@ pub(crate) struct Opening {
     pub refocus: bool,
 }
 
+/// 常駐のアプリに戻した操作の知らせを待つ上限。
+/// ADR: 混んだマシンでも知らせが届く長さにし、利用者がほかのアプリへ移ったことは `deactivated_by_settling` で見分ける。上限がないと、
+/// 知らせが届かなかったときに、後で操作スペースを移ったり、ほかのアプリが自分で前面に出たりしたのを、戻した操作と取り違える
+pub(crate) const SETTLING_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// 非アクティブの知らせが、`settled_at` に常駐のアプリに戻した操作で起きたものか。
-/// ADR: 戻してからの時間でなく、戻した後に利用者がほかのアプリへ移る操作（クリック・Cmd+Tab など）をしたかで見分ける。知らせが届くまでの時間は
-/// マシンの混み具合で延び、上限を決められない
+/// ADR: 戻してからの時間だけでなく、戻した後に利用者がほかのアプリへ移る操作（クリック・Cmd+Tab など）をしたかで見分ける。知らせが届くまでの時間は
+/// マシンの混み具合で延び、利用者がほかのアプリへ移るまでの時間と重なる
 pub(crate) fn deactivated_by_settling(settled_at: std::time::Instant, cx: &App) -> bool {
     !cx.global::<crate::hooks::Hooks>()
         .0
@@ -55,9 +60,10 @@ pub(crate) fn deactivated_by_settling(settled_at: std::time::Instant, cx: &App) 
 pub(crate) fn settled_at(cx: &App) -> Option<std::time::Instant> {
     cx.try_global::<Windows>()
         .and_then(|windows| windows.settled_at)
+        .filter(|at| at.elapsed() < SETTLING_LIMIT)
 }
 
-/// 常駐のアプリに戻した操作の知らせを待つのをやめる。知らせを受け取ったとき・利用者がほかのアプリへ移ったとき・テキストウィンドウを隠すときに呼ぶ
+/// 常駐のアプリに戻した操作の知らせを待つのをやめる。知らせを受け取ったとき・利用者がほかのアプリへ移ったとき・使い方などの窓を開くとき・テキストウィンドウを隠すときに呼ぶ
 pub(crate) fn settling_done(cx: &mut App) {
     if let Some(windows) = cx.try_global::<Windows>()
         && windows.settled_at.is_some()
@@ -474,6 +480,8 @@ fn info_title(kind: InfoKind, lang: Lang) -> &'static str {
 fn open_info(kind: InfoKind, cx: &mut App) {
     ensure_global(cx);
     log::info!("open {}", info_name(kind));
+    // この後にテキストウィンドウからフォーカスが外れるのは、開いた窓へ移るため
+    settling_done(cx);
     if let Some((handle, _)) = info_slot(kind, cx.global_mut::<Windows>()).clone()
         && alive(handle, cx)
     {
