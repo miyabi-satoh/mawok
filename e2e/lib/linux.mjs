@@ -7,15 +7,30 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
-import { createFailureRecorder, recordFailure } from './failure-record.mjs';
-import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
+import { DRAFT_TITLE, PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
+import {
+	createFailureRecorder,
+	errorText,
+	failureCapture,
+	recordFailure
+} from './failure-record.mjs';
+import {
+	changeAndWaitReload,
+	fileExists,
+	markLog,
+	readLogSince,
+	recordPath,
+	waitLog as waitFileLog,
+	writeJsonAtomic
+} from './files.mjs';
 import * as gnome from './linux-gnome.mjs';
 import * as hyprland from './linux-hyprland.mjs';
 import {
 	isMawokRunning,
 	mawokPids,
 	PROCESS_NAME,
+	spawnDetached,
+	waitMawokExited,
 	XDG_CONFIG_HOME,
 	XDG_DATA_HOME
 } from './posix.mjs';
@@ -47,10 +62,8 @@ const PACKAGED_DESKTOP_FILE = path.resolve(
 );
 
 const BACKUP_DIR = recordPath('.linux-backup');
-/** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
-export const FAILURE_DIR = path.resolve(import.meta.dirname, '..', 'screenshots', 'linux-failures');
-/** 入口が各テストファイルの `node` に渡す引数。落ちた時点の様子を残すフックを先に読み込む */
-export const FAILURE_CAPTURE_ARGS = ['--import', './lib/linux-failure-capture.mjs'];
+/** 落ちた時点の記録の置き場と、入口が各テストファイルの `node` に渡す引数 */
+export const { dir: FAILURE_DIR, args: FAILURE_CAPTURE_ARGS } = failureCapture('linux');
 
 const YDOTOOL_SOCKET =
 	process.env.YDOTOOL_SOCKET ?? `/run/user/${process.getuid()}/.ydotool_socket`;
@@ -514,13 +527,13 @@ export async function pressTrayItem(label) {
 
 // ── Mawok のプロセス ──
 
-export { mawokPids };
+export { mawokPids, waitMawokExited };
 
 /** Mawok が動いていれば終了し、終わるまで待つ */
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;
 	await execFileAsync('pkill', ['-x', PROCESS_NAME]).catch(() => {});
-	await waitFor(isMawokRunning, (running) => !running, { timeout: 10_000, label: 'Mawok の終了' });
+	await waitMawokExited('Mawok の終了', 10_000);
 }
 
 // ── 利用者の状態の控え ──
@@ -606,12 +619,7 @@ export async function launchApp(settings = {}) {
 
 /** アプリを直接起動する。起動を待たずに返す */
 export function launchDirect(args = []) {
-	const child = spawn(APP_PATH, args, {
-		detached: true,
-		stdio: 'ignore',
-		env: { ...process.env, [PROFILE_ENV]: PROFILE }
-	});
-	child.unref();
+	spawnDetached(APP_PATH, args, { env: { ...process.env, [PROFILE_ENV]: PROFILE } });
 }
 
 /**
@@ -624,13 +632,7 @@ export function writeTestSettings(settings = {}) {
 
 /** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ。今と違う設定を渡すこと */
 export async function changeTestSettings(settings = {}) {
-	const mark = markLog(LOG_PATH);
-	await writeTestSettings(settings);
-	await waitFor(
-		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
-		Boolean,
-		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
-	);
+	await changeAndWaitReload(LOG_PATH, () => writeTestSettings(settings), { interval: 200 });
 }
 
 /**
@@ -703,15 +705,7 @@ export function logSince(mark) {
 
 /** ログに `text` が出るまで待つ */
 export function waitLog(mark, text, label = `ログの「${text}」`) {
-	return waitFor(
-		() => readLogSince(LOG_PATH, mark),
-		(log) => log.includes(text),
-		{
-			timeout: 10_000,
-			interval: 200,
-			label
-		}
-	);
+	return waitFileLog(LOG_PATH, mark, text, { timeout: 10_000, interval: 200, label });
 }
 
 /** `app` のアプリ (`mawok` か、launchOtherWindow の `app`) の窓にフォーカスが移るまで待つ */
@@ -719,15 +713,17 @@ export function waitActiveApp(app, label) {
 	return waitFor(activeWindow, (w) => w?.app === app, { label });
 }
 
-/** テキストウィンドウが前面にあるか */
-export async function draftFocused() {
-	const active = await activeWindow();
-	return active?.app === 'mawok' && active?.title === 'Mawok';
+/** `activeWindow` の窓がテキストウィンドウか */
+export const isDraftWindow = (w) => w?.app === 'mawok' && w?.title === DRAFT_TITLE;
+
+/** テキストウィンドウにフォーカスが移るまで待つ */
+export function waitDraftFocused(label) {
+	return waitFor(activeWindow, isDraftWindow, { label });
 }
 
 /** 下書きの窓が見えているか (デスクトップの窓の一覧で) */
 export async function isDraftVisible() {
-	return (await mawokWindows('Mawok')).length > 0;
+	return (await mawokWindows(DRAFT_TITLE)).length > 0;
 }
 
 export function waitDraftVisible(visible, label) {
@@ -744,9 +740,18 @@ export async function showDraft(
 ) {
 	launchDirect(['--toggle']);
 	await waitDraftVisible(true, label);
-	await waitFor(activeWindow, (w) => w?.app === 'mawok' && w?.title === 'Mawok', {
-		label: focusLabel
-	});
+	await waitDraftFocused(focusLabel);
+}
+
+/** 前面のテキストウィンドウを Ctrl+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */
+export async function copyAndHide(
+	expected,
+	label = '入力欄の中身',
+	hideLabel = 'コピーして隠れる'
+) {
+	await pressKeys(KEY.ctrl, KEY.enter);
+	await waitDraftVisible(false, hideLabel);
+	await waitFor(clipboardText, (text) => text === expected, { label });
 }
 
 // ── ほかの窓 ──
@@ -769,7 +774,7 @@ function captureFailure(name, { error } = {}) {
 		tag: 'linux-check',
 		screenshot: (file) => desktop.screenshot(file),
 		state: async () => ({
-			error: error instanceof Error ? error.stack : String(error),
+			error: errorText(error),
 			mawokPids: await mawokPids().catch((failure) => ({ error: failure.message })),
 			...(await desktop.state().catch((failure) => ({ stateError: failure.message })))
 		})

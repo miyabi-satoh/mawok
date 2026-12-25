@@ -8,7 +8,7 @@ import { expectStays, sleep, waitFor } from './wait.mjs';
 // 左クリックでメニューが出る。アイコンをタスクバーに常設で出すかどうかは実行ファイルごとの設定なので、
 // 常設で出ていることも、「非表示のアイコン」の中に入っていることもある。後者は、
 // 「非表示のアイコンを表示する」を押してフライアウトを開くまで UI Automation の木にも出てこないので、
-// まずタスクバーを見て、いなければ開いてから探す。どちらを通ったかは `openTrayMenu` が `where` で返す。
+// まずタスクバーを見て、いなければ開いてから探す。
 //
 // 出るメニューは Win32 のポップアップメニュー (クラス `#32768`) で、UI Automation には項目が出ない。
 // メニューのウィンドウに `MN_GETHMENU` を送って `HMENU` を取り、項目の文字列と状態、
@@ -229,8 +229,8 @@ $names = foreach ($class in @('Shell_TrayWnd', ${OVERFLOW_CLASSES.map((c) => `'$
 	return stdout.trim() || 'なし';
 }
 
-/** タスクバーと、開いている「非表示のアイコン」の中にある、名前が `name` のアイコンの数 */
-async function countVisibleTrayIcons(name) {
+/** タスクバーと、開いている「非表示のアイコン」の中にある、Mawok のアイコンの数 */
+async function countVisibleTrayIcons() {
 	const stdout = await runPowerShell(
 		`${UIA_PRELUDE}
 $name = $args[0]
@@ -243,21 +243,21 @@ foreach ($class in @('Shell_TrayWnd', ${OVERFLOW_CLASSES.map((c) => `'${c}'`).jo
 }
 [string]$count
 `,
-		[name]
+		[ICON_NAME]
 	);
 	return Number(stdout.trim());
 }
 
 /**
- * トレイに出ている、名前が `name` のアイコンの数。タスクバーに常設のものと「非表示のアイコン」の中のものを合わせて数える。
+ * トレイに出ている、Mawok のアイコンの数。タスクバーに常設のものと「非表示のアイコン」の中のものを合わせて数える。
  * 「非表示のアイコン」は、開くまで UI Automation の木に中身が出ないので、開いて数えてから閉じる
  * (はじめから開いていても閉じて終える)。アイコンを押さないので、メニューは出ない
  */
-export async function countTrayIcons(name = ICON_NAME) {
-	if (!(await hasTrayOverflowChevron())) return countVisibleTrayIcons(name);
+export async function countTrayIcons() {
+	if (!(await hasTrayOverflowChevron())) return countVisibleTrayIcons();
 	await setTrayOverflowOpen(true);
 	try {
-		return await countVisibleTrayIcons(name);
+		return await countVisibleTrayIcons();
 	} finally {
 		await closeTrayOverflow();
 	}
@@ -294,13 +294,12 @@ export async function openTrayMenu(pid, name = ICON_NAME) {
 	// 起動の直後はまだ登録されていないことがあるので、出てくるまで待つ。
 	// タスクバーに出るか「非表示のアイコン」の中に出るかは機ごとに違ううえ、登録が遅れて
 	// タスクバーの側に出ることもあるので、毎周どちらも見る
-	let where;
 	/** 最後の周に見た「非表示のアイコンを表示する」の有無 (見つからなかったときの文言に使う) */
 	let chevron;
 	/** 読む側で落ちたときの誤り。タイムアウトと区別して、包まずにそのまま投げるために持つ */
 	let failedWhileReading;
 	try {
-		where = await waitFor(
+		await waitFor(
 			async () => {
 				try {
 					const found = await invokeTrayIcon(name);
@@ -345,7 +344,7 @@ export async function openTrayMenu(pid, name = ICON_NAME) {
 			label: 'トレイのメニューの表示'
 		}
 	);
-	return { hwnd: handles[0], where };
+	return { hwnd: handles[0] };
 }
 
 /** 今出ている、`pid` のプロセスのメニューのウィンドウのハンドルの一覧 */

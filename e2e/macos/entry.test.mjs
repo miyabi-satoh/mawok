@@ -3,14 +3,12 @@ import assert from 'node:assert/strict';
 import {
 	ACTIVATION_POLICY,
 	activationPolicy,
-	frontmostApp,
 	hideDraft,
 	resetTestState,
 	isDraftVisible,
 	isInDock,
 	isSettingsVisible,
 	launchOtherApp,
-	mawokPids,
 	openSettings,
 	pressDockIcon,
 	pressDockMenuItem,
@@ -21,7 +19,10 @@ import {
 	showDraftWith,
 	watchLog,
 	ensureLaunched,
-	hideLeftoverDraft
+	hideLeftoverDraft,
+	waitFrontmost,
+	waitActivationPolicy,
+	waitMawokExited
 } from '../lib/macos.mjs';
 import { EXIT_LOG_LINE } from '../lib/files.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
@@ -32,7 +33,7 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 
 /** 終了の要求を送った後、プロセスが終わり、終了の処理 (履歴を書き切る) を通ったことを見る */
 async function waitExited(log, label) {
-	await waitFor(mawokPids, (pids) => pids.length === 0, { label });
+	await waitMawokExited(label);
 	assert.match(log(), EXIT_LOG_LINE, `${label}: 終了の処理を通って終わる`);
 }
 
@@ -81,16 +82,14 @@ test.describe('macOS: 起動と終了の入口', () => {
 		await relaunchWithTestConfig({ language: 'ja' });
 		await openSettings();
 		// 利用者が Dock に置いていれば、開く前から出ているので、Dock に出す作り (activation policy) が切り替わるのを待つ
-		await waitFor(activationPolicy, (policy) => policy === ACTIVATION_POLICY.regular, {
-			label: '設定を開くと Dock に出す'
-		});
+		await waitActivationPolicy(ACTIVATION_POLICY.regular, '設定を開くと Dock に出す');
 		await waitFor(isInDock, Boolean, { label: 'Dock にアイコンが出る' });
 
 		// ほかのアプリに移ってから Dock のアイコンを押すと、出ている設定が前に戻り、下書きは出さない (crates/app/src/lib.rs の on_reopen)
 		other = await launchOtherApp();
-		await waitFor(frontmostApp, (name) => name === other.name, { label: 'ほかのアプリに移る' });
+		await waitFrontmost(other.name, 'ほかのアプリに移る');
 		await pressDockIcon();
-		await waitFor(frontmostApp, (name) => name === 'mawok', { label: 'Dock のアイコンで前に出る' });
+		await waitFrontmost('mawok', 'Dock のアイコンで前に出る');
 		assert.equal(await isSettingsVisible(), true, '設定は出たまま');
 		await expectStays(isDraftVisible, false, {
 			label: 'Dock のアイコンを押した後',

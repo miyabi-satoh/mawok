@@ -1,5 +1,6 @@
 # Windows の VM で流すスクリプト (windows-vm-check.ps1・capture-windows-vm.ps1) が読み込む、共通の手順。
 # リポジトリの根で呼ぶ
+. "$PSScriptRoot/version.ps1"
 
 # vm-checks の流し手 (vm.ps1) の場所
 function Get-VmRunner {
@@ -20,7 +21,7 @@ function Get-TestCert {
 # VM へ写すもののうち、どちらにも要るもの (確認の補助・MSIX・Node・証明書) を、リポジトリと同じ並びで置き場に並べ直す。
 # MSIX は、先に scripts/msix.ps1 で作っておく
 function New-VmStage([string]$Stage, $Cert) {
-    $version = (Select-String -Path crates/app/Cargo.toml -Pattern '^version\s*=\s*"(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
+    $version = Get-AppVersion
     $msix = "target/msix/Mawok_${version}_x64.msix"
     if (Test-Path $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
     New-Item -ItemType Directory -Force (Join-Path $Stage 'e2e/lib'), (Join-Path $Stage 'e2e/windows') | Out-Null

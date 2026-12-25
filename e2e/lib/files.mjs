@@ -66,6 +66,11 @@ function listRotatedLogs(file) {
 /** 終了まで書き切ったことを示す、アプリの終了の処理 (crates/app/src/lib.rs の on_app_quit) で書くログの行 (「exit requested」は、トレイの「終了」のときだけ出る) */
 export const EXIT_LOG_LINE = /\[INFO\] exit$/m;
 
+/** ログの、終了の処理の行の数 */
+export function countExitLines(log) {
+	return log.match(new RegExp(EXIT_LOG_LINE, 'gm'))?.length ?? 0;
+}
+
 /** ログの今の位置。起動する前に取っておき、`readLogSince` で起動した後の分だけを読む */
 export function markLog(file) {
 	return {
@@ -89,4 +94,39 @@ export function readLogSince(file, mark) {
 		fs.readFileSync(path.join(dir, name)).subarray(index === 0 ? mark.size : 0)
 	);
 	return Buffer.concat([...parts, current]).toString('utf8');
+}
+
+/** ログの `mark` (`markLog`) から後に `text` が出るまで待つ。`options` は waitFor と同じ */
+export function waitLog(file, mark, text, options) {
+	return waitFor(
+		() => readLogSince(file, mark),
+		(log) => log.includes(text),
+		options
+	);
+}
+
+/** 動いている Mawok が、外で変わった設定のファイルを読み直したときに書くログ (crates/app/src/settings.rs) */
+export const SETTINGS_RELOADED_LOG = 'reloaded the settings changed outside the app';
+
+/**
+ * `write` で設定のファイルを書き換え、動いている Mawok が読み直したログが `file` に出るまで待つ。
+ * アプリは中身が変わったときだけログを出すので、`write` は今の設定と違う中身を書くこと
+ *
+ * @param {string} file ログ
+ * @param {() => unknown} write
+ * @param {{ interval?: number }} [options]
+ */
+export async function changeAndWaitReload(file, write, { interval } = {}) {
+	const mark = markLog(file);
+	await write();
+	await waitLog(file, mark, SETTINGS_RELOADED_LOG, {
+		timeout: 10_000,
+		interval,
+		label: '書き換えた設定を読み直す'
+	});
+}
+
+/** 設定のファイル (settings.toml) の中身から読んだ、文字の大きさ。既定 (16) なら項目ごと無い */
+export function fontSizeOf(toml) {
+	return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? 16);
 }

@@ -25,7 +25,8 @@ import {
 	waitDraftValue,
 	readConfig,
 	changeTestConfig,
-	startSharedCase
+	startSharedCase,
+	waitClipboard
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -123,7 +124,7 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 		}
 		await pressNewCopyKey();
 		await waitDraftHidden('変えたキーでコピーして閉じる');
-		await waitFor(getClipboard, (text) => text === 'newkey', { label: 'クリップボード' });
+		await waitClipboard('newkey');
 
 		await openKeySettings();
 		// 既定のままだと「既定に戻す」は押せず、押しても何も起きないまま通ってしまう

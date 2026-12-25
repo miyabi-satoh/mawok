@@ -4,19 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { markLog, readLogSince } from '../lib/files.mjs';
+import { markLog, readLogSince, SETTINGS_RELOADED_LOG } from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
+import { mawokPid } from '../lib/os.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
 	assertNoErrorLog,
-	captureOnFailure,
+	withCleanup,
 	closeSettings,
 	dataDirs,
 	hideDraft,
 	launch,
 	logFile,
-	mawokPid,
 	openMawokTrayMenu,
 	preparePackage,
 	stopMawok,
@@ -45,7 +45,7 @@ test.describe('設定の保存先の復帰', () => {
 	});
 	test('設定の保存先のフォルダーが無いまま起動するとトレイに知らせ、フォルダーが戻ると知らせが消えて設定を読み直す', async (t) => {
 		let menu;
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				menu = (await openMawokTrayMenu(await mawokPid(), 'Mawok ⚠')).hwnd;
@@ -67,7 +67,7 @@ test.describe('設定の保存先の復帰', () => {
 					() => readLogSince(logFile(pkg), before),
 					(text) =>
 						text.includes('the settings folder is available again') &&
-						text.includes('reloaded the settings changed outside the app'),
+						text.includes(SETTINGS_RELOADED_LOG),
 					{ label: '保存先の復帰', timeout: 20000 }
 				);
 				// ログの後にトレイのメニューを作り直すので、読み直しが済んだことをホットキーで見てからメニューを開く

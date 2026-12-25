@@ -5,7 +5,7 @@ import { expectStays } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
-	captureOnFailure,
+	withCleanup,
 	closeSettings,
 	hideDraft,
 	invokeUia,
@@ -40,10 +40,9 @@ test.describe('ホットキーの変更', () => {
 	});
 	test.after(async () => {
 		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
 	});
 	test('本物のキーでホットキーを変えると、新しいキーで出て元のキーでは出ず、既定に戻せる', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				let hwnd = await openSettings();

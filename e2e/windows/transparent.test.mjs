@@ -4,12 +4,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import test from 'node:test';
 import { powerShellArgs } from '../lib/os.mjs';
-import { checkInitiallyTransparent, checkOpacityChange } from '../lib/transparency.mjs';
-import { sleep } from '../lib/wait.mjs';
+import { checkInitiallyTransparent, checkOpacityChange, OPACITY } from '../lib/transparency.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
-	captureOnFailure,
 	changeSettings,
 	hideDraft,
 	imeOff,
@@ -18,11 +16,8 @@ import {
 	screenshot,
 	showDraft,
 	stopMawok,
-	typeText,
-	writeSettings
+	typeText
 } from './lib.mjs';
-
-const OPACITY = 40;
 
 /**
  * 画面の全体を、ライトの背景ともダークの背景とも見分けられる2色で塗った窓を、背後に出す。
@@ -68,14 +63,9 @@ test.describe('テキストウィンドウの背景の透過', () => {
 	test.after(async () => {
 		backdrop?.kill();
 		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
 	});
 
-	/** 窓の出し入れの動きが終わるのを待って撮る */
-	const shoot = async (name) => {
-		await sleep(1000);
-		return screenshot(`transparent-${name}`);
-	};
+	const shoot = (name) => screenshot(`transparent-${name}`);
 
 	/** `theme` のまま不透明度の設定を替え、読み直されるまで待つ */
 	const setTransparent = (theme) => (transparent) =>
@@ -85,32 +75,22 @@ test.describe('テキストウィンドウの背景の透過', () => {
 			text_window_opacity: transparent ? OPACITY : 100
 		});
 
-	test('不透明度を下げると背後が透け、100% にすると不透明に戻る', async (t) => {
-		await captureOnFailure(t, async () => {
-			await showDraft();
-			// 文字の見え方を、人が画面で見るために入れる。書きかけは残るので、ダークの画面にも写る
-			await imeOff();
-			await typeText('transparent background');
-			await checkOpacityChange(
-				{ shoot, setTransparent: setTransparent('light'), hideDraft },
-				OPACITY / 100
-			);
-		});
+	test('不透明度を下げると背後が透け、100% にすると不透明に戻る', async () => {
+		await showDraft();
+		// 文字の見え方を、人が画面で見るために入れる。書きかけは残るので、ダークの画面にも写る
+		await imeOff();
+		await typeText('transparent background');
+		await checkOpacityChange({ shoot, setTransparent: setTransparent('light'), hideDraft });
 	});
 
-	test('不透明度を下げておくと、出した時から透ける', async (t) => {
-		await captureOnFailure(t, async () => {
-			await changeSettings(pkg, {
-				...BASE_SETTINGS,
-				theme: 'dark',
-				text_window_opacity: OPACITY
-			});
-			await showDraft();
-			await checkInitiallyTransparent(
-				{ shoot, setTransparent: setTransparent('dark'), hideDraft },
-				OPACITY / 100
-			);
+	test('不透明度を下げておくと、出した時から透ける', async () => {
+		await changeSettings(pkg, {
+			...BASE_SETTINGS,
+			theme: 'dark',
+			text_window_opacity: OPACITY
 		});
+		await showDraft();
+		await checkInitiallyTransparent({ shoot, setTransparent: setTransparent('dark'), hideDraft });
 		assertNoErrorLog(pkg, mark, '不透明度を変えた後');
 	});
 });

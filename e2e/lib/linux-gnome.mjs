@@ -2,12 +2,12 @@
 // 窓とフォーカスは vm-checks の GNOME 拡張から読む。
 // portal のホットキーは、GNOME 48 以降が確かめの画面を出して自分でキーを付ける。`mawok --toggle` は、GNOME の
 // キーボードのカスタムショートカット (gsettings) に割り当てて確かめる
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV } from './app-conf.mjs';
-import { isOwnProcessRunning, XDG_CONFIG_HOME } from './posix.mjs';
+import { isOwnProcessRunning, spawnDetached, XDG_CONFIG_HOME } from './posix.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -235,7 +235,7 @@ let launches = 0;
  */
 export function launchDesktopEntry(desktopId, env) {
 	launches += 1;
-	spawn(
+	spawnDetached(
 		'setsid',
 		[
 			'-f',
@@ -248,8 +248,8 @@ export function launchDesktopEntry(desktopId, env) {
 			'gtk-launch',
 			`${desktopId}.desktop`
 		],
-		{ stdio: 'ignore', detached: true, env }
-	).unref();
+		{ env }
+	);
 }
 
 /**
@@ -258,8 +258,7 @@ export function launchDesktopEntry(desktopId, env) {
  * (下書きを隠すと前面はここへ戻るので、テストの間は前面のまま)
  */
 export async function launchOtherWindow() {
-	const child = spawn('gnome-text-editor', ['--new-window'], { stdio: 'ignore', detached: true });
-	child.unref();
+	spawnDetached('gnome-text-editor', ['--new-window']);
 	await waitFor(activeWindow, (w) => w?.app === OTHER_APP, {
 		timeout: 15_000,
 		label: 'ほかの窓が開いて前面に出る'
@@ -363,12 +362,9 @@ export async function imeIsEnglish() {
 export async function restartImeInEnglish() {
 	const { stdout } = await execFileAsync('locale', ['-a']);
 	if (!/^en_US\.utf8$/m.test(stdout)) throw new Error('en_US.UTF-8 のロケールがありません');
-	const child = spawn('ibus-daemon', ['--daemonize', '--replace', '--xim'], {
-		detached: true,
-		stdio: 'ignore',
+	spawnDetached('ibus-daemon', ['--daemonize', '--replace', '--xim'], {
 		env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }
 	});
-	child.unref();
 	await waitFor(imeIsEnglish, Boolean, {
 		timeout: 20_000,
 		label: 'ibus-x11 が英語のロケールで起動する'

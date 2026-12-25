@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import {
 	hideDraft,
@@ -18,11 +16,10 @@ import {
 	windowFrame,
 	changeTestConfig,
 	hideLeftoverDraft,
-	ensureLaunched
+	ensureLaunched,
+	captureScreen
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
-
-const execFileAsync = promisify(execFile);
 
 // テキストウィンドウの文字の大きさのキーを、本物のキー入力で押して見る。画面は打った文字で判定するので、
 // Cmd を押したまま打った文字が、修飾キーを外した文字（⌘⇧= なら「+」）で届くかを、この OS で確かめる。
@@ -59,12 +56,7 @@ async function shoot(name) {
 	const frame = await windowFrame(DRAFT_TITLE);
 	assert.ok(frame, 'テキストウィンドウが出ている');
 	await mkdir(SHOTS, { recursive: true });
-	const { x, y, width, height } = frame;
-	await execFileAsync('screencapture', [
-		'-x',
-		`-R${x},${y},${width},${height}`,
-		path.join(SHOTS, `${name}.png`)
-	]);
+	await captureScreen(path.join(SHOTS, `${name}.png`), { region: frame });
 }
 
 test.describe('macOS: テキストウィンドウの文字の大きさのキー', () => {

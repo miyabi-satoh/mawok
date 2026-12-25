@@ -10,7 +10,6 @@ import {
 	hideDraft,
 	isDraftVisible,
 	isSettingsVisible,
-	frontmostApp,
 	getClipboard,
 	resetTestState,
 	keyCode,
@@ -31,7 +30,9 @@ import {
 	waitSettingsFocused,
 	waitSettingsWindow,
 	windowFrame,
-	startSharedCase
+	startSharedCase,
+	waitFrontmost,
+	closeSettingsWithKey
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -78,8 +79,7 @@ test.describe('macOS: 設定ウィンドウ', () => {
 
 		await keyCode(KEY.comma, ['command down']);
 		await waitSettingsFocused();
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 		const shown = await waitDraftFocused('Cmd+W で設定を閉じると、下書きにフォーカスが戻る');
 		assert.equal(shown.value, 'kakikake');
 		await hideDraft();
@@ -89,12 +89,9 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		assert.equal(await isDraftVisible(), false, '下書きウィンドウが隠れた状態から始める');
 		await other.activate();
 		await openSettings();
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 		await expectStays(isDraftVisible, false, { label: '設定を閉じた後' });
-		await waitFor(frontmostApp, (name) => name === other.name, {
-			label: `前のアプリ (${other.name}) が前面に戻る`
-		});
+		await waitFrontmost(other.name, `前のアプリ (${other.name}) が前面に戻る`);
 	});
 
 	test('4. の 4.: 設定を開いた後にホットキーで下書きを出し、設定を閉じても、下書きは出たまま', async () => {
@@ -177,13 +174,11 @@ test.describe('macOS: 設定ウィンドウ', () => {
 			{ label: '大きさが変わる' }
 		);
 		const before = await windowFrame(SETTINGS_TITLE);
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 
 		await openSettings();
 		assert.deepEqual(await windowFrame(SETTINGS_TITLE), before, '閉じる前と同じ位置と大きさ');
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 	});
 
 	test('設定を開いたまま下書きの歯車ボタンを押すと、設定は閉じずに前に出る', async () => {
@@ -193,8 +188,7 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await pressWindowElement(DRAFT_TITLE, 'AXButton', '設定');
 		await waitSettingsFocused();
 		await expectStays(isSettingsVisible, true, { label: '歯車ボタンを押した後' });
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 		await waitDraftFocused('設定を閉じると、下書きにフォーカスが戻る');
 		await hideDraft();
 	});
@@ -235,7 +229,6 @@ test.describe('macOS: 設定ウィンドウ', () => {
 			rows[0].y < firstTop,
 			`最初の行が上へずれている (行の上端 ${firstTop} → ${rows[0].y})`
 		);
-		await keyCode(KEY.w, ['command down']);
-		await waitSettingsWindow(false);
+		await closeSettingsWithKey();
 	});
 });

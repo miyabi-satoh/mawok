@@ -7,7 +7,6 @@ import { waitFileText } from '../lib/files.mjs';
 import {
 	activeWindow,
 	bindHotkey,
-	clipboardText,
 	ensureSessionEnv,
 	isDraftVisible,
 	KEY,
@@ -18,7 +17,10 @@ import {
 	typeText,
 	unbindHotkey,
 	waitActiveApp,
-	waitDraftVisible
+	waitDraftVisible,
+	isDraftWindow,
+	waitDraftFocused,
+	copyAndHide
 } from '../lib/linux.mjs';
 import { promisify } from 'node:util';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
@@ -60,7 +62,7 @@ test.describe('Linux: ファイルを開く・保存', () => {
 
 	/** ファイルの窓 (テキストウィンドウでない窓) が手前に出て、テキストウィンドウも出たままなのを確かめる */
 	async function expectDialogInFront() {
-		await waitFor(activeWindow, (w) => w !== null && !(w.app === 'mawok' && w.title === 'Mawok'), {
+		await waitFor(activeWindow, (w) => w !== null && !isDraftWindow(w), {
 			timeout: 10_000,
 			label: 'ファイルの窓が出て、フォーカスがある'
 		});
@@ -71,18 +73,13 @@ test.describe('Linux: ファイルを開く・保存', () => {
 	}
 
 	async function expectDialogClosed() {
-		await waitFor(activeWindow, (w) => w?.app === 'mawok' && w?.title === 'Mawok', {
-			timeout: 5_000,
-			label: 'ファイルの窓が閉じ、テキストウィンドウにフォーカスが戻る'
-		});
+		await waitDraftFocused('ファイルの窓が閉じ、テキストウィンドウにフォーカスが戻る');
 	}
 
 	/** 続けて打ち、コピーして中身を見る (コピーするとテキストウィンドウは隠れる) */
 	async function expectTextAfterTyping(expected) {
 		await typeText('Z');
-		await pressKeys(KEY.ctrl, KEY.enter);
-		await waitDraftVisible(false, 'コピーして隠れる');
-		await waitFor(clipboardText, (t) => t === expected, { label: '入力欄の中身' });
+		await copyAndHide(expected);
 	}
 
 	/** 開く窓で、場所の欄 (Ctrl+L) にパスを打って決める */

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
 	bindHotkey,
 	desktopName,
-	draftFocused,
 	ensureSessionEnv,
 	hasGlobalShortcutsPortal,
 	launchApp,
@@ -14,9 +13,9 @@ import {
 	unbindHotkey,
 	waitActiveApp,
 	waitDraftVisible,
-	waitLog
+	waitLog,
+	waitDraftFocused
 } from '../lib/linux.mjs';
-import { waitFor } from '../lib/wait.mjs';
 
 // Wayland ではアプリがキーを奪えないので、ホットキーは portal に登録するか (portal_hotkey.rs)、デスクトップのキー設定から
 // `mawok --toggle` を呼んでもらう (toggle.rs)。どちらの道も、デスクトップの割り当てをその道に向け (linux.mjs の bindHotkey)、
@@ -45,9 +44,7 @@ test.describe('Linux: ホットキー', () => {
 		await pressHotkey();
 		await waitDraftVisible(true, `${label}で下書きの窓が出る`);
 		await waitActiveApp('mawok', `${label}で出した下書きの窓にフォーカスが移る`);
-		await waitFor(() => draftFocused(), Boolean, {
-			label: `${label}で出した下書きの入力欄にフォーカスが入る`
-		});
+		await waitDraftFocused(`${label}で出した下書きの入力欄にフォーカスが入る`);
 		await pressHotkey();
 		await waitDraftVisible(false, `${label}をもう一度押して下書きの窓が隠れる`);
 		await waitActiveApp(other.app, `${label}で隠した後、前の窓にフォーカスが戻る`);

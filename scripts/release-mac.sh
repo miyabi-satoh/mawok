@@ -7,6 +7,7 @@
 # 公証とアップロードの認証情報は、キーチェーンの項目 (just mac-credentials で入れる)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/version.sh
 
 # アプリ用パスワードはどのアプリでも使えるので、項目をアプリ間で共有する (ほかのアプリと共有する)
 service=com.amiiby.apple-app-password
@@ -76,7 +77,7 @@ prepare_work() {
     trap 'rm -rf "$work"' EXIT
 }
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+version=$(app_version)
 if [ "$mode" = mas ]; then
     # Mac Installer Distribution は、キーチェーンでは古い名前で出ることがある。インストーラーの証明書はコード署名の用途に出ないので、policy を付けずに探す
     installer=$(security find-identity -v | sed -n "s/.*\"\(Mac Installer Distribution: [^\"]*($team)\)\".*/\1/p; s/.*\"\(3rd Party Mac Developer Installer: [^\"]*($team)\)\".*/\1/p" | sed -n '1p')

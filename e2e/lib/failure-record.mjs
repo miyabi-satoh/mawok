@@ -4,9 +4,20 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+/** `os` (`macos`・`linux`) の確認の、記録の置き場 (`dir`) と、テストファイルの `node` に渡して記録のフックを掛ける引数 (`args`) */
+export function failureCapture(os) {
+	return {
+		dir: path.resolve(import.meta.dirname, '..', 'screenshots', `${os}-failures`),
+		args: ['--import', `./lib/${os}-failure-capture.mjs`]
+	};
+}
+
+/** 記録に書く、エラーの文 */
+export const errorText = (error) => (error instanceof Error ? error.stack : String(error));
+
 /**
  * `dir` を作り、落ちたテスト `name` の記録のパスの元 (拡張子の前まで) を返す。作れなければログに出して null。
- * `tag` はログの頭の印 (`macos-check`・`linux-check`)
+ * `tag` はログの頭の印 (`macos-check`・`linux-check`・`windows-check`)
  */
 async function failureBase(dir, name, tag) {
 	try {

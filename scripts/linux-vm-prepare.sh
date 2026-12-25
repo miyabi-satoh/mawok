@@ -30,7 +30,8 @@ find_linux_runner() {
 # リポジトリの根に移り、入れる .deb の場所を DEB に入れる
 find_deb() {
 	cd "$ROOT"
-	VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+	source scripts/version.sh
+	VERSION=$(app_version)
 	DEB="$ROOT/target/deb/Mawok_${VERSION}_amd64.deb"
 	if [[ ! -f "$DEB" ]]; then
 		echo "$DEB がありません。just deb で作ってください" >&2

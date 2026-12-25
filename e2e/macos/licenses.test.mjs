@@ -6,7 +6,6 @@ import {
 	KEY,
 	activationPolicy,
 	closeSettings,
-	focusedWindowName,
 	resetTestState,
 	keyCode,
 	openSettings,
@@ -16,7 +15,10 @@ import {
 	quitMawok,
 	windowElements,
 	windowNames,
-	isSettingsVisible
+	isSettingsVisible,
+	waitFocusedWindow,
+	waitActivationPolicy,
+	isWindowOpen
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -25,7 +27,7 @@ import { waitFor } from '../lib/wait.mjs';
 
 const UNAVAILABLE = '一覧を読み込めませんでした。';
 
-const isLicensesOpen = async () => (await windowNames()).includes(LICENSES_TITLE);
+const isLicensesOpen = () => isWindowOpen(LICENSES_TITLE);
 
 /**
  * 設定の「ライセンスを表示」を押し、窓が出るまで待って、窓の中の要素を返す。一覧の行は a11y.test.mjs で見る
@@ -63,13 +65,9 @@ test.describe('macOS: 第三者のソフトウェア', () => {
 		assert.equal(await activationPolicy(), ACTIVATION_POLICY.regular, '開いている間は Dock に出る');
 
 		await raiseWindow(SETTINGS_TITLE);
-		await waitFor(focusedWindowName, (name) => name === SETTINGS_TITLE, {
-			label: '設定を前面に出す'
-		});
+		await waitFocusedWindow(SETTINGS_TITLE, '設定を前面に出す');
 		await pressInSettings('AXButton', 'ライセンスを表示');
-		await waitFor(focusedWindowName, (name) => name === LICENSES_TITLE, {
-			label: 'ライセンスのウィンドウが前面に出る'
-		});
+		await waitFocusedWindow(LICENSES_TITLE, 'ライセンスのウィンドウが前面に出る');
 		assert.equal(
 			(await windowNames()).filter((name) => name === LICENSES_TITLE).length,
 			1,
@@ -83,19 +81,15 @@ test.describe('macOS: 第三者のソフトウェア', () => {
 			[KEY.w, ['command down'], 'Cmd+W']
 		]) {
 			await openLicenses();
-			await waitFor(focusedWindowName, (name) => name === LICENSES_TITLE, {
-				label: `${label} の前に、ライセンスのウィンドウが前面`
-			});
+			await waitFocusedWindow(LICENSES_TITLE, `${label} の前に、ライセンスのウィンドウが前面`);
 			await keyCode(key, modifiers);
 			await waitFor(isLicensesOpen, (open) => !open, { label: `${label} で閉じる` });
-			assert.ok((await windowNames()).includes(SETTINGS_TITLE), `${label} で設定は閉じない`);
+			assert.ok(await isWindowOpen(SETTINGS_TITLE), `${label} で設定は閉じない`);
 		}
 
 		await openLicenses();
 		await closeSettings();
 		await waitFor(isLicensesOpen, (open) => !open, { label: '設定と一緒に閉じる' });
-		await waitFor(activationPolicy, (policy) => policy === ACTIVATION_POLICY.accessory, {
-			label: '閉じると Dock から外れる'
-		});
+		await waitActivationPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
 	});
 });

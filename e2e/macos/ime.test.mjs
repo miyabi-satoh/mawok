@@ -27,9 +27,10 @@ import {
 	typeReading,
 	waitDraftHidden,
 	waitDraftValue,
-	waitSettingsWindow
+	waitSettingsWindow,
+	waitClipboard
 } from '../lib/macos.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays } from '../lib/wait.mjs';
 
 // 日本語入力の変換中のキーを macOS 標準の日本語入力で見る。変換中かどうかの見分けは OS の IME からのキーの届き方しだいで、
 // Windows とは別に確かめる要がある。ボタンの名前で押すので、日本語で起動する
@@ -75,9 +76,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		const composing = await typeReading('abc');
 		await pressWindowElement(DRAFT_TITLE, 'AXButton', 'コピー');
 		await waitDraftHidden('「コピー」で隠れる');
-		await waitFor(getClipboard, (text) => text === composing, {
-			label: '未確定の読みを含めてコピーされる'
-		});
+		await waitClipboard(composing, '未確定の読みを含めてコピーされる');
 		await keyCode(KEY.eisu);
 	});
 
@@ -86,9 +85,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		const composing = await typeReading('def');
 		await pressHotkey();
 		await waitDraftHidden('ホットキーで隠れる');
-		await waitFor(getClipboard, (text) => text === composing, {
-			label: '未確定の読みを含めてコピーされる'
-		});
+		await waitClipboard(composing, '未確定の読みを含めてコピーされる');
 		await keyCode(KEY.eisu);
 	});
 

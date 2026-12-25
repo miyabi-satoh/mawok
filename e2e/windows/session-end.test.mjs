@@ -4,16 +4,13 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { markLog, readLogSince } from '../lib/files.mjs';
-import { isMawokRunning } from '../lib/os.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { countExitLines, markLog, readLogSince } from '../lib/files.mjs';
+import { mawokPid, waitMawokExited } from '../lib/os.mjs';
 import {
-	captureOnFailure,
 	imeOff,
 	isDraftWindowVisible,
 	launch,
 	logFile,
-	mawokPid,
 	preparePackage,
 	requestSessionEnd,
 	showDraft,
@@ -28,13 +25,9 @@ test.describe('サインアウト・シャットダウンの終了の知らせ',
 	async function endSessionAndWaitExited(label) {
 		const mark = markLog(logFile(pkg));
 		await requestSessionEnd(await mawokPid());
-		await waitFor(isMawokRunning, (running) => !running, { label, timeout: 10000 });
+		await waitMawokExited(label, 10000);
 		const log = readLogSince(logFile(pkg), mark);
-		assert.equal(
-			(log.match(/\[INFO\] (\[[^\]]*\] )?exit$/gm) ?? []).length,
-			1,
-			`${label}: 終了の処理を通る (ログ: ${log})`
-		);
+		assert.equal(countExitLines(log), 1, `${label}: 終了の処理を通る (ログ: ${log})`);
 		assert.ok(!log.includes('[ERROR]'), `${label}: ERROR の行が無い (ログ: ${log})`);
 	}
 
@@ -46,21 +39,17 @@ test.describe('サインアウト・シャットダウンの終了の知らせ',
 		await stopMawok();
 	});
 
-	test('トレイにだけいるときに終了の知らせを受けると、終了の処理を通って終わる', async (t) => {
-		await captureOnFailure(t, async () => {
-			await launch(pkg);
-			assert.equal(await isDraftWindowVisible(), false);
-			await endSessionAndWaitExited('トレイにだけいるときの終了の知らせ');
-		});
+	test('トレイにだけいるときに終了の知らせを受けると、終了の処理を通って終わる', async () => {
+		await launch(pkg);
+		assert.equal(await isDraftWindowVisible(), false);
+		await endSessionAndWaitExited('トレイにだけいるときの終了の知らせ');
 	});
 
-	test('テキストウィンドウに書きかけがあっても、終了の知らせで終わる', async (t) => {
-		await captureOnFailure(t, async () => {
-			await launch(pkg);
-			await showDraft();
-			await imeOff();
-			await typeText('xz');
-			await endSessionAndWaitExited('書きかけがあるときの終了の知らせ');
-		});
+	test('テキストウィンドウに書きかけがあっても、終了の知らせで終わる', async () => {
+		await launch(pkg);
+		await showDraft();
+		await imeOff();
+		await typeText('xz');
+		await endSessionAndWaitExited('書きかけがあるときの終了の知らせ');
 	});
 });

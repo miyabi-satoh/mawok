@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { markLog, readLogSince } from '../lib/files.mjs';
+import { changeAndWaitReload, markLog, readLogSince } from '../lib/files.mjs';
 import { clickScreenPoint, sendKeySequence, VK, wheelScreenPoint } from '../lib/input.mjs';
 import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
@@ -17,22 +17,17 @@ import {
 	findVisibleMawokWindow,
 	handleArg,
 	isDraftWindowVisible,
-	isMawokRunning,
+	mawokPid,
 	runPowerShell,
-	sendGlobalHotkey
+	sendGlobalHotkey,
+	waitForegroundWindow,
+	waitMawokExited,
+	WIN32_HELPER_TYPE
 } from '../lib/os.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import * as trayLib from '../lib/tray.mjs';
 import { captureScreen, OUT_DIR, recordBeforeCleanup } from '../lib/windows-failure.mjs';
-import {
-	closeWindow,
-	raiseWindow,
-	readTaskbarButtons,
-	readWindow,
-	TASKBAR_BUTTONS_JSON,
-	UIA_WINDOW,
-	WINDOW_TYPE
-} from '../lib/window.mjs';
+import { closeWindow, raiseWindow, readWindow, UIA_WINDOW, WINDOW_TYPE } from '../lib/window.mjs';
 
 export { sendGlobalHotkey, isDraftWindowVisible, getDraftWindowHandle, OUT_DIR };
 
@@ -116,41 +111,37 @@ export function logFile(pkg) {
 	return path.join(dataDirs(pkg).local, 'logs', 'Mawok.log');
 }
 
+/** 設定のファイル */
+export function settingsFile(pkg) {
+	return path.join(dataDirs(pkg).roaming, 'settings.toml');
+}
+
+/** 置き換え辞書のファイル */
+export function replacementsFile(pkg) {
+	return path.join(dataDirs(pkg).roaming, 'replacements.toml');
+}
+
 /**
  * 設定のファイル (settings.toml) を書く。値は TOML の右辺に書く形の文字列か、真偽値・数で渡す。
  * 動いている Mawok は、ファイルの変化を見て読み直す (crates/core/src/settings_watch.rs)
  */
 export function writeSettings(pkg, values) {
-	const dir = makeDataDirs(pkg).roaming;
+	makeDataDirs(pkg);
 	const lines = Object.entries(values).map(
 		([key, value]) => `${key} = ${typeof value === 'string' ? JSON.stringify(value) : value}`
 	);
-	fs.writeFileSync(path.join(dir, 'settings.toml'), `${lines.join('\n')}\n`);
-}
-
-/**
- * `write` で設定のファイルを書き換え、動いている Mawok が読み直したログが出るまで待つ。
- * アプリは中身が変わったときだけログを出すので、`write` は今の設定と違う中身を書くこと
- */
-async function waitForReload(pkg, write) {
-	const log = logFile(pkg);
-	const mark = markLog(log);
-	write();
-	await waitFor(
-		() => readLogSince(log, mark),
-		(text) => text.includes('reloaded the settings changed outside the app'),
-		{ label: '書き換えた設定を読み直す', timeout: 10000 }
-	);
+	fs.writeFileSync(settingsFile(pkg), `${lines.join('\n')}\n`);
 }
 
 /** 動いている Mawok の設定を書き換え、読み直したログが出るまで待つ */
 export async function changeSettings(pkg, values) {
-	await waitForReload(pkg, () => writeSettings(pkg, values));
+	await changeAndWaitReload(logFile(pkg), () => writeSettings(pkg, values));
 }
 
 /** 置き換え辞書を書く。空ならファイルを消す */
 export function writeReplacements(pkg, rows) {
-	const file = path.join(makeDataDirs(pkg).roaming, 'replacements.toml');
+	makeDataDirs(pkg);
+	const file = replacementsFile(pkg);
 	if (!rows.length) return fs.rmSync(file, { force: true });
 	// VM には e2e の依存 (smol-toml) を入れないので、行ごとに書く。文字列は JSON の形が TOML でもそのまま読める
 	const lines = rows.map(
@@ -162,7 +153,7 @@ export function writeReplacements(pkg, rows) {
 
 /** 動いている Mawok の置き換え辞書を書き換え、読み直したログが出るまで待つ */
 export async function changeReplacements(pkg, rows) {
-	await waitForReload(pkg, () => writeReplacements(pkg, rows));
+	await changeAndWaitReload(logFile(pkg), () => writeReplacements(pkg, rows));
 }
 
 /** 確認で使う設定。言語を日本語に決め (トレイの項目を日本語で読む)、ほかは既定のまま */
@@ -173,14 +164,16 @@ function appUserModelId(pkg) {
 	return `${pkg.familyName}!${APPLICATION_ID}`;
 }
 
-/**
- * スタートメニューから開くのと同じ形 (`shell:AppsFolder` の AUMID) で起動し、ホットキーを登録したログが出るまで待つ。
- * 親はエクスプローラーになる
- */
+/** スタートメニューから開くのと同じ形 (`shell:AppsFolder` の AUMID) で起動する。親はエクスプローラーになる */
+export async function startFromStartMenu(pkg) {
+	await runPowerShell('Start-Process ("shell:AppsFolder\\" + $args[0])', [appUserModelId(pkg)]);
+}
+
+/** スタートメニューから起動し (`startFromStartMenu`)、ホットキーを登録したログが出るまで待つ */
 export async function launch(pkg) {
 	const log = logFile(pkg);
 	const mark = markLog(log);
-	await runPowerShell('Start-Process ("shell:AppsFolder\\" + $args[0])', [appUserModelId(pkg)]);
+	await startFromStartMenu(pkg);
 	await waitFor(
 		() => readLogSince(log, mark),
 		(text) => text.includes('packaged (MSIX): true') && text.includes('hotkey registered'),
@@ -192,28 +185,7 @@ export async function launch(pkg) {
 /** 動いている mawok.exe を強制で終わらせ、いなくなるまで待つ */
 export async function stopMawok() {
 	await runPowerShell('Stop-Process -Name mawok -Force -ErrorAction SilentlyContinue');
-	await waitFor(isMawokRunning, (running) => !running, {
-		label: 'mawok.exe の終了',
-		timeout: 10000
-	});
-}
-
-/** 動いている mawok.exe の数 */
-export async function countMawokProcesses() {
-	const stdout = await runPowerShell(
-		'@(Get-Process -Name mawok -ErrorAction SilentlyContinue).Count'
-	);
-	return Number(stdout.trim());
-}
-
-/** 動いている mawok.exe のプロセス ID。1つでなければ落とす */
-export async function mawokPid() {
-	const stdout = await runPowerShell(
-		'@(Get-Process -Name mawok -ErrorAction SilentlyContinue | ForEach-Object Id) -join ","'
-	);
-	const ids = stdout.trim().split(',').filter(Boolean).map(Number);
-	assert.equal(ids.length, 1, `mawok.exe が ${ids.length} 個動いています`);
-	return ids[0];
+	await waitMawokExited('mawok.exe の終了', 10000);
 }
 
 /** mawok.exe を起動したプロセスの名前 (スタートメニューからの起動なら explorer.exe) */
@@ -239,9 +211,7 @@ export async function showDraft(label = 'ホットキーでテキストウィン
 export async function waitDraftForeground(label) {
 	await waitFor(isDraftWindowVisible, (visible) => visible, { label });
 	const hwnd = await getDraftWindowHandle();
-	await waitFor(getForegroundWindowHandle, (handle) => handle === hwnd, {
-		label: `${label} (前面になる)`
-	});
+	await waitForegroundWindow(hwnd, `${label} (前面になる)`);
 	return hwnd;
 }
 
@@ -387,8 +357,11 @@ $graphics.Dispose(); $bitmap.Dispose()
 	return file;
 }
 
-/** テストが落ちたら、片付ける前の様子を残す。`t` は node:test のテストの文脈。`cleanup` は、成否によらず最後に行う片付け */
-export async function captureOnFailure(t, fn, cleanup = async () => {}) {
+/**
+ * `fn` の後、成否によらず `cleanup` で片付ける。落ちたら、片付ける前の様子を残す。`t` は node:test のテストの文脈。
+ * 本体で片付けないテストは、これで包まない。落ちた時点の様子は、フック (failure-hooks.mjs) が test.after の前に残す
+ */
+export async function withCleanup(t, fn, cleanup) {
 	try {
 		await recordBeforeCleanup(t.fullName, fn);
 	} finally {
@@ -434,29 +407,21 @@ Set-ItemProperty -LiteralPath $args[0] -Name State -Value ([int]$args[1]) -Type 
 
 /** 前面の窓の題名とプロセス名 */
 export async function describeForegroundWindow() {
-	const stdout = await runPowerShell(`
-if (-not ([System.Management.Automation.PSTypeName]'E2EForeground').Type) {
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class E2EForeground {
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-}
-"@
-}
-$h = [E2EForeground]::GetForegroundWindow()
+	const stdout = await runPowerShell(`${WIN32_HELPER_TYPE}
+$h = [E2EWin32]::GetForegroundWindow()
 $title = New-Object System.Text.StringBuilder 256
-[void][E2EForeground]::GetWindowText($h, $title, 256)
+[void][E2EWin32]::GetWindowText($h, $title, 256)
 $procId = 0
-[void][E2EForeground]::GetWindowThreadProcessId($h, [ref]$procId)
+[void][E2EWin32]::GetWindowThreadProcessId($h, [ref]$procId)
 $name = (Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName
 "title=$($title.ToString()) process=$name"
 `);
 	return stdout.trim();
 }
+
+/** `describeForegroundWindow` の文が、Windows の設定の窓か */
+export const isSystemSettings = (text) =>
+	/title=(設定|Settings) process=ApplicationFrameHost/.test(text);
 
 /** Windows の設定 (SystemSettings) を閉じ、前面から消えるまで待つ */
 export async function closeSystemSettings() {
@@ -467,11 +432,9 @@ if ($settings.Count -gt 0) {
     $settings | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
 }
 `);
-	await waitFor(
-		describeForegroundWindow,
-		(text) => !/title=(設定|Settings) process=ApplicationFrameHost/.test(text),
-		{ label: 'Windows の設定が前面から消える' }
-	);
+	await waitFor(describeForegroundWindow, (text) => !isSystemSettings(text), {
+		label: 'Windows の設定が前面から消える'
+	});
 }
 
 // --- エクスプローラー ---
@@ -600,18 +563,20 @@ export async function showSettingsCategory(hwnd, name) {
 	);
 }
 
+/** 表示中で、タイトルが `title` の Mawok のウィンドウが出るまで待つ。ハンドルを返す */
+export function waitMawokWindow(title, label) {
+	return waitFor(
+		() => findVisibleMawokWindow(title),
+		(found) => found !== null,
+		{ label }
+	);
+}
+
 /** トレイの「設定…」で設定ウィンドウを開き、前面になるまで待つ。ハンドルを返す */
 export async function openSettings() {
-	const { hwnd } = await openMawokTrayMenu(await mawokPid());
-	await trayLib.clickTrayMenuItem(hwnd, TRAY_MENU_JA.settings);
-	const settings = await waitFor(
-		() => findVisibleMawokWindow(SETTINGS_TITLE),
-		(found) => found !== null,
-		{ label: '設定ウィンドウが出る' }
-	);
-	await waitFor(getForegroundWindowHandle, (found) => found === settings, {
-		label: '設定ウィンドウが前面になる'
-	});
+	await pressTrayMenuItem(TRAY_MENU_JA.settings);
+	const settings = await waitMawokWindow(SETTINGS_TITLE, '設定ウィンドウが出る');
+	await waitForegroundWindow(settings, '設定ウィンドウが前面になる');
 	return settings;
 }
 
@@ -624,9 +589,7 @@ export async function closeSettings() {
 		const { window } = await readWindow(settings);
 		await clickScreenPoint(Math.round(window.x + window.width / 2), Math.round(window.y + 12));
 	}
-	await waitFor(getForegroundWindowHandle, (found) => found === settings, {
-		label: '設定ウィンドウを前面にする'
-	});
+	await waitForegroundWindow(settings, '設定ウィンドウを前面にする');
 	await sendKeySequence([[VK.ESCAPE]]);
 	await waitFor(
 		() => findVisibleMawokWindow(SETTINGS_TITLE),
@@ -850,33 +813,8 @@ export async function openMawokTrayMenu(pid, name) {
 	throw last;
 }
 
-/**
- * タスクバーの、動いているアプリのボタン。`{ name, rect: { x, y, width, height } }` の並び。
- * Windows 11 は e2e/lib/window.mjs の readTaskbarButtons。Windows 10 はタスクバーの根からは UI Automation でボタンを引けなかった
- * (VM の win10-22h2 で空だった) ので、ボタンの一覧の窓 (MSTaskListWClass) から引く
- */
-export async function readMawokTaskbarButtons() {
-	if (LOCAL_REDIRECTED) return readTaskbarButtons();
-	const stdout = await runPowerShell(`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @"
-using System; using System.Runtime.InteropServices;
-public static class E2ETaskList {
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string name);
-    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-    public static IntPtr Find() {
-        SetProcessDpiAwarenessContext(new IntPtr(-4));
-        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
-        IntPtr rebar = FindWindowExW(tray, IntPtr.Zero, "ReBarWindow32", null);
-        IntPtr sw = FindWindowExW(rebar, IntPtr.Zero, "MSTaskSwWClass", null);
-        return FindWindowExW(sw, IntPtr.Zero, "MSTaskListWClass", null);
-    }
-}
-"@
-$list = [E2ETaskList]::Find()
-if ($list -eq [IntPtr]::Zero) { throw 'タスクバーのボタンの一覧の窓 (MSTaskListWClass) が見つかりません' }
-$taskbar = [System.Windows.Automation.AutomationElement]::FromHandle($list)
-${TASKBAR_BUTTONS_JSON}`);
-	return JSON.parse(stdout.trim() || '[]');
+/** トレイのメニューを開いて、項目 `label` を押す */
+export async function pressTrayMenuItem(label) {
+	const { hwnd } = await openMawokTrayMenu(await mawokPid());
+	await trayLib.clickTrayMenuItem(hwnd, label);
 }

@@ -9,7 +9,6 @@ import { moveWindow, raiseWindow, readVisibleFrame } from '../lib/window.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
-	captureOnFailure,
 	changeSettings,
 	hideDraft,
 	launch,
@@ -89,45 +88,41 @@ test.describe('タイトルバーの明暗', () => {
 		await stopMawok();
 	});
 
-	test('設定の「テーマ」に合い、OS のテーマを替えても変わらず、「システム」なら OS に合う', async (t) => {
-		await captureOnFailure(t, async () => {
-			const settings = await openSettings();
-			await moveWindow(settings, { x: 80, y: 80, width: 900, height: 600 });
-			await waitTitleBar(settings, false, 'OS ライト・テーマ ライト');
-			// 開いたまま替えても、すぐ描き直される
-			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
-			await waitTitleBar(settings, true, 'OS ライト・テーマ ダーク');
-			await screenshotWindow(settings, 'title-bar-settings-dark');
-			await setSystemDark(true);
-			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'light' });
-			await waitTitleBar(settings, false, 'OS ダーク・テーマ ライト');
-			// OS のテーマが替わった知らせの後も、決めたテーマのまま
-			await setSystemDark(false);
-			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
-			await waitTitleBar(settings, true, 'OS ライトに戻す・テーマ ダーク');
-			await setSystemDark(true);
-			await setSystemDark(false);
-			await waitTitleBar(settings, true, 'OS のテーマの知らせの後・テーマ ダーク');
+	test('設定の「テーマ」に合い、OS のテーマを替えても変わらず、「システム」なら OS に合う', async () => {
+		const settings = await openSettings();
+		await moveWindow(settings, { x: 80, y: 80, width: 900, height: 600 });
+		await waitTitleBar(settings, false, 'OS ライト・テーマ ライト');
+		// 開いたまま替えても、すぐ描き直される
+		await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
+		await waitTitleBar(settings, true, 'OS ライト・テーマ ダーク');
+		await screenshotWindow(settings, 'title-bar-settings-dark');
+		await setSystemDark(true);
+		await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'light' });
+		await waitTitleBar(settings, false, 'OS ダーク・テーマ ライト');
+		// OS のテーマが替わった知らせの後も、決めたテーマのまま
+		await setSystemDark(false);
+		await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
+		await waitTitleBar(settings, true, 'OS ライトに戻す・テーマ ダーク');
+		await setSystemDark(true);
+		await setSystemDark(false);
+		await waitTitleBar(settings, true, 'OS のテーマの知らせの後・テーマ ダーク');
 
-			await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'system' });
-			await waitTitleBar(settings, false, 'OS ライト・テーマ システム');
-			await setSystemDark(true);
-			await waitTitleBar(settings, true, 'OS ダーク・テーマ システム');
-			await setSystemDark(false);
-			await waitTitleBar(settings, false, 'OS ライトに戻す・テーマ システム');
-		});
+		await changeSettings(pkg, { ...BASE_SETTINGS, theme: 'system' });
+		await waitTitleBar(settings, false, 'OS ライト・テーマ システム');
+		await setSystemDark(true);
+		await waitTitleBar(settings, true, 'OS ダーク・テーマ システム');
+		await setSystemDark(false);
+		await waitTitleBar(settings, false, 'OS ライトに戻す・テーマ システム');
 	});
 
-	test('テキストウィンドウのタイトルバーも、設定の「テーマ」に合う', async (t) => {
-		await captureOnFailure(t, async () => {
-			await stopMawok();
-			writeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
-			await launch(pkg);
-			const draft = await showDraft();
-			await waitTitleBar(draft, true, 'テキストウィンドウ・テーマ ダーク');
-			await screenshotWindow(draft, 'title-bar-draft-dark');
-			await hideDraft();
-		});
+	test('テキストウィンドウのタイトルバーも、設定の「テーマ」に合う', async () => {
+		await stopMawok();
+		writeSettings(pkg, { ...BASE_SETTINGS, theme: 'dark' });
+		await launch(pkg);
+		const draft = await showDraft();
+		await waitTitleBar(draft, true, 'テキストウィンドウ・テーマ ダーク');
+		await screenshotWindow(draft, 'title-bar-draft-dark');
+		await hideDraft();
 	});
 
 	test('テーマの切り替えのログに ERROR の行が無い', () =>

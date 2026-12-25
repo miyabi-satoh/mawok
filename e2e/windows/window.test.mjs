@@ -9,10 +9,18 @@ import { DRAFT_MIN_SIZE, SETTINGS_MIN_SIZE, SETTINGS_TITLE } from '../lib/app-co
 import { dragBottomRightCorner } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
-import { appearsInAltTab, moveWindow, near, readWindow, WINDOW_TYPE } from '../lib/window.mjs';
+import {
+	appearsInAltTab,
+	moveWindow,
+	near,
+	nearRect,
+	readTaskbarButtons,
+	readWindow,
+	WINDOW_TYPE
+} from '../lib/window.mjs';
 import {
 	assertNoErrorLog,
-	captureOnFailure,
+	withCleanup,
 	hideDraft,
 	launch,
 	openSettings,
@@ -25,7 +33,6 @@ import {
 	showDraft,
 	stopMawok,
 	LOCAL_REDIRECTED,
-	readMawokTaskbarButtons,
 	screenshot
 } from './lib.mjs';
 
@@ -34,7 +41,7 @@ import {
  * (下地に載ると13%ほど、下地なしでは0だった)
  */
 async function measureTaskbarIconPlate(prefixes) {
-	const buttons = await readMawokTaskbarButtons();
+	const buttons = await readTaskbarButtons();
 	const button = buttons.find((candidate) => prefixes.some((p) => candidate.name.startsWith(p)));
 	if (!button) {
 		throw new Error(
@@ -86,50 +93,46 @@ test.describe('窓の形と位置', () => {
 		writeReplacements(pkg, []);
 	});
 
-	test('テキストウィンドウ: 最小化・最大化のボタンがなく、タスクバーと Alt+Tab に出ず、最小の大きさより小さくならない', async (t) => {
-		await captureOnFailure(t, async () => {
-			const hwnd = await showDraft();
-			const before = await readWindow(hwnd);
-			assert.equal(before.minimizeBox, false, '最小化のボタンがない');
-			assert.equal(before.maximizeBox, false, '最大化のボタンがない');
-			assert.equal(appearsInAltTab(before), false, 'Alt+Tab に出ない');
-			assert.equal(before.toolWindow, true, 'タスクバーに出ない (ツールウィンドウ)');
-			// SetWindowPos は最小の大きさを通り抜けるので、本物のドラッグで縮める
-			await dragBottomRightCorner(hwnd, -2000, -2000);
-			const after = await waitFor(
-				() => readWindow(hwnd),
-				(w) => w.client.width < before.client.width,
-				{ label: 'ドラッグで縮む' }
-			);
-			near(after.client.width, Math.round(DRAFT_MIN_SIZE.width * after.scale), '最小の幅');
-			near(after.client.height, Math.round(DRAFT_MIN_SIZE.height * after.scale), '最小の高さ');
-			// 次のテストのホットキーが、出したままの窓を隠してしまわないよう隠しておく
-			await hideDraft();
-		});
+	test('テキストウィンドウ: 最小化・最大化のボタンがなく、タスクバーと Alt+Tab に出ず、最小の大きさより小さくならない', async () => {
+		const hwnd = await showDraft();
+		const before = await readWindow(hwnd);
+		assert.equal(before.minimizeBox, false, '最小化のボタンがない');
+		assert.equal(before.maximizeBox, false, '最大化のボタンがない');
+		assert.equal(appearsInAltTab(before), false, 'Alt+Tab に出ない');
+		assert.equal(before.toolWindow, true, 'タスクバーに出ない (ツールウィンドウ)');
+		// SetWindowPos は最小の大きさを通り抜けるので、本物のドラッグで縮める
+		await dragBottomRightCorner(hwnd, -2000, -2000);
+		const after = await waitFor(
+			() => readWindow(hwnd),
+			(w) => w.client.width < before.client.width,
+			{ label: 'ドラッグで縮む' }
+		);
+		near(after.client.width, Math.round(DRAFT_MIN_SIZE.width * after.scale), '最小の幅');
+		near(after.client.height, Math.round(DRAFT_MIN_SIZE.height * after.scale), '最小の高さ');
+		// 次のテストのホットキーが、出したままの窓を隠してしまわないよう隠しておく
+		await hideDraft();
 	});
 
-	test('テキストウィンドウ: 動かした位置と大きさが、隠して出し直しても起動し直しても残る', async (t) => {
-		await captureOnFailure(t, async () => {
-			let hwnd = await showDraft();
-			const placed = { x: 300, y: 200, width: 760, height: 460 };
-			await moveWindow(hwnd, placed);
-			await hideDraft();
-			hwnd = await showDraft('出し直す');
-			let shown = (await readWindow(hwnd)).window;
-			for (const key of Object.keys(placed)) near(shown[key], placed[key], `出し直した ${key}`);
-			await hideDraft();
+	test('テキストウィンドウ: 動かした位置と大きさが、隠して出し直しても起動し直しても残る', async () => {
+		let hwnd = await showDraft();
+		const placed = { x: 300, y: 200, width: 760, height: 460 };
+		await moveWindow(hwnd, placed);
+		await hideDraft();
+		hwnd = await showDraft('出し直す');
+		let shown = (await readWindow(hwnd)).window;
+		nearRect(shown, placed, '出し直した');
+		await hideDraft();
 
-			await stopMawok();
-			await launch(pkg);
-			hwnd = await showDraft('起動し直して出す');
-			shown = (await readWindow(hwnd)).window;
-			for (const key of Object.keys(placed)) near(shown[key], placed[key], `起動し直した ${key}`);
-			await hideDraft();
-		});
+		await stopMawok();
+		await launch(pkg);
+		hwnd = await showDraft('起動し直して出す');
+		shown = (await readWindow(hwnd)).window;
+		nearRect(shown, placed, '起動し直した');
+		await hideDraft();
 	});
 
 	test('設定ウィンドウ: タスクバーと Alt+Tab に出て、最大化のボタンがなく、アイコンが下地に載らない', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				const settings = await openSettings();
@@ -143,7 +146,7 @@ test.describe('窓の形と位置', () => {
 					return;
 				}
 				const buttons = await waitFor(
-					readMawokTaskbarButtons,
+					readTaskbarButtons,
 					(list) =>
 						list.some((b) => b.name.startsWith('Mawok') || b.name.startsWith(SETTINGS_TITLE)),
 					{ label: 'タスクバーに設定ウィンドウのボタンが出る' }
@@ -162,7 +165,7 @@ test.describe('窓の形と位置', () => {
 	});
 
 	test('設定ウィンドウ: 最小の大きさより小さくならず、動かした位置と大きさが閉じて開き直しても起動し直しても残る', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				let hwnd = await openSettings();
@@ -187,14 +190,12 @@ test.describe('窓の形と位置', () => {
 				await moveWindow(hwnd, placed);
 				await closeSettings();
 				hwnd = await openSettings();
-				for (const key of Object.keys(placed))
-					near((await readWindow(hwnd)).window[key], placed[key], `開き直した ${key}`);
+				nearRect((await readWindow(hwnd)).window, placed, '開き直した');
 				await closeSettings();
 				await stopMawok();
 				await launch(pkg);
 				hwnd = await openSettings();
-				for (const key of Object.keys(placed))
-					near((await readWindow(hwnd)).window[key], placed[key], `起動し直した ${key}`);
+				nearRect((await readWindow(hwnd)).window, placed, '起動し直した');
 			},
 			async () => {
 				await closeSettings();
@@ -203,7 +204,7 @@ test.describe('窓の形と位置', () => {
 	});
 
 	test('設定ウィンドウ: 置き換え辞書の行を増やしても大きさが変わらず、中でスクロールする', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				await changeReplacements(pkg, [{ from: 'one', to: '一' }]);
@@ -225,8 +226,7 @@ test.describe('窓の形と位置', () => {
 					{ label: '辞書の15行' }
 				);
 				const after = (await readWindow(hwnd)).window;
-				for (const key of ['x', 'y', 'width', 'height'])
-					near(after[key], before[key], `辞書の変更後の ${key}`);
+				nearRect(after, before, '辞書の変更後の');
 				assert.ok(
 					rows.at(-1).rect.y + rows.at(-1).rect.height > after.y + after.height,
 					'最後の行が窓の下にある'

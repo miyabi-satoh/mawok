@@ -13,12 +13,12 @@ import {
 	LOCAL_REDIRECTED,
 	OUT_DIR,
 	PACKAGE_NAME,
-	captureOnFailure,
 	dataDirs,
 	launch,
 	logFile,
 	packageDataDir,
 	preparePackage,
+	settingsFile,
 	stopMawok
 } from './lib.mjs';
 
@@ -29,32 +29,27 @@ test.describe('アンインストール', () => {
 		pkg = await preparePackage();
 	});
 
-	test('設定・ログは LocalCache に回され、アンインストールでまるごと消える', async (t) => {
-		await captureOnFailure(t, async () => {
-			await launch(pkg);
-			const dirs = dataDirs(pkg);
-			assert.ok(
-				fs.existsSync(path.join(dirs.roaming, 'settings.toml')),
-				'回された先の settings.toml'
-			);
-			assert.ok(fs.existsSync(logFile(pkg)), '回された先のログ');
-			assert.ok(fs.existsSync(path.join(dirs.local, 'device.json')), 'device.json');
-			assert.equal(fs.existsSync(EXE_DATA_DIRS.roaming), false, 'EXE 版の場所に設定ができない');
-			if (LOCAL_REDIRECTED)
-				assert.equal(fs.existsSync(EXE_DATA_DIRS.local), false, 'EXE 版の場所にログができない');
-			await stopMawok();
-			// 外すとログも消えるので、先に記録へ写す
-			fs.copyFileSync(logFile(pkg), path.join(OUT_DIR, 'app-Mawok-before-uninstall.log'));
-			const dataDir = packageDataDir(pkg);
-			await runPowerShell('Get-AppxPackage -Name $args[0] | Remove-AppxPackage', [PACKAGE_NAME]);
-			await waitFor(
-				() => fs.existsSync(dataDir),
-				(exists) => !exists,
-				{ label: `${dataDir} が消える`, timeout: 15000 }
-			);
-			assert.equal(fs.existsSync(EXE_DATA_DIRS.roaming), false);
-			// Windows 10 では Local が回されないので、ログ・デバイスの設定・設定の控えはアンインストールの後も残る (OS の動き)
-			assert.equal(fs.existsSync(EXE_DATA_DIRS.local), !LOCAL_REDIRECTED);
-		});
+	test('設定・ログは LocalCache に回され、アンインストールでまるごと消える', async () => {
+		await launch(pkg);
+		const dirs = dataDirs(pkg);
+		assert.ok(fs.existsSync(settingsFile(pkg)), '回された先の settings.toml');
+		assert.ok(fs.existsSync(logFile(pkg)), '回された先のログ');
+		assert.ok(fs.existsSync(path.join(dirs.local, 'device.json')), 'device.json');
+		assert.equal(fs.existsSync(EXE_DATA_DIRS.roaming), false, 'EXE 版の場所に設定ができない');
+		if (LOCAL_REDIRECTED)
+			assert.equal(fs.existsSync(EXE_DATA_DIRS.local), false, 'EXE 版の場所にログができない');
+		await stopMawok();
+		// 外すとログも消えるので、先に記録へ写す
+		fs.copyFileSync(logFile(pkg), path.join(OUT_DIR, 'app-Mawok-before-uninstall.log'));
+		const dataDir = packageDataDir(pkg);
+		await runPowerShell('Get-AppxPackage -Name $args[0] | Remove-AppxPackage', [PACKAGE_NAME]);
+		await waitFor(
+			() => fs.existsSync(dataDir),
+			(exists) => !exists,
+			{ label: `${dataDir} が消える`, timeout: 15000 }
+		);
+		assert.equal(fs.existsSync(EXE_DATA_DIRS.roaming), false);
+		// Windows 10 では Local が回されないので、ログ・デバイスの設定・設定の控えはアンインストールの後も残る (OS の動き)
+		assert.equal(fs.existsSync(EXE_DATA_DIRS.local), !LOCAL_REDIRECTED);
 	});
 });

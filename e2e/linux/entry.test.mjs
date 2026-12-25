@@ -3,18 +3,15 @@ import assert from 'node:assert/strict';
 import { EXIT_LOG_LINE, markLog } from '../lib/files.mjs';
 import {
 	bindHotkey,
-	clipboardText,
 	DESKTOP_FILE,
 	ensureSessionEnv,
 	isDraftVisible,
-	KEY,
 	launchFromAppList,
 	launchOtherWindow,
 	LOG_PATH,
 	logSince,
 	mawokPids,
 	pressHotkey,
-	pressKeys,
 	processCgroup,
 	processEnv,
 	quitMawok,
@@ -25,9 +22,11 @@ import {
 	waitActiveApp,
 	waitDraftVisible,
 	waitStarted,
-	writeTestSettings
+	writeTestSettings,
+	copyAndHide,
+	waitMawokExited
 } from '../lib/linux.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays } from '../lib/wait.mjs';
 
 // 利用者がたどる起動と終了の入口を、Linux で通す。
 // ここで、アプリの一覧 (.desktop) からの起動・動いていないときの `mawok --toggle`・ログアウトでの終了を通す。
@@ -39,7 +38,7 @@ const SIGTERM_LINE = /\[INFO\] received signal 15: exit$/m;
 
 /** 終わらせた後、プロセスが終わり、SIGTERM から終了の処理 (履歴を書き切る) を通ったことを見る */
 async function waitExited(mark, label) {
-	await waitFor(mawokPids, (pids) => pids.length === 0, { timeout: 10_000, label });
+	await waitMawokExited(label, 10_000);
 	const log = logSince(mark);
 	assert.match(log, SIGTERM_LINE, `${label}: SIGTERM を受けて終わる (ログ: ${log})`);
 	assert.match(log, EXIT_LOG_LINE, `${label}: 終了の処理を通って終わる`);
@@ -117,14 +116,7 @@ test.describe('Linux: 起動と終了の入口', () => {
 		await onlyPid();
 		// 入力欄にフォーカスがあることを、打った文字がコピーされることで見る
 		await typeText('cold toggle');
-		await pressKeys(KEY.ctrl, KEY.enter);
-		await waitDraftVisible(false, 'コピーして下書きの窓が隠れる');
-		assert.equal(
-			await waitFor(clipboardText, (text) => text === 'cold toggle', {
-				label: '打った文字がコピーされる'
-			}),
-			'cold toggle'
-		);
+		await copyAndHide('cold toggle', '打った文字がコピーされる', 'コピーして下書きの窓が隠れる');
 	});
 
 	test('書きかけを出したまま SIGTERM を受けても、終了の処理を通って終わる', async () => {

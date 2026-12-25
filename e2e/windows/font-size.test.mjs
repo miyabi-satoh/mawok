@@ -1,22 +1,20 @@
 // JIS 配列の文字の大きさのキー (e2e/README.md「Windows の確認」)。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
+import { fontSizeOf } from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
-	BASE_SETTINGS,
 	assertNoErrorLog,
-	captureOnFailure,
-	dataDirs,
 	hideDraft,
 	launch,
 	preparePackage,
+	settingsFile,
 	showDraft,
 	stopMawok,
-	writeSettings
+	withCleanup
 } from './lib.mjs';
 
 async function keyboard(hwnd) {
@@ -57,10 +55,9 @@ test.describe('文字の大きさのキー', () => {
 	});
 	test.after(async () => {
 		await stopMawok();
-		writeSettings(pkg, BASE_SETTINGS);
 	});
 	test('JIS 配列の Ctrl+Shift+; で文字が大きくなって保存される', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				const hwnd = await showDraft();
@@ -69,11 +66,7 @@ test.describe('文字の大きさのキー', () => {
 					layout.vk === VK.OEM_PLUS && layout.count === 1 && layout.text === '+',
 					`VM のキーボードの配列が JIS でない: ${JSON.stringify(layout)}`
 				);
-				// 既定 (16) に戻すと、項目ごと消える
-				const read = async () => {
-					const toml = fs.readFileSync(path.join(dataDirs(pkg).roaming, 'settings.toml'), 'utf8');
-					return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? 16);
-				};
+				const read = async () => fontSizeOf(fs.readFileSync(settingsFile(pkg), 'utf8'));
 				// 走査コードも入れて送るので、JIS の配列では「;」のキーを押したのと同じになる
 				await sendKeySequence([[VK.CONTROL, VK.SHIFT, VK.OEM_PLUS]]);
 				await waitFor(read, (size) => size === 17, { label: '文字の大きさが 17 に保存される' });

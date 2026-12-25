@@ -7,8 +7,6 @@ import {
 	ACTIVATION_POLICY,
 	KEY,
 	activationPolicy,
-	focusedWindowName,
-	frontmostApp,
 	hideDraft,
 	resetTestState,
 	closeSettings,
@@ -20,29 +18,30 @@ import {
 	quitMawok,
 	showDraft,
 	windowElements,
-	windowNames
+	waitFrontmost,
+	waitFocusedWindow,
+	waitActivationPolicy,
+	isWindowOpen
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
 // 使い方のウィンドウを macOS で見る。メニューバーから開くと、常駐のアプリのまま窓を出すことになるので、
 // 開いている間だけ Dock と Cmd+Tab に出し、設定とは別に閉じることを見る (activation policy の扱いは macOS だけの作り)
 
-const isManualOpen = async () => (await windowNames()).includes(MANUAL_TITLE);
+const isManualOpen = () => isWindowOpen(MANUAL_TITLE);
 
 // 本文の段落。見出しは a11y.test.mjs で見る
 const BODY_ROLE = 'AXStaticText';
 
-/** 使い方のウィンドウが出て、本文の節の見出しが並び、前面になるまで待つ */
+/** 使い方のウィンドウが出て、本文が並び、前面になるまで待つ */
 async function waitManualShown(label) {
 	await waitFor(
 		async () =>
 			((await windowElements(MANUAL_TITLE)) ?? []).filter(({ role }) => role === BODY_ROLE).length,
 		(count) => count > 5,
-		{ timeout: 15_000, label: `${label}: 使い方の本文の見出し` }
+		{ timeout: 15_000, label: `${label}: 使い方の本文` }
 	);
-	await waitFor(focusedWindowName, (name) => name === MANUAL_TITLE, {
-		label: `${label}: 使い方のウィンドウが前面になる`
-	});
+	await waitFocusedWindow(MANUAL_TITLE, `${label}: 使い方のウィンドウが前面になる`);
 }
 
 /** メニューバーのメニューから使い方の窓を開く。開いていれば前に出す */
@@ -57,9 +56,6 @@ async function closeManual() {
 	await waitFor(isManualOpen, (open) => !open, { label: 'Esc で閉じる' });
 }
 
-const waitPolicy = (policy, label) =>
-	waitFor(activationPolicy, (current) => current === policy, { label });
-
 test.describe('macOS: 使い方', () => {
 	test.before(async () => {
 		await resetTestState();
@@ -72,20 +68,20 @@ test.describe('macOS: 使い方', () => {
 
 	test('メニューの「使い方」で窓が出て、開いている間だけ Dock に出て、Esc で閉じる', async () => {
 		await openManual('メニューから開く');
-		await waitPolicy(ACTIVATION_POLICY.regular, '開いている間は Dock に出る');
+		await waitActivationPolicy(ACTIVATION_POLICY.regular, '開いている間は Dock に出る');
 
 		await closeManual();
-		await waitPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
+		await waitActivationPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
 	});
 
 	test('使い方を開いたまま、ほかのアプリからテキストウィンドウを出して Esc で閉じると、使い方は残り、前のアプリへ戻る', async () => {
 		await openManual('メニューから開く');
 		// 前のアプリを Finder にしてから出す。アプリごと隠すと、使い方の窓まで消える
 		await promisify(execFile)('osascript', ['-e', 'tell application "Finder" to activate']);
-		await waitFor(frontmostApp, (name) => name === 'Finder', { label: 'Finder が前面' });
+		await waitFrontmost('Finder', 'Finder が前面');
 		await showDraft();
 		await hideDraft('Esc で隠す');
-		await waitFor(frontmostApp, (name) => name === 'Finder', { label: '前のアプリへ戻る' });
+		await waitFrontmost('Finder', '前のアプリへ戻る');
 		assert.ok(await isManualOpen(), 'テキストウィンドウを閉じても使い方は残る');
 
 		await openManual('前に出す');
@@ -105,11 +101,9 @@ test.describe('macOS: 使い方', () => {
 			'使い方が開いている間は Dock に出たまま'
 		);
 
-		await waitFor(focusedWindowName, (name) => name === MANUAL_TITLE, {
-			label: '設定を閉じた後、使い方のウィンドウが前面'
-		});
+		await waitFocusedWindow(MANUAL_TITLE, '設定を閉じた後、使い方のウィンドウが前面');
 		await keyCode(KEY.w, ['command down']);
 		await waitFor(isManualOpen, (open) => !open, { label: 'Cmd+W で閉じる' });
-		await waitPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
+		await waitActivationPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
 	});
 });

@@ -50,6 +50,11 @@ export const near = (actual, expected, label) =>
 		`${label}: ${actual} (期待は ${expected} の前後 2 ピクセル)`
 	);
 
+/** 矩形 `actual` の、`expected` にある項目 (`x`・`y`・`width`・`height`) のどれもが `near` に収まることを確かめる */
+export function nearRect(actual, expected, label) {
+	for (const key of Object.keys(expected)) near(actual[key], expected[key], `${label} ${key}`);
+}
+
 /**
  * ウィンドウの枠の矩形 (`window`)、クライアント領域の大きさ (`client`)、拡大率 (`scale`。96 dpi を 1 とする)、
  * スタイル (`minimizeBox`・`maximizeBox`・`topmost`・`toolWindow`・`appWindow`・`noActivate`)、オーナーがあるか (`owned`) を読む
@@ -170,15 +175,6 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$args[0])
 `;
 
-/** UI Automation の要素 `$taskbar` の中のボタンの、名前と位置を JSON で出す */
-export const TASKBAR_BUTTONS_JSON = `
-$isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
-    $r = $_.Current.BoundingRectangle
-    @{ name = $_.Current.Name; rect = @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } }
-})
-`;
-
 /**
  * タスクバー (Shell_TrayWnd) のボタンの名前と、画面での位置 (物理ピクセル) を UI Automation で読む。
  * 実行中のアプリのボタンは「アプリ名 - 1 個の実行中ウィンドウ」のような名前になる
@@ -191,6 +187,11 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $isTaskbar = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
 $taskbar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $isTaskbar)
-${TASKBAR_BUTTONS_JSON}`);
+$isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
+    $r = $_.Current.BoundingRectangle
+    @{ name = $_.Current.Name; rect = @{ x = [int]$r.X; y = [int]$r.Y; width = [int]$r.Width; height = [int]$r.Height } }
+})
+`);
 	return JSON.parse(stdout.trim() || '[]');
 }
