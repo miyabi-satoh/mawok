@@ -107,3 +107,13 @@ export function waitForChildOnInterrupt() {
 		interrupted = true;
 	});
 }
+
+/** `action` を動かして結果を返す。投げたら、エラーの文に `[<tag>]` を付けて出し、終了コード `code` で終わる */
+export async function exitOnError(tag, code, action) {
+	try {
+		return await action();
+	} catch (error) {
+		console.error(`[${tag}] ${error.message}`);
+		process.exit(code);
+	}
+}

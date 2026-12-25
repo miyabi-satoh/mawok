@@ -14,6 +14,14 @@ const NAME: &str = "Mawok";
 /// 今書いているログのファイル。設定画面の「ログ」から開く
 pub const FILE_NAME: &str = "Mawok.log";
 
+/// 今のログのファイルを、末尾に書き足す形で開く
+fn open_log(dir: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(FILE_NAME))
+}
+
 struct RotatingFile {
     dir: PathBuf,
     keep: usize,
@@ -25,10 +33,7 @@ struct RotatingFile {
 impl RotatingFile {
     fn open(dir: &Path, keep: usize) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join(FILE_NAME))?;
+        let file = open_log(dir)?;
         let size = file.metadata()?.len();
         let mut this = Self {
             dir: dir.into(),
@@ -53,7 +58,7 @@ impl RotatingFile {
             .filter_map(Result::ok)
             .filter_map(|entry| {
                 let name = entry.file_name().into_string().ok()?;
-                let suffix = name.strip_prefix("Mawok_")?;
+                let suffix = name.strip_prefix(NAME)?.strip_prefix('_')?;
                 if suffix.ends_with(".log") || suffix.ends_with(".log.bak") {
                     Some((name, entry.path()))
                 } else {
@@ -98,11 +103,8 @@ impl RotatingFile {
         };
         // 開いたままでは名前を変えられない OS があるので、先に閉じる
         self.file = None;
-        let renamed = fs::rename(self.dir.join("Mawok.log"), target);
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.dir.join(FILE_NAME))?;
+        let renamed = fs::rename(self.dir.join(FILE_NAME), target);
+        let file = open_log(&self.dir)?;
         // 名前を変えられなかったら今のファイルに書き続け、上限の分だけ書いてからまた試す（1行ごとに試さない）
         self.size = if renamed.is_ok() {
             file.metadata()?.len()
@@ -137,12 +139,7 @@ impl Write for RotatingFile {
         // 書けなかった行は捨てる。残すと、書けない間ずっと溜まり続ける
         let buffer = std::mem::take(&mut self.buffer);
         if self.file.is_none() {
-            self.file = Some(
-                OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(self.dir.join(FILE_NAME))?,
-            );
+            self.file = Some(open_log(&self.dir)?);
         }
         let file = self
             .file
@@ -207,12 +204,9 @@ mod tests {
         let dir = mawok_core::test_support::TempDir::new("log-line");
         let mut file = RotatingFile::open(dir.path(), KEEP).unwrap();
         write!(file, "started").unwrap();
-        assert_eq!(fs::read(dir.path().join("Mawok.log")).unwrap(), b"");
+        assert_eq!(fs::read(dir.path().join(FILE_NAME)).unwrap(), b"");
         writeln!(file).unwrap();
-        assert_eq!(
-            fs::read(dir.path().join("Mawok.log")).unwrap(),
-            b"started\n"
-        );
+        assert_eq!(fs::read(dir.path().join(FILE_NAME)).unwrap(), b"started\n");
     }
 
     #[test]
@@ -228,7 +222,7 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .collect();
         assert_eq!(paths.len(), 4);
-        assert!(paths.contains(&"Mawok.log".to_string()));
+        assert!(paths.contains(&FILE_NAME.to_string()));
         assert_eq!(
             paths
                 .iter()

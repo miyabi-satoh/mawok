@@ -1,11 +1,12 @@
 // Windows の確認を、VM の中で流す (e2e/windows/vm-guest.ps1 が呼ぶ。e2e/README.md「Windows の確認」)。
 // 引数はテストファイルの名前 (省くと全部)。テストファイルは1つずつ順に流す (どれも同じ Mawok とデスクトップを使う)。
-// 結果は標準出力と、MAWOK_CHECK_OUT の results.txt に書く
+// 結果は標準出力と、OUT_DIR (MAWOK_CHECK_OUT) の results.txt に書く
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OUT_DIR } from '../lib/windows-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 順番に意味がある: 入れたての状態 (entry) から始め、アンインストール (uninstall) で終える
@@ -37,9 +38,8 @@ for (const name of names) {
 	if (!available.includes(name)) throw new Error(`テストファイルがありません: ${name}`);
 }
 
-const out = process.env.MAWOK_CHECK_OUT ?? path.join(here, 'out');
-fs.mkdirSync(out, { recursive: true });
-const report = path.join(out, 'results.txt');
+fs.mkdirSync(OUT_DIR, { recursive: true });
+const report = path.join(OUT_DIR, 'results.txt');
 fs.writeFileSync(report, '');
 let failed = false;
 for (const name of names) {

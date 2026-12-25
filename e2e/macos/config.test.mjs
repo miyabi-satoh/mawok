@@ -12,7 +12,6 @@ import {
 	folderPanelElements,
 	finderSelection,
 	finderWindowNames,
-	frontmostApp,
 	resetTestState,
 	launchMawok,
 	openSettings,
@@ -24,7 +23,8 @@ import {
 	relaunchWithTestConfig,
 	writeConfigBytes,
 	writeTestConfig,
-	mawokPids
+	mawokPids,
+	waitFrontmost
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -81,13 +81,11 @@ test.describe('macOS: 設定の置き場', () => {
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
 		await openSettings('このアプリについて', 'ログを Finder で表示');
 		// 前のケースの Finder が前面のままだと、表示しなくても「Finder が前面に出る」が通ってしまう
-		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
+		await waitFrontmost('mawok', '設定が前面に出る');
 		await pressInSettings('AXButton', 'ログを Finder で表示');
 		try {
 			await recordBeforeCleanup(t.fullName, async () => {
-				await waitFor(frontmostApp, (front) => front === 'Finder', {
-					label: 'Finder が前面に出る'
-				});
+				await waitFrontmost('Finder', 'Finder が前面に出る');
 				assert.deepEqual(
 					await waitFor(
 						() => finderSelection(PROFILE_IDENTIFIER),
@@ -108,13 +106,11 @@ test.describe('macOS: 設定の置き場', () => {
 		const openedBefore = (await finderWindowNames()).includes(PROFILE_IDENTIFIER);
 		await openSettings('一般', '設定の保存先を Finder で表示');
 		// 前のケースの Finder が前面のままだと、表示しなくても「Finder が前面に出る」が通ってしまう
-		await waitFor(frontmostApp, (front) => front === 'mawok', { label: '設定が前面に出る' });
+		await waitFrontmost('mawok', '設定が前面に出る');
 		await pressInSettings('AXButton', '設定の保存先を Finder で表示');
 		try {
 			await recordBeforeCleanup(t.fullName, async () => {
-				await waitFor(frontmostApp, (front) => front === 'Finder', {
-					label: 'Finder が前面に出る'
-				});
+				await waitFrontmost('Finder', 'Finder が前面に出る');
 				// ログと同じ名前のフォルダーなので、前のテストのログの選択が残っていれば、それを読み違えないよう選ばれるまで待つ
 				await waitFor(
 					() => finderSelection(PROFILE_IDENTIFIER),

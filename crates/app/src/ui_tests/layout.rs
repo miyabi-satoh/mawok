@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use mawok_core::test_support::TempDir;
 
-use super::{info, open_settings, primary, resize, setup, text_window};
+use super::{click, info, on, open_settings, press, primary, resize, setup, text_window};
 use crate::{
     draft::{self, DraftState},
     info_window::InfoKind,
@@ -259,8 +259,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         ..Default::default()
                     },
                 ));
-                cx.update_window(handle, |_, w, cx| w.input("example", cx))
-                    .unwrap();
+                on(cx, handle, |window, cx| window.input("example", cx));
                 found.extend(collect(
                     cx,
                     handle,
@@ -272,8 +271,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                     },
                 ));
                 for (name, key) in [("history", "r"), ("snippets", "k")] {
-                    cx.update_window(handle, |_, w, cx| w.press(&primary(key), cx))
-                        .unwrap();
+                    press(cx, handle, &primary(key));
                     found.extend(collect(
                         cx,
                         handle,
@@ -284,17 +282,12 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                             ..Default::default()
                         },
                     ));
-                    cx.update_window(handle, |_, w, cx| w.press("escape", cx))
-                        .unwrap();
+                    press(cx, handle, "escape");
                 }
-                cx.update_window(handle, |_, w, cx| w.press(&primary("a"), cx))
-                    .unwrap();
-                cx.update_window(handle, |_, w, cx| w.press("backspace", cx))
-                    .unwrap();
+                press(cx, handle, &primary("a"));
+                press(cx, handle, "backspace");
             }
-            cx.update_window(handle, |_, w, cx| w.press("escape", cx))
-                .unwrap();
-            cx.run_until_parked();
+            press(cx, handle, "escape");
         }
         let handle = open_settings(cx);
         for (size_name, size) in [
@@ -304,13 +297,13 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
             resize(cx, handle, size);
             for category in Category::ALL {
                 // 押した分類に替わっていなければ、同じページを見直しているだけになる
-                let selected = cx
-                    .update_window(handle, |_, w, cx| {
-                        w.click(category.id(), cx);
-                        w.render_frame(cx);
-                        w.find(format!("category-{}", category.id())).selected()
-                    })
-                    .unwrap();
+                let selected = on(cx, handle, |window, cx| {
+                    window.click(category.id(), cx);
+                    window.render_frame(cx);
+                    window
+                        .find(format!("category-{}", category.id()))
+                        .selected()
+                });
                 assert_eq!(
                     selected,
                     Some(true),
@@ -336,9 +329,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 ));
             }
         }
-        cx.update_window(handle, |_, w, cx| w.press("escape", cx))
-            .unwrap();
-        cx.run_until_parked();
+        press(cx, handle, "escape");
         for manual in [true, false] {
             let (handle, default) = if manual {
                 (info::open(cx, InfoKind::Manual), windows::MANUAL_SIZE)
@@ -367,8 +358,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                 ));
                 if !manual {
                     // 行を開くと、出どころのリンクとライセンスの本文が出る
-                    cx.update_window(handle, |_, w, cx| w.click(("license-toggle", 0usize), cx))
-                        .unwrap();
+                    click(cx, handle, ("license-toggle", 0usize));
                     found.extend(collect(
                         cx,
                         handle,
@@ -379,13 +369,10 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                             ..Default::default()
                         },
                     ));
-                    cx.update_window(handle, |_, w, cx| w.click(("license-toggle", 0usize), cx))
-                        .unwrap();
+                    click(cx, handle, ("license-toggle", 0usize));
                 }
             }
-            cx.update_window(handle, |_, w, cx| w.press("escape", cx))
-                .unwrap();
-            cx.run_until_parked();
+            press(cx, handle, "escape");
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));

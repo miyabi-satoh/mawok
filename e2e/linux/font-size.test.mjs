@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fontSizeOf } from '../lib/files.mjs';
 import {
 	clipboardText,
 	CONFIG_DIR,
@@ -24,10 +25,9 @@ import { waitFor } from '../lib/wait.mjs';
 
 const DEFAULT_SIZE = 16;
 
-/** 保存された文字の大きさ。既定 (16) は項目ごと書かない */
+/** 保存された文字の大きさ */
 async function savedFontSize() {
-	const toml = await fs.readFile(path.join(CONFIG_DIR, 'settings.toml'), 'utf8');
-	return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? DEFAULT_SIZE);
+	return fontSizeOf(await fs.readFile(path.join(CONFIG_DIR, 'settings.toml'), 'utf8'));
 }
 
 /** テキストウィンドウに Shift+; を打ってコピーし、打てた文字を返す */

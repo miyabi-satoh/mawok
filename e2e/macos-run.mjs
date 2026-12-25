@@ -16,7 +16,14 @@ import {
 	installBuild
 } from './lib/macos-install.mjs';
 import { watchCrashes } from './lib/macos-crash-record.mjs';
-import { parseArgs, run, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
+import {
+	exitOnError,
+	parseArgs,
+	run,
+	runTests,
+	testFiles,
+	waitForChildOnInterrupt
+} from './lib/runner.mjs';
 
 if (process.platform !== 'darwin') {
 	console.error('[macos-check] macOS で回してください');
@@ -26,20 +33,11 @@ if (process.platform !== 'darwin') {
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(e2eDir, '..');
 const IN_VM = Boolean(process.env[DEPS_COPIED_ENV]);
-let options;
-try {
-	options = parseArgs(process.argv.slice(2), ['--no-build']);
-} catch (error) {
-	console.error(`[macos-check] ${error.message}`);
-	process.exit(2);
-}
+const options = await exitOnError('macos-check', 2, () =>
+	parseArgs(process.argv.slice(2), ['--no-build'])
+);
 
-try {
-	await installDeps(e2eDir);
-} catch (error) {
-	console.error(`[macos-check] ${error.message}`);
-	process.exit(1);
-}
+await exitOnError('macos-check', 1, () => installDeps(e2eDir));
 
 const {
 	FAILURE_CAPTURE_ARGS,
@@ -55,18 +53,15 @@ const {
 	restoreUserState,
 	watchSystemDialogs
 } = await import('./lib/macos.mjs');
-try {
+await exitOnError('macos-check', 1, async () => {
 	await assertGuiSession();
 	await assertScreenUnlocked();
 	await assertPermissions();
-} catch (error) {
-	console.error(`[macos-check] ${error.message}`);
-	process.exit(1);
-}
+});
 
 // 前の実行で落ちた時点の記録と混ざらないよう、記録を残しうる処理 (前の回の控えの戻しなど) より先に空にする
 await fs.rm(FAILURE_DIR, { recursive: true, force: true });
-try {
+await exitOnError('macos-check', 1, async () => {
 	if (!IN_VM && !options.flags.has('--no-build')) {
 		await installDeps(repoRoot);
 		// .app だけを作る
@@ -81,10 +76,7 @@ try {
 	if (await restoreUserState()) console.log('[macos-check] 前の回の控えから戻しました');
 	await installBuild({ quitMawok });
 	await assertInstalledIsBuild();
-} catch (error) {
-	console.error(`[macos-check] ${error.message}`);
-	process.exit(1);
-}
+});
 
 const crashes = watchCrashes({ dir: FAILURE_DIR, logs: [LOG_PATH, REGULAR_LOG_PATH] });
 const caffeinate = spawn('caffeinate', ['-d', '-i', '-u', '-w', String(process.pid)], {

@@ -12,7 +12,6 @@ import {
 	keyCode,
 	keystroke,
 	launchOtherApp,
-	mawokPids,
 	openSettings,
 	openTrayMenu,
 	pressHotkey,
@@ -27,7 +26,9 @@ import {
 	waitDraftValue,
 	waitSettingsWindow,
 	withTestConfig,
-	startSharedCase
+	startSharedCase,
+	waitFrontmost,
+	waitMawokExited
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -99,9 +100,7 @@ test.describe('macOS: メニューバー', () => {
 		await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftHidden('メニューから隠す');
 		assert.equal(await getClipboard(), 'before-tray', 'メニューから隠しても、コピーはしない');
-		await waitFor(frontmostApp, (name) => name === other.name, {
-			label: 'メニューから隠すと、前のアプリが前面に戻る'
-		});
+		await waitFrontmost(other.name, 'メニューから隠すと、前のアプリが前面に戻る');
 
 		await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 		const shown = await waitDraftFocused('メニューから出し直した下書きウィンドウ');
@@ -114,9 +113,7 @@ test.describe('macOS: メニューバー', () => {
 		await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftFocused('メニューから出した下書きウィンドウ');
 		await hideDraft();
-		await waitFor(frontmostApp, (name) => name === other.name, {
-			label: 'Esc で隠すと、前のアプリが前面に戻る'
-		});
+		await waitFrontmost(other.name, 'Esc で隠すと、前のアプリが前面に戻る');
 	});
 
 	test('メニューを開いている間に押したホットキーは、閉じた後に届かない', async () => {
@@ -162,6 +159,6 @@ test.describe('macOS: メニューバー', () => {
 		await waitSettingsWindow(false);
 
 		await pressTrayMenuItem(TRAY_MENU_JA.quit);
-		await waitFor(mawokPids, (pids) => pids.length === 0, { label: '「終了」で終了する' });
+		await waitMawokExited('「終了」で終了する');
 	});
 });

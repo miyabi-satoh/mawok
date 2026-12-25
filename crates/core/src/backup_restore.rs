@@ -46,8 +46,6 @@ pub enum BackupValue {
 /// 戻すと変わる1項目
 #[derive(Debug, Clone, PartialEq)]
 pub struct BackupDifference {
-    /// 項目を見分ける名前。設定は項目名、行は種類と行の名前
-    pub id: String,
     pub current: BackupValue,
     pub restored: BackupValue,
 }
@@ -75,12 +73,8 @@ pub fn differences(current: &Config, restored: &Config) -> Vec<BackupDifference>
     let mut differences: Vec<_> = settings(current)
         .into_iter()
         .zip(settings(restored))
-        .filter(|((_, now), (_, then))| now != then)
-        .map(|((id, now), (_, then))| BackupDifference {
-            id: id.to_string(),
-            current: now,
-            restored: then,
-        })
+        .filter(|(now, then)| now != then)
+        .map(|(current, restored)| BackupDifference { current, restored })
         .collect();
     differences.extend(row_differences(
         key::REPLACEMENTS,
@@ -99,84 +93,33 @@ pub fn differences(current: &Config, restored: &Config) -> Vec<BackupDifference>
     differences
 }
 
-fn settings(config: &Config) -> Vec<(&'static str, BackupValue)> {
+fn settings(config: &Config) -> Vec<BackupValue> {
     use BackupValue as V;
     vec![
-        (key::LANGUAGE, V::Language(config.language)),
-        (key::THEME, V::Theme(config.theme)),
-        (
-            key::TEXT_WINDOW_ALWAYS_ON_TOP,
-            V::TextWindowAlwaysOnTop(config.text_window_always_on_top),
-        ),
-        (
-            key::HIDE_TEXT_WINDOW_ON_BLUR,
-            V::HideTextWindowOnBlur(config.hide_text_window_on_blur),
-        ),
-        (
-            key::SHOW_TEXT_WINDOW_BUTTONS,
-            V::ShowTextWindowButtons(config.show_text_window_buttons),
-        ),
-        (
-            key::TEXT_WINDOW_OPACITY,
-            V::TextWindowOpacity(config.text_window_opacity),
-        ),
-        (
-            key::TEXT_WINDOW_DISPLAY,
-            V::TextWindowDisplay(config.text_window_display),
-        ),
-        (
-            key::CLEAR_TEXT_AFTER,
-            V::ClearTextAfter(config.clear_text_after),
-        ),
-        (
-            key::TEXT_HISTORY_SIZE,
-            V::TextHistorySize(config.text_history_size),
-        ),
-        (
-            key::TRIM_TRAILING_WHITESPACE,
-            V::TrimTrailingWhitespace(config.trim_trailing_whitespace),
-        ),
-        (
-            key::PUNCTUATION_STYLE,
-            V::PunctuationStyle(config.punctuation_style),
-        ),
-        (
-            key::ALPHABET_WIDTH,
-            V::AlphabetWidth(config.char_widths.alphabet),
-        ),
-        (key::DIGIT_WIDTH, V::DigitWidth(config.char_widths.digit)),
-        (key::SPACE_WIDTH, V::SpaceWidth(config.char_widths.space)),
-        (key::SYMBOL_WIDTH, V::SymbolWidth(config.char_widths.symbol)),
-        (
-            key::KATAKANA_WIDTH,
-            V::KatakanaWidth(config.char_widths.katakana),
-        ),
-        (
-            key::EXCLUDE_FROM_CLIPBOARD_HISTORY,
-            V::ExcludeFromClipboardHistory(config.exclude_from_clipboard_history),
-        ),
-        (key::TEXT_FONT_SIZE, V::TextFontSize(config.text_font_size)),
-        (
-            key::TEXT_COLOR_LIGHT,
-            V::TextColorLight(config.text_color_light.clone()),
-        ),
-        (
-            key::TEXT_COLOR_DARK,
-            V::TextColorDark(config.text_color_dark.clone()),
-        ),
-        (
-            key::INPUT_GUIDANCE,
-            V::InputGuidance(config.input_guidance.clone()),
-        ),
-        (key::HOTKEY, V::Hotkey(config.hotkey.clone())),
-        (
-            key::TEXT_WINDOW_KEYS,
-            V::TextWindowKeys(Box::new(config.text_window_keys.clone())),
-        ),
-        (
-            key::TEXT_FONT_FAMILY,
-            V::TextFontFamily(config.text_font_family.clone()),
-        ),
+        V::Language(config.language),
+        V::Theme(config.theme),
+        V::TextWindowAlwaysOnTop(config.text_window_always_on_top),
+        V::HideTextWindowOnBlur(config.hide_text_window_on_blur),
+        V::ShowTextWindowButtons(config.show_text_window_buttons),
+        V::TextWindowOpacity(config.text_window_opacity),
+        V::TextWindowDisplay(config.text_window_display),
+        V::ClearTextAfter(config.clear_text_after),
+        V::TextHistorySize(config.text_history_size),
+        V::TrimTrailingWhitespace(config.trim_trailing_whitespace),
+        V::PunctuationStyle(config.punctuation_style),
+        V::AlphabetWidth(config.char_widths.alphabet),
+        V::DigitWidth(config.char_widths.digit),
+        V::SpaceWidth(config.char_widths.space),
+        V::SymbolWidth(config.char_widths.symbol),
+        V::KatakanaWidth(config.char_widths.katakana),
+        V::ExcludeFromClipboardHistory(config.exclude_from_clipboard_history),
+        V::TextFontSize(config.text_font_size),
+        V::TextColorLight(config.text_color_light.clone()),
+        V::TextColorDark(config.text_color_dark.clone()),
+        V::InputGuidance(config.input_guidance.clone()),
+        V::Hotkey(config.hotkey.clone()),
+        V::TextWindowKeys(Box::new(config.text_window_keys.clone())),
+        V::TextFontFamily(config.text_font_family.clone()),
     ]
 }
 
@@ -196,13 +139,6 @@ fn row_differences<T: Clone + PartialEq>(
             let (a, b) = (now.get(index).copied(), then.get(index).copied());
             if a != b {
                 differences.push(BackupDifference {
-                    // 同じ名前の2行目からは番号を付ける。番号と並び順は区切りを `#` にして、名前にどんな文字があっても
-                    // 1行目の `{list}:{名前}` と重ならないようにする（違いを見分ける名前なので、重なると別の違いと取り違える）
-                    id: if index == 0 {
-                        format!("{list}:{id}")
-                    } else {
-                        format!("{list}#{index}:{id}")
-                    },
                     current: a.cloned().map_or(BackupValue::Deleted, wrap),
                     restored: b.cloned().map_or(BackupValue::Deleted, wrap),
                 });
@@ -212,7 +148,6 @@ fn row_differences<T: Clone + PartialEq>(
     let order = |rows: &[T]| rows.iter().map(&identity).collect::<Vec<_>>();
     if order(current) != order(restored) {
         differences.push(BackupDifference {
-            id: format!("{list}#order"),
             current: BackupValue::Order(list.to_string()),
             restored: BackupValue::Order(list.to_string()),
         });
@@ -224,21 +159,6 @@ fn row_differences<T: Clone + PartialEq>(
 mod tests {
     use super::*;
     use crate::test_support::replacement;
-
-    #[test]
-    fn row_ids_stay_distinct_from_the_order_change() {
-        let current = vec![replacement("order", "x"), replacement("b", "y")];
-        let restored = vec![replacement("b", "y"), replacement("order", "z")];
-        let differences = row_differences(
-            "replacements",
-            &current,
-            &restored,
-            |row| row.from.clone(),
-            BackupValue::Replacement,
-        );
-        let ids: BTreeSet<_> = differences.iter().map(|change| change.id.clone()).collect();
-        assert_eq!(ids.len(), differences.len());
-    }
 
     #[test]
     fn detects_changes_to_the_second_replacement_with_the_same_from() {
@@ -269,19 +189,22 @@ mod tests {
         let restored = restore(&current, &backup);
         assert!(!restored.autostart);
         let changes = differences(&current, &restored);
-        let ids: Vec<_> = changes.iter().map(|change| change.id.as_str()).collect();
+        let row = |from, to| BackupValue::Replacement(replacement(from, to));
+        let order = || BackupValue::Order(key::REPLACEMENTS.to_string());
+        let change = |current, restored| BackupDifference { current, restored };
         assert_eq!(
-            ids,
+            changes,
             [
-                "theme",
-                "replacements:a",
-                "replacements:くろーど",
-                "replacements:濃度",
-                "replacements#order"
+                change(
+                    BackupValue::Theme(Theme::Dark),
+                    BackupValue::Theme(Theme::System)
+                ),
+                change(row("a", "b"), row("a", "c")),
+                change(BackupValue::Deleted, row("くろーど", "Claude")),
+                change(row("濃度", "Node.js"), BackupValue::Deleted),
+                change(order(), order()),
             ]
         );
-        assert_eq!(changes[2].current, BackupValue::Deleted);
-        assert_eq!(changes[3].restored, BackupValue::Deleted);
     }
 
     #[test]

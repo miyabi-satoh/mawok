@@ -1,6 +1,7 @@
 //! ウィンドウの中のビューの子の一覧が変わるたびに、変えた所のスタックをログに残す。macOS の確認（e2e/）のときだけ働かせる。
 //! AppKit がビューを順に見ている間に子の一覧が変わると例外で落ちるが、クラッシュの記録に出るのは見ていた側だけで、
 //! 変えた側が残らないため（e2e/README.md「落ちたときの記録」）。
+use crate::e2e_log::leak;
 use objc2::{
     ClassType,
     ffi::NSInteger,
@@ -31,7 +32,7 @@ thread_local! {
 }
 
 pub fn requested() -> bool {
-    std::env::var_os(ENV).is_some_and(|value| value == "1")
+    crate::e2e_log::requested(ENV)
 }
 
 pub fn start_if_requested() {
@@ -129,11 +130,6 @@ fn replacement(method: &Method, record: fn(&str)) -> Option<Imp> {
     };
     // SAFETY: ブロックは解放しない。引数は、セレクターを除いて元のメソッドと同じ並び。
     Some(unsafe { objc2::ffi::imp_implementationWithBlock(block) })
-}
-
-/// ブロックを、アプリの終了まで持ち続ける
-fn leak<F: ?Sized>(block: block2::RcBlock<F>) -> *mut AnyObject {
-    block2::RcBlock::into_raw(block).cast()
 }
 
 /// 変更を記録してから、元の実装を呼ぶ。落ちるのは元の実装の後なので、先に書く

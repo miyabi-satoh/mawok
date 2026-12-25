@@ -9,48 +9,57 @@ pub enum SettingsProblem {
     Unreadable { files: Vec<String> },
     /// 今は読み出せない設定のファイルの名前（クラウドストレージがまだ落としていない など）。読めるようになると読み直す
     NotRead { files: Vec<String> },
-    /// 見つからない、選んだ置き場のフォルダーか symlink の先。置き場そのものなら、画面は settings_dir と同じ書き方で
-    /// 受け取り、パスを繰り返さずに出す
+    /// 見つからない、選んだ置き場のフォルダーか symlink の先。置き場そのものを指すパスは、`settings_problem_notice` に
+    /// 渡す settings_dir と同じ書き方にする（パスを繰り返さずに出すため）
     FolderMissing { path: String },
     /// 読む許可が要る、設定のファイルの symlink の先（macOS のサンドボックス）。画面は許可を求めるボタンを出す
     AccessNeeded { path: String },
 }
 
+/// 置き場の都合で保存しなかった失敗の、設定を保存したときの文と、設定の保存先を替えたときの文。ほかの失敗なら None。
+fn storage_problem(code: &str) -> Option<(Msg, Msg)> {
+    Some(match code {
+        codes::SETTINGS_FILE_UNREADABLE => {
+            (Msg::SettingsFileUnreadable, Msg::SettingsFolderUnreadable)
+        }
+        codes::SETTINGS_FILE_NOT_READ => (Msg::SettingsFileNotRead, Msg::SettingsFolderNotRead),
+        codes::SETTINGS_FOLDER_UNAVAILABLE => (
+            Msg::SettingsFolderUnavailable,
+            Msg::SettingsFolderLinkMissing,
+        ),
+        codes::SETTINGS_ACCESS_DENIED => {
+            (Msg::SettingsAccessDenied, Msg::SettingsFolderAccessDenied)
+        }
+        _ => return None,
+    })
+}
+
+/// 理由を判別できない失敗の文。起きたことだけを出し、原文はログに残す。
+fn unknown_failure(code: &str) -> Msg {
+    log::error!("{code}");
+    Msg::SettingsFailed
+}
+
 /// 設定の保存を、置き場の都合で保存しなかったときの文。ほかの失敗なら None。
 /// 読めない設定のファイルは手で書きかけのものを消さないよう書き換えない。選んだフォルダーが無い間も、つながった後のファイルを既定の設定で上書きしない。
 pub fn settings_save_problem(code: &str, lang: Lang) -> Option<&'static str> {
-    let msg = match code {
-        codes::SETTINGS_FILE_UNREADABLE => Msg::SettingsFileUnreadable,
-        codes::SETTINGS_FILE_NOT_READ => Msg::SettingsFileNotRead,
-        codes::SETTINGS_FOLDER_UNAVAILABLE => Msg::SettingsFolderUnavailable,
-        codes::SETTINGS_ACCESS_DENIED => Msg::SettingsAccessDenied,
-        _ => return None,
-    };
-    Some(msg.text(lang))
+    storage_problem(code).map(|(saving, _)| saving.text(lang))
 }
 
 /// 設定を保存できなかったときの文。置き場の都合なら理由の文、ほかは失敗した事実の文にする。
 pub fn settings_failure(code: &str, lang: Lang) -> String {
-    if let Some(text) = settings_save_problem(code, lang) {
-        return text.into();
-    }
-    log::error!("{code}");
-    Msg::SettingsFailed.text(lang).into()
+    storage_problem(code)
+        .map_or_else(|| unknown_failure(code), |(saving, _)| saving)
+        .text(lang)
+        .into()
 }
 
 /// 設定の保存先を替えられなかったときの文。置き場の都合でなければ、失敗した事実の文にする。
 pub fn settings_folder_problem(code: &str, lang: Lang) -> String {
-    let msg = match code {
-        codes::SETTINGS_FILE_UNREADABLE => Msg::SettingsFolderUnreadable,
-        codes::SETTINGS_FILE_NOT_READ => Msg::SettingsFolderNotRead,
-        codes::SETTINGS_FOLDER_UNAVAILABLE => Msg::SettingsFolderLinkMissing,
-        codes::SETTINGS_ACCESS_DENIED => Msg::SettingsFolderAccessDenied,
-        _ => {
-            log::error!("{code}");
-            Msg::SettingsFailed
-        }
-    };
-    msg.text(lang).into()
+    storage_problem(code)
+        .map_or_else(|| unknown_failure(code), |(_, moving)| moving)
+        .text(lang)
+        .into()
 }
 
 /// 「設定の保存先」に出す、設定の保存先の今の問題の知らせ。見つからないのが行に出している保存先そのものなら、パスを繰り返さない。symlink の先が無いときだけ、そのパスを出す。

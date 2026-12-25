@@ -19,7 +19,10 @@ use mawok_core::{
     ui::{backup_changes::restore_change_text, errors::settings_failure},
 };
 
-use super::{SettingsView, actions, description, lang, outline_button, row, section, text};
+use super::{
+    SettingsView, actions, description, general::reveal_button, lang, outline_button, row, section,
+    text,
+};
 
 const TERMS_URL: &str = "https://amiiby.com/apps/mawok/terms/";
 const PRIVACY_URL: &str = "https://amiiby.com/apps/mawok/privacy/";
@@ -188,7 +191,6 @@ impl SettingsView {
                         cx,
                     )),
             );
-        let (reveal, reveal_label) = reveal_log_labels(lang);
         let rows = vec![
             row("manual", false, cx)
                 .child(super::field(
@@ -200,17 +202,13 @@ impl SettingsView {
             row("log", false, cx)
                 .child(super::field(
                     Msg::SettingsLog.text(lang),
-                    outline_button("log-reveal", reveal)
-                        .accessibility_label(reveal_label)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Err(error) = actions::reveal_log(cx) {
-                                log::warn!("couldn't reveal the log: {error}");
-                                this.show_error(
-                                    Msg::SettingsFailed.text(super::lang(cx)).into(),
-                                    cx,
-                                );
-                            }
-                        })),
+                    reveal_button(
+                        "log-reveal",
+                        reveal_log_labels(lang),
+                        actions::reveal_log,
+                        "the log",
+                        cx,
+                    ),
                 ))
                 .into_any_element(),
             row("backup", false, cx)

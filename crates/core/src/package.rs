@@ -1,13 +1,11 @@
 //! Windows の MSIX のパッケージの中で動いているか（→ docs/platform.md「Windows の MSIX 版」）
 
 /// MSIX のパッケージの中で動いているか。AUMID が取れるかで見る（パッケージの中の判定を1つにするため）
-#[cfg(windows)]
 pub fn packaged() -> bool {
     app_user_model_id().is_some()
 }
 
 /// パッケージの中で動いているときの、このアプリの AUMID（`<パッケージ ファミリー名>!Mawok`）。EXE 版では None
-#[cfg(windows)]
 pub fn app_user_model_id() -> Option<&'static str> {
     static ID: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
@@ -38,7 +36,6 @@ pub fn app_user_model_id() -> Option<&'static str> {
 /// ホットキーが効かなくなるため（Microsoft Learn「Integrate your desktop app with Windows using packaging extensions」の
 /// 「Restart automatically after receiving an update from the Microsoft Store」）。頼むのは更新される側の版なので、
 /// 版を出す前から入れておく必要がある。落ちた・応答しない・OS の再起動では起動し直さない（ログイン時の起動は別に登録している）
-#[cfg(windows)]
 pub fn register_restart_after_update() {
     use windows::core::PCWSTR;
     use windows::Win32::System::Recovery::{
@@ -63,7 +60,6 @@ pub fn register_restart_after_update() {
 /// エクスプローラーで見せるときのパス。MSIX 版では、AppData の下に新しく作ったファイルがパッケージごとの場所に回され、
 /// パッケージの外で動くエクスプローラーからは元のパスでは見えない。回された先にあれば、そちらを返す。
 /// `roaming`・`local` は実際の `%APPDATA%`・`%LOCALAPPDATA%`
-#[cfg(windows)]
 pub fn path_for_explorer(
     path: std::path::PathBuf,
     roaming: &std::path::Path,
@@ -83,7 +79,6 @@ pub fn path_for_explorer(
 
 /// AppData の下のパスが、パッケージ ファミリー名 `family` の MSIX 版で回される先
 /// （`%LOCALAPPDATA%\Packages\<family>\LocalCache\{Roaming,Local}\…`）。AppData の下でなければ None
-#[cfg(windows)]
 fn redirected(
     path: &std::path::Path,
     roaming: &std::path::Path,
@@ -103,7 +98,7 @@ fn redirected(
         .map(|rest| cache.join("Local").join(rest))
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 mod tests {
     use super::redirected;
     use std::path::{Path, PathBuf};

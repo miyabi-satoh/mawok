@@ -1,6 +1,8 @@
+import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DRAFT_TITLE } from './app-conf.mjs';
+import { waitFor } from './wait.mjs';
 
 /**
  * PowerShell に `script` を渡す引数を作る。
@@ -164,16 +166,28 @@ export async function setClipboard(value) {
 	await promisify(execFile)('powershell', powerShellArgs(`Set-Clipboard -Value '${escaped}'`));
 }
 
-/** mawok.exe が動いているか */
-export async function isMawokRunning() {
+/** 動いている mawok.exe のプロセス ID */
+export async function mawokPids() {
 	const stdout = await runPowerShell(
-		`if (Get-Process -Name mawok -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`
+		'@(Get-Process -Name mawok -ErrorAction SilentlyContinue | ForEach-Object Id) -join ","'
 	);
-	return stdout.trim() === 'yes';
+	return stdout.trim().split(',').filter(Boolean).map(Number);
+}
+
+/** 動いている mawok.exe のプロセス ID。1つでなければ落とす */
+export async function mawokPid() {
+	const ids = await mawokPids();
+	assert.equal(ids.length, 1, `mawok.exe が ${ids.length} 個動いています`);
+	return ids[0];
+}
+
+/** mawok.exe が終わるまで待つ */
+export function waitMawokExited(label, timeout) {
+	return waitFor(mawokPids, (pids) => pids.length === 0, { label, timeout });
 }
 
 // EnumWindows で mawok.exe の各ウィンドウの実際の表示状態 (IsWindowVisible) を見る。
-const WIN32_HELPER_TYPE = `
+export const WIN32_HELPER_TYPE = `
 if (-not ([System.Management.Automation.PSTypeName]'E2EWin32').Type) {
 Add-Type @"
 using System;
@@ -192,7 +206,7 @@ public class E2EWin32 {
 `;
 
 /**
- * mawok.exe が持つトップレベルウィンドウそれぞれの { hwnd, title, visible, isForeground } を返す
+ * mawok.exe が持つトップレベルウィンドウそれぞれの { hwnd, title, visible } を返す
  * (hwnd は 10 進の文字列)。
  * 下書きウィンドウは常に title === DRAFT_TITLE で、設定ウィンドウは
  * 表示言語に応じた文言 ("設定" / "Settings") になる (crates/core/src/i18n.rs の settings_title)
@@ -200,7 +214,6 @@ public class E2EWin32 {
 async function getMawokWindowStates() {
 	const script = `${WIN32_HELPER_TYPE}
 $procIds = @(Get-Process -Name mawok -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
-$fg = [E2EWin32]::GetForegroundWindow()
 $results = New-Object System.Collections.Generic.List[Object]
 $callback = {
 	param($hWnd, $lParam)
@@ -213,7 +226,6 @@ $callback = {
 			hwnd = $hWnd.ToInt64().ToString()
 			title = $sb.ToString()
 			visible = [bool]([E2EWin32]::IsWindowVisible($hWnd))
-			isForeground = ($hWnd -eq $fg)
 		})
 	}
 	return $true
@@ -234,6 +246,11 @@ export async function getForegroundWindowHandle() {
 		`${WIN32_HELPER_TYPE}\n[E2EWin32]::GetForegroundWindow().ToInt64()`
 	);
 	return stdout.trim();
+}
+
+/** ハンドルが `hwnd` のウィンドウが前面になるまで待つ */
+export function waitForegroundWindow(hwnd, label) {
+	return waitFor(getForegroundWindowHandle, (handle) => handle === hwnd, { label });
 }
 
 /** 下書きウィンドウが実際に (ネイティブウィンドウとして) 表示されているか */

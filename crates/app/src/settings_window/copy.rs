@@ -15,7 +15,7 @@ use mawok_core::{
 
 use super::{
     SettingsView, add_button, description, general::choices, general::modified, icon_button, lang,
-    no_match, row, section, text,
+    no_match, row, saver, section, text,
 };
 use crate::settings::Settings;
 
@@ -93,23 +93,18 @@ impl SettingsView {
             |config, value| config.trim_trailing_whitespace = value,
             cx,
         );
-        let exclude = row(
+        let exclude = Self::switch_row_with(
             "exclude-history",
-            modified(&config, "exclude_from_clipboard_history"),
+            "exclude_from_clipboard_history",
+            Msg::SettingsExcludeHistory,
+            config.exclude_from_clipboard_history,
+            |this, enabled, cx| {
+                this.save(cx, move |config| {
+                    config.exclude_from_clipboard_history = enabled
+                });
+            },
             cx,
         )
-        .child(super::field(
-            Msg::SettingsExcludeHistory.text(lang),
-            Switch::new("exclude-history-switch")
-                .checked(config.exclude_from_clipboard_history)
-                .accessibility_label(Msg::SettingsExcludeHistory.text(lang))
-                .on_change(cx.listener(|this, enabled: &bool, _, cx| {
-                    let enabled = *enabled;
-                    this.save(cx, move |config| {
-                        config.exclude_from_clipboard_history = enabled
-                    });
-                })),
-        ))
         // 結果が見えにくい設定なので、オンにした結果を1文で出す
         .child(description(
             Msg::SettingsExcludeHistoryDescription.text(lang),
@@ -117,7 +112,6 @@ impl SettingsView {
         ));
 
         // 句読点は幅でなく形を選ぶ。「、。」と「，．」はどちらも全角で、「、。」にはふつうに使う半角が無いため
-        let view = weak.clone();
         let mut widths = row("char-width", modified(&config, "char_width"), cx)
             .child(
                 div()
@@ -131,11 +125,9 @@ impl SettingsView {
                     &PUNCTUATION,
                     config.punctuation_style,
                     |style| punctuation_name(style, lang),
-                    move |style, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.save(cx, move |config| config.punctuation_style = style);
-                        });
-                    },
+                    saver(weak.clone(), |config, style| {
+                        config.punctuation_style = style
+                    }),
                 ),
             ));
         type Get = fn(&CharWidths) -> WidthStyle;
@@ -167,7 +159,6 @@ impl SettingsView {
             ),
         ];
         for (id, label, get, set) in kinds {
-            let view = weak.clone();
             widths = widths.child(width_line(
                 label.text(lang),
                 choices(
@@ -175,16 +166,13 @@ impl SettingsView {
                     &WIDTHS,
                     get(&config.char_widths),
                     |style| width_name(style, lang),
-                    move |style, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.save(cx, move |config| set(&mut config.char_widths, style));
-                        });
-                    },
+                    saver(weak.clone(), move |config, style| {
+                        set(&mut config.char_widths, style)
+                    }),
                 ),
             ));
         }
         // カタカナは全角に揃えるだけ
-        let view = weak.clone();
         widths = widths.child(width_line(
             Msg::SettingsCharWidthKatakana.text(lang),
             choices(
@@ -192,11 +180,7 @@ impl SettingsView {
                 &KATAKANA,
                 config.char_widths.katakana,
                 |style| katakana_name(style, lang),
-                move |style, _, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.save(cx, move |config| config.char_widths.katakana = style);
-                    });
-                },
+                saver(weak, |config, style| config.char_widths.katakana = style),
             ),
         ));
 

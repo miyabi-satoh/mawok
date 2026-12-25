@@ -29,7 +29,7 @@ pub struct DraftState {
     pub input: Option<Entity<TextareaState>>,
     /// 表示中の窓の画面。窓を閉じたら消える
     pub(crate) view: Option<WeakEntity<DraftView>>,
-    /// コピーした下書きの履歴。ディスクとの読み書きは history_file.rs
+    /// コピーしたテキストの履歴。ディスクとの読み書きは history_file.rs
     pub history: DraftHistory,
     /// 入力欄の下に少しの間だけ出す知らせ（定型文に登録した、保存した など）
     pub notice: Option<String>,
@@ -79,13 +79,21 @@ pub(crate) fn preview_opacity(opacity: Option<u8>, cx: &mut App) {
     refresh(cx);
 }
 
+/// 出ているテキストウィンドウの中で `f` を行う。戻り値は、テキストウィンドウが出ているか。
+/// テキストウィンドウを更新している途中で呼ぶと、出ていても `f` を行わない
+pub(crate) fn with_window(cx: &mut App, f: impl FnOnce(&mut Window, &mut App)) -> bool {
+    let Some(handle) = cx.global::<DraftState>().window else {
+        return false;
+    };
+    let _ = handle.update(cx, |_, window, cx| f(window, cx));
+    true
+}
+
 /// 出ている窓の背景の持ち方を、今の濃さに合わせる
 pub(crate) fn apply_background(cx: &mut App) {
-    if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            window.set_background_appearance(background_appearance(cx));
-        });
-    }
+    with_window(cx, |window, cx| {
+        window.set_background_appearance(background_appearance(cx));
+    });
 }
 
 /// 窓を最前面に保つか。
@@ -102,11 +110,9 @@ pub(crate) fn apply_topmost(cx: &mut App) {
     if !cx.global::<Hooks>().0.use_native_window() {
         return;
     }
-    if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            crate::platform::set_topmost(window, stays_on_top(cx), cx);
-        });
-    }
+    with_window(cx, |window, cx| {
+        crate::platform::set_topmost(window, stays_on_top(cx), cx);
+    });
 }
 
 /// 窓の背景の持ち方。ADR: 透かす間だけ透ける窓にする。不透明と伝えてあれば、OS は窓の後ろを描かずに済む
@@ -127,9 +133,7 @@ pub fn refresh(cx: &mut App) {
         state.error = None;
     }
     state.shown_lang = Some(lang);
-    if let Some(handle) = state.window {
-        let _ = handle.update(cx, |_, window, _| window.refresh());
-    }
+    with_window(cx, |window, _| window.refresh());
 }
 
 /// 知らせを出し、少したったら消す
@@ -237,13 +241,9 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     .detach();
 }
 
-/// 位置と大きさの記録の置き場（ほかの窓は windows.rs の state_path）
+/// 位置と大きさの記録のファイル
 #[cfg(windows)]
-fn state_path(cx: &App) -> std::path::PathBuf {
-    cx.global::<Settings>()
-        .device_path
-        .with_file_name("window-state.json")
-}
+const STATE_FILE: &str = "window-state.json";
 
 /// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて、入力欄を次に出すときに空にする。
 /// クリップボードへ渡せなかったら、隠さずにエラーを出し、入力欄へフォーカスを戻す
@@ -300,7 +300,10 @@ pub(crate) fn hide(
     let at = now_ms(cx);
     // ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
     #[cfg(windows)]
-    crate::window_state::save(&state_path(cx), window.window_bounds().get_bounds());
+    crate::window_state::save(
+        &crate::windows::state_file(STATE_FILE, cx),
+        window.window_bounds().get_bounds(),
+    );
     #[cfg(target_os = "linux")]
     let last_size = window.bounds().size;
     let state = cx.global_mut::<DraftState>();
@@ -413,15 +416,14 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
 }
 
 pub fn show(cx: &mut App) {
-    if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            if !is_front(window) {
-                bring_back(window, cx);
-            }
-        });
-        return;
+    let shown = with_window(cx, |window, cx| {
+        if !is_front(window) {
+            bring_back(window, cx);
+        }
+    });
+    if !shown {
+        open(cx);
     }
-    open(cx);
 }
 
 /// ほかの窓の後ろにあるテキストウィンドウを、利用者の操作で前面に出す
@@ -432,35 +434,33 @@ fn bring_back(window: &mut Window, cx: &mut App) {
 }
 
 pub fn tray_toggle(cx: &mut App) {
-    if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            if let Some(input) = cx.global::<DraftState>().input.clone() {
-                log::info!("dismiss (tray)");
-                // フォーカスがなければ隠すだけにする。利用者はすでにほかのアプリを使っていて、戻すとそこから前面を奪うため
-                // （docs/platform.md「常駐」のトレイの項）
-                let return_focus = is_front(window);
-                hide(false, return_focus, input, window, cx);
-            }
-        });
-    } else {
+    let shown = with_window(cx, |window, cx| {
+        if let Some(input) = cx.global::<DraftState>().input.clone() {
+            log::info!("dismiss (tray)");
+            // フォーカスがなければ隠すだけにする。利用者はすでにほかのアプリを使っていて、戻すとそこから前面を奪うため
+            // （docs/platform.md「常駐」のトレイの項）
+            let return_focus = is_front(window);
+            hide(false, return_focus, input, window, cx);
+        }
+    });
+    if !shown {
         show(cx);
     }
 }
 
 pub fn toggle(cx: &mut App) {
-    if let Some(handle) = cx.global::<DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| {
-            if is_front(window) {
-                if let Some(input) = cx.global::<DraftState>().input.clone() {
-                    hide(true, true, input, window, cx);
-                }
-            } else {
-                bring_back(window, cx);
+    let shown = with_window(cx, |window, cx| {
+        if is_front(window) {
+            if let Some(input) = cx.global::<DraftState>().input.clone() {
+                hide(true, true, input, window, cx);
             }
-        });
-        return;
+        } else {
+            bring_back(window, cx);
+        }
+    });
+    if !shown {
+        open(cx);
     }
-    open(cx);
 }
 
 /// ほかの窓と同じ土台（windows.rs の `root`）で、塗りだけを外す。背景は draft_view.rs が塗る。
@@ -500,24 +500,16 @@ fn open(cx: &mut App) {
     let initial_bounds = Bounds::centered(None, initial_size, cx);
     #[cfg(windows)]
     let initial_bounds =
-        crate::window_state::restore(&state_path(cx), DRAFT_MIN_SIZE).unwrap_or(initial_bounds);
+        crate::window_state::restore(&crate::windows::state_file(STATE_FILE, cx), DRAFT_MIN_SIZE)
+            .unwrap_or(initial_bounds);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(initial_bounds)),
-        window_min_size: Some(size(px(DRAFT_MIN_SIZE.0), px(DRAFT_MIN_SIZE.1))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Mawok".into()),
-            ..Default::default()
-        }),
         kind: if cfg!(target_os = "macos") {
             WindowKind::PopUp
         } else {
             WindowKind::Normal
         },
-        is_minimizable: false,
-        app_id: Some(crate::WINDOW_APP_ID.into()),
-        focus: crate::windows::focus_on_open(cx),
         window_background: background_appearance(cx),
-        ..Default::default()
+        ..crate::windows::base_options("Mawok", initial_bounds, DRAFT_MIN_SIZE, cx)
     };
     let opening = open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, |window, cx| {

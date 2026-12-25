@@ -104,17 +104,44 @@ pub fn settings_open(cx: &App) -> bool {
 
 /// ウィンドウの大きさと位置の記録の置き場（Windows だけが使う。macOS は AppKit の記録、Linux は毎回既定の大きさ）
 #[cfg(windows)]
-fn state_path(name: &str, cx: &App) -> std::path::PathBuf {
+pub(crate) fn state_file(file_name: &str, cx: &App) -> std::path::PathBuf {
     cx.global::<crate::settings::Settings>()
         .device_path
-        .with_file_name(format!("{name}-window-state.json"))
+        .with_file_name(file_name)
+}
+
+/// 設定・使い方・第三者のソフトウェアの、大きさと位置の記録のファイル
+#[cfg(windows)]
+fn state_path(name: &str, cx: &App) -> std::path::PathBuf {
+    state_file(&format!("{name}-window-state.json"), cx)
 }
 
 /// 窓を作る途中でキーウィンドウにするか。
 /// FIX: macOS の GPUI は、作る途中でキーウィンドウにすると、後から作る読み上げの木にフォーカスを伝えない。
 /// macOS では、作った後に `bring_to_front` でキーウィンドウにする
-pub(crate) fn focus_on_open(cx: &App) -> bool {
+fn focus_on_open(cx: &App) -> bool {
     !(cfg!(target_os = "macos") && cx.global::<crate::hooks::Hooks>().0.use_native_window())
+}
+
+/// どの窓でも同じ、窓を作るときの指定
+pub(crate) fn base_options(
+    title: &str,
+    bounds: Bounds<Pixels>,
+    min: (f32, f32),
+    cx: &App,
+) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(min.0), px(min.1))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.to_owned().into()),
+            ..Default::default()
+        }),
+        is_minimizable: false,
+        app_id: Some(crate::WINDOW_APP_ID.into()),
+        focus: focus_on_open(cx),
+        ..Default::default()
+    }
 }
 
 fn options(
@@ -128,18 +155,7 @@ fn options(
     let initial = Bounds::centered(None, size(px(size_value.0), px(size_value.1)), cx);
     #[cfg(windows)]
     let initial = crate::window_state::restore(&state_path(name, cx), min).unwrap_or(initial);
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(initial)),
-        window_min_size: Some(size(px(min.0), px(min.1))),
-        titlebar: Some(TitlebarOptions {
-            title: Some(title.to_owned().into()),
-            ..Default::default()
-        }),
-        is_minimizable: false,
-        app_id: Some(crate::WINDOW_APP_ID.into()),
-        focus: focus_on_open(cx),
-        ..Default::default()
-    }
+    base_options(title, initial, min, cx)
 }
 
 /// 閉じるときに、位置と大きさを書き出す（Windows）。落ちたり強制終了されたりしても残るよう、閉じるたびに書く
@@ -158,10 +174,8 @@ fn settle_activation_policy(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         let windows = cx.global::<Windows>();
-        let open = windows.settings.is_some()
-            || windows.settings_opening
-            || windows.manual.is_some()
-            || windows.manual_opening.is_some();
+        let open =
+            settings_open(cx) || windows.manual.is_some() || windows.manual_opening.is_some();
         // テキストウィンドウが出ているときだけ、この操作の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
         if !open && cx.global::<DraftState>().window.is_some() {
             cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
@@ -470,7 +484,7 @@ fn info_name(kind: InfoKind) -> &'static str {
     }
 }
 
-fn info_title(kind: InfoKind, lang: Lang) -> &'static str {
+pub(crate) fn info_title(kind: InfoKind, lang: Lang) -> &'static str {
     match kind {
         InfoKind::Manual => lang.manual(),
         InfoKind::Licenses => lang.licenses_title(),

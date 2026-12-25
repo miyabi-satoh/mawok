@@ -43,6 +43,11 @@ pub enum Entry {
     Separator,
 }
 
+/// トレイに出すホットキー。登録できていないか、外していれば None
+pub fn shown_hotkey<'a>(hotkey: &'a str, problems: &[Problem]) -> Option<&'a str> {
+    (!problems.contains(&Problem::Hotkey) && !hotkey.is_empty()).then_some(hotkey)
+}
+
 pub fn menu(lang: Lang, platform: Platform, hotkey: &str, problems: &[Problem]) -> Vec<Entry> {
     let item = |id, label: String, accelerator| {
         Entry::Item(Item {
@@ -58,8 +63,7 @@ pub fn menu(lang: Lang, platform: Platform, hotkey: &str, problems: &[Problem]) 
     if !entries.is_empty() {
         entries.push(Entry::Separator);
     }
-    let accelerator = (!problems.contains(&Problem::Hotkey) && !hotkey.is_empty())
-        .then(|| format_keys(hotkey, platform));
+    let accelerator = shown_hotkey(hotkey, problems).map(|hotkey| format_keys(hotkey, platform));
     entries.extend([
         item("show", lang.toggle_draft().into(), accelerator),
         item("settings", lang.settings().into(), None),

@@ -8,6 +8,7 @@
 #   developer-id: Store の外で配る版 (just release-mac)。Developer ID Application で署名する
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/version.sh
 
 mode=${1:-local}
 if [ "$#" -gt 1 ] || { [ "$mode" != local ] && [ "$mode" != mas ] && [ "$mode" != developer-id ]; }; then
@@ -25,7 +26,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/mawok-bundle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 # アプリのバージョン
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+version=$(app_version)
 # 配る版のビルド番号は、作った時刻 (UTC) の <年月日>.<時分> (docs/platform.md「Mac 版の配布」)。
 # 手元の版は版と同じ値
 build_number=$version

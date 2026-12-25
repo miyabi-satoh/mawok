@@ -14,7 +14,7 @@ pub struct Row<T> {
 
 /// 設定画面で編集する一覧（置き換え辞書・定型文）。
 /// 書きかけを消さないよう画面側が行を持ち、空の行は足した直後の書きかけとして保存するが、溜めない。
-/// 保存が必要な操作はコールバックを呼ばず、保存が必要かを bool で返す。
+/// 保存は呼ぶ側がする。行が変わるとは限らない操作は、変わって保存が必要かを bool で返す。
 pub struct RowList<T> {
     /// 画面に出している行の並び。
     pub rows: Vec<Row<T>>,
@@ -70,8 +70,7 @@ impl<T: Clone + PartialEq> RowList<T> {
     }
 
     /// 設定の今の中身を写し直す。画面で変えていても写し、前と同じ行は欄がすべて同じか名前が同じ行から key を引き継ぐ。
-    /// 保存の答えを待っている間は、古い並びで上書きされないよう、写した並びの保存が必要と返す。
-    pub fn recopy(&mut self, items: Vec<T>, saving: bool) -> bool {
+    pub fn recopy(&mut self, items: Vec<T>) {
         let mut unused = self.rows.clone();
         let mut keys = Vec::new();
         for item in &items {
@@ -96,17 +95,17 @@ impl<T: Clone + PartialEq> RowList<T> {
             }
         }
         self.rows = rows;
-        saving
     }
 
-    /// 行を末尾に足し、足した行と保存が必要かを返す。
-    pub fn add(&mut self, items: Vec<T>) -> (Vec<Row<T>>, bool) {
-        let rows: Vec<_> = items.into_iter().map(|item| self.make_row(item)).collect();
-        self.rows.extend(rows.clone());
-        (rows, true)
+    /// 行を末尾に足す。
+    pub fn add(&mut self, items: Vec<T>) {
+        for item in items {
+            let row = self.make_row(item);
+            self.rows.push(row);
+        }
     }
 
-    /// 書くための空の行を返す。空の行が残っていればそれを、無ければ末尾に足した行を返す。
+    /// 書くための空の行を返す。空の行が残っていればそれを、無ければ末尾に足した行と、足したので保存が必要なことを返す。
     pub fn add_blank(&mut self, blank: T) -> (Row<T>, bool) {
         if let Some(row) = self.rows.iter().find(|row| (self.is_blank)(&row.item)) {
             return (row.clone(), false);
@@ -123,12 +122,11 @@ impl<T: Clone + PartialEq> RowList<T> {
         len != self.rows.len()
     }
 
-    /// 指定の行を取り除き、保存が必要と返す。
-    pub fn remove(&mut self, index: usize) -> bool {
+    /// 指定の行を取り除く。
+    pub fn remove(&mut self, index: usize) {
         if index < self.rows.len() {
             self.rows.remove(index);
         }
-        true
     }
 
     /// 行を from から to へ動かす（「…」メニューの移動用）。端を越える指定は何もしない。
@@ -195,7 +193,7 @@ mod tests {
     #[test]
     fn saves_added_and_reordered_items_without_keys() {
         let mut r = list(vec![item("一つ目", ""), item("二つ目", "")]);
-        assert!(r.add(vec![item("新しい行", "")]).1);
+        r.add(vec![item("新しい行", "")]);
         assert!(r.move_row(2, 0));
         assert_eq!(
             r.items(),
@@ -208,10 +206,7 @@ mod tests {
         let mut r = list(vec![item("A", ""), item("B", "")]);
         let a = r.rows[0].key;
         let b = r.rows[1].key;
-        assert!(!r.recopy(
-            vec![item("A", ""), item("届いた行", ""), item("B", "")],
-            false
-        ));
+        r.recopy(vec![item("A", ""), item("届いた行", ""), item("B", "")]);
         assert_eq!(
             r.items(),
             vec![item("A", ""), item("届いた行", ""), item("B", "")]
@@ -226,7 +221,7 @@ mod tests {
     fn preserves_key_by_name_when_body_changes() {
         let mut r = list(vec![item("A", "前の本文"), item("B", "")]);
         let key = r.rows[0].key;
-        r.recopy(vec![item("B", ""), item("A", "新しい本文")], false);
+        r.recopy(vec![item("B", ""), item("A", "新しい本文")]);
         assert_eq!(
             r.rows[1],
             Row {
@@ -240,10 +235,7 @@ mod tests {
     fn recopies_after_edits_and_keeps_in_progress_blank() {
         let mut r = list(vec![item("A", "")]);
         let blank = r.add_blank(item("", "")).0;
-        r.recopy(
-            vec![item("A", ""), item("", ""), item("B", "届いた行")],
-            false,
-        );
+        r.recopy(vec![item("A", ""), item("", ""), item("B", "届いた行")]);
         assert_eq!(
             r.items(),
             vec![item("A", ""), item("", ""), item("B", "届いた行")]
@@ -252,19 +244,20 @@ mod tests {
     }
 
     #[test]
-    fn saves_recopied_rows_when_save_is_pending() {
+    fn recopy_overwrites_edited_rows() {
         let mut r = list(vec![item("A", "")]);
         r.rows[0].item.body = "書きかけ".into();
         let received = vec![item("A", ""), item("B", "届いた行")];
-        assert!(r.recopy(received.clone(), true));
+        r.recopy(received.clone());
         assert_eq!(r.items(), received);
     }
 
     #[test]
     fn does_not_give_key_of_missing_new_row_to_another_row() {
         let mut r = list(vec![item("A", "")]);
-        let added = r.add(vec![item("書きかけ", "")]).0;
-        r.recopy(vec![item("A", ""), item("B", "届いた行")], true);
-        assert_ne!(r.rows[1].key, added[0].key);
+        r.add(vec![item("書きかけ", "")]);
+        let added = r.rows[1].key;
+        r.recopy(vec![item("A", ""), item("B", "届いた行")]);
+        assert_ne!(r.rows[1].key, added);
     }
 }

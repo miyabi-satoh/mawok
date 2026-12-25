@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import {
 	getClipboard,
-	getForegroundWindowHandle,
 	handleArg,
 	powerShellArgs,
-	runPowerShell
+	runPowerShell,
+	waitForegroundWindow
 } from './os.mjs';
 import { clickWindow, sendKeyCombo, VK } from './input.mjs';
 import { raiseWindow, UIA_WINDOW } from './window.mjs';
@@ -26,7 +26,7 @@ const TEXT_BOX_AUTOMATION_ID = 'pasteTargetText';
 // 超えることがあるので、長めにとる。出ればすぐ先へ進み、プロセスが先に終わればすぐ失敗する
 const LAUNCH_TIMEOUT_MS = 60_000;
 
-function pasteTargetScript({ parentPid, title, left, top }) {
+function pasteTargetScript(parentPid) {
 	return `
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $parent = [System.Diagnostics.Process]::GetProcessById(${parentPid})
@@ -34,10 +34,10 @@ $parent = [System.Diagnostics.Process]::GetProcessById(${parentPid})
 # 使い回されたときに、終わっていないと見誤る
 $null = $parent.Handle
 $window = New-Object System.Windows.Window
-$window.Title = '${title}'
+$window.Title = 'Mawok E2E 貼り付け先'
 $window.WindowStartupLocation = 'Manual'
-$window.Left = ${left}
-$window.Top = ${top}
+$window.Left = 40
+$window.Top = 40
 $window.Width = 480
 $window.Height = 240
 # クリックで前面にするときに、ほかのウィンドウに覆われていないよう、最初だけ最前面にする
@@ -63,18 +63,10 @@ $app = New-Object System.Windows.Application
 
 /**
  * 貼り付け先のウィンドウを起動する。前面にはしないので、使う前に `activate()` を呼ぶ。
- * 後始末に `close()` を必ず呼ぶこと。
- * 同じテストで2つ以上起動するときは、クリックする位置が重ならないよう `left` と `top` をずらす
- *
- * @param {{ title?: string, left?: number, top?: number }} [options]
+ * 後始末に `close()` を必ず呼ぶこと
  */
-export async function launchPasteTarget({
-	title = 'Mawok E2E 貼り付け先',
-	left = 40,
-	top = 40
-} = {}) {
-	const script = pasteTargetScript({ parentPid: process.pid, title, left, top });
-	const child = spawn('powershell', powerShellArgs(script), {
+export async function launchPasteTarget() {
+	const child = spawn('powershell', powerShellArgs(pasteTargetScript(process.pid)), {
 		stdio: ['ignore', 'pipe', 'inherit']
 	});
 	const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -116,14 +108,12 @@ export async function launchPasteTarget({
 		async activate() {
 			await raiseWindow(hwnd);
 			await clickWindow(hwnd);
-			await waitFor(getForegroundWindowHandle, (handle) => handle === hwnd, {
-				label: '貼り付け先を前面にする'
-			});
+			await waitForegroundWindow(hwnd, '貼り付け先を前面にする');
 		},
 
 		/** 前面になるまで待つ (下書きを隠した後に、フォーカスが戻ってくるのを見る) */
 		async waitForeground(label = '貼り付け先へのフォーカスの戻り') {
-			await waitFor(getForegroundWindowHandle, (handle) => handle === hwnd, { label });
+			await waitForegroundWindow(hwnd, label);
 		},
 
 		/** Ctrl+V を本物のキー入力として送る。前面になってから呼ぶこと */

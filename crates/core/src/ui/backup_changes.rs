@@ -27,115 +27,58 @@ fn sub(group: Msg, item: Msg, lang: Lang) -> String {
 }
 
 fn label(value: &V, lang: Lang) -> Option<String> {
-    let direct = match value {
-        V::Language(_) => Msg::SettingsLanguage,
-        V::Theme(_) => Msg::SettingsTheme,
-        V::TextWindowAlwaysOnTop(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsDraftAlwaysOnTop,
-                lang,
-            ))
-        }
-        V::HideTextWindowOnBlur(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsHideDraftOnBlur,
-                lang,
-            ))
-        }
-        V::ShowTextWindowButtons(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsDraftButtons,
-                lang,
-            ))
-        }
-        V::TextWindowOpacity(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsDraftOpacity,
-                lang,
-            ))
-        }
-        V::TextWindowDisplay(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsDraftDisplay,
-                lang,
-            ))
-        }
-        V::ClearTextAfter(_) => {
-            return Some(sub(
-                Msg::SettingsSectionDraftWindow,
-                Msg::SettingsClearTextAfter,
-                lang,
-            ))
-        }
-        V::TextHistorySize(_) => Msg::SettingsDraftHistorySize,
-        V::TrimTrailingWhitespace(_) => Msg::SettingsTrimTrailing,
-        V::PunctuationStyle(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthPunctuation,
-                lang,
-            ))
-        }
-        V::AlphabetWidth(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthAlphabet,
-                lang,
-            ))
-        }
-        V::DigitWidth(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthDigit,
-                lang,
-            ))
-        }
-        V::SpaceWidth(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthSpace,
-                lang,
-            ))
-        }
-        V::SymbolWidth(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthSymbol,
-                lang,
-            ))
-        }
-        V::KatakanaWidth(_) => {
-            return Some(sub(
-                Msg::SettingsCharWidth,
-                Msg::SettingsCharWidthKatakana,
-                lang,
-            ))
-        }
-        V::ExcludeFromClipboardHistory(_) => Msg::SettingsExcludeHistory,
-        V::TextFontSize(_) => Msg::SettingsDraftFontSize,
-        V::TextColorLight(_) => {
-            return Some(sub(
-                Msg::SettingsDraftTextColor,
-                Msg::SettingsDraftTextColorLight,
-                lang,
-            ))
-        }
-        V::TextColorDark(_) => {
-            return Some(sub(
-                Msg::SettingsDraftTextColor,
-                Msg::SettingsDraftTextColorDark,
-                lang,
-            ))
-        }
-        V::InputGuidance(_) => Msg::SettingsDraftGuidance,
-        V::Hotkey(_) => Msg::SettingsHotkey,
-        V::TextWindowKeys(_) => Msg::SettingsCategoryKeys,
-        V::TextFontFamily(_) => Msg::SettingsDraftFont,
+    let (group, item) = match value {
+        V::Language(_) => (None, Msg::SettingsLanguage),
+        V::Theme(_) => (None, Msg::SettingsTheme),
+        V::TextWindowAlwaysOnTop(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsDraftAlwaysOnTop,
+        ),
+        V::HideTextWindowOnBlur(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsHideDraftOnBlur,
+        ),
+        V::ShowTextWindowButtons(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsDraftButtons,
+        ),
+        V::TextWindowOpacity(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsDraftOpacity,
+        ),
+        V::TextWindowDisplay(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsDraftDisplay,
+        ),
+        V::ClearTextAfter(_) => (
+            Some(Msg::SettingsSectionDraftWindow),
+            Msg::SettingsClearTextAfter,
+        ),
+        V::TextHistorySize(_) => (None, Msg::SettingsDraftHistorySize),
+        V::TrimTrailingWhitespace(_) => (None, Msg::SettingsTrimTrailing),
+        V::PunctuationStyle(_) => (
+            Some(Msg::SettingsCharWidth),
+            Msg::SettingsCharWidthPunctuation,
+        ),
+        V::AlphabetWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthAlphabet),
+        V::DigitWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthDigit),
+        V::SpaceWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthSpace),
+        V::SymbolWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthSymbol),
+        V::KatakanaWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthKatakana),
+        V::ExcludeFromClipboardHistory(_) => (None, Msg::SettingsExcludeHistory),
+        V::TextFontSize(_) => (None, Msg::SettingsDraftFontSize),
+        V::TextColorLight(_) => (
+            Some(Msg::SettingsDraftTextColor),
+            Msg::SettingsDraftTextColorLight,
+        ),
+        V::TextColorDark(_) => (
+            Some(Msg::SettingsDraftTextColor),
+            Msg::SettingsDraftTextColorDark,
+        ),
+        V::InputGuidance(_) => (None, Msg::SettingsDraftGuidance),
+        V::Hotkey(_) => (None, Msg::SettingsHotkey),
+        V::TextWindowKeys(_) => (None, Msg::SettingsCategoryKeys),
+        V::TextFontFamily(_) => (None, Msg::SettingsDraftFont),
         V::Replacement(row) => {
             let name = if row.from.is_empty() {
                 Msg::SettingsRowEmpty.text(lang)
@@ -163,7 +106,10 @@ fn label(value: &V, lang: Lang) -> Option<String> {
         }
         V::Deleted => return None,
     };
-    Some(direct.text(lang).into())
+    Some(match group {
+        Some(group) => sub(group, item, lang),
+        None => item.text(lang).into(),
+    })
 }
 
 fn summarize(values: Vec<&V>, message: Msg, lang: Lang) -> Option<String> {
@@ -190,9 +136,9 @@ pub fn restore_change_text(changes: &[BackupDifference], lang: Lang) -> RestoreC
         .iter()
         .filter_map(|change| match (&change.current, &change.restored) {
             (V::Deleted, V::Replacement(_)) | (V::Replacement(_), V::Deleted) => {
-                Some("replacements")
+                Some(key::REPLACEMENTS)
             }
-            (V::Deleted, V::Snippet(_)) | (V::Snippet(_), V::Deleted) => Some("snippets"),
+            (V::Deleted, V::Snippet(_)) | (V::Snippet(_), V::Deleted) => Some(key::SNIPPETS),
             _ => None,
         })
         .collect();
@@ -223,11 +169,7 @@ mod tests {
         text::Replacement,
     };
     fn diff(current: V, restored: V) -> BackupDifference {
-        BackupDifference {
-            id: String::new(),
-            current,
-            restored,
-        }
+        BackupDifference { current, restored }
     }
 
     fn replacement() -> Replacement {

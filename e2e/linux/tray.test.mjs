@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import { MANUAL_TITLE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
 	activeWindow,
-	draftFocused,
 	ensureSessionEnv,
 	KEY,
 	launchApp,
 	launchOtherWindow,
-	mawokPids,
 	mawokWindows,
 	pressKeys,
 	pressTrayItem,
 	quitMawok,
 	trayMenu,
 	waitActiveApp,
-	waitDraftVisible
+	waitDraftVisible,
+	waitDraftFocused,
+	waitMawokExited
 } from '../lib/linux.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -63,9 +63,7 @@ test.describe('Linux: トレイ', () => {
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(true, 'トレイから出した下書きの窓');
 		await waitActiveApp('mawok', 'トレイから出した下書きの窓にフォーカスが移る');
-		await waitFor(() => draftFocused(), Boolean, {
-			label: 'トレイから出した下書きの入力欄にフォーカスが入る'
-		});
+		await waitDraftFocused('トレイから出した下書きの入力欄にフォーカスが入る');
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(false, 'トレイからもう一度押して下書きの窓が隠れる');
 		await waitActiveApp(other.app, 'トレイから隠した後、前の窓にフォーカスが戻る');
@@ -78,9 +76,7 @@ test.describe('Linux: トレイ', () => {
 		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		await pressTrayItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftVisible(true, 'トレイから出した下書きの窓');
-		await waitFor(() => draftFocused(), Boolean, {
-			label: 'トレイから出した下書きの入力欄にフォーカスが入る'
-		});
+		await waitDraftFocused('トレイから出した下書きの入力欄にフォーカスが入る');
 		await pressKeys(KEY.esc);
 		await waitDraftVisible(false, 'Esc で隠れる');
 		await waitActiveApp(other.app, 'Esc で隠した後、ほかのアプリにフォーカスが戻る');
@@ -113,9 +109,6 @@ test.describe('Linux: トレイ', () => {
 
 	test('「終了」で Mawok が終わる', async () => {
 		await pressTrayItem(TRAY_MENU_JA.quit);
-		await waitFor(mawokPids, (pids) => pids.length === 0, {
-			timeout: 10_000,
-			label: 'トレイの「終了」で Mawok のプロセスが終わる'
-		});
+		await waitMawokExited('トレイの「終了」で Mawok のプロセスが終わる', 10_000);
 	});
 });

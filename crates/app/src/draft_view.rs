@@ -141,9 +141,8 @@ impl DraftView {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hide_font_buttons(cx);
-        let code = crate::platform::physical_code(&event.keystroke);
         let key_event = event;
-        let event = crate::keys::from_gpui(event, code, self.composing(cx));
+        let event = crate::keys::pressed(event, self.composing(cx));
         let platform = Platform::current();
         // 文字の大きさのキーは変えられないキーなので、割り当てた操作より先に受ける。一覧を出していても効かせる
         if let Some(change) = font_size_key_for(&event, platform) {
@@ -478,12 +477,19 @@ impl DraftView {
         }
     }
 
+    /// ファイルの窓を閉じた後の始末。最前面の設定を戻し、前面にしたアプリの中でテキストウィンドウにキーを戻す
+    fn end_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.global_mut::<DraftState>().file_dialog_open = false;
+        #[cfg(target_os = "macos")]
+        crate::platform::after_dialog(window, cx);
+        self.focus_input(window, cx);
+        cx.notify();
+    }
+
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut cx.global_mut::<DraftState>().file_dialog_open, true) {
+        if !begin_dialog(window, cx) {
             return;
         }
-        #[cfg(target_os = "macos")]
-        crate::platform::activate_for_dialog(window, cx);
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -518,7 +524,6 @@ impl DraftView {
                 None => None,
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                cx.global_mut::<DraftState>().file_dialog_open = false;
                 match read.map(|bytes| bytes.and_then(|bytes| draft_file::decode(&bytes))) {
                     Some(Ok(text)) => {
                         let current = input.read(cx).value().to_string();
@@ -529,21 +534,15 @@ impl DraftView {
                         draft::clear_messages(cx);
                     }
                     Some(Err(code)) => {
-                        draft::clear_notice(cx);
                         let description = draft_file_problem(&code, lang(cx));
-                        draft::show_error(Msg::DraftOpenFailed, description, cx);
+                        show_file_error(Msg::DraftOpenFailed, description, cx);
                     }
                     None if failed => {
-                        draft::clear_notice(cx);
-                        draft::show_error(Msg::DraftOpenFailed, String::new(), cx);
+                        show_file_error(Msg::DraftOpenFailed, String::new(), cx);
                     }
                     None => {}
                 }
-                // ファイルの窓を閉じた後、最前面の設定を戻し、前面にしたアプリの中でテキストウィンドウにキーを戻す
-                #[cfg(target_os = "macos")]
-                crate::platform::after_dialog(window, cx);
-                this.focus_input(window, cx);
-                cx.notify();
+                this.end_dialog(window, cx);
             });
         })
         .detach();
@@ -551,15 +550,12 @@ impl DraftView {
 
     fn save_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.value(cx);
-        if text.is_empty() || cx.global::<DraftState>().file_dialog_open {
+        if text.is_empty() || !begin_dialog(window, cx) {
             return;
         }
-        cx.global_mut::<DraftState>().file_dialog_open = true;
         let directory = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();
-        #[cfg(target_os = "macos")]
-        crate::platform::activate_for_dialog(window, cx);
         let picked = cx.prompt_for_new_path(&directory, None);
         cx.spawn_in(window, async move |this, cx| {
             let mut failed = false;
@@ -587,7 +583,6 @@ impl DraftView {
                 None => None,
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                cx.global_mut::<DraftState>().file_dialog_open = false;
                 // ファイルの窓を出せなかったときも、取り消しと分けて保存の失敗として出す
                 let written = if failed { Some(Err(())) } else { written };
                 match (written, path) {
@@ -601,17 +596,11 @@ impl DraftView {
                         draft::show_notice(notice, cx);
                     }
                     (Some(Err(())), _) => {
-                        // 前の知らせ（保存しました など）を、失敗のエラーと並べて残さない
-                        draft::clear_notice(cx);
-                        draft::show_error(Msg::DraftSaveFailed, String::new(), cx);
+                        show_file_error(Msg::DraftSaveFailed, String::new(), cx);
                     }
                     _ => {}
                 }
-                // ファイルの窓を閉じた後、最前面の設定を戻し、前面にしたアプリの中でテキストウィンドウにキーを戻す
-                #[cfg(target_os = "macos")]
-                crate::platform::after_dialog(window, cx);
-                this.focus_input(window, cx);
-                cx.notify();
+                this.end_dialog(window, cx);
             });
         })
         .detach();
@@ -753,6 +742,24 @@ impl DraftView {
             cx.notify();
         }
     }
+}
+
+/// ファイルの窓を出す用意をする。もう出していれば何もせず false
+fn begin_dialog(window: &Window, cx: &mut App) -> bool {
+    if std::mem::replace(&mut cx.global_mut::<DraftState>().file_dialog_open, true) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    crate::platform::activate_for_dialog(window, cx);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    true
+}
+
+/// ファイルを開く・保存するのに失敗したエラーを出す。前の知らせ（保存しました など）を、エラーと並べて残さない
+fn show_file_error(title: Msg, description: String, cx: &mut App) {
+    draft::clear_notice(cx);
+    draft::show_error(title, description, cx);
 }
 
 /// 入力欄の文字の行の高さ
@@ -1340,12 +1347,7 @@ impl Render for DraftView {
                         Alert::error("draft-error", description).title(title),
                     )
                 };
-                // Alert は読み上げに文を渡さない（settings_window の problem_alert と同じ）
-                div()
-                    .id("draft-error-text")
-                    .role(Role::Label)
-                    .aria_value(spoken)
-                    .child(alert)
+                crate::settings_window::spoken_alert("draft-error-text", spoken, alert)
             }))
             .children(self.palette.clone())
             .children(tooltip);

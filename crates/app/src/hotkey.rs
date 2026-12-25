@@ -38,13 +38,17 @@ pub fn initialize(cx: &mut App) {
     crate::tray::refresh(cx);
 }
 
-/// 外部ファイルで変わったキーを、ファイルを書き直さずに差し替える。
-pub fn replace_external(cx: &mut App, current: &str, next: &str) -> Result<(), String> {
+fn replace(cx: &mut App, current: &str, next: &str) -> Result<(), String> {
     hotkey::replace(
         &mut Adapter(&mut *cx.global_mut::<Hooks>().0),
         current,
         next,
-    )?;
+    )
+}
+
+/// 外部ファイルで変わったキーを、ファイルを書き直さずに差し替える。
+pub fn replace_external(cx: &mut App, current: &str, next: &str) -> Result<(), String> {
+    replace(cx, current, next)?;
     cx.global_mut::<Settings>().problems.hotkey = false;
     log::info!("hotkey registered: {next}");
     Ok(())
@@ -52,22 +56,14 @@ pub fn replace_external(cx: &mut App, current: &str, next: &str) -> Result<(), S
 
 pub fn change(cx: &mut App, new: &str) -> Result<(), String> {
     let current = cx.global::<Settings>().config.hotkey.clone();
-    let result = hotkey::replace(
-        &mut Adapter(&mut *cx.global_mut::<Hooks>().0),
-        &current,
-        new,
-    );
+    let result = replace(cx, &current, new);
     if let Err(error) = result {
         log::warn!("couldn't change the hotkey to {new}: {error}");
         initialize(cx);
         return Err(error);
     }
     if let Err(error) = settings::update(cx, |config| config.hotkey = new.to_owned()) {
-        let _ = hotkey::replace(
-            &mut Adapter(&mut *cx.global_mut::<Hooks>().0),
-            new,
-            &current,
-        );
+        let _ = replace(cx, new, &current);
         initialize(cx);
         return Err(error);
     }

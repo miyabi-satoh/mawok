@@ -163,12 +163,13 @@ fn restore_bookmarks(device: &mut Device, device_path: &Path, failed: impl Fn(&P
     }
 }
 
+fn history_dir(directory: &Path) -> PathBuf {
+    directory.join(mawok_core::history_store::DIR_NAME)
+}
+
 /// 保存先の設定と履歴のファイルの、今の控え
 pub fn seen(directory: &Path) -> Seen {
-    Seen::now(
-        directory,
-        &directory.join(mawok_core::history_store::DIR_NAME),
-    )
+    Seen::now(directory, &history_dir(directory))
 }
 
 /// 読む直前の控え（`seen`）を覚える
@@ -185,7 +186,7 @@ pub fn watch(cx: &mut App) {
     let sender = cx.global::<crate::Commands>().0.clone();
     let result = settings_watch::start(
         &directory,
-        &directory.join(mawok_core::history_store::DIR_NAME),
+        &history_dir(&directory),
         cx.global::<Settings>().read_from.clone(),
         move |changed| {
             if changed.settings {
@@ -409,6 +410,17 @@ pub(crate) fn os_name() -> String {
     config::choice_name(&Platform::current())
 }
 
+/// 設定をすべて保存先に書く。ファイルにある項目も、`config` の値に置き換える
+pub(crate) fn write_all(directory: &Path, config: &Config) -> Result<(), String> {
+    settings_files::write(
+        directory,
+        &os_name(),
+        config::key::IN_FILES,
+        settings_files::Scope::All,
+        &config::file_entries(config),
+    )
+}
+
 /// 設定を変えて保存する。保存先に書けなければ何も変えずに Err を返す。保存先に書けてデバイス（ログイン時の起動）にだけ
 /// 書けなかったときは、ほかの設定を反映したうえで Err を返すので、呼ぶ側は Err の後も `config` を読み直して画面に出す
 pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), String> {
@@ -472,12 +484,8 @@ fn applied(cx: &mut App, previous: &Config) {
         apply_language(cx);
     }
     crate::draft::refresh(cx);
-    if let Some(window) = cx.global::<crate::draft::DraftState>().window {
-        let _ = window.update(cx, |_, window, cx| {
-            if theme_changed {
-                crate::theme::apply(window, cx);
-            }
-        });
+    if theme_changed {
+        crate::draft::with_window(cx, crate::theme::apply);
     }
     if opacity_changed {
         crate::draft::apply_background(cx);

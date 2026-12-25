@@ -37,14 +37,23 @@ pub fn has_no_modifiers(event: &KeyEvent) -> bool {
     !event.meta && !event.ctrl && !event.alt && !event.shift
 }
 
-/// 下書きをコピーせずに隠すキーか（Esc）。うっかり押しても書きかけとクリップボードを失わないよう、コピーする操作とは分ける。IME の変換中の Esc は変換の取り消しなので対象外にする。
+/// テキストウィンドウを、コピーせずに隠すキーか（Esc）。うっかり押しても書きかけとクリップボードを失わないよう、コピーする操作とは分ける。IME の変換中の Esc は変換の取り消しなので対象外にする。
 pub fn is_dismiss_key(event: &KeyEvent) -> bool {
     event.key == "Escape" && !is_ime_key(event)
 }
 
-/// 下書きの入力欄でタブ文字を入れるキーか（修飾キーの無い Tab）。フォーカスの移動に使わせると、ボタンは Tab の順から外してあるので、戻る先が無く打てなくなる。
+/// テキストウィンドウの入力欄でタブ文字を入れるキーか（修飾キーの無い Tab）。フォーカスの移動に使わせると、ボタンは Tab の順から外してあるので、戻る先が無く打てなくなる。
 pub fn is_tab_key(event: &KeyEvent) -> bool {
     event.key == "Tab" && has_no_modifiers(event) && !is_ime_key(event)
+}
+
+/// OS の主な修飾キー（macOS は Cmd、ほかは Ctrl）と、もう一方（macOS は Control、ほかは Super）を押しているか。
+fn command_and_other(event: &KeyEvent, platform: Platform) -> (bool, bool) {
+    if platform == Platform::MacOs {
+        (event.meta, event.ctrl)
+    } else {
+        (event.ctrl, event.meta)
+    }
 }
 
 /// 文字の大きさのキー（Cmd（Windows・Linux は Ctrl）と +・=・-・0）か。設定の「キー操作」には出さない。
@@ -53,11 +62,7 @@ pub fn font_size_key_for(event: &KeyEvent, platform: Platform) -> Option<FontSiz
     if event.composing || event.alt {
         return None;
     }
-    let (command, other) = if platform == Platform::MacOs {
-        (event.meta, event.ctrl)
-    } else {
-        (event.ctrl, event.meta)
-    };
+    let (command, other) = command_and_other(event, platform);
     if !command || other {
         return None;
     }
@@ -102,6 +107,7 @@ pub const DRAFT_ACTIONS_IN_SETTINGS: [DraftAction; 11] = [
     DraftAction::Save,
     DraftAction::Copy,
 ];
+
 /// 押したキーに割り当てた操作。なければ None。IME の変換中は、変換の確定や取り消しを横取りしないよう対象外にする。
 pub fn draft_action_for(
     event: &KeyEvent,
@@ -115,7 +121,7 @@ pub fn draft_action_for(
     keys.action_for(&key)
 }
 
-/// 押したキーを、下書きの操作のキーの書き方にする。ホットキーと同じだが、テンキーの Enter は Enter とする（コピーの Cmd+Enter はテンキーの Enter でも効いていたため）。
+/// 押したキーを、テキストウィンドウの操作のキーの書き方にする。ホットキーと同じだが、テンキーの Enter は Enter とする（コピーの Cmd+Enter はテンキーの Enter でも効いていたため）。
 pub fn to_draft_key(event: &KeyEvent, platform: Platform) -> Option<String> {
     to_accelerator(event, platform).map(|key| {
         if let Some(prefix) = key.strip_suffix("+NumpadEnter") {
@@ -209,11 +215,8 @@ pub fn is_close_window_key(event: &KeyEvent, platform: Platform) -> bool {
     if !event.key.eq_ignore_ascii_case("w") || event.alt || event.shift {
         return false;
     }
-    if platform == Platform::MacOs {
-        event.meta && !event.ctrl
-    } else {
-        event.ctrl && !event.meta
-    }
+    let (command, other) = command_and_other(event, platform);
+    command && !other
 }
 
 /// ホットキーの設定の文字列を、画面に並べるキーの表示に分ける。修飾キーはその OS の書き方の順に並べ替える。
@@ -301,19 +304,17 @@ pub fn to_accelerator(event: &KeyEvent, platform: Platform) -> Option<String> {
     if modifier_code(&event.code) || !is_supported_code(&event.code) {
         return None;
     }
+    let (command, other) = command_and_other(event, platform);
     let mut parts = Vec::new();
-    if if platform == Platform::MacOs {
-        event.meta
-    } else {
-        event.ctrl
-    } {
+    if command {
         parts.push("CommandOrControl");
     }
-    if platform == Platform::MacOs && event.ctrl {
-        parts.push("Control");
-    }
-    if platform != Platform::MacOs && event.meta {
-        parts.push("Super");
+    if other {
+        parts.push(if platform == Platform::MacOs {
+            "Control"
+        } else {
+            "Super"
+        });
     }
     if event.alt {
         parts.push("Alt");

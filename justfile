@@ -121,7 +121,8 @@ deb:
     #!/usr/bin/env bash
     set -euo pipefail
     node scripts/generate-rust-licenses.mjs
-    version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+    source scripts/version.sh
+    version=$(app_version)
     if [ "$(ldd --version | sed -n '1s/.* //p')" != 2.39 ]; then
         export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-cc-glibc.sh" CARGO_TARGET_DIR=target/glibc-2.39
     fi
@@ -134,7 +135,7 @@ deb:
 
 # 出力は target/msix/Mawok_<版>_x64.msix、要: Windows SDK。識別子は旧版の MSIX と互換。
 # ライセンスの一覧を作り、リリースでビルドしてから固め、試しの証明書 (packaging/windows/new-test-cert.ps1) で署名する。
-# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「Windows」)
+# Store に上げる版は -Unsigned、ビルドを飛ばすのは -NoBuild (→ docs/platform.md「Windows の MSIX 版」)
 [doc('MSIX を作る')]
 [group('ビルド')]
 [windows]
@@ -157,7 +158,7 @@ mac-credentials:
     bash scripts/release-mac.sh store-credentials
 
 #  Mac App Store 向けに署名して pkg にし、App Store Connect に上げる。--no-upload で上げずに pkg までにする。
-# 出力は target/release-mas/<版>/。必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「macOS」)
+# 出力は target/release-mas/<版>/。必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「Mac 版の配布」)
 [doc('Mac App Store に出す版を作って上げる')]
 [group('ビルド')]
 [macos]
@@ -165,7 +166,7 @@ release-mas *args:
     bash scripts/release-mac.sh mas {{ args }}
 
 #  Developer ID で署名・公証し、DMG を target/release-mac/<版>/ に置く。--no-notarize で公証を飛ばす。
-# 必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「macOS」)
+# 必要な認証情報は just mac-credentials で登録する (→ docs/platform.md「Mac 版の配布」)
 [doc('Store の外で配る Mac 版の DMG を作る')]
 [group('ビルド')]
 [macos]

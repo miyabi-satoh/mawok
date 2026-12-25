@@ -1,8 +1,9 @@
-// macOS と Linux の確かめ (macos.mjs・linux.mjs) が共通で使う、プロセスの見つけ方と、XDG のフォルダー (Linux)
-import { execFile } from 'node:child_process';
+// macOS と Linux の確かめ (macos.mjs・linux.mjs) が共通で使う、プロセスの見つけ方・待ち方・起動と、XDG のフォルダー (Linux)
+import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -44,4 +45,25 @@ export function isOwnProcessRunning(name) {
 
 export async function isMawokRunning() {
 	return (await mawokPids()).length > 0;
+}
+
+/** 名前のプロセスが1つも無くなるまで待つ。`options` は waitFor と同じ */
+export function waitProcessesGone(name, options) {
+	return waitFor(
+		() => processPids(name),
+		(pids) => pids.length === 0,
+		options
+	);
+}
+
+/** Mawok が終わるまで待つ */
+export function waitMawokExited(label, timeout) {
+	return waitProcessesGone(PROCESS_NAME, { label, timeout });
+}
+
+/** テストが終わっても残せる形で起動し、終わるのを待たずに子プロセスを返す */
+export function spawnDetached(command, args, { env } = {}) {
+	const child = spawn(command, args, { stdio: 'ignore', detached: true, env });
+	child.unref();
+	return child;
 }

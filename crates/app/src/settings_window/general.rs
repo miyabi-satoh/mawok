@@ -1,6 +1,6 @@
 //! 設定の「一般」。起動・テキストウィンドウ・表示・設定の保存先
 use gpui_kit::{
-    base::{TestSupportExt as _, TestTextExt as _},
+    base::{ObservedElement, TestSupportExt as _, TestTextExt as _},
     component::{
         ActiveTheme as _, Disableable as _, IconName, Selectable as _, WindowExt as _,
         button::{Button, ButtonGroup, ButtonVariants as _},
@@ -22,7 +22,7 @@ use mawok_core::{
 
 use super::{
     PendingFolder, SettingsView, actions, field, field_error, lang, outline_button, problem_alert,
-    row, section, text,
+    row, saver, section, text,
 };
 use crate::settings::{ConfigProblem, Settings};
 
@@ -118,20 +118,38 @@ impl SettingsView {
         set: fn(&mut Config, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let lang = lang(cx);
-        let config = &cx.global::<Settings>().config;
-        row(id, modified(config, name), cx)
-            .child(field(
-                label.text(lang),
-                Switch::new(SharedString::from(format!("{id}-switch")))
-                    .checked(checked)
-                    .accessibility_label(label.text(lang))
-                    .on_change(cx.listener(move |this, enabled: &bool, _, cx| {
-                        let enabled = *enabled;
-                        this.save(cx, move |config| set(config, enabled));
-                    })),
-            ))
-            .into_any_element()
+        Self::switch_row_with(
+            id,
+            name,
+            label,
+            checked,
+            move |this, enabled, cx| {
+                this.save(cx, move |config| set(config, enabled));
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// スイッチ1個の設定の行で、切り替えたときの処理を渡すか、下に説明や知らせを足すもの
+    pub(crate) fn switch_row_with(
+        id: &'static str,
+        name: &str,
+        label: Msg,
+        checked: bool,
+        changed: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> ObservedElement<Stateful<Div>> {
+        let label = label.text(lang(cx));
+        row(id, modified(&cx.global::<Settings>().config, name), cx).child(field(
+            label,
+            Switch::new(SharedString::from(format!("{id}-switch")))
+                .checked(checked)
+                .accessibility_label(label)
+                .on_change(
+                    cx.listener(move |this, enabled: &bool, _, cx| changed(this, *enabled, cx)),
+                ),
+        ))
     }
 
     /// 並べたボタンから1つを選ぶ設定の行
@@ -148,17 +166,7 @@ impl SettingsView {
         row(id, modified(&cx.global::<Settings>().config, name), cx)
             .child(field(
                 label.text(lang(cx)),
-                choices(
-                    choices_id,
-                    values,
-                    current,
-                    value_name,
-                    move |value, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.save(cx, move |config| set(config, value));
-                        });
-                    },
-                ),
+                choices(choices_id, values, current, value_name, saver(view, set)),
             ))
             .into_any_element()
     }
@@ -170,20 +178,18 @@ impl SettingsView {
         let autostart_problem = settings.problems.autostart.clone();
         let weak = cx.entity().downgrade();
 
-        let autostart = row("autostart", modified(&config, "autostart"), cx)
-            .child(field(
-                Msg::SettingsAutostart.text(lang),
-                Switch::new("autostart-switch")
-                    .checked(config.autostart)
-                    .accessibility_label(Msg::SettingsAutostart.text(lang))
-                    .on_change(
-                        cx.listener(|this, enabled: &bool, _, cx| this.set_autostart(*enabled, cx)),
-                    ),
-            ))
-            .when_some(autostart_problem, |this, problem| {
-                this.child(problem_alert("autostart-problem", problem.message(lang)))
-            })
-            .into_any_element();
+        let autostart = Self::switch_row_with(
+            "autostart",
+            "autostart",
+            Msg::SettingsAutostart,
+            config.autostart,
+            Self::set_autostart,
+            cx,
+        )
+        .when_some(autostart_problem, |this, problem| {
+            this.child(problem_alert("autostart-problem", problem.message(lang)))
+        })
+        .into_any_element();
 
         let mut window_rows = vec![
             self.switch_row(
@@ -386,7 +392,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// 「履歴を削除…」の確かめ。取り返しの付かない操作なので、題で問い、本文で何が消えるかを書く
+    /// 「履歴を削除...」の確かめ。取り返しの付かない操作なので、題で問い、本文で何が消えるかを書く
     fn confirm_clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = lang(cx);
         let view = cx.entity().downgrade();
@@ -462,7 +468,6 @@ impl SettingsView {
                 }
             });
         let busy = self.folder_busy;
-        let (reveal, reveal_label) = reveal_labels(lang);
         row("settings-folder", false, cx)
             .child(
                 // 長いパスも窓に収まるよう、区切りで折り返す
@@ -488,19 +493,13 @@ impl SettingsView {
                             cx.listener(|this, _, window, cx| this.change_folder(window, cx)),
                         ),
                     )
-                    .child(
-                        outline_button("settings-folder-reveal", reveal)
-                            .accessibility_label(reveal_label)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Err(error) = actions::reveal_folder(cx) {
-                                    log::warn!("couldn't reveal the settings folder: {error}");
-                                    this.show_error(
-                                        Msg::SettingsFailed.text(super::lang(cx)).into(),
-                                        cx,
-                                    );
-                                }
-                            })),
-                    )
+                    .child(reveal_button(
+                        "settings-folder-reveal",
+                        reveal_labels(lang),
+                        actions::reveal_folder,
+                        "the settings folder",
+                        cx,
+                    ))
                     .when(!is_default, |this| {
                         this.child(
                             outline_button(
@@ -541,7 +540,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// 「変更…」。フォルダーを選ぶ窓を出し、替えた先に設定があれば、使うか上書きするかを聞く
+    /// 「変更...」。フォルダーを選ぶ窓を出し、替えた先に設定があれば、使うか上書きするかを聞く
     fn change_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder_error = None;
         // 選ぶ窓が開いている間は押せなくする。OS によっては窓が設定の窓をふさがず、もう一度押すと2つ目が開く
@@ -767,7 +766,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// 「アクセスを許可…」。今の保存先の symlink の先を読む許可を求め、読めるようになったら読み直す
+    /// 「アクセスを許可...」。今の保存先の symlink の先を読む許可を求め、読めるようになったら読み直す
     fn grant_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder_error = None;
         let settings = cx.global::<Settings>();
@@ -803,7 +802,7 @@ fn prompt_for_grant(
 }
 
 /// 「Finder で表示」などのボタンの名前と、読み上げの名前
-pub(crate) fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
+fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
     if cfg!(target_os = "macos") {
         (
             Msg::SettingsRevealMacos.text(lang),
@@ -820,6 +819,25 @@ pub(crate) fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
             Msg::SettingsFolderRevealLinux.text(lang),
         )
     }
+}
+
+/// 「Finder で表示」などのボタン。`names` は、ボタンの名前と読み上げの名前。`target` は、開けなかったときにログに書く開く先の名前
+pub(super) fn reveal_button(
+    id: &'static str,
+    names: (&'static str, &'static str),
+    reveal: fn(&mut App) -> Result<(), String>,
+    target: &'static str,
+    cx: &mut Context<SettingsView>,
+) -> Button {
+    let (label, spoken) = names;
+    outline_button(id, label)
+        .accessibility_label(spoken)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Err(error) = reveal(cx) {
+                log::warn!("couldn't reveal {target}: {error}");
+                this.show_error(Msg::SettingsFailed.text(lang(cx)).into(), cx);
+            }
+        }))
 }
 
 /// フォルダーのパス。区切り（/・\）の後ろで折り返す。

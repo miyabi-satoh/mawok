@@ -74,7 +74,7 @@ impl ClearTextAfter {
     }
 }
 
-/// 定型文の1件。下書きで定型文のキーで出す一覧から選ぶと、本文を挿入する
+/// 定型文の1件。テキストウィンドウで定型文のキーで出す一覧から選ぶと、本文を挿入する
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Snippet {
@@ -100,7 +100,7 @@ impl Default for Snippet {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub hotkey: String,
-    /// 下書きウィンドウの操作を呼ぶキー（draft_keys.rs）
+    /// テキストウィンドウの操作を呼ぶキー（draft_keys.rs）
     pub text_window_keys: DraftKeys,
     /// 書いてなかった操作のうち、既定のキーが重なって起動時に黙って外したもの。置き場には書かない。
     /// 割り当てなしのままなら保存しても書かず、書いていない操作として既定のキーを使う扱いを保つ
@@ -108,19 +108,19 @@ pub struct Config {
     pub autostart: bool,
     pub language: Language,
     pub theme: Theme,
-    /// 下書きウィンドウを常に最前面に表示するか
+    /// テキストウィンドウを常に最前面に表示するか
     pub text_window_always_on_top: bool,
-    /// 下書きウィンドウからフォーカスが外れたら、コピーせずに隠すか
+    /// テキストウィンドウからフォーカスが外れたら、コピーせずに隠すか
     pub hide_text_window_on_blur: bool,
-    /// 下書きの入力欄の上下に、操作のボタンを出すか
+    /// テキストウィンドウの入力欄の上下に、操作のボタンを出すか
     pub show_text_window_buttons: bool,
-    /// 下書きウィンドウの背景の不透明度（%）。文字とボタンは透かさない
+    /// テキストウィンドウの背景の不透明度（%）。文字とボタンは透かさない
     pub text_window_opacity: u8,
-    /// 下書きウィンドウを出すディスプレイ
+    /// テキストウィンドウを出すディスプレイ
     pub text_window_display: TextWindowDisplay,
     /// 隠してからこれだけたったら、次に出すときに入力欄を空から始める
     pub clear_text_after: ClearTextAfter,
-    /// 下書きの履歴の件数。0 なら覚えない（docs/config.md「履歴」）
+    /// テキストの履歴の件数。0 なら覚えない（docs/config.md「履歴」）
     pub text_history_size: u16,
     /// クリップボードへ渡すときに、末尾の空白文字を取り除くか
     pub trim_trailing_whitespace: bool,
@@ -134,15 +134,15 @@ pub struct Config {
     pub char_widths: CharWidths,
     /// クリップボードへ渡すときに、クリップボードの履歴・同期・管理アプリに残さないよう印を付けるか
     pub exclude_from_clipboard_history: bool,
-    /// 下書きの入力欄のフォント。CSS の font-family の並びをそのまま書ける。空なら OS 標準に任せる
+    /// テキストウィンドウの入力欄のフォント。CSS の font-family の並びをそのまま書ける。空なら OS 標準に任せる
     pub text_font_family: String,
-    /// 下書きの入力欄の文字の大きさ（px）
+    /// テキストウィンドウの入力欄の文字の大きさ（px）
     pub text_font_size: u16,
-    /// 下書きの入力欄の文字色（ライト）。小文字の #rrggbb。空なら標準の文字色
+    /// テキストウィンドウの入力欄の文字色（ライト）。小文字の #rrggbb。空なら標準の文字色
     pub text_color_light: String,
-    /// 下書きの入力欄の文字色（ダーク）。小文字の #rrggbb。空なら標準の文字色
+    /// テキストウィンドウの入力欄の文字色（ダーク）。小文字の #rrggbb。空なら標準の文字色
     pub text_color_dark: String,
-    /// 下書きの入力欄に出す案内。None なら既定の案内（今の言語とホットキーから作る）、空文字なら出さない。
+    /// テキストウィンドウの入力欄に出す案内。None なら既定の案内（今の言語とホットキーから作る）、空文字なら出さない。
     /// 既定のままのときは、置き場に書かない
     pub input_guidance: Option<String>,
 }
@@ -167,7 +167,7 @@ pub fn normalize_text_color(value: &str) -> Option<String> {
     Some(format!("#{}", full.to_ascii_lowercase()))
 }
 
-/// 下書きの文字の大きさの既定値と、受け付ける範囲。
+/// テキストの文字の大きさの既定値と、受け付ける範囲。
 /// 小さすぎて読めない値や、大きすぎて1文字も入らない値を入れられないようにする
 pub const DEFAULT_DRAFT_FONT_SIZE: u16 = 16;
 pub const MIN_DRAFT_FONT_SIZE: u16 = 10;
@@ -184,7 +184,7 @@ pub fn clamp_draft_font_size(size: u16) -> u16 {
     size.clamp(MIN_DRAFT_FONT_SIZE, MAX_DRAFT_FONT_SIZE)
 }
 
-/// 下書きの履歴の件数の既定値と上限。既定は、何日も前のテキストをたどれるよう、コピーの多い使い方でも
+/// テキストの履歴の件数の既定値と上限。既定は、何日も前のテキストをたどれるよう、コピーの多い使い方でも
 /// 数か月分が残る件数にする。上限は型の幅で、この件数でも保存・ほかのデバイスの履歴との混ぜ合わせ・読み込みは
 /// 合わせて 0.1 秒に満たない（2026-11 に Mac で測った）ので、それより絞らない
 pub const DEFAULT_DRAFT_HISTORY_SIZE: u16 = 10_000;
@@ -225,13 +225,13 @@ impl Default for Config {
 }
 
 /// 設定画面で既定から変えた印を付ける項目。複数の設定を1行に出すものも、行ごとに1つの名前にする。
-#[derive(Clone, Copy)]
 enum ModifiedSetting {
     Value {
         name: &'static str,
         differs: fn(&Config, &Config) -> bool,
     },
-    DraftKey(DraftAction),
+    /// 操作のキー。`DraftAction::ALL` の操作ごとに1つの名前にする
+    DraftKeys,
 }
 
 const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
@@ -239,17 +239,7 @@ const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
         name: key::HOTKEY,
         differs: |config, defaults| config.hotkey != defaults.hotkey,
     },
-    ModifiedSetting::DraftKey(DraftAction::Copy),
-    ModifiedSetting::DraftKey(DraftAction::Settings),
-    ModifiedSetting::DraftKey(DraftAction::Snippets),
-    ModifiedSetting::DraftKey(DraftAction::HistoryOlder),
-    ModifiedSetting::DraftKey(DraftAction::HistoryNewer),
-    ModifiedSetting::DraftKey(DraftAction::HistorySearch),
-    ModifiedSetting::DraftKey(DraftAction::New),
-    ModifiedSetting::DraftKey(DraftAction::Delete),
-    ModifiedSetting::DraftKey(DraftAction::Pin),
-    ModifiedSetting::DraftKey(DraftAction::Open),
-    ModifiedSetting::DraftKey(DraftAction::Save),
+    ModifiedSetting::DraftKeys,
     ModifiedSetting::Value {
         name: key::AUTOSTART,
         differs: |config, defaults| config.autostart != defaults.autostart,
@@ -335,32 +325,35 @@ const MODIFIED_SETTINGS: &[ModifiedSetting] = &[
     },
 ];
 
-fn modified_setting_name(setting: ModifiedSetting) -> String {
-    match setting {
-        ModifiedSetting::Value { name, .. } => name.into(),
-        ModifiedSetting::DraftKey(action) => {
-            // 画面が行と照らすので、置き場の書き方でなく画面の書き方（`historyOlder` など）
-            format!("text_window_keys.{}", choice_name(&action))
-        }
-    }
+/// 操作のキーの、`modified_settings` での名前。画面が行と照らすので、置き場の書き方でなく画面の書き方（`historyOlder` など）
+pub fn modified_draft_key_name(action: DraftAction) -> String {
+    format!("{}.{}", key::TEXT_WINDOW_KEYS, choice_name(&action))
 }
 
 /// 設定画面で既定から変えた印を付ける項目名。置き場に書かない、競合で黙って外した既定のキーは変えた扱いにしない。
 pub fn modified_settings(config: &Config) -> Vec<String> {
     let defaults = Config::default();
-    MODIFIED_SETTINGS
-        .iter()
-        .filter(|setting| match setting {
-            ModifiedSetting::Value { differs, .. } => differs(config, &defaults),
-            ModifiedSetting::DraftKey(action) => {
-                !config.yielded_draft_keys.contains(action)
-                    && config.text_window_keys.get(*action)
-                        != defaults.text_window_keys.get(*action)
+    let mut names = Vec::new();
+    for setting in MODIFIED_SETTINGS {
+        match setting {
+            ModifiedSetting::Value { name, differs } => {
+                if differs(config, &defaults) {
+                    names.push((*name).to_string());
+                }
             }
-        })
-        .copied()
-        .map(modified_setting_name)
-        .collect()
+            ModifiedSetting::DraftKeys => names.extend(
+                DraftAction::ALL
+                    .into_iter()
+                    .filter(|action| {
+                        !config.yielded_draft_keys.contains(action)
+                            && config.text_window_keys.get(*action)
+                                != defaults.text_window_keys.get(*action)
+                    })
+                    .map(modified_draft_key_name),
+            ),
+        }
+    }
+    names
 }
 
 /// 設定のファイルでの項目名。読み込み（`from_entries`）と書き出し（`stored_entries`）で同じ名前を使う
@@ -825,16 +818,23 @@ mod tests {
         assert_eq!(round_trip(&config), config);
     }
 
-    /// 変えた印の一覧は手で並べているので、キー操作を足したときに書き漏らさない
     #[test]
     fn modified_settings_list_every_draft_action_in_order() {
-        let actions: Vec<DraftAction> = MODIFIED_SETTINGS
-            .iter()
-            .filter_map(|setting| match setting {
-                ModifiedSetting::DraftKey(action) => Some(*action),
-                ModifiedSetting::Value { .. } => None,
-            })
-            .collect();
-        assert_eq!(actions, DraftAction::ALL);
+        let mut config = Config {
+            hotkey: "CommandOrControl+Alt+KeyJ".to_string(),
+            autostart: !DEFAULT_AUTOSTART,
+            ..Config::default()
+        };
+        for action in DraftAction::ALL {
+            *config.text_window_keys.get_mut(action) = "Alt+F1".to_string();
+        }
+        let mut expected = vec![key::HOTKEY.to_string()];
+        expected.extend(DraftAction::ALL.map(modified_draft_key_name));
+        expected.push(key::AUTOSTART.to_string());
+        assert_eq!(modified_settings(&config), expected);
+        assert_eq!(
+            modified_draft_key_name(DraftAction::HistoryOlder),
+            "text_window_keys.historyOlder"
+        );
     }
 }

@@ -15,10 +15,8 @@ import {
 	keyCode,
 	keystroke,
 	launchPasteTarget,
-	pasteIntoTarget,
 	pasteboardTypes,
 	pasteTargetPoint,
-	pasteTargetText,
 	pressCloseButton,
 	pressHotkey,
 	relaunchWithConfig,
@@ -33,9 +31,12 @@ import {
 	changeTestConfig,
 	withTestConfig,
 	hideLeftoverDraft,
-	ensureLaunched
+	ensureLaunched,
+	waitFrontmost,
+	waitClipboard,
+	expectPasted
 } from '../lib/macos.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { expectStays } from '../lib/wait.mjs';
 
 // 出す・書く・コピーする操作のうち、OS ごとに作りが分かれている項目を macOS で見る
 // (フォーカスの戻し方、クリップボードへの書き込み、隠し方、初めての起動)。両 OS に共通の項目は
@@ -79,12 +80,9 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await keyCode(KEY.return, ['command down']);
 		await waitDraftHidden();
 		assert.equal(await frontmostApp(), 'TextEdit', 'フォーカスが前のアプリに戻る');
-		await waitFor(getClipboard, (text) => text === 'git status', { label: 'クリップボード' });
+		await waitClipboard('git status');
 
-		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'git status', {
-			label: '貼り付け先の本文 (末尾の改行なし)'
-		});
+		await expectPasted('git status', '貼り付け先の本文 (末尾の改行なし)');
 	});
 
 	test('1. の 7.・8.・9.: Esc・閉じるボタン・ほかのアプリのクリックのどれで隠しても、前のアプリが前面になり、クリップボードは変わらず、書きかけが残る', async () => {
@@ -93,16 +91,13 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await hideDraft();
 		assert.equal(await frontmostApp(), 'TextEdit', 'Esc で隠すと、フォーカスが前のアプリに戻る');
 		assert.equal(await getClipboard(), 'before-hide', 'Esc で隠した後のクリップボード');
-		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'before-hide', { label: '貼り付け先の本文' });
+		await expectPasted('before-hide');
 
 		const afterEscape = await showDraft();
 		assert.equal(afterEscape.value, 'kakikake', 'Esc で隠した後の書きかけ');
 		await pressCloseButton(DRAFT_TITLE);
 		await waitDraftHidden('閉じるボタンで隠れる');
-		await waitFor(frontmostApp, (name) => name === 'TextEdit', {
-			label: '閉じるボタンで隠した後に前面のアプリ'
-		});
+		await waitFrontmost('TextEdit', '閉じるボタンで隠した後に前面のアプリ');
 		assert.equal(await getClipboard(), 'before-hide', '閉じるボタンで隠した後のクリップボード');
 
 		const afterClose = await showDraft();
@@ -132,9 +127,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await withTestConfig(BASE, { hideTextWindowOnBlur: false }, async () => {
 			await showDraft();
 			await click(await pasteTargetPoint());
-			await waitFor(frontmostApp, (name) => name === 'TextEdit', {
-				label: 'クリックしたアプリの前面'
-			});
+			await waitFrontmost('TextEdit', 'クリックしたアプリの前面');
 			await expectStays(isDraftVisible, true, { label: 'ほかのアプリをクリックした後' });
 			await pressHotkey();
 			await waitDraftFocused();
@@ -159,9 +152,8 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await click(await elementCenter(DRAFT_TITLE, 'AXButton', 'コピー'));
 		await waitDraftHidden();
 		assert.equal(await frontmostApp(), 'TextEdit', 'フォーカスが前のアプリに戻る');
-		await waitFor(getClipboard, (text) => text === 'git log', { label: 'クリップボード' });
-		await pasteIntoTarget();
-		await waitFor(pasteTargetText, (text) => text === 'git log', { label: '貼り付け先の本文' });
+		await waitClipboard('git log');
+		await expectPasted('git log');
 
 		await showDraft();
 		assert.ok(await elementCenter(DRAFT_TITLE, 'AXButton', '前'), '前のボタンが出る');
@@ -176,10 +168,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 			// System Events の keystroke では日本語を打てないので、貼り付けて書く
 			await showDraftWith('濃度のバージョン', { paste: true });
 			await copyAndHide('Node.jsのバージョン');
-			await pasteIntoTarget();
-			await waitFor(pasteTargetText, (text) => text === 'Node.jsのバージョン', {
-				label: '貼り付け先の本文'
-			});
+			await expectPasted('Node.jsのバージョン');
 		});
 	});
 

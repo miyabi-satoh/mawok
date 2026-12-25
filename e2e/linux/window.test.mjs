@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
+import { DRAFT_TITLE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { markLog } from '../lib/files.mjs';
 import {
 	clickPosition,
@@ -28,7 +28,8 @@ import {
 	typeText,
 	waitActiveApp,
 	waitDraftVisible,
-	waitStarted
+	waitStarted,
+	copyAndHide
 } from '../lib/linux.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -160,7 +161,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		);
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true);
-		await close(await placedWindow('Mawok', 'テキストウィンドウ'));
+		await close(await placedWindow(DRAFT_TITLE, 'テキストウィンドウ'));
 		await waitDraftVisible(false, 'タイトルバーで隠れる');
 	});
 
@@ -172,13 +173,13 @@ test.describe('Linux: テキストウィンドウ', () => {
 		await launchApp();
 		launchDirect(['--toggle']);
 		await waitDraftVisible(true);
-		const before = await placedWindow('Mawok', 'テキストウィンドウ');
+		const before = await placedWindow(DRAFT_TITLE, 'テキストウィンドウ');
 		const [x, y] = before.frame;
 		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)。
 		// GNOME 46 は直前のクリックの後に出た窓にフォーカスを渡さないことがあり、そのときは押したことで前面になってから動く
 		await dragPosition(x + 80, y + 17, 120, 60);
 		await waitFor(
-			() => mawokWindows('Mawok'),
+			() => mawokWindows(DRAFT_TITLE),
 			(w) => w.length === 1 && (w[0].frame[0] !== x || w[0].frame[1] !== y),
 			{ label: '窓が動く' }
 		);
@@ -186,9 +187,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 		await waitActiveApp('mawok', '動かした後のフォーカス');
 		await pressKeys(KEY.ctrl, KEY.a);
 		await typeText('moved');
-		await pressKeys(KEY.ctrl, KEY.enter);
-		await waitDraftVisible(false, 'コピーして隠れる');
-		await waitFor(clipboardText, (text) => text === 'moved', { label: '入力欄の中身' });
+		await copyAndHide('moved');
 	});
 
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {

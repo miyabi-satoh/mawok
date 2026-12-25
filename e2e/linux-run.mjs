@@ -7,7 +7,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installDeps } from './lib/deps.mjs';
-import { parseArgs, runTests, testFiles, waitForChildOnInterrupt } from './lib/runner.mjs';
+import {
+	exitOnError,
+	parseArgs,
+	runTests,
+	testFiles,
+	waitForChildOnInterrupt
+} from './lib/runner.mjs';
 
 if (process.platform !== 'linux') {
 	console.error('[linux-check] Linux で回してください');
@@ -15,20 +21,9 @@ if (process.platform !== 'linux') {
 }
 
 const e2eDir = path.dirname(fileURLToPath(import.meta.url));
-let options;
-try {
-	options = parseArgs(process.argv.slice(2), []);
-} catch (error) {
-	console.error(`[linux-check] ${error.message}`);
-	process.exit(2);
-}
+const options = await exitOnError('linux-check', 2, () => parseArgs(process.argv.slice(2), []));
 
-try {
-	await installDeps(e2eDir);
-} catch (error) {
-	console.error(`[linux-check] ${error.message}`);
-	process.exit(1);
-}
+await exitOnError('linux-check', 1, () => installDeps(e2eDir));
 
 const {
 	FAILURE_CAPTURE_ARGS,
@@ -39,12 +34,7 @@ const {
 	restoreUserState
 } = await import('./lib/linux.mjs');
 
-try {
-	await preflight();
-} catch (error) {
-	console.error(`[linux-check] ${error.message}`);
-	process.exit(1);
-}
+await exitOnError('linux-check', 1, preflight);
 
 // 中断されたら、テスト側の後始末を待ってから、利用者の状態を戻す
 waitForChildOnInterrupt();

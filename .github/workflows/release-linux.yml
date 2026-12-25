@@ -19,6 +19,7 @@ on:
       - crates/app/license-texts/**
       - scripts/generate-rust-licenses.mjs
       - scripts/license-display.mjs
+      - scripts/version.sh
       - justfile
 
 permissions:
@@ -43,7 +44,8 @@ jobs:
       - name: Read the version
         id: version
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | sed -n '1p')
+          source scripts/version.sh
+          version=$(app_version)
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::The tag $GITHUB_REF_NAME does not match the version $version in crates/app/Cargo.toml"
             exit 1

@@ -1,10 +1,11 @@
 // Windows の確認が落ちた時点の記録 (画面と、プロセスと窓の一覧)
 import path from 'node:path';
-import { createFailureRecorder, recordFailure } from './failure-record.mjs';
+import { createFailureRecorder, errorText, recordFailure } from './failure-record.mjs';
 import { runPowerShell } from './os.mjs';
 
 /** 記録 (画面・ログ) の置き場。流し手が手元へ持ち帰る */
-export const OUT_DIR = process.env.MAWOK_CHECK_OUT ?? path.resolve('out');
+export const OUT_DIR =
+	process.env.MAWOK_CHECK_OUT ?? path.resolve(import.meta.dirname, '..', 'windows', 'out');
 
 /** 画面全体を `file` に PNG で撮る */
 export async function captureScreen(file) {
@@ -90,7 +91,5 @@ function captureFailure(name, { error } = {}) {
 		})
 	});
 }
-
-const errorText = (error) => (error instanceof Error ? error.stack : String(error));
 
 export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);

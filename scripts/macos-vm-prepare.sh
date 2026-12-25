@@ -2,6 +2,18 @@
 # macOS の VM で流すスクリプト (macos-vm-check.sh・capture-macos-vm.sh) が読み込む、共通の手順。
 # VM には Node も依存も無いので、ビルドと必要なファイルを手元で用意して送る
 
+# VM の名前 (NAME) が、流せる macOS の VM か
+check_macos_vm() {
+	[[ -n "$NAME" ]] || { echo 'VM の名前が必要です' >&2; exit 2; }
+	case "$NAME" in macos-27 | macos-26) ;; *) echo "知らない VM です: $NAME" >&2; exit 2;; esac
+}
+
+# vm-checks の流し手の場所を RUNNER に入れる
+find_macos_runner() {
+	RUNNER=${VM_CHECKS_HOME:-$HOME/.claude/skills/vm-checks}/scripts/macos/vm.sh
+	[[ -f "$RUNNER" ]] || { echo "vm-checks の流し手がありません: $RUNNER" >&2; exit 1; }
+}
+
 # VM を起こす前に呼ぶ。ビルドと、ビルドがソースより新しいことの確かめ (git を使う) を、手元で済ませる (VM とビルドを同時に動かさない)
 prepare_macos_vm() {
 	cd "$ROOT"
@@ -11,8 +23,13 @@ prepare_macos_vm() {
 	mkdir -p "$OUT"
 	ARCHIVE="$OUT/mawok-files.tar"
 	APP_ARCHIVE="$OUT/mawok-app.tar"
-	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs
+	COPYFILE_DISABLE=1 tar -cf "$ARCHIVE" --exclude=e2e/screenshots --exclude='e2e/.macos*' e2e scripts/capture/macos-scenes.mjs scripts/capture/scene-data.mjs scripts/capture/scene-settings.mjs
 	COPYFILE_DISABLE=1 tar -cf "$APP_ARCHIVE" -C target/bundle/local Mawok.app
+}
+
+# 送る tar は大きいので、途中で落ちても記録の置き場所に残さない。VM の用意の前に呼ぶ
+drop_archives_on_exit() {
+	trap 'rm -f "$VM_OUT_DIR"/mawok-{files,app}.tar' EXIT
 }
 
 # 用意したものを VM に送って展開する

@@ -12,7 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
-import { INTRO, replacementRows, snippetRows, STORE, storeSettings } from './scene-data.mjs';
+import { INTRO, STORE, storeSettings } from './scene-data.mjs';
+import { writeSceneSettings } from './scene-settings.mjs';
 import { markLog } from '../../e2e/lib/files.mjs';
 import { readShell } from '../../e2e/lib/linux-gnome.mjs';
 import {
@@ -30,13 +31,13 @@ import {
 	waitStarted,
 	ydotool
 } from '../../e2e/lib/linux.mjs';
-import { deviceFileOf, writeSettings } from '../../e2e/lib/settings-files.mjs';
+import { deviceFileOf } from '../../e2e/lib/settings-files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
 // linux/input-event-codes.h のうち、linux.mjs の KEY に無いもの
-const K = { ...KEY, tab: 15, r: 19, k: 37, v: 47, comma: 51, del: 111 };
+const K = { ...KEY, r: 19, k: 37, v: 47, comma: 51, del: 111 };
 
 // --- 撮る (VM の外のスクリプトに頼む) ---
 
@@ -179,7 +180,7 @@ const CATEGORY = { general: 0, keys: 1, copy: 3 };
 // --- 紹介のページ ---
 
 async function intro() {
-	await writeSettingsDir(CONFIG_DIR, INTRO.settings, { replacements: INTRO.replacements });
+	await writeSceneSettings(CONFIG_DIR, INTRO.settings, { replacements: INTRO.replacements });
 	await relaunch();
 
 	// draft.png: テキストウィンドウに3行
@@ -201,23 +202,13 @@ async function intro() {
 /** 設定の保存先にする、ユーザー名の入らないクラウドストレージ風のフォルダー (VM のユーザー e2e は確認用のアカウント) */
 const STORE_DIR = path.join(os.homedir(), 'OneDrive', 'Mawok');
 
-/** 設定・置き換え辞書・定型文のファイルを、設定の保存先 `dir` に書く */
-async function writeSettingsDir(dir, settings, { replacements = [], snippets = [] } = {}) {
-	await writeSettings(dir, {
-		autostart: false,
-		...settings,
-		replacements: replacementRows(replacements),
-		snippets: snippetRows(snippets)
-	});
-}
-
 /**
  * `lang` のストアの設定・置き換え辞書・定型文を STORE_DIR に書き、device.json の保存先をそこへ向ける。前の言語の履歴は消す
  */
 async function useStoreDir(lang) {
 	const d = STORE[lang];
 	await fs.rm(STORE_DIR, { recursive: true, force: true });
-	await writeSettingsDir(STORE_DIR, storeSettings(lang), {
+	await writeSceneSettings(STORE_DIR, storeSettings(lang), {
 		replacements: d.replacements,
 		snippets: d.snippets
 	});

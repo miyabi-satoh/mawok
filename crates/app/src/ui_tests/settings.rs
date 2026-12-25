@@ -12,10 +12,10 @@ use mawok_core::{
 };
 
 use super::{
-    click, config, configure, exists, lang, on, open_settings, painted_alpha, press, primary,
-    replacement, resize, saved, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
+    click, config, configure, desktop_hotkey, exists, lang, on, open_settings, painted_alpha,
+    press, primary, replacement, resize, saved, settings_shown, setup, snapshot, snippet, tab_to,
+    text, text_window, texts, toggle,
 };
-use crate::hooks::DesktopHotkey;
 use crate::{
     draft::DraftState,
     settings::{self, Settings},
@@ -124,10 +124,6 @@ fn value(cx: &mut TestAppContext, input: impl FnOnce(&SettingsView, &App) -> Str
     cx.update(|cx| input(view.read(cx), cx))
 }
 
-fn category(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
-    click(cx, handle, id);
-}
-
 // --- サイドバーと窓 ---
 
 #[gpui_kit::test]
@@ -165,7 +161,7 @@ fn 分類を選ぶと_その分類の項目に切り替える(cx: &mut TestAppCo
         ("about", Msg::SettingsCategoryAbout, "about-header"),
         ("general", Msg::SettingsCategoryGeneral, "autostart"),
     ] {
-        category(cx, handle, id);
+        click(cx, handle, id);
         assert_eq!(
             snapshot(cx, handle, format!("category-{id}")).selected(),
             Some(true),
@@ -194,7 +190,7 @@ fn 分類を選ぶと_前の分類でスクロールした位置を持ち越さ�
     });
     cx.run_until_parked();
     assert_eq!(offset(cx), -100.);
-    category(cx, handle, "category-keys");
+    click(cx, handle, "category-keys");
     assert_eq!(offset(cx), 0.);
 }
 
@@ -218,11 +214,11 @@ fn 記録中でないときの_esc_は設定の窓を閉じる(cx: &mut TestAppC
     setup(cx, &dir);
     let handle = open(cx);
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
     // 閉じるキー（Cmd+W・Ctrl+W）でも閉じる
     let handle = open(cx);
     press(cx, handle, &primary("w"));
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
 }
 
 #[gpui_kit::test]
@@ -294,7 +290,7 @@ fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppCo
             "{id}"
         );
     }
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     let switches: [(&str, Get); 2] = [
         ("trim-trailing", |c| c.trim_trailing_whitespace),
         ("exclude-history", |c| c.exclude_from_clipboard_history),
@@ -434,7 +430,7 @@ fn 打った件数を_欄から離れずに窓を閉じても保存する(cx: &m
     clear(cx, handle, |v| Field::Line(v.history_size.clone()));
     type_into(cx, handle, history_size, "7");
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
     assert_eq!(saved(&dir).text_history_size, 7);
 }
 
@@ -447,8 +443,7 @@ fn ピン留めの件数より小さければ欄に理由を出して値を戻�
     // 履歴のファイルに、3件をピン留めしておく
     cx.update(|cx| {
         use mawok_core::history_store::{self, History, HistoryOp};
-        let settings = cx.global::<crate::settings::Settings>();
-        let path = history_store::path_in(&settings.directory, &settings.device.id);
+        let path = crate::history_file::path(cx);
         let mut history = History::default();
         for (at, text) in ["one", "two", "three"].into_iter().enumerate() {
             let text = text.to_owned();
@@ -593,7 +588,7 @@ fn フォント名と大きさを保存し_大きさは確定したときに範�
         c.text_font_size = 18;
     });
     let handle = open(cx);
-    category(cx, handle, "draft");
+    click(cx, handle, "draft");
     assert_eq!(
         value(cx, |v, cx| v.font_family.read(cx).value().to_string()),
         "Osaka"
@@ -637,7 +632,7 @@ fn 文字色は_rgb_を_rrggbb_に揃えて保存し_読めない値は保存せ
     let dir = TempDir::new("mawok-settings-color");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "draft");
+    click(cx, handle, "draft");
     // 既定のままなら、欄に標準の色を出す
     assert_eq!(
         value(cx, |v, cx| v.colors[0].input.read(cx).value().to_string()),
@@ -671,7 +666,7 @@ fn 入力欄の案内は書き換えると保存し_空なら出さない設定_
     let dir = TempDir::new("mawok-settings-guidance");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "draft");
+    click(cx, handle, "draft");
     // 既定のままなら、既定に戻すは押せない
     assert_eq!(
         snapshot(cx, handle, "guidance-reset").disabled(),
@@ -703,7 +698,7 @@ fn 句読点と全角半角は選ぶと保存し_カタカナには半角を出�
     let dir = TempDir::new("mawok-settings-widths");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     assert_eq!(
         snapshot(cx, handle, ("punctuation", 0usize)).checked(),
         Some(true)
@@ -755,7 +750,7 @@ fn 置き換え辞書は保存されている行を出し_追加_入力_無効_�
         c.replacements = vec![replacement("よろ", "よろしくお願いします")]
     });
     let handle = open(cx);
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     assert_eq!(
         replacement_rows(cx),
         vec![("よろ".to_owned(), "よろしくお願いします".to_owned())]
@@ -831,7 +826,7 @@ fn 置き換え辞書は6件から絞り込みを出し_当たる行がなけれ
         c.replacements = (0..5).map(|i| replacement(&format!("k{i}"), "v")).collect()
     });
     let handle = open(cx);
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     let filter = |v: &SettingsView, cx: &App| v.replacement_filter.read(cx).focus_handle(cx);
     assert!(!exists(cx, handle, "replacements-filter"));
     // ほかのデバイスで足した行が届く
@@ -875,7 +870,7 @@ fn 辞書が空のときは行を出さない(cx: &mut TestAppContext) {
     setup(cx, &dir);
     configure(cx, |c| c.replacements.clear());
     let handle = open(cx);
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     assert!(!exists(cx, handle, "replacements"));
     assert!(exists(cx, handle, "replacements-add"));
 }
@@ -893,13 +888,13 @@ fn 行のアイコンだけのボタンは_名前をツールチップにも出�
     });
     let handle = open(cx);
     let lang = lang(cx);
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     let key = replacement_key(cx, 0);
     let remove = snapshot(cx, handle, ("replacement-remove", key));
     let name = Msg::SettingsReplacementsRemove.fmt(lang, &[("from", &"よろ")]);
     assert_eq!(remove.label(), Some(name.as_str()));
     assert_eq!(remove.description(), Some(name.as_str()));
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
     let menu = snapshot(cx, handle, ("snippet-menu", key));
     let name = Msg::SettingsRowMenu.fmt(lang, &[("name", &"a")]);
@@ -972,7 +967,7 @@ fn 定型文は名前と本文の頭を出し_押すと開いて名前と本文�
         ]
     });
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let lang = lang(cx);
     let shown = texts(cx, handle);
     assert!(shown.contains(&"挨拶".to_owned()));
@@ -1013,7 +1008,7 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     click(cx, handle, "snippets-add");
     assert_eq!(saved(&dir).snippets.len(), 2);
     let key = snippet_key(cx, 1);
@@ -1034,8 +1029,8 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
     click(cx, handle, "snippets-add");
     click(cx, handle, "snippets-add");
     assert_eq!(value(cx, |v, _| v.snippets.rows.len().to_string()), "3");
-    category(cx, handle, "general");
-    category(cx, handle, "snippets");
+    click(cx, handle, "general");
+    click(cx, handle, "snippets");
     assert_eq!(saved(&dir).snippets.len(), 2);
     assert_eq!(value(cx, |v, _| v.snippets.rows.len().to_string()), "2");
 }
@@ -1050,7 +1045,7 @@ fn スイッチを切ると_消さずに使わない定型文として保存す�
         c.snippets = vec![snippet("a", "1"), snippet("b", "2")]
     });
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
     click(cx, handle, ("snippet-enabled", key));
     let stored = saved(&dir).snippets;
@@ -1069,7 +1064,7 @@ fn メニューの移動で並べ替えて保存し_端の行では押せなく�
         c.snippets = vec![snippet("a", "1"), snippet("b", "2"), snippet("c", "3")]
     });
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let lang = lang(cx);
     let first = snippet_key(cx, 0);
     assert_eq!(
@@ -1114,7 +1109,7 @@ fn 削除すると_その1件を除いて保存し_同じ位置の行の_メニ�
         c.snippets = vec![snippet("a", "1"), snippet("b", "2"), snippet("c", "3")]
     });
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let lang = lang(cx);
     let second = snippet_key(cx, 1);
     let third = snippet_key(cx, 2);
@@ -1151,15 +1146,15 @@ fn メニューの中の_esc_はメニューだけを閉じ_次の_esc_で設定
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
     click(cx, handle, ("snippet-menu", key));
     assert!(exists(cx, handle, "popup-menu"));
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+    assert!(settings_shown(cx));
     assert!(!exists(cx, handle, "popup-menu"));
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
 }
 
 #[gpui_kit::test]
@@ -1169,11 +1164,11 @@ fn 消去までの時間のメニューの中の_esc_はメニューだけを閉
     let dir = TempDir::new("mawok-settings-clear-after-menu-escape");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "general");
+    click(cx, handle, "general");
     click(cx, handle, "clear-text-after-select");
     assert!(exists(cx, handle, "popup-menu"));
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+    assert!(settings_shown(cx));
     assert!(!exists(cx, handle, "popup-menu"));
     // 項目を選んで閉じた後も、Esc は設定の窓に効く
     click(cx, handle, "clear-text-after-select");
@@ -1187,7 +1182,7 @@ fn 消去までの時間のメニューの中の_esc_はメニューだけを閉
         mawok_core::config::ClearTextAfter::Seconds30
     );
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
 }
 
 #[gpui_kit::test]
@@ -1198,7 +1193,7 @@ fn 既定の入力欄の案内は_開いたままホットキーや表示言語�
     setup(cx, &dir);
     configure(cx, |c| c.language = mawok_core::config::Language::Ja);
     let handle = open(cx);
-    category(cx, handle, "draft");
+    click(cx, handle, "draft");
     let shown =
         |cx: &mut TestAppContext| value(cx, |v, cx| v.guidance.read(cx).value().to_string());
     let japanese = shown(cx);
@@ -1225,7 +1220,7 @@ fn テキストウィンドウから足した定型文とファイルの変更�
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     cx.update(|cx| {
         settings::update(cx, |c| c.snippets.push(snippet("from-text-window", "x"))).unwrap();
         windows::snippet_added(snippet("from-text-window", "x"), cx);
@@ -1249,7 +1244,7 @@ fn 定型文は6件から絞り込みを出し_絞り込んでいる間は並べ
             .collect()
     });
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let first = snippet_key(cx, 0);
     assert!(exists(cx, handle, ("snippet-grip", first)));
     type_into(
@@ -1289,7 +1284,7 @@ fn 操作ごとに今のキーを出し_割り当てのない操作は_なし_�
         *c.text_window_keys.get_mut(DraftAction::New) = String::new();
     });
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let lang = lang(cx);
     let new = snapshot(cx, handle, "key-new");
     assert!(
@@ -1315,7 +1310,7 @@ fn デスクトップのキーがないときはコマンドを案内する(
     let calls = setup(cx, &dir);
     calls.borrow_mut().hotkey_by_desktop = true;
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     assert!(exists(cx, handle, "hotkey-command"));
     assert!(!exists(cx, handle, "hotkey-button"));
 }
@@ -1324,17 +1319,14 @@ fn デスクトップのキーがないときはコマンドを案内する(
 fn デスクトップのキーを表示し変更画面を開く(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-desktop-hotkey-configure");
     let calls = setup(cx, &dir);
-    {
-        let mut calls = calls.borrow_mut();
-        calls.hotkey_by_desktop = true;
-        calls.desktop_hotkey = Some(DesktopHotkey {
-            trigger: "Ctrl+Shift+Space".into(),
-            keys: Some("CommandOrControl+Shift+Space".into()),
-            configurable: true,
-        });
-    }
+    desktop_hotkey(
+        &calls,
+        "Ctrl+Shift+Space",
+        Some("CommandOrControl+Shift+Space"),
+        true,
+    );
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let labels = mawok_core::ui::keys::key_labels(
         "CommandOrControl+Shift+Space",
         mawok_core::draft_keys::Platform::current(),
@@ -1356,17 +1348,9 @@ fn デスクトップの変更画面を開けないときは設定で変える�
 ) {
     let dir = TempDir::new("mawok-desktop-hotkey-fixed");
     let calls = setup(cx, &dir);
-    {
-        let mut calls = calls.borrow_mut();
-        calls.hotkey_by_desktop = true;
-        calls.desktop_hotkey = Some(DesktopHotkey {
-            trigger: "未知のキー".into(),
-            keys: None,
-            configurable: false,
-        });
-    }
+    desktop_hotkey(&calls, "未知のキー", None, false);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let lang = lang(cx);
     assert!(shows(cx, handle, "未知のキー"));
     assert!(shows(
@@ -1385,7 +1369,7 @@ fn ホットキーの記録は修飾キーと組み合わせたキーで登録�
     let dir = TempDir::new("mawok-settings-hotkey-record");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let old = config(cx, |c| c.hotkey.clone());
     click(cx, handle, "hotkey-button");
     assert!(exists(cx, handle, "hotkey-recording"));
@@ -1395,7 +1379,7 @@ fn ホットキーの記録は修飾キーと組み合わせたキーで登録�
     press(cx, handle, "k");
     assert!(exists(cx, handle, "hotkey-recording"));
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+    assert!(settings_shown(cx));
     assert!(!exists(cx, handle, "hotkey-recording"));
     assert!(calls.borrow().registered.contains(&old));
     click(cx, handle, "hotkey-button");
@@ -1415,7 +1399,7 @@ fn ホットキーを登録できなければ_押したキーと今のホット�
     let dir = TempDir::new("mawok-settings-hotkey-taken");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     // Ctrl は、macOS では Control、ほかでは CommandOrControl と書く
     for taken in ["CommandOrControl+Alt+KeyJ", "Control+Alt+KeyJ"] {
         calls.borrow_mut().taken.insert(taken.into());
@@ -1437,11 +1421,11 @@ fn ホットキーの記録中に分類を切り替えたり窓を離れたら_�
     let dir = TempDir::new("mawok-settings-hotkey-leave");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let old = config(cx, |c| c.hotkey.clone());
     click(cx, handle, "hotkey-button");
-    category(cx, handle, "general");
-    category(cx, handle, "keys");
+    click(cx, handle, "general");
+    click(cx, handle, "keys");
     assert!(!exists(cx, handle, "hotkey-recording"));
     assert!(calls.borrow().registered.contains(&old));
     click(cx, handle, "hotkey-button");
@@ -1458,7 +1442,7 @@ fn 操作のキーを割り当て_重なりを断ったら使っている操作�
     let dir = TempDir::new("mawok-settings-draft-keys");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let old_hotkey = config(cx, |c| c.hotkey.clone());
     click(cx, handle, "key-new");
     assert!(exists(cx, handle, "action-new-recording"));
@@ -1511,11 +1495,11 @@ fn 操作のキーの記録中の_esc_は記録をやめて窓を閉じない(
     let dir = TempDir::new("mawok-settings-draft-key-escape");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let before = config(cx, |c| c.text_window_keys.clone());
     click(cx, handle, "key-new");
     press(cx, handle, "escape");
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+    assert!(settings_shown(cx));
     assert!(!exists(cx, handle, "action-new-recording"));
     assert_eq!(saved(&dir).text_window_keys, before);
 }
@@ -1528,7 +1512,7 @@ fn ホットキーを外していたら_なし_と出し_外すは押せない(
     setup(cx, &dir);
     configure(cx, |c| c.hotkey = String::new());
     let handle = open(cx);
-    category(cx, handle, "keys");
+    click(cx, handle, "keys");
     let lang = lang(cx);
     assert!(
         snapshot(cx, handle, "hotkey-button")
@@ -1549,7 +1533,7 @@ fn このアプリについては名前_版_リンクを出し_押すとブラ�
     let dir = TempDir::new("mawok-settings-about");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     let lang = lang(cx);
     let shown = texts(cx, handle);
     assert!(shown.contains(&Msg::SettingsAppCatchphrase.text(lang).to_owned()));
@@ -1571,7 +1555,8 @@ fn このアプリについては名前_版_リンクを出し_押すとブラ�
             .borrow()
             .effects
             .iter()
-            .any(|effect| effect.starts_with("reveal:") && effect.ends_with("Mawok.log"))
+            .any(|effect| effect.starts_with("reveal:")
+                && effect.ends_with(crate::logging::FILE_NAME))
     );
 }
 
@@ -1586,7 +1571,7 @@ fn 今すぐバックアップすると_書いたか_もう書いてあったか
         c.text_window_always_on_top = !c.text_window_always_on_top
     });
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     let lang = lang(cx);
     // 起動のときの定期のバックアップを消し、今の設定をまだバックアップしていない状態にする
     remove_backups(cx);
@@ -1604,7 +1589,7 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
     let calls = setup(cx, &dir);
     two_backups(cx, &calls);
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
     let lang = lang(cx);
     assert!(asks(cx, handle, Msg::BackupRestoreTitle.text(lang)));
@@ -1629,7 +1614,7 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
     // 閉じずに一覧を読み直し、戻せたことを出す
     assert!(shows(cx, handle, Msg::BackupRestored.text(lang)));
     // 開いている画面も戻した設定にする
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     assert_eq!(replacement_rows(cx)[0].0, "old");
 }
 
@@ -1639,7 +1624,7 @@ fn バックアップが無ければ_無いことを出す(cx: &mut TestAppConte
     setup(cx, &dir);
     let handle = open(cx);
     remove_backups(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
     let lang = lang(cx);
     assert!(shows(cx, handle, Msg::BackupRestoreEmpty.text(lang)));
@@ -1791,7 +1776,7 @@ fn 設定を開いたままテキストウィンドウで設定のキーを押�
     toggle(cx);
     let draft_window = text_window(cx).unwrap();
     press(cx, draft_window, &primary(","));
-    assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    assert!(!settings_shown(cx));
     assert!(text_window(cx).is_some());
 }
 
@@ -1802,7 +1787,7 @@ fn 開いたまま設定を閉じると_第三者のソフトウェアの窓も�
     let dir = TempDir::new("mawok-settings-licenses-close");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     click(cx, handle, "licenses-show");
     assert!(cx.update(|cx| cx.global::<windows::Windows>().licenses.is_some()));
     press(cx, handle, "escape");
@@ -1840,7 +1825,7 @@ fn 分類の一覧にはtabで1回だけ止まる(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-category-tab-stop");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "category-draft");
+    click(cx, handle, "category-draft");
     assert!(tab_to(cx, handle, "category-draft"));
     press(cx, handle, "tab");
     let focused: Vec<_> = Category::ALL
@@ -1861,9 +1846,9 @@ fn 入力欄にいる間に分類をマウスで切り替えると_欄からフ�
     let dir = TempDir::new("mawok-settings-mouse-category");
     setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "draft");
+    click(cx, handle, "draft");
     type_into(cx, handle, font_family, "Mono");
-    category(cx, handle, "copy");
+    click(cx, handle, "copy");
     let view = view(cx);
     let left_in_field = on(cx, handle, |window, cx| {
         font_family(view.read(cx), cx).is_focused(window)
@@ -1882,7 +1867,7 @@ fn このアプリについてのリンクはtabで移り_enterでブラウザ�
     let dir = TempDir::new("mawok-settings-keyboard-link");
     let calls = setup(cx, &dir);
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     assert!(tab_to(cx, handle, "terms"));
     press(cx, handle, "enter");
     assert!(
@@ -1902,7 +1887,7 @@ fn 定型文の行はtabで移り_spaceで開いて名前と本文の欄を出�
     setup(cx, &dir);
     configure(cx, |c| c.snippets = vec![snippet("挨拶", "こんにちは")]);
     let handle = open(cx);
-    category(cx, handle, "snippets");
+    click(cx, handle, "snippets");
     let key = snippet_key(cx, 0);
     assert!(tab_to(cx, handle, ("snippet-toggle", key)));
     assert_eq!(
@@ -1923,7 +1908,7 @@ fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestApp
     let calls = setup(cx, &dir);
     two_backups(cx, &calls);
     let handle = open(cx);
-    category(cx, handle, "about");
+    click(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
     assert_eq!(
         snapshot(cx, handle, "backup-restore").disabled(),

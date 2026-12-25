@@ -1,12 +1,12 @@
 // linux.mjs の、Hyprland での窓・フォーカス・ホットキーの割り当ての扱い。窓とフォーカスは hyprctl で読み、
 // ホットキーは Hyprland の割り当てを替えて確かめる道へ向ける (Hyprland の portal は、登録を受けても自分ではキーを付けない)
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PROFILE, PROFILE_ENV, PROFILE_IDENTIFIER } from './app-conf.mjs';
-import { isOwnProcessRunning } from './posix.mjs';
+import { isOwnProcessRunning, spawnDetached } from './posix.mjs';
 import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -179,20 +179,14 @@ export async function restore() {
  * uwsm の scope (app-graphical.slice) の中で gtk-launch を動かす。ログアウト (`uwsm stop`) は、この scope を止める
  */
 export function launchDesktopEntry(desktopId, env) {
-	spawn('setsid', ['-f', 'uwsm-app', '--', 'gtk-launch', '--', `${desktopId}.desktop`], {
-		stdio: 'ignore',
-		detached: true,
+	spawnDetached('setsid', ['-f', 'uwsm-app', '--', 'gtk-launch', '--', `${desktopId}.desktop`], {
 		env
-	}).unref();
+	});
 }
 
 /** 下書きを隠した後にフォーカスが戻る先として、端末を1つ開いてフォーカスを渡す */
 export async function launchOtherWindow() {
-	const child = spawn('foot', ['--app-id', OTHER_APP, 'sleep', '600'], {
-		stdio: 'ignore',
-		detached: true
-	});
-	child.unref();
+	const child = spawnDetached('foot', ['--app-id', OTHER_APP, 'sleep', '600']);
 	const win = await waitFor(
 		async () => (await hyprctlJson('clients')).find((c) => c.class === OTHER_APP) ?? null,
 		Boolean,
@@ -262,12 +256,9 @@ export async function prepareIme() {
 	const configHome = await fs.mkdtemp(path.join(os.tmpdir(), 'mawok-e2e-fcitx5-'));
 	await fs.mkdir(path.join(configHome, 'fcitx5'));
 	await fs.writeFile(path.join(configHome, 'fcitx5', 'profile'), FCITX_PROFILE);
-	const child = spawn('fcitx5', ['--replace'], {
-		stdio: 'ignore',
-		detached: true,
+	const child = spawnDetached('fcitx5', ['--replace'], {
 		env: { ...process.env, XDG_CONFIG_HOME: configHome }
 	});
-	child.unref();
 	startedFcitx = { pid: child.pid, configHome };
 	await waitFor(fcitxState, (state) => state !== '', {
 		timeout: 15_000,

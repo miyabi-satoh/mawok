@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 # 端末が UTF-8 で読むので、日本語の知らせを UTF-8 で書く
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Set-Location (Split-Path -Parent $PSScriptRoot)
+. "$PSScriptRoot/version.ps1"
 
 # Store での識別子。Partner Center の製品の「Product identity」に出る値 
 $identity = @{ Name = 'amiiby.Mawok'; Publisher = 'CN=BA27F417-AAC4-43D9-9E55-3320F7F52C6F'; PublisherDisplayName = 'amiiby' }
@@ -30,9 +31,7 @@ if (-not $NoBuild) {
 if (-not (Test-Path -LiteralPath $exe)) { throw "ありません: $exe (-NoBuild を外してビルドしてください)" }
 
 # MSIX のバージョンは4つ組で、Store は最後を 0 に限る
-$match = Select-String -Path crates/app/Cargo.toml -Pattern '^version\s*=\s*"(\d+\.\d+\.\d+)"' | Select-Object -First 1
-if (-not $match) { throw 'アプリのバージョンが見つかりません' }
-$baseVersion = $match.Matches[0].Groups[1].Value
+$baseVersion = Get-AppVersion
 $version = "$baseVersion.0"
 
 $root = Join-Path $target 'msix'

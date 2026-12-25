@@ -86,6 +86,6 @@ find_deb
 
 OUT="$ROOT/target/vm-captures/$NAME/$(date +%Y%m%d-%H%M%S)-linux"
 pack_for_linux_vm mawok-capture.tar scripts/capture/linux-scenes.mjs scripts/capture/scene-data.mjs \
-	packaging/linux/com.amiiby.mawok.desktop
+	scripts/capture/scene-settings.mjs packaging/linux/com.amiiby.mawok.desktop
 echo "== $NAME の撮影の状態で撮ります (記録: $OUT)"
 exec bash "$RUNNER" run "$NAME" --staging --minutes 30 --out "$OUT" -- bash "$ROOT/scripts/capture-linux-vm.sh" --in-vm "$DEB" "$ARCHIVE" "$@"

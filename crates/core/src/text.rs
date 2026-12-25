@@ -1,4 +1,4 @@
-//! クリップボードへ渡す前に、下書きの文字列を整える
+//! クリップボードへ渡す前に、テキストを整える
 
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
@@ -132,7 +132,7 @@ pub struct ReplacementMatch {
     pub to: String,
 }
 
-/// `apply_replacements` と同じ判定基準で、置き換わる範囲だけを一覧にする（下書き入力中のハイライト表示用）。
+/// `apply_replacements` と同じ判定基準で、置き換わる範囲だけを一覧にする（テキストウィンドウの入力中のハイライト表示用）。
 /// 判定基準は `best_match_at` を共有しているので、`apply_replacements` の結果と食い違わない
 pub fn find_replacement_matches(text: &str, replacements: &[Replacement]) -> Vec<ReplacementMatch> {
     let mut matches = Vec::new();

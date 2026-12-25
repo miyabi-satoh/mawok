@@ -45,10 +45,7 @@ pub fn install_key_monitor() {
     }
 }
 pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
-    let code = LAST_KEY.swap(u32::MAX, Ordering::Relaxed);
-    CODES
-        .iter()
-        .find_map(|(value, name)| (*value == code).then_some(*name))
+    super::code_name(CODES, LAST_KEY.swap(u32::MAX, Ordering::Relaxed))
 }
 include!("windows_codes.rs");
 
@@ -129,6 +126,24 @@ unsafe fn remove_maximize_box(hwnd: HWND) {
     }
 }
 
+/// 重なりの順の置き場。最前面に保つか、保たないか
+fn level(topmost: bool) -> HWND {
+    if topmost {
+        HWND_TOPMOST
+    } else {
+        HWND_NOTOPMOST
+    }
+}
+
+/// # Safety
+/// `hwnd` は、このプロセスの窓
+unsafe fn show_in_front(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
 pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
     let Some(raw) = raw_hwnd(window) else {
         return;
@@ -138,11 +153,7 @@ pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
         if let Err(error) = unsafe {
             SetWindowPos(
                 hwnd,
-                Some(if enabled {
-                    HWND_TOPMOST
-                } else {
-                    HWND_NOTOPMOST
-                }),
+                Some(level(enabled)),
                 0,
                 0,
                 0,
@@ -168,10 +179,7 @@ pub fn bring_to_front(window: &mut Window, cx: &mut App) {
     };
     cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
-        }
+        unsafe { show_in_front(hwnd) };
     })
     .detach();
 }
@@ -271,11 +279,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
             SetWindowLongW(hwnd, GWL_EXSTYLE, style as i32);
             let _ = SetWindowPos(
                 hwnd,
-                Some(if topmost {
-                    HWND_TOPMOST
-                } else {
-                    HWND_NOTOPMOST
-                }),
+                Some(level(topmost)),
                 0,
                 0,
                 0,
@@ -283,8 +287,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
             // FIX: gpui-fast の窓がホットキーから前面に出ないことがある。
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
+            show_in_front(hwnd);
         }
     })
     .detach();

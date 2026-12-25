@@ -57,8 +57,7 @@ pub fn model(cx: &App) -> Model {
     if state.problems.autostart.is_some() {
         problems.push(Problem::Autostart);
     }
-    let shortcut = (!state.problems.hotkey && !state.config.hotkey.is_empty())
-        .then(|| state.config.hotkey.clone());
+    let shortcut = tray_model::shown_hotkey(&state.config.hotkey, &problems).map(str::to_owned);
     Model {
         entries: tray_model::menu(lang, Platform::current(), &state.config.hotkey, &problems),
         tooltip: tray_model::tooltip(&problems).into(),

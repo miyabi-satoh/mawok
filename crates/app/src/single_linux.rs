@@ -11,7 +11,7 @@ impl Receiver {
         if mawok_core::toggle::activation_token(&args).is_some() {
             log::info!("received an activation token");
         }
-        let command = if mawok_core::toggle::requested(&args) {
+        let command = if mawok_core::launch::toggle_requested(&args) {
             Command::Toggle
         } else {
             Command::Show

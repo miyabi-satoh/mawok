@@ -1,4 +1,4 @@
-//! 下書きウィンドウのキー操作。
+//! テキストウィンドウのキー操作。
 //! どの操作をどのキーで呼ぶかを決め、キーの重なりを見る。押したキーとの照らし合わせは ui/keys.rs
 
 use serde::{Deserialize, Serialize};
@@ -213,7 +213,7 @@ impl Rejection {
 }
 
 /// 記録できるキーの名前（KeyboardEvent.code）。global-hotkey（0.8.0 の parse_key）が受け付ける名前のうち、
-/// KeyboardEvent.code と同じ名前のもの。ホットキーと下書きの操作のキーで共通
+/// KeyboardEvent.code と同じ名前のもの。ホットキーとテキストウィンドウの操作のキーで共通
 const SUPPORTED_CODES: &[&str] = &[
     "Digit0",
     "Digit1",
@@ -343,7 +343,7 @@ const MODIFIERS: [&str; 5] = ["CommandOrControl", "Control", "Super", "Alt", "Sh
 
 /// キーの書き方を揃える。修飾キーの並びを直し、テンキーの Enter は Enter とする（押したキーの照らし合わせ（ui/keys.rs の to_draft_key）と同じ）。
 /// この OS にない修飾キー（Windows の Control、macOS の Super）、Shift のほかに修飾キーがないもの（普段の文字の入力を奪う）、
-/// Esc を含むもの（下書きウィンドウでは修飾キーを見ずに隠す操作になり、設定画面では記録の中止になる）は読めないとして None。
+/// Esc を含むもの（テキストウィンドウでは修飾キーを見ずに隠す操作になり、設定画面では記録の中止になる）は読めないとして None。
 /// 空文字は割り当てなしとしてそのまま返す
 pub fn normalize(key: &str, platform: Platform) -> Option<String> {
     if key.is_empty() {
@@ -456,6 +456,17 @@ fn is_font_size_key(key: &str) -> bool {
         .is_some_and(|rest| KEYS.contains(&rest))
 }
 
+/// どの操作にもホットキーにも使わせないキーなら、その理由
+fn reserved(key: &str, platform: Platform) -> Option<Rejection> {
+    if is_editing_key(key, platform) {
+        Some(Rejection::EditingKey)
+    } else if is_font_size_key(key) {
+        Some(Rejection::FontSizeKey)
+    } else {
+        None
+    }
+}
+
 /// 操作にキーを割り当てられるか。空文字（割り当てを外す）はいつでもよい。
 /// 同じ操作に今のキーを割り当て直すのは重なりとしない
 pub fn check(
@@ -469,11 +480,8 @@ pub fn check(
     if key.is_empty() {
         return Ok(key);
     }
-    if is_editing_key(&key, platform) {
-        return Err(Rejection::EditingKey);
-    }
-    if is_font_size_key(&key) {
-        return Err(Rejection::FontSizeKey);
+    if let Some(rejection) = reserved(&key, platform) {
+        return Err(rejection);
     }
     if key == normalized_hotkey(hotkey, platform) {
         return Err(Rejection::Hotkey);
@@ -484,7 +492,7 @@ pub fn check(
     }
 }
 
-/// ホットキーを、下書きの操作のキーと比べられる書き方にする。ホットキーは修飾キーの並びや別名が違っても
+/// ホットキーを、テキストウィンドウの操作のキーと比べられる書き方にする。ホットキーは修飾キーの並びや別名が違っても
 /// OS に登録できるので、揃えてから比べる。揃えられない書き方ならそのまま比べる
 fn normalized_hotkey(hotkey: &str, platform: Platform) -> String {
     normalize(hotkey, platform)
@@ -493,8 +501,8 @@ fn normalized_hotkey(hotkey: &str, platform: Platform) -> String {
         .unwrap_or_else(|| hotkey.to_string())
 }
 
-/// ホットキーの別名（`Cmd+Shift+Enter`・`Ctrl+Shift+K`・小文字など）を、下書きのキーの書き方に揃える。
-/// ホットキーを登録する global-hotkey はこうした別名も受け付けるので、揃えないと下書きのキーとの重なりを見落とす
+/// ホットキーの別名（`Cmd+Shift+Enter`・`Ctrl+Shift+K`・小文字など）を、テキストウィンドウの操作のキーの書き方に揃える。
+/// ホットキーを登録する global-hotkey はこうした別名も受け付けるので、揃えないとテキストウィンドウの操作のキーとの重なりを見落とす
 fn hotkey_alias(hotkey: &str, platform: Platform) -> Option<String> {
     use global_hotkey::hotkey::{HotKey as Shortcut, Modifiers};
     let (command, other) = match platform {
@@ -529,7 +537,7 @@ fn hotkey_alias(hotkey: &str, platform: Platform) -> Option<String> {
     Some(parts.join("+"))
 }
 
-/// ホットキーにできるか。下書きの操作に割り当て済みのキーは、下書きウィンドウに届かなくなるので断る。
+/// ホットキーにできるか。テキストウィンドウの操作に割り当て済みのキーは、テキストウィンドウに届かなくなるので断る。
 /// 空文字（ホットキーを外す）はいつでもよい
 pub fn check_hotkey(keys: &DraftKeys, hotkey: &str, platform: Platform) -> Result<(), Rejection> {
     // キーを外した操作も空文字なので、比べると重なりに見えてしまう
@@ -537,12 +545,9 @@ pub fn check_hotkey(keys: &DraftKeys, hotkey: &str, platform: Platform) -> Resul
         return Ok(());
     }
     let hotkey = normalized_hotkey(hotkey, platform);
-    // どのアプリでもそのキーを奪い、下書きの中でも貼り付けなどができなくなる。下書きのキーと同じく断る
-    if is_editing_key(&hotkey, platform) {
-        return Err(Rejection::EditingKey);
-    }
-    if is_font_size_key(&hotkey) {
-        return Err(Rejection::FontSizeKey);
+    // どのアプリでもそのキーを奪い、テキストウィンドウの中でも貼り付けなどができなくなる。テキストウィンドウの操作のキーと同じく断る
+    if let Some(rejection) = reserved(&hotkey, platform) {
+        return Err(rejection);
     }
     match keys.action_for(&hotkey) {
         Some(action) => Err(Rejection::Action(action)),
@@ -633,11 +638,7 @@ pub fn resolve_conflicts(
             if key.is_empty() {
                 continue;
             }
-            if is_editing_key(key, platform)
-                || is_font_size_key(key)
-                || *key == hotkey
-                || used.contains(key)
-            {
+            if reserved(key, platform).is_some() || *key == hotkey || used.contains(key) {
                 key.clear();
                 if is_written {
                     resolved
@@ -878,7 +879,7 @@ mod tests {
 
     #[test]
     fn hotkey_aliases_still_conflict_with_draft_keys() {
-        // 別名で書いたホットキーでも、下書きのキーと重なれば断る
+        // 別名で書いたホットキーでも、テキストウィンドウの操作のキーと重なれば断る
         let keys = DraftKeys::default();
         for (hotkey, platform) in [
             ("Cmd+Enter", MAC),

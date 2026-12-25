@@ -2,20 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	bindHotkey,
-	clipboardText,
 	clipboardTypes,
 	ensureSessionEnv,
-	KEY,
 	launchApp,
 	pressHotkey,
-	pressKeys,
 	quitMawok,
 	typeText,
 	unbindHotkey,
 	waitActiveApp,
-	waitDraftVisible
+	waitDraftVisible,
+	copyAndHide
 } from '../lib/linux.mjs';
-import { waitFor } from '../lib/wait.mjs';
 
 // 入力欄の中身は外から読めないので、打った文字が
 // そのままコピーされることで、入力欄にフォーカスがあり文字が入ったことも見る。
@@ -39,10 +36,8 @@ test.describe('Linux: クリップボード', () => {
 		await waitDraftVisible(true);
 		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
 		await typeText(`${text}  `);
-		await pressKeys(KEY.ctrl, KEY.enter);
-		await waitDraftVisible(false, 'Ctrl+Enter でコピーして隠れる');
 		// 末尾の空白を落としてコピーする (「末尾の空白を取り除く」の既定)
-		await waitFor(clipboardText, (t) => t === text, { label: '打った文字がコピーされる' });
+		await copyAndHide(text, '打った文字がコピーされる', 'Ctrl+Enter でコピーして隠れる');
 	}
 
 	test('Ctrl+Enter でコピーすると、窓を隠した後も wl-paste で読め、履歴に残さない印が付く', async () => {

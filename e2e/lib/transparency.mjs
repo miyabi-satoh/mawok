@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { sleep } from './wait.mjs';
+
+/** 透かすときの設定の不透明度 (%) */
+export const OPACITY = 40;
 
 /** PNG を読み、画素を RGB で返す。画面を撮る道具が書く形 (8 ビットの RGB・RGBA、インターレースなし) だけを受ける */
 function readPng(file) {
@@ -116,11 +120,18 @@ function assertOpaque(files) {
 	assert.ok(result.solid > 0.9, `背景が不透明でない: ${JSON.stringify(result)}`);
 }
 
+/** 窓の出し入れの動きが終わるのを待ってから `shoot` で撮る */
+const settled = (shoot) => async (name) => {
+	await sleep(1000);
+	return shoot(name);
+};
+
 /**
- * ライトで不透明に出しているテキストウィンドウの不透明度を下げると背後が透け、100% にすると不透明に戻ることを見る。
+ * ライトで不透明に出しているテキストウィンドウの不透明度を `OPACITY` に下げると背後が透け、100% にすると不透明に戻ることを見る。
  * `shoot(名前)` は画面を撮って PNG の場所を返し、`setTransparent(透かすか)` は不透明度の設定を替え、読み直されるまで待つ
  */
-export async function checkOpacityChange({ shoot, setTransparent, hideDraft }, opacity) {
+export async function checkOpacityChange({ shoot: capture, setTransparent, hideDraft }) {
+	const shoot = settled(capture);
 	const opaque = await shoot('light-opaque');
 	await setTransparent(true);
 	const transparent = await shoot('light-transparent');
@@ -128,18 +139,19 @@ export async function checkOpacityChange({ shoot, setTransparent, hideDraft }, o
 	const back = await shoot('light-back');
 	await hideDraft();
 	const hidden = await shoot('light-hidden');
-	assertTransparent({ opaque, transparent, hidden }, opacity);
+	assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
 	assertOpaque({ opaque, transparent: back, hidden });
 }
 
 /** 透かす設定で、ダークで出したテキストウィンドウが、初めから透けていることを見る (引数は `checkOpacityChange` と同じ) */
-export async function checkInitiallyTransparent({ shoot, setTransparent, hideDraft }, opacity) {
+export async function checkInitiallyTransparent({ shoot: capture, setTransparent, hideDraft }) {
+	const shoot = settled(capture);
 	const transparent = await shoot('dark-transparent');
 	await setTransparent(false);
 	const opaque = await shoot('dark-opaque');
 	await hideDraft();
 	const hidden = await shoot('dark-hidden');
-	assertTransparent({ opaque, transparent, hidden }, opacity);
+	assertTransparent({ opaque, transparent, hidden }, OPACITY / 100);
 }
 
 // Linux の確認は、画面を VM の外から撮るので、外のスクリプト (scripts/linux-vm-check.sh) が撮った3枚を渡して呼ぶ。

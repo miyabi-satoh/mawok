@@ -6,7 +6,7 @@ use mawok_core::{
     backup, backup_restore,
     config::{self, Config},
     device,
-    draft_keys::{self, DraftAction, DraftKeys, Platform},
+    draft_keys::{self, DraftAction, Platform},
     error_codes, history_store,
     settings_files::{self, Unreachable},
 };
@@ -57,21 +57,12 @@ pub fn set_draft_key(cx: &mut App, action: DraftAction, key: &str) -> Result<(),
     })
 }
 
-/// 操作のキーを既定に戻す。既定のキーがほかで使われていれば、戻さずに理由の符号を返す
-pub fn reset_draft_key(cx: &mut App, action: DraftAction) -> Result<(), String> {
-    let key = DraftKeys::default().get(action).to_string();
-    set_draft_key(cx, action, &key)
-}
-
 /// 履歴の件数を変える。ピン留めより少ない件数は断る（0 は履歴を使わない値なので通す）。0 にしたら履歴を消す
 pub fn set_history_size(cx: &mut App, size: u16) -> Result<(), String> {
     log::info!("set draft history size: {size}");
     let previous = cx.global::<Settings>().config.text_history_size;
     if size != 0 && settings::check_folder(cx) {
-        let path = history_store::path_in(
-            &cx.global::<Settings>().directory,
-            &cx.global::<Settings>().device.id,
-        );
+        let path = crate::history_file::path(cx);
         // 読めなければ断らない。履歴が読めないことで、件数の設定まで変えられなくしないため
         match history_store::load_merged(&path) {
             Ok(history) => {
@@ -88,7 +79,7 @@ pub fn set_history_size(cx: &mut App, size: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// 「履歴を削除…」。ピン留めした履歴は残す
+/// 「履歴を削除...」。ピン留めした履歴は残す
 pub fn clear_history(cx: &mut App) {
     log::info!("clear draft history");
     // 件数が 0 のデバイスで時刻を置くと、ほかのデバイスがその後に覚えた履歴まで消す（docs/config.md「履歴」）
@@ -154,8 +145,8 @@ pub fn restore_backup(cx: &mut App, name: &str) -> Result<(), String> {
     }
 }
 
-/// 戻す設定・替えた保存先から読んだ設定を入れる。OS に断られて入れられなかった項目（最前面・ホットキー）は今の値のままにし、
-/// その項目名を返す。`write` なら、入れた設定をすべて保存先に書く
+/// 戻す設定・替えた保存先から読んだ設定を入れる。OS に断られて登録できなかったホットキーと、そのために今のホットキーと
+/// 重なるキー操作は今の値のままにし、その項目名を返す。`write` なら、入れた設定をすべて保存先に書く
 pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static str>, String> {
     let current = cx.global::<Settings>().config.clone();
     let mut rejected = Vec::new();
@@ -174,13 +165,7 @@ pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static
         if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
             Err(place.code().to_string())
         } else {
-            settings_files::write(
-                &state.directory,
-                &os_name(),
-                config::key::IN_FILES,
-                settings_files::Scope::All,
-                &config::file_entries(&next),
-            )
+            settings::write_all(&state.directory, &next)
         }
     } else {
         Ok(())
@@ -194,14 +179,10 @@ pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static
         return Err(error);
     }
     // 保存先には書いたので、残りの反映（窓・履歴の件数・トレイ）は設定を変えたときと同じ経路を通す
-    let theme_or_language = next.theme != current.theme || next.language != current.language;
     let cleared = next.text_history_size == 0 && current.text_history_size != 0;
     settings::apply(cx, next);
     if cleared {
         crate::history_file::clear_file(cx, true);
-    }
-    if theme_or_language {
-        crate::windows::refresh(cx);
     }
     crate::hotkey::initialize(cx);
     Ok(rejected)
@@ -281,18 +262,12 @@ pub fn set_folder(
         next.autostart = current.autostart;
         Some(next)
     } else {
-        settings_files::write(
-            &next_dir,
-            &os_name(),
-            config::key::IN_FILES,
-            settings_files::Scope::All,
-            &config::file_entries(&current),
-        )?;
+        settings::write_all(&next_dir, &current)?;
         None
     };
     // 履歴は、預かった操作を書いてから、混ぜた今の履歴を替えた先の自分のファイルに混ぜて書く
     crate::history_file::flush(cx);
-    let old_history = history_store::path_in(&cx.global::<Settings>().directory, &device.id);
+    let old_history = crate::history_file::path(cx);
     let next_history = history_store::path_in(&next_dir, &device.id);
     match (
         history_store::load_merged(&old_history),
@@ -342,7 +317,7 @@ pub fn set_folder(
     Ok(())
 }
 
-/// 選んだフォルダーが、読みたい先を含むか（macOS のサンドボックスで、symlink の先の許可を求めるとき）
+/// 保存先（`dir`）の、読むのを断られた先。あれば、許可を求めるフォルダーを選んでもらう（macOS のサンドボックス）
 pub fn denied_target(dir: &Path, chosen: bool) -> Option<PathBuf> {
     match settings_files::unavailable_place(dir, chosen) {
         Some(Unreachable::Denied(target)) => Some(target),
@@ -380,7 +355,11 @@ pub fn access_granted(cx: &mut App) {
 /// 設定の保存先を、Finder・エクスプローラーなどで開く。設定のファイルがあれば、それを選んだ状態にする
 pub fn reveal_folder(cx: &mut App) -> Result<(), String> {
     let dir = cx.global::<Settings>().directory.clone();
-    let file = dir.join(settings_files::SETTINGS);
+    reveal_in(cx, dir, settings_files::SETTINGS)
+}
+
+fn reveal_in(cx: &mut App, dir: PathBuf, file_name: &str) -> Result<(), String> {
+    let file = dir.join(file_name);
     let target = if file.exists() { file } else { dir };
     cx.global_mut::<Hooks>().0.reveal(&target)
 }
@@ -388,7 +367,5 @@ pub fn reveal_folder(cx: &mut App) -> Result<(), String> {
 /// ログのファイルを開く。まだ書き出されていなければ、フォルダーを開く
 pub fn reveal_log(cx: &mut App) -> Result<(), String> {
     let dir = cx.global::<Settings>().paths.logs.clone();
-    let file = dir.join(crate::logging::FILE_NAME);
-    let target = if file.exists() { file } else { dir };
-    cx.global_mut::<Hooks>().0.reveal(&target)
+    reveal_in(cx, dir, crate::logging::FILE_NAME)
 }

@@ -1,18 +1,13 @@
 //! Linux の `mawok --toggle`。Wayland ではアプリがホットキーを奪えないので、デスクトップのキー設定からこのコマンドを呼んでもらう
 //! （docs/platform.md「Linux のホットキー」）。2つ目のプロセスは、動いている Mawok に知らせてすぐ終わる
 
-/// テキストウィンドウを出す・隠す引数。ホットキーを押したのと同じ動きにする
-pub const TOGGLE_ARG: &str = "--toggle";
+use crate::launch::toggle_requested;
+
 /// 呼んだデスクトップから受け取った、窓を前に出すための印を渡す引数。
 /// Wayland では、印の無い窓は前に出られず、フォーカスも入らない（GNOME は「準備ができました」の知らせを出すだけ）
 const ACTIVATION_TOKEN_ARG: &str = "--activation-token=";
 /// 動いている Mawok は、受け取ったらすぐ返す（出す処理はメインスレッドへ回す）ので、返事が無ければ固まっている
 const METHOD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// 引数に `--toggle` があるか
-pub fn requested(args: &[String]) -> bool {
-    args.iter().any(|arg| arg == TOGGLE_ARG)
-}
 
 /// 引数で渡された、窓を前に出すための印
 pub fn activation_token(args: &[String]) -> Option<&str> {
@@ -32,7 +27,7 @@ pub fn single_instance_address(identifier: &str) -> (String, String) {
 /// 画面の準備より先に知らせて終わるので、キーを押してから窓が出るまでが遅れない
 pub fn forward_to_running(identifier: &str) -> bool {
     let mut args: Vec<String> = std::env::args().collect();
-    if !requested(&args) {
+    if !toggle_requested(&args) {
         return false;
     }
     // X11 のデスクトップは DESKTOP_STARTUP_ID で渡す
@@ -83,13 +78,6 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
-    }
-
-    #[test]
-    fn toggle_is_requested_only_by_its_own_argument() {
-        assert!(requested(&args(&["mawok", "--toggle"])));
-        assert!(!requested(&args(&["mawok"])));
-        assert!(!requested(&args(&["mawok", "--toggled"])));
     }
 
     #[test]

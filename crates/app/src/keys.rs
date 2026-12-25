@@ -111,6 +111,13 @@ fn key_name(key: &str) -> String {
     name.into()
 }
 
+/// 押したキー。OS が知らせたキーの位置を使う。
+/// macOS と Windows では、位置は読むと消えるので（platform の `physical_code`）、1回の打鍵に1回だけ呼ぶ
+pub fn pressed(event: &KeyDownEvent, composing: bool) -> KeyEvent {
+    let code = crate::platform::physical_code(&event.keystroke);
+    from_gpui(event, code, composing)
+}
+
 pub fn from_gpui(event: &KeyDownEvent, physical_code: Option<&str>, composing: bool) -> KeyEvent {
     let key = &event.keystroke.key;
     let modifiers = event.keystroke.modifiers;

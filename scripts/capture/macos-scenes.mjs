@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { DRAFT_TITLE } from '../../e2e/lib/app-conf.mjs';
-import { writeSettings, HISTORY_DIR } from '../../e2e/lib/settings-files.mjs';
+import { HISTORY_DIR } from '../../e2e/lib/settings-files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 import {
 	DATA_DIR,
@@ -23,7 +23,8 @@ import {
 	pressWindowElement,
 	windowNames
 } from '../../e2e/lib/macos.mjs';
-import { INTRO, replacementRows, snippetRows, STORE, storeSettings } from './scene-data.mjs';
+import { INTRO, STORE, storeSettings } from './scene-data.mjs';
+import { writeSceneSettings } from './scene-settings.mjs';
 
 const exec = promisify(execFile);
 const shots = path.join(os.homedir(), 'mawok', 'shots');
@@ -85,16 +86,8 @@ async function settings(title, name, width, height) {
 	await size(title, width, height);
 	await category(title, name);
 }
-async function write(settings, replacements = [], snippets = []) {
-	await writeSettings(DATA_DIR, {
-		autostart: false,
-		...settings,
-		replacements: replacementRows(replacements),
-		snippets: snippetRows(snippets)
-	});
-}
 async function intro() {
-	await write(INTRO.settings, INTRO.replacements);
+	await writeSceneSettings(DATA_DIR, INTRO.settings, { replacements: INTRO.replacements });
 	await launchMawok();
 	await showDraft();
 	await size(DRAFT_TITLE, 557, 355);
@@ -111,7 +104,10 @@ async function store() {
 		const title = lang === 'ja' ? '設定' : 'Settings';
 		await quitMawok();
 		await fs.rm(path.join(DATA_DIR, HISTORY_DIR), { recursive: true, force: true });
-		await write(storeSettings(lang), d.replacements, d.snippets);
+		await writeSceneSettings(DATA_DIR, storeSettings(lang), {
+			replacements: d.replacements,
+			snippets: d.snippets
+		});
 		await launchMawok();
 		for (const text of d.history) {
 			await showDraft();

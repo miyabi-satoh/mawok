@@ -8,8 +8,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/macos-vm-prepare.sh"
 if [[ "${1:-}" == --in-vm ]]; then
-	# 送る tar は大きいので、途中で落ちても記録の置き場所に残さない
-	trap 'rm -f "$VM_OUT_DIR"/mawok-{files,app}.tar' EXIT
+	drop_archives_on_exit
 	"$VM_SH" prepare "$VM_NAME" --node
 	put_macos_vm "$2" "$3"
 	shift 3
@@ -20,13 +19,11 @@ if [[ "${1:-}" == --in-vm ]]; then
 	fetch_records mawok/shots || { echo '撮ったものを持ち帰れませんでした' >&2; [[ "$code" != 0 ]] || code=1; }
 	exit "$code"
 fi
-NAME=${1:-}; [[ -n "$NAME" ]] || { echo 'VM の名前が必要です' >&2; exit 2; }; shift
-case "$NAME" in macos-27 | macos-26) ;; *) echo "知らない VM です: $NAME" >&2; exit 2;; esac
+NAME=${1:-}; check_macos_vm; shift
 NO_BUILD=0
 SCENES=()
 for arg in "$@"; do case "$arg" in --no-build) NO_BUILD=1;; intro | store) SCENES+=("$arg");; *) echo "場面がありません: $arg (あるもの: intro・store)" >&2; exit 2;; esac; done
-RUNNER=${VM_CHECKS_HOME:-$HOME/.claude/skills/vm-checks}/scripts/macos/vm.sh
-[[ -f "$RUNNER" ]] || { echo "vm-checks の流し手がありません: $RUNNER" >&2; exit 1; }
+find_macos_runner
 OUT="$ROOT/target/vm-captures/$NAME/$(date +%Y%m%d-%H%M%S)-macos"
 prepare_macos_vm
 exec bash "$RUNNER" run "$NAME" --staging --minutes 30 --out "$OUT" -- bash "$ROOT/scripts/capture-macos-vm.sh" --in-vm "$ARCHIVE" "$APP_ARCHIVE" "${SCENES[@]}"

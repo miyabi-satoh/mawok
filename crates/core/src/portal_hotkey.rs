@@ -13,6 +13,19 @@ use futures_util::StreamExt;
 /// portal に渡すショートカットの id。デスクトップの設定画面では description のほうが出る
 const SHORTCUT_ID: &str = "toggle";
 
+/// 設定のホットキーのキーの名前と、XDG の shortcuts のキーの名前。英字・数字・F1 などは、書き方の規則で直す
+const NAMED_KEYS: [(&str, &str); 9] = [
+    ("Space", "space"),
+    ("Enter", "Return"),
+    ("ArrowUp", "Up"),
+    ("ArrowDown", "Down"),
+    ("ArrowLeft", "Left"),
+    ("ArrowRight", "Right"),
+    ("Comma", "comma"),
+    ("Period", "period"),
+    ("Slash", "slash"),
+];
+
 type Registered = (GlobalShortcuts, Session<GlobalShortcuts>);
 
 /// portal で割り当てたホットキーの今の状態
@@ -46,21 +59,12 @@ pub fn preferred_trigger(hotkey: &str) -> Option<String> {
         letter.to_lowercase()
     } else if let Some(digit) = code.strip_prefix("Digit") {
         digit.to_string()
+    } else if let Some((_, name)) = NAMED_KEYS.iter().find(|(named, _)| *named == code) {
+        name.to_string()
+    } else if code.starts_with('F') && code[1..].parse::<u8>().is_ok() {
+        code.to_string()
     } else {
-        match code {
-            "Space" => "space",
-            "Enter" => "Return",
-            "ArrowUp" => "Up",
-            "ArrowDown" => "Down",
-            "ArrowLeft" => "Left",
-            "ArrowRight" => "Right",
-            "Comma" => "comma",
-            "Period" => "period",
-            "Slash" => "slash",
-            code if code.starts_with('F') && code[1..].parse::<u8>().is_ok() => code,
-            _ => return None,
-        }
-        .to_string()
+        return None;
     };
     trigger.push(key);
     Some(trigger.join("+"))
@@ -101,16 +105,12 @@ pub fn accelerator_from_trigger(trigger: &str) -> Option<String> {
         return None;
     }
     let lower = key.to_ascii_lowercase();
-    let code = match lower.as_str() {
-        "space" => "Space".to_string(),
-        "return" | "enter" => "Enter".to_string(),
-        "up" => "ArrowUp".to_string(),
-        "down" => "ArrowDown".to_string(),
-        "left" => "ArrowLeft".to_string(),
-        "right" => "ArrowRight".to_string(),
-        "comma" => "Comma".to_string(),
-        "period" => "Period".to_string(),
-        "slash" => "Slash".to_string(),
+    // `Return` と `Enter` のどちらの書き方も読む
+    let named = NAMED_KEYS.iter().find(|(code, name)| {
+        name.eq_ignore_ascii_case(&lower) || (*code == "Enter" && lower == "enter")
+    });
+    let code = match named {
+        Some((code, _)) => code.to_string(),
         _ if lower.len() == 1 && lower.as_bytes()[0].is_ascii_lowercase() => {
             format!("Key{}", lower.to_ascii_uppercase())
         }

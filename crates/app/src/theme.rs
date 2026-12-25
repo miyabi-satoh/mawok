@@ -1,14 +1,22 @@
 //! shadcn neutral の明暗を、入力欄が使う gpui-kit の色へ写す。
 use gpui_kit::{
-    App, Global, Window,
+    App, Global, Hsla, Window,
     component::{Theme as KitTheme, ThemeMode},
     rgb, rgba,
 };
-use mawok_core::config::Theme;
+use mawok_core::{
+    config::Theme,
+    ui::color::{DEFAULT_TEXT_COLOR_DARK, DEFAULT_TEXT_COLOR_LIGHT},
+};
 
 #[derive(Default)]
 pub struct SystemAppearance(pub Option<bool>);
 impl Global for SystemAppearance {}
+
+/// 既定の文字の色
+fn default_text(value: &str) -> Hsla {
+    crate::settings_window::hex_color(value).expect("the default text color is #rrggbb")
+}
 
 pub fn apply(window: &mut Window, cx: &mut App) {
     let mode = match cx.global::<crate::settings::Settings>().config.theme {
@@ -25,7 +33,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         let colors = &mut theme.colors;
         if mode == ThemeMode::Dark {
             colors.background = rgb(0x0a0a0a).into();
-            colors.foreground = rgb(0xd7d7d7).into();
+            colors.foreground = default_text(DEFAULT_TEXT_COLOR_DARK);
             colors.muted = rgb(0x262626).into();
             colors.muted_foreground = rgb(0x929292).into();
             colors.border = rgba(0xffffff1a).into();
@@ -33,7 +41,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
             colors.ring = rgb(0x737373).into();
         } else {
             colors.background = rgb(0xffffff).into();
-            colors.foreground = rgb(0x222222).into();
+            colors.foreground = default_text(DEFAULT_TEXT_COLOR_LIGHT);
             colors.muted = rgb(0xf5f5f5).into();
             colors.muted_foreground = rgb(0x737373).into();
             colors.border = rgb(0xe5e5e5).into();
@@ -61,9 +69,7 @@ pub fn system_changed(dark: Option<bool>, cx: &mut App) {
     if cx.global::<crate::settings::Settings>().config.theme != Theme::System {
         return;
     }
-    if let Some(handle) = cx.global::<crate::draft::DraftState>().window {
-        let _ = handle.update(cx, |_, window, cx| apply(window, cx));
-    }
+    crate::draft::with_window(cx, apply);
     crate::windows::refresh(cx);
 }
 

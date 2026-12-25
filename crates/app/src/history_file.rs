@@ -15,7 +15,8 @@ pub struct Pending {
 }
 impl Global for Pending {}
 
-fn path(cx: &App) -> PathBuf {
+/// このデバイスの履歴のファイル
+pub(crate) fn path(cx: &App) -> PathBuf {
     let settings = cx.global::<Settings>();
     history_store::path_in(&settings.directory, &settings.device.id)
 }
@@ -198,7 +199,7 @@ pub fn resize(cx: &mut App) {
     crate::draft::refresh(cx);
 }
 
-/// 「履歴を削除…」で消した。テキストウィンドウの履歴を消し、残ったピン留めを、消した後のファイルから読み直す
+/// 「履歴を削除...」で消した。テキストウィンドウの履歴を消し、残ったピン留めを、消した後のファイルから読み直す
 pub fn cleared(cx: &mut App) {
     cx.global_mut::<DraftState>().history.clear();
     load(cx);
@@ -258,15 +259,10 @@ pub fn merge_from_other_devices(cx: &mut App) {
     }
 }
 
-/// 読み直した履歴を入れる。たどっている途中なら、たどり終えるまで今の並びを保つ（DraftHistory::finish_reload）
+/// 読み直した履歴を入れる。たどっている途中なら、たどり終えるまで今の並びを保つ（DraftHistory::reload）
 fn reload(cx: &mut App, history: &History) {
-    let state = cx.global_mut::<DraftState>();
-    state.history.begin_reload();
-    if state
+    cx.global_mut::<DraftState>()
         .history
-        .finish_reload(history.texts(), history.pinned_texts())
-    {
-        save(cx);
-    }
+        .reload(history.texts(), history.pinned_texts());
     crate::draft::refresh(cx);
 }

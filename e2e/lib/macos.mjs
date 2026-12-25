@@ -22,9 +22,22 @@ import {
 	TRAY_MENU_JA
 } from './app-conf.mjs';
 import { INSTALLED_APP } from './macos-install.mjs';
-import { createFailureRecorder, recordFailure } from './failure-record.mjs';
-import { fileExists, markLog, readLogSince, recordPath, writeJsonAtomic } from './files.mjs';
-import { isMawokRunning, PROCESS_NAME, processPids } from './posix.mjs';
+import { createFailureRecorder, failureCapture, recordFailure } from './failure-record.mjs';
+import {
+	changeAndWaitReload,
+	fileExists,
+	markLog,
+	readLogSince,
+	recordPath,
+	writeJsonAtomic
+} from './files.mjs';
+import {
+	isMawokRunning,
+	PROCESS_NAME,
+	processPids,
+	waitMawokExited,
+	waitProcessesGone
+} from './posix.mjs';
 import {
 	DEVICE_FILE,
 	HISTORY_DIR,
@@ -164,10 +177,19 @@ export function frontmostApp() {
 	return jxa('return front();');
 }
 
-/** 落ちたときの画面と窓の一覧の置き場 (`screenshots/` は gitignore 済み) */
-export const FAILURE_DIR = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-failures');
-/** 入口が各テストファイルの `node` に渡す引数。落ちたテストに recordError を掛けるフックを先に読み込む */
-export const FAILURE_CAPTURE_ARGS = ['--import', './lib/macos-failure-capture.mjs'];
+/** 前面のアプリが `name` (プロセス名) になるまで待つ */
+export function waitFrontmost(name, label) {
+	return waitFor(frontmostApp, (front) => front === name, { label });
+}
+
+/** 画面を `file` に PNG で撮る。`region` (`x`・`y`・`width`・`height`。ポイント) を渡すとその範囲、無ければ主のディスプレイの全体 */
+export function captureScreen(file, { region, timeout } = {}) {
+	const area = region ? `-R${region.x},${region.y},${region.width},${region.height}` : '-m';
+	return execFileAsync('screencapture', ['-x', area, file], { timeout });
+}
+
+/** 落ちた時点の記録の置き場と、入口が各テストファイルの `node` に渡す引数 */
+export const { dir: FAILURE_DIR, args: FAILURE_CAPTURE_ARGS } = failureCapture('macos');
 
 /** 子プロセスのエラーの短い説明。`message` には渡したスクリプトの全文が入るので、標準エラーだけを使う */
 function commandErrorText(error) {
@@ -253,7 +275,7 @@ async function captureFailure(name, { app, error } = {}) {
 		name,
 		tag: 'macos-check',
 		// 許可の確認などで止まっても、残りのテストが固まらないよう打ち切る
-		screenshot: (file) => execFileAsync('screencapture', ['-x', '-m', file], { timeout: 30_000 }),
+		screenshot: (file) => captureScreen(file, { timeout: 30_000 }),
 		state: async () => ({
 			...(error === undefined ? {} : { error: commandErrorText(error) }),
 			windows: await readOrError(() => serverWindows()),
@@ -308,29 +330,25 @@ export function pressHotkey() {
 }
 
 /**
- * テキストウィンドウの外の入力欄 (設定の欄) に `focusWindowElement` で入れたフォーカスの先。アプリは
- * フォーカスのある要素をアクセシビリティに出さないので、`draftState` は、テキストウィンドウが出ていない間、
- * その窓が前面ならこの欄を読む
+ * テキストウィンドウの外の入力欄 (設定の欄) に `focusWindowElement` で入れたフォーカスの先。`draftState` は、
+ * テキストウィンドウが出ていない間、その窓が前面ならこの欄を読む
  */
 let focusedField = null;
 
 /**
  * 下書きウィンドウの様子。出ているか、前面か、フォーカスのある要素の役割と値と、選んだ範囲 (`caret`)。
  * 隠れた (orderOut した) ウィンドウは、アクセシビリティのウィンドウの一覧に出ない。
- * accesskit は入力欄にフォーカスがあることをアクセシビリティに出さない
- * (入力欄の AXFocused は false のまま、アプリの AXFocusedUIElement は窓を返す) ので、
- * 下書きの窓がアプリの前面の窓で、キー入力が Mawok に入る (AXFrontmost) ときに、入力欄にフォーカスがあるとみなす。
+ * 入力欄にフォーカスがあるかは、下書きの窓がアプリの前面の窓で、キー入力が Mawok に入る (AXFrontmost) かで見立てる。
  * アプリは窓を出したときに入力欄へフォーカスを入れる (crates/app/src/draft.rs)。キーが入力欄に届くことは、打った文字が値に出ることで見る。
- * 案内 (placeholder) はアクセシビリティに出ないので null。選んだ範囲は AXValue の説明の文 (`location:3 length:0`) から読む
+ * OS に出るフォーカスのある要素そのものは `focusedElement` で読む。選んだ範囲は AXValue の説明の文 (`location:3 length:0`) から読む
  */
 export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
 	const p = mawok();
-	if (!mawokExists()) return { running: false, visible: false, frontmost: false };
+	if (!mawokExists()) return { visible: false, frontmost: false };
 	const w = axWindow(args.title);
-	const frontName = front();
-	const frontmost = frontName === args.process;
+	const frontmost = front() === args.process;
 	let field = null;
 	if (w !== null) axWalk(w, (el) => { if (axPlain(el, 'AXRole') === 'AXTextArea') { field = el; return true; } return false; });
 	let focusedWindow = null;
@@ -354,7 +372,7 @@ export function draftState() {
 		if (m) caret = [Number(m[1]), Number(m[1]) + Number(m[2])];
 	}
 	if (frontmost) focusedRole = field !== null && (focusedWindow === args.title || w === null) ? fieldRole : 'AXWindow';
-	return { running: true, visible: w !== null, frontmost, front: frontName, focusedRole, value, placeholder: null, caret };
+	return { visible: w !== null, frontmost, focusedRole, value, caret };
 `,
 		{ title: DRAFT_TITLE, process: PROCESS_NAME, field: focusedField }
 	);
@@ -363,6 +381,11 @@ export function draftState() {
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
 	return jxa('return mawokExists() ? mawok().windows.name() : [];');
+}
+
+/** 名前のウィンドウが出ているか */
+export async function isWindowOpen(title) {
+	return (await windowNames()).includes(title);
 }
 
 /** 画面に出ているすべての窓を、ウィンドウサーバーの一覧 (CGWindowList) から読む (`windowList`) JXA の前置き */
@@ -640,7 +663,7 @@ export async function escapeComposition(before, isOpen) {
 }
 
 /** Mawok の中で前面にあるウィンドウの名前 (無ければ null) */
-export function focusedWindowName() {
+function focusedWindowName() {
 	return jxa(`
 	try { return mawok().attributes.byName('AXFocusedWindow').value().name(); } catch (e) { return null; }
 `);
@@ -758,8 +781,8 @@ function openSettingsCategory(category, ready) {
 }
 
 /**
- * 「開く」「保存」のファイルの窓が出ているか。テキストウィンドウに結び付けるので、テキストウィンドウのシートとして出る。
- * シートにならずに別の窓で出ても拾えるよう、テキストウィンドウでない Mawok の窓も見る
+ * 「開く」「保存」のファイルの窓が出ているか。テキストウィンドウとは別の窓で出るので、テキストウィンドウでない Mawok の窓を見る。
+ * テキストウィンドウのシートとして出ても拾う
  */
 export function isFileDialogOpen() {
 	return jxa(
@@ -825,6 +848,11 @@ export function waitSettingsWindow(
 	return waitFor(isSettingsVisible, (v) => v === visible, { timeout: 10_000, label });
 }
 
+/** 名前のウィンドウが、キーを受け取る窓になるまで待つ */
+export function waitFocusedWindow(title, label) {
+	return waitFor(focusedWindowName, (name) => name === title, { label });
+}
+
 /** 設定ウィンドウが、キーを受け取る窓になるまで待つ。下書きを出したまま開くので、窓が出ただけではキーが下書きに届くことがある */
 export async function waitSettingsFocused() {
 	await waitSettingsWindow(true);
@@ -844,6 +872,12 @@ export async function openSettings(category, ready) {
 /** 設定ウィンドウを閉じるボタンで閉じる */
 export async function closeSettings() {
 	await pressCloseButton(SETTINGS_TITLE);
+	await waitSettingsWindow(false);
+}
+
+/** 前面の設定ウィンドウを Cmd+W で閉じる */
+export async function closeSettingsWithKey() {
+	await keyCode(KEY.w, ['command down']);
 	await waitSettingsWindow(false);
 }
 
@@ -882,11 +916,16 @@ export async function hideDraft(label) {
 	).catch(() => {});
 }
 
+/** クリップボードが `expected` になるまで待つ */
+export function waitClipboard(expected, label = 'クリップボード') {
+	return waitFor(getClipboard, (text) => text === expected, { label });
+}
+
 /** 下書きを Cmd+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */
 export async function copyAndHide(expected) {
 	await keyCode(KEY.return, ['command down']);
 	await waitDraftHidden();
-	await waitFor(getClipboard, (text) => text === expected, { label: 'クリップボード' });
+	await waitClipboard(expected);
 }
 
 /** 入力欄の値が `expected` になるまで待つ (打った文字は少し遅れて値に出る) */
@@ -936,7 +975,7 @@ export function pressCloseButton(title) {
 /** ほかのアプリ (Finder など) を前面にする */
 async function activateApp(name) {
 	await jxa('se.processes.byName(args.name).frontmost = true;', { name });
-	await waitFor(frontmostApp, (front) => front === name, { label: `${name} の前面` });
+	await waitFrontmost(name, `${name} の前面`);
 }
 
 /** 下書きウィンドウの、入力欄の真ん中とタイトルバーの位置 (画面の座標) */
@@ -1092,11 +1131,7 @@ async function quitSystemSettings() {
 	await execFileAsync('osascript', ['-e', `tell application "${SYSTEM_SETTINGS}" to quit`], {
 		timeout: 30_000
 	});
-	await waitFor(
-		() => processPids(SYSTEM_SETTINGS),
-		(pids) => pids.length === 0,
-		{ label: 'システム設定が終了する' }
-	);
+	await waitProcessesGone(SYSTEM_SETTINGS, { label: 'システム設定が終了する' });
 }
 
 /**
@@ -1255,7 +1290,7 @@ function writePasteboard(items) {
 
 // ── Mawok の起動と終了 ──
 
-export { mawokPids } from './posix.mjs';
+export { mawokPids, waitMawokExited } from './posix.mjs';
 
 /**
  * Dock の「終了」・ログアウト・再起動・App Store の更新と同じく、終了の Apple event を送る (`terminate:` の道)。
@@ -1279,10 +1314,7 @@ export function requestTerminate() {
 export async function quitMawok() {
 	if (!(await isMawokRunning())) return;
 	await requestTerminate().catch(() => {});
-	const ended = await waitFor(isMawokRunning, (running) => !running, {
-		timeout: 10_000,
-		label: '終了の要求での Mawok の終了'
-	}).then(
+	const ended = await waitMawokExited('終了の要求での Mawok の終了', 10_000).then(
 		() => true,
 		() => false
 	);
@@ -1292,10 +1324,7 @@ export async function quitMawok() {
 	const saved = await captureFailure('終了の要求で Mawok が終わらない', { app: PROCESS_NAME });
 	if (saved.length > 0) console.warn(`[macos-check] 止める前の記録: ${saved.join(', ')}`);
 	await execFileAsync('pkill', ['-x', PROCESS_NAME]).catch(() => {});
-	await waitFor(isMawokRunning, (running) => !running, {
-		timeout: 10_000,
-		label: 'Mawok の終了'
-	});
+	await waitMawokExited('Mawok の終了', 10_000);
 }
 
 /**
@@ -1476,11 +1505,7 @@ async function openAppWindow(name, open, { canRestart = true } = {}) {
 			`[macos-check] ${name} が System Events の読み取りを拒否し続けるので、開き直します`
 		);
 		await execFileAsync('pkill', ['-x', name]).catch(() => {});
-		await waitFor(
-			() => processPids(name),
-			(pids) => pids.length === 0,
-			{ label: `${name} の終了` }
-		);
+		await waitProcessesGone(name, { label: `${name} の終了` });
 	}
 }
 
@@ -1564,6 +1589,11 @@ export function activationPolicy() {
 	);
 }
 
+/** activation policy が `policy` (ACTIVATION_POLICY) になるまで待つ */
+export function waitActivationPolicy(policy, label) {
+	return waitFor(activationPolicy, (current) => current === policy, { label });
+}
+
 /**
  * 下書きウィンドウの重なりの層 (`kCGWindowLayer`)。ふつうのウィンドウは 0 で、常に最前面にすると 0 より上になる。
  * アクセシビリティでは層を読めないので、ウィンドウサーバーの一覧から読む。ほかのアプリのウィンドウの名前は、
@@ -1639,11 +1669,10 @@ export async function assertScreenUnlocked() {
 }
 
 /**
- * 許可を求めずに必要な許可を確かめ、無ければ始める前に落とす。画面収録は `screenCapture` が false なら見ない。
- * 許可は実行を始めたアプリに付き、Terminal.app なら更新後も保たれる。
+ * 許可を求めずに必要な許可を確かめ、無ければ始める前に落とす。許可は実行を始めたアプリに付き、Terminal.app なら更新後も保たれる。
  * フルディスクアクセスは Mawok のサンドボックスのコンテナを外から読み書きするために要る。無いと macOS はプロセスごとに「ほかのアプリのデータへのアクセス」を尋ねる。
  */
-export async function assertPermissions({ screenCapture: needScreenCapture = true } = {}) {
+export async function assertPermissions() {
 	const { accessibility, screenCapture } = await jxa(`
 	ObjC.import('ApplicationServices');
 	// JXA の CoreGraphics の読み込みには入っていないので、自分で結ぶ
@@ -1699,7 +1728,7 @@ export async function assertPermissions({ screenCapture: needScreenCapture = tru
 		);
 	const missing = [
 		...(accessibility ? [] : ['「アクセシビリティ」']),
-		...(screenCapture || !needScreenCapture ? [] : ['「画面収録とシステムオーディオ録音」']),
+		...(screenCapture ? [] : ['「画面収録とシステムオーディオ録音」']),
 		...(fullDiskAccess ? [] : ['「フルディスクアクセス」']),
 		...(automation === 0 ? [] : ['「オートメーション」の「System Events」'])
 	];
@@ -1836,7 +1865,10 @@ export async function restoreUserState() {
 		'ログイン項目を戻す',
 		async () => {
 			await launchMawok();
-			if (state.autostartOn) await turnOnAutostartInSettings();
+			if (state.autostartOn) {
+				await openAutostartSetting();
+				await toggleAutostart(1);
+			}
 		},
 		{ app: PROCESS_NAME }
 	).catch((error) =>
@@ -1845,8 +1877,7 @@ export async function restoreUserState() {
 		)
 	);
 	await quitMawok();
-	const held = JSON.parse(await fs.readFile(path.join(BACKUP_DIR, 'files.json'), 'utf8'));
-	await restoreConfigDir(DATA_DIR, held);
+	await restoreConfigDir(DATA_DIR, await heldFiles());
 	// 位置を控える前の版の控えには、この項目が無い
 	if (state.draftFrame !== undefined) await writeDraftFrame(state.draftFrame);
 	await writePasteboard(state.clipboard);
@@ -1856,18 +1887,32 @@ export async function restoreUserState() {
 	return true;
 }
 
-/** 設定画面の「ログイン時に起動」をオンにして、ログイン項目に登録させる。表示言語は日本語で起動しておく */
-async function turnOnAutostartInSettings() {
-	const name = 'ログイン時に起動';
-	const autostartSwitch = async () =>
-		((await windowElements(SETTINGS_TITLE)) ?? []).find(
-			({ role, name: label }) => role === 'AXCheckBox' && label === name
-		)?.value ?? null;
+const AUTOSTART_SWITCH = 'ログイン時に起動';
+
+/** 設定の「ログイン時に起動」のスイッチの値 (1 か 0)。設定の画面を読み込み終えるまでは null */
+async function autostartSwitch() {
+	const elements = (await windowElements(SETTINGS_TITLE)) ?? [];
+	return (
+		elements.find(({ role, name }) => role === 'AXCheckBox' && name === AUTOSTART_SWITCH)?.value ??
+		null
+	);
+}
+
+/** 設定を開き、「ログイン時に起動」がオフで出るまで待つ。スイッチは名前で探すので、表示言語は日本語で起動しておく */
+export async function openAutostartSetting() {
 	await openSettings();
-	await waitFor(autostartSwitch, (value) => value === 0, { label: `「${name}」がオフで出る` });
+	await waitFor(autostartSwitch, (value) => value === 0, {
+		label: `「${AUTOSTART_SWITCH}」がオフで出る`
+	});
+}
+
+/** 開いている設定の「ログイン時に起動」を押して、スイッチが `expected` (1 か 0) になるまで待つ */
+export async function toggleAutostart(expected) {
 	await raiseWindow(SETTINGS_TITLE);
-	await pressWindowElement(SETTINGS_TITLE, 'AXCheckBox', name);
-	await waitFor(autostartSwitch, (value) => value === 1, { label: `「${name}」がオンになる` });
+	await pressWindowElement(SETTINGS_TITLE, 'AXCheckBox', AUTOSTART_SWITCH);
+	await waitFor(autostartSwitch, (value) => value === expected, {
+		label: `「${AUTOSTART_SWITCH}」が ${expected} になる`
+	});
 }
 
 /** `holdUserState` が控えたファイル (`{ 相対パス: 中身 }`) */
@@ -1899,13 +1944,7 @@ export async function writeTestConfig(extra = {}) {
  * アプリは中身が変わったときだけログを出すので、今と違う設定を渡すこと
  */
 export async function changeTestConfig(extra = {}) {
-	const mark = markLog(LOG_PATH);
-	await writeTestConfig(extra);
-	await waitFor(
-		() => readLogSince(LOG_PATH, mark).includes('reloaded the settings changed outside the app'),
-		Boolean,
-		{ timeout: 10_000, interval: 200, label: '書き換えた設定を読み直す' }
-	);
+	await changeAndWaitReload(LOG_PATH, () => writeTestConfig(extra), { interval: 200 });
 }
 
 /** 設定を `extra` に替えている間だけ `run` を動かし、落ちても `base` に戻す (後のケースに設定を残さない) */
@@ -1965,6 +2004,27 @@ export async function startSharedCase(extra = {}) {
 
 // ── 前のアプリ ──
 
+/**
+ * `name` のアプリを `open` で開き、ウィンドウを主のディスプレイへ移して前面にする。落ちたら `close` で閉じてから投げる
+ * (返す前に落ちると、呼んだ側は片付けられない)。`canRestart` は `openAppWindow`、`x` は `moveWindowToMainDisplay` に渡す
+ */
+async function openForTest(name, open, close, { canRestart, x } = {}) {
+	try {
+		await recordBeforeCleanup(
+			`${name} を開く`,
+			async () => {
+				await openAppWindow(name, open, { canRestart });
+				await moveWindowToMainDisplay(name, x);
+				await activateApp(name);
+			},
+			{ app: name }
+		);
+	} catch (error) {
+		await close();
+		throw error;
+	}
+}
+
 const OTHER_APP = 'Calculator';
 
 /**
@@ -1976,25 +2036,12 @@ export async function launchOtherApp() {
 	const close = async () => {
 		if (!wasRunning) await execFileAsync('pkill', ['-x', OTHER_APP]).catch(() => {});
 	};
-	try {
-		await recordBeforeCleanup(
-			`${OTHER_APP} を開く`,
-			async () => {
-				await openAppWindow(
-					OTHER_APP,
-					() => execFileAsync('open', ['-a', OTHER_APP], { timeout: 30_000 }),
-					{ canRestart: !wasRunning }
-				);
-				await moveWindowToMainDisplay(OTHER_APP);
-				await activateApp(OTHER_APP);
-			},
-			{ app: OTHER_APP }
-		);
-	} catch (error) {
-		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
-		await close();
-		throw error;
-	}
+	await openForTest(
+		OTHER_APP,
+		() => execFileAsync('open', ['-a', OTHER_APP], { timeout: 30_000 }),
+		close,
+		{ canRestart: !wasRunning }
+	);
 	// 下書きはアプリを前面にしないパネルで出すので、出す前から前面にいた計算機は前面のままになる。
 	// そこで activate しても何も変わらず、キー入力は下書きに残る。利用者と同じく、窓をクリックして移る
 	const clickWindow = async () => {
@@ -2043,9 +2090,10 @@ export async function launchOtherApp() {
 		if (point === null)
 			throw new Error(`${OTHER_APP} の窓が下書きに隠れていて、押せる所がありません`);
 		await click(point);
-		await waitFor(frontmostApp, (front) => front === OTHER_APP, {
-			label: `${OTHER_APP} の前面 (クリック ${JSON.stringify(point)}・下書き ${JSON.stringify(draft)})`
-		});
+		await waitFrontmost(
+			OTHER_APP,
+			`${OTHER_APP} の前面 (クリック ${JSON.stringify(point)}・下書き ${JSON.stringify(draft)})`
+		);
 	};
 	return { name: OTHER_APP, activate: () => activateApp(OTHER_APP), clickWindow, close };
 }
@@ -2067,30 +2115,19 @@ export async function launchPasteTarget() {
 		await execFileAsync('pkill', ['-x', PASTE_TARGET]).catch(() => {});
 		await fs.rm(file, { force: true });
 	};
-	try {
-		await fs.writeFile(file, '');
-		await recordBeforeCleanup(
-			`${PASTE_TARGET} を開く`,
-			async () => {
-				// -F: 前に開いていたウィンドウを復元しない
-				await openAppWindow(PASTE_TARGET, () =>
-					execFileAsync('open', ['-F', '-a', PASTE_TARGET, file], { timeout: 30_000 })
-				);
-				await moveWindowToMainDisplay(PASTE_TARGET, 10);
-				await activateApp(PASTE_TARGET);
-			},
-			{ app: PASTE_TARGET }
-		);
-	} catch (error) {
-		// 返す前に落ちると、呼んだ側は片付けられないので、ここで閉じる
-		await close();
-		throw error;
-	}
+	await fs.writeFile(file, '');
+	await openForTest(
+		PASTE_TARGET,
+		// -F: 前に開いていたウィンドウを復元しない
+		() => execFileAsync('open', ['-F', '-a', PASTE_TARGET, file], { timeout: 30_000 }),
+		close,
+		{ x: 10 }
+	);
 	return { name: PASTE_TARGET, activate: () => activateApp(PASTE_TARGET), close };
 }
 
 /** 貼り付け先の本文 */
-export function pasteTargetText() {
+function pasteTargetText() {
 	return jxa(
 		'return String(se.processes.byName(args.name).windows[0].scrollAreas[0].textAreas[0].value());',
 		{ name: PASTE_TARGET }
@@ -2114,7 +2151,13 @@ export function pasteTargetPoint() {
 }
 
 /** 貼り付け先の本文を全部選んでから貼り付ける (本文がクリップボードの中身に置き換わる) */
-export async function pasteIntoTarget() {
+async function pasteIntoTarget() {
 	await keystroke('a', ['command down']);
 	await keystroke('v', ['command down']);
+}
+
+/** 貼り付け先に貼り付けて (`pasteIntoTarget`)、本文が `expected` になるまで待つ */
+export async function expectPasted(expected, label = '貼り付け先の本文') {
+	await pasteIntoTarget();
+	await waitFor(pasteTargetText, (text) => text === expected, { label });
 }

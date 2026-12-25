@@ -1,4 +1,4 @@
-//! ファイルを、書きかけで壊さないように書く。設定のファイル・下書きの履歴などで使う。読めなかったファイルの写しも作る
+//! ファイルを、書きかけで壊さないように書く。設定のファイル・テキストの履歴などで使う。読めなかったファイルの写しも作る
 
 use std::{
     fs,
@@ -9,7 +9,7 @@ use std::{
 
 /// 同じフォルダーの一時ファイルに書き切ってから差し替える。置き場所のフォルダーがなければ作る。
 /// fs::write は先にファイルを切り詰めるので、ディスクの空きがないなどで書き込みが途中で失敗すると、元のファイルが壊れてしまう。
-/// ディスクへの書き切り（sync_all）は待たない。下書きの履歴は打つたびに保存するので、待つと入力が引っかかる
+/// ディスクへの書き切り（sync_all）は待たない。テキストの履歴は打つたびに保存するので、待つと入力が引っかかる
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_with(path, contents, false)
 }
@@ -81,7 +81,7 @@ fn write_with(path: &Path, contents: &[u8], private: bool) -> io::Result<()> {
 }
 
 /// そのまま読めなかったファイルを、上書きする前に同じフォルダーの `<名前>.broken-YYYYMMDD-HHMMSS.<拡張子>` へ写す
-/// （設定なら `settings.broken-….toml`、下書きの履歴なら `<デバイス>.broken-….json`）。
+/// （設定なら `settings.broken-….toml`、テキストの履歴なら `<デバイス>.broken-….json`）。
 /// 写した先を返す。写す元がなければ何もせず None
 pub fn back_up(path: &Path, now: SystemTime) -> io::Result<Option<PathBuf>> {
     let contents = match fs::read(path) {
@@ -107,7 +107,7 @@ pub fn back_up(path: &Path, now: SystemTime) -> io::Result<Option<PathBuf>> {
         let target = path.with_file_name(name);
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // 写しは持ち主が見るためのもの。下書きの履歴も写すので、unix では所有者だけが読めるようにする
+        // 写しは持ち主が見るためのもの。テキストの履歴も写すので、unix では所有者だけが読めるようにする
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         match options.open(&target) {

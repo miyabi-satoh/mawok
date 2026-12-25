@@ -15,7 +15,7 @@ pub fn should_clear_on_show(
         .is_some_and(|(at, after)| now.saturating_sub(at) >= after.as_millis() as u64)
 }
 
-/// フォーカスが外れた後に、下書きを隠すかを決める材料
+/// フォーカスが外れた後に、テキストウィンドウを隠すかを決める材料
 #[derive(Debug, Clone, Copy)]
 pub struct BlurCheck {
     /// 設定のテキストウィンドウの「ほかのアプリに移ったら非表示にする」
@@ -35,18 +35,15 @@ pub struct BlurCheck {
     pub moving_window: bool,
 }
 
-/// 出ていて、フォーカスが外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではない
-fn left_for_elsewhere(check: BlurCheck) -> bool {
-    check.visible
+/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではないときだけ
+pub fn should_hide_on_blur(check: BlurCheck) -> bool {
+    check.enabled
+        && check.visible
+        && check.focused_since_shown
         && !check.focused
         && !check.settings_open
         && !check.file_dialog_open
         && !check.moving_window
-}
-
-/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではないときだけ
-pub fn should_hide_on_blur(check: BlurCheck) -> bool {
-    check.enabled && check.focused_since_shown && left_for_elsewhere(check)
 }
 
 #[cfg(test)]

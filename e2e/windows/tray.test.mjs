@@ -2,15 +2,13 @@
 import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { launchPasteTarget } from '../lib/paste-target.mjs';
-import { clickTrayMenuItem } from '../lib/tray.mjs';
 import {
 	assertNoErrorLog,
-	captureOnFailure,
+	withCleanup,
 	hideDraft,
 	launch,
-	mawokPid,
-	openMawokTrayMenu,
 	preparePackage,
+	pressTrayMenuItem,
 	stopMawok,
 	waitDraftForeground
 } from './lib.mjs';
@@ -27,12 +25,11 @@ test.describe('トレイからの表示', () => {
 		await stopMawok();
 	});
 	test('ほかのアプリの上でトレイから出して Esc で隠すと、そのアプリへ戻る', async (t) => {
-		await captureOnFailure(
+		await withCleanup(
 			t,
 			async () => {
 				await target.activate();
-				const { hwnd } = await openMawokTrayMenu(await mawokPid());
-				await clickTrayMenuItem(hwnd, TRAY_MENU_JA.toggleDraft);
+				await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 				await waitDraftForeground('トレイから窓が出る');
 				await hideDraft();
 				await target.waitForeground();
