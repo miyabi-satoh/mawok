@@ -134,6 +134,9 @@ export function watchCrashes({ dir, logs }) {
 					);
 					return null;
 				});
+				if (crashed !== 0) {
+					console.log('[macos-check] クラッシュの記録が書かれるのを待っています (最長3分)');
+				}
 				// 始める前の一覧が無ければ、増えた分を見分けられないので、アプリのログだけを集める
 				if (known !== null) {
 					await waitFor(
