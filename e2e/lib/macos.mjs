@@ -1114,7 +1114,8 @@ export async function loginItemsAtLogin() {
 						const texts = await jxa(
 							`${AX_PRELUDE}
 	const windows = axGet($.AXUIElementCreateApplication(args.pid), 'AXWindows');
-	if (windows === null || windows.count === 0) return null;
+	// count は数値で返らず、=== 0 では空を見分けられない
+	if (windows === null || Number(windows.count) === 0) return null;
 	// 節の説明の文と、次の節 (バックグラウンドでの実行) の説明の文のあいだが、ログイン時に開く項目。
 	// 次の節まで出ていなければ、まだ並べ終えていない。その後に続く機能拡張の長い一覧は読まない
 	const start = '以下の項目がログイン時に自動的に開きます';
