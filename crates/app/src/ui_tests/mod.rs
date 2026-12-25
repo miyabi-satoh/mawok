@@ -251,7 +251,7 @@ struct Calls {
     hotkey_by_desktop: bool,
     desktop_hotkey: Option<DesktopHotkey>,
     configure_desktop_hotkey: usize,
-    /// 常駐のアプリに戻した後に、利用者が Mawok のほかへ向けてキーかマウスのボタンを押したか
+    /// 常駐のアプリに戻した後に、利用者がほかのアプリへ移る操作をしたか
     pressed_elsewhere: bool,
 }
 struct Fake(Rc<RefCell<Calls>>);
@@ -1008,16 +1008,25 @@ fn 設定を閉じた操作の通知では隠さず次に外れたら隠す(
 ) {
     let dir = TempDir::new("mawok-blur-after-settling");
     let (calls, handle) = settled(cx, &dir);
-    VisualTestContext::from_window(handle, cx).deactivate_window();
-    // 隠すかを決めるまでの間に押したキーは、通知の原因ではない
-    calls.borrow_mut().pressed_elsewhere = true;
-    advance(cx, Duration::from_millis(150));
+    lose_focus(cx, handle);
     assert!(text_window(cx).is_some());
-    calls.borrow_mut().pressed_elsewhere = false;
     activate(cx, handle);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
     assert_eq!(calls.borrow().returns, 0);
+}
+
+#[gpui_kit::test]
+fn 設定を閉じた操作の通知が続けて2つ届いても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-two-blurs-after-settling");
+    let (_calls, handle) = settled(cx, &dir);
+    // 1つめの通知の後始末の後、前面に戻る前に2つめを確かめる
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    cx.update(draft::schedule_blur);
+    advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_some());
 }
 
 #[gpui_kit::test]
@@ -1026,8 +1035,10 @@ fn 設定を閉じた後に利用者がほかのアプリへ移ったら隠す(
 ) {
     let dir = TempDir::new("mawok-switch-after-settling");
     let (calls, handle) = settled(cx, &dir);
+    VisualTestContext::from_window(handle, cx).deactivate_window();
+    // 押したことは、フォーカスを失った知らせより後に届くことがある
     calls.borrow_mut().pressed_elsewhere = true;
-    lose_focus(cx, handle);
+    advance(cx, Duration::from_millis(150));
     assert!(text_window(cx).is_none());
 }
 

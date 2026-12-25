@@ -42,17 +42,19 @@ pub(crate) struct Opening {
     pub refocus: bool,
 }
 
-/// 今届いた非アクティブの知らせが、常駐のアプリに戻した操作で起きたものか。
-/// ADR: 戻してからの時間でなく、戻した後に利用者が Mawok のほかへ向けてキーかマウスのボタンを押したかで見分ける。知らせが届くまでの時間は
-/// マシンの混み具合で延び、上限を決められない。ほかのアプリへ移る操作（クリック・Cmd+Tab）は、必ず知らせより先に押される
-pub(crate) fn deactivated_by_settling(cx: &App) -> bool {
+/// 非アクティブの知らせが、`settled_at` に常駐のアプリに戻した操作で起きたものか。
+/// ADR: 戻してからの時間でなく、戻した後に利用者がほかのアプリへ移る操作（クリック・Cmd+Tab など）をしたかで見分ける。知らせが届くまでの時間は
+/// マシンの混み具合で延び、上限を決められない
+pub(crate) fn deactivated_by_settling(settled_at: std::time::Instant, cx: &App) -> bool {
+    !cx.global::<crate::hooks::Hooks>()
+        .0
+        .pressed_elsewhere_since(settled_at)
+}
+
+/// テキストウィンドウを出したまま、常駐のアプリに戻した時刻。その操作の知らせを待っている間だけある
+pub(crate) fn settled_at(cx: &App) -> Option<std::time::Instant> {
     cx.try_global::<Windows>()
         .and_then(|windows| windows.settled_at)
-        .is_some_and(|at| {
-            !cx.global::<crate::hooks::Hooks>()
-                .0
-                .pressed_elsewhere_since(at)
-        })
 }
 
 /// 常駐のアプリに戻した操作の知らせを待つのをやめる。知らせを受け取ったとき・利用者がほかのアプリへ移ったとき・テキストウィンドウを隠すときに呼ぶ

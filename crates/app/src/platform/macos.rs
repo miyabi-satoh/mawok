@@ -7,8 +7,8 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSEventType, NSScreen, NSView, NSWindow, NSWindowButton,
-    NSWindowCollectionBehavior,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSScreen, NSView,
+    NSWindow, NSWindowButton, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -18,54 +18,58 @@ use std::{
 };
 
 static LAST_KEY_CODE: AtomicU32 = AtomicU32::new(u32::MAX);
-/// Mawok に最後に届いた、キーかマウスのボタンを押した時刻（起動してからの秒数の `f64` のビット）
-static LAST_PRESS_RECEIVED: AtomicU64 = AtomicU64::new(0);
+/// 利用者が、ほかのアプリへ移る操作を最後にした時刻（起動してからの秒数の `f64` のビット）
+static LAST_LEAVING_PRESS: AtomicU64 = AtomicU64::new(0);
 
+/// 押したキーの番号と、ほかのアプリへ移る操作の時刻を覚える。
+/// ほかのアプリへ移る操作は、Mawok のほかへ向けたマウスのボタンと、Shift のほかの修飾キー。
+/// Cmd+Tab や、ランチャーを呼ぶキー・操作スペースを移るキーは、修飾キーだけが Mawok に届く。
+/// ADR: `CGEventSourceSecondsSinceLastEventType` は使わない。macOS 27 では 0.5 秒ごとにまとめて更新され、押した直後には前の操作の時刻を返す
 pub fn install_key_monitor() {
-    let block = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+    fn leaving(event: &NSEvent) {
+        LAST_LEAVING_PRESS.store(event.timestamp().to_bits(), Ordering::Relaxed);
+    }
+    let received = block2::RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit が渡したイベントをそのまま返す。
         let pressed = unsafe { event.as_ref() };
-        LAST_PRESS_RECEIVED.store(pressed.timestamp().to_bits(), Ordering::Relaxed);
-        // キーの番号は、マウスのイベントから読むと例外になる
+        // キーの番号は、ほかの種類のイベントから読むと例外になることがある
         if pressed.r#type() == NSEventType::KeyDown {
             LAST_KEY_CODE.store(pressed.keyCode() as u32, Ordering::Relaxed);
+        } else if pressed.modifierFlags().intersects(
+            NSEventModifierFlags::Command
+                | NSEventModifierFlags::Control
+                | NSEventModifierFlags::Option,
+        ) {
+            leaving(pressed);
         }
         event.as_ptr()
     });
-    let presses = NSEventMask::KeyDown
-        | NSEventMask::LeftMouseDown
-        | NSEventMask::RightMouseDown
-        | NSEventMask::OtherMouseDown;
-    // SAFETY: イベントを変更せずに返す。モニターはアプリの終了まで保持する。
-    let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(presses, &block) };
-    std::mem::forget(monitor);
+    // SAFETY: イベントを変更せずに返す。
+    let local = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::KeyDown | NSEventMask::FlagsChanged,
+            &received,
+        )
+    };
+    let elsewhere = block2::RcBlock::new(|event: NonNull<NSEvent>| {
+        // SAFETY: AppKit が渡したイベントを読むだけ。
+        leaving(unsafe { event.as_ref() });
+    });
+    // ほかのアプリに届くイベントのうち、マウスは許可がなくても受け取れる（キーはアクセシビリティの許可が要る）
+    let global = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
+        NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown,
+        &elsewhere,
+    );
+    // モニターはアプリの終了まで保持する
+    std::mem::forget((local, global));
 }
 
-/// 利用者が、Mawok のほかへ向けて最後にキーかマウスのボタンを押してからの時間。最後に押したのが Mawok に届いていれば、`None`。
-/// Cmd+Tab・Dock や、ほかのアプリの窓のクリックは、Mawok には届かない
-pub fn since_last_press_elsewhere() -> Option<std::time::Duration> {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
-    }
-    /// 本物の入力装置と、アプリが合成した入力の両方（kCGEventSourceStateCombinedSessionState）
-    const COMBINED_SESSION: i32 = 0;
-    /// 左・右・ほかのボタンとキー（kCGEventLeftMouseDown・RightMouseDown・OtherMouseDown・KeyDown）。離したことは数えない
-    const PRESSES: [u32; 4] = [1, 3, 25, 10];
-    /// 同じ操作の時刻を、2つの API で読んだときのずれの幅
-    const SAME_PRESS: f64 = 0.01;
-    let seconds = PRESSES
-        .into_iter()
-        // SAFETY: 数だけを受け取り、時間を返す。許可は要らない。
-        .map(|press| unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, press) })
-        .fold(f64::INFINITY, f64::min);
+/// 利用者が、ほかのアプリへ移る操作を最後にしてからの時間。まだしていなければ、起動してからの時間
+pub fn since_last_leaving_press() -> std::time::Duration {
     // NSEvent の時刻と同じ、起動してからの秒数
-    let pressed_at = objc2_foundation::NSProcessInfo::processInfo().systemUptime() - seconds;
-    let received_at = f64::from_bits(LAST_PRESS_RECEIVED.load(Ordering::Relaxed));
-    if pressed_at <= received_at + SAME_PRESS {
-        return None;
-    }
-    std::time::Duration::try_from_secs_f64(seconds).ok()
+    let now = objc2_foundation::NSProcessInfo::processInfo().systemUptime();
+    let pressed_at = f64::from_bits(LAST_LEAVING_PRESS.load(Ordering::Relaxed));
+    std::time::Duration::try_from_secs_f64(now - pressed_at).unwrap_or_default()
 }
 
 /// VoiceOver などがフォーカスのある要素を聞く先（窓）から、中身のビューへ取り次ぐ。
