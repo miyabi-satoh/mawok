@@ -20,6 +20,7 @@ import {
 	typeText,
 	unbindHotkey,
 	waitActiveApp,
+	waitDraftFocused,
 	waitDraftVisible,
 	waitStarted,
 	writeTestSettings,
@@ -92,6 +93,8 @@ test.describe('Linux: 起動と終了の入口', () => {
 		await other.focus();
 		await pressHotkey();
 		await waitDraftVisible(true, 'mawok --toggle で下書きの窓が出る');
+		// 前面になる前にもう一度呼ぶと、隠さずに出し直す
+		await waitDraftFocused('mawok --toggle で出した窓にフォーカスが入る');
 		await pressHotkey();
 		await waitDraftVisible(false, 'もう一度の mawok --toggle で下書きの窓が隠れる');
 	});

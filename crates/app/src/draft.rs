@@ -108,15 +108,16 @@ pub(crate) fn apply_background(cx: &mut App) {
 }
 
 /// 窓を最前面に保つか。
-/// ADR: 設定を開いている間は保たない。出したままにするので、設定の上に重なって操作できなくなる。ファイルの窓を出している間も同じ
+/// ADR: 設定・使い方を開いている間は保たない。出したままにすると、その上に重なって操作も読むこともできなくなる。ファイルの窓を出している間も同じ
 pub(crate) fn stays_on_top(cx: &App) -> bool {
     cx.global::<Settings>().config.text_window_always_on_top
         && !crate::windows::settings_open(cx)
+        && !crate::windows::manual_open(cx)
         // ほかの OS は、ファイルの窓を出すときに層を下ろさない（platform/macos.rs の activate_for_dialog）
         && !(cfg!(target_os = "macos") && cx.global::<DraftState>().file_dialog_open)
 }
 
-/// 設定を開いた・閉じたとき・「常に最前面に表示」を変えたときに、出ている窓を最前面に保つかを合わせる
+/// 設定・使い方を開いた・閉じたとき・「常に最前面に表示」を変えたときに、出ている窓を最前面に保つかを合わせる
 pub(crate) fn apply_topmost(cx: &mut App) {
     if !cx.global::<Hooks>().0.use_native_window() {
         return;
@@ -346,6 +347,21 @@ pub(crate) fn hide(
 pub(crate) fn set_aside(text: &str, cx: &mut App) {
     if cx.global_mut::<DraftState>().history.set_aside(text) {
         crate::history_file::save(cx);
+    }
+}
+
+/// アプリを終えるときに、書きかけを履歴に入れる。入力欄はアプリと一緒に消えるので、次に起動したときに履歴から戻せるようにする。
+/// 続けて呼ばれても1回だけ行う（windows::quit と、GPUI の終了の処理の両方が呼ぶ）
+pub(crate) fn keep_unfinished(cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    let input = state.input.take();
+    // コピーした分は、コピーしたときに履歴に入れてある。その後に利用者が履歴から消していたら、ここで戻さない
+    if state.clear_on_show {
+        return;
+    }
+    if let Some(input) = input {
+        let text = input.read(cx).value().to_string();
+        set_aside(&text, cx);
     }
 }
 

@@ -4,9 +4,10 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countExitLines, markLog, readLogSince } from '../lib/files.mjs';
+import { countExitLines, markLog, readLogSince, readHistoryText } from '../lib/files.mjs';
 import { mawokPid, waitMawokExited } from '../lib/os.mjs';
 import {
+	dataDirs,
 	imeOff,
 	isDraftWindowVisible,
 	launch,
@@ -15,7 +16,7 @@ import {
 	requestSessionEnd,
 	showDraft,
 	stopMawok,
-	typeText
+	typeInDraft
 } from './lib.mjs';
 
 test.describe('サインアウト・シャットダウンの終了の知らせ', () => {
@@ -45,11 +46,16 @@ test.describe('サインアウト・シャットダウンの終了の知らせ',
 		await endSessionAndWaitExited('トレイにだけいるときの終了の知らせ');
 	});
 
-	test('テキストウィンドウに書きかけがあっても、終了の知らせで終わる', async () => {
+	test('テキストウィンドウに書きかけがあっても、終了の知らせで終わり、書きかけが履歴に残る', async () => {
 		await launch(pkg);
-		await showDraft();
+		const draft = await showDraft();
 		await imeOff();
-		await typeText('xz');
+		await typeInDraft(draft, 'unfinished at sign out');
 		await endSessionAndWaitExited('書きかけがあるときの終了の知らせ');
+		assert.match(
+			await readHistoryText(dataDirs(pkg).roaming),
+			/unfinished at sign out/,
+			'書きかけが履歴に残る'
+		);
 	});
 });

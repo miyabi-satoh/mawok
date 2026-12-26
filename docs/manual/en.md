@@ -14,7 +14,7 @@ If your desktop asks to add a shortcut the first time Mawok starts, add it. On d
 
 You can also insert snippets and bring back text you copied earlier.
 Mawok stays in the {macos:menu bar}{windows:system tray}{linux:system tray}. Use “Launch at login” under “General” in Settings to choose whether it starts when you log in.
-To quit, choose “Quit” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu, or select “Quit Mawok” under “General” in Settings.
+To quit, choose “Quit Mawok” in the menu at the top right of the text window, or “Quit” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu. Your unfinished text goes to history.
 
 ::: linux
 ## Assign the hotkey
@@ -64,7 +64,7 @@ Copied text is kept in history.
 - Press {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} or the “Search history” button to list your history. Type to filter it, select one, and press `Enter` to put it in the text box.
 - Delete the text shown from history with the trash button at the top. If the buttons are hidden, assign a key to “Delete from history” under “Keyboard shortcuts” in Settings.
 - Show an entry and press “Pin” at the top to keep it past the size limit and show it first in search. Press it again to unpin. Pinned entries count toward the history size and remain when you use “Clear history...”.
-- Change how many are kept under “General” in Settings. Set it to 0 to keep no history; pinned entries are deleted too, also on other devices that use the same settings folder, and text cleared by “New” or “Clear text box after hiding” can’t be brought back.
+- Change how many are kept under “General” in Settings. Set it to 0 to keep no history; pinned entries are deleted too, also on other devices that use the same settings folder, and text cleared by “New” or “Clear text box after hiding”, or left unfinished when you quit, can’t be brought back.
 
 ## Use snippets
 
@@ -114,7 +114,7 @@ You can change the keys under “Keyboard shortcuts” in Settings, except `Esc`
 
 ## Settings
 
-Choose “Settings…” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu, or press {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} in the text window.
+Choose “Settings...” in the menu at the top right of the text window, or “Settings…” in the {macos:menu bar}{windows:system tray}{linux:system tray} menu. You can also press {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} in the text window.
 You can change the hotkey, the text's appearance, and the cleanup applied when copying (such as removing trailing whitespace, unifying full-width and half-width characters, and replacements). Changes take effect immediately.
 Settings you've changed from the default show a vertical line at the left edge of the row.
 
@@ -129,7 +129,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.
 - **The hotkey doesn't work only while Japanese input is on**: On GNOME, the Mozc input method uses `Ctrl+Shift+Space` to enter a full-width space. Change the hotkey to another key, such as `Ctrl+Alt+Space`. While converting text, commit it first, then press the hotkey.
 - **Closing the text window doesn't take you back to the app you came from**: Your desktop decides which window comes forward after it closes. Click the app you came from, then paste.
-- **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar). Even without the icon, you can press `Ctrl+,` in the text window to open Settings, where you can change settings and quit.
+- **Mawok's icon does not appear in the system tray**: On GNOME, run `gnome-extensions enable ubuntu-appindicators@ubuntu.com` to turn on the extension that shows the system tray. On Hyprland, add the system tray to your bar's configuration (such as waybar). Even without the icon, you can open Settings and quit from the menu at the top right of the text window.
 - **Mawok doesn't start at login on Hyprland**: “Launch at login” has no effect unless Hyprland is started through uwsm. Add `hl.on("hyprland.start", function() hl.exec_cmd("mawok") end)` to `hyprland.lua`, or `exec-once = mawok` to `hyprland.conf`.
 :::
 - **“Couldn't read the settings file ...” appears**: The file has a mistake in it. The log shows the number of the line that can't be read. Fix it and save, and Mawok reads it again right away. If you can't fix it, select “Restore from backup...” under “About” in Settings to go back to your earlier settings.
@@ -174,7 +174,7 @@ sudo apt install mawok
 :::
 
 ::: linux
-1. Under “General” in Settings, turn off “Launch at login”, then select “Quit Mawok”.
-2. Run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
+1. Under “General” in Settings, turn off “Launch at login”.
+2. Choose “Quit Mawok” in the menu at the top right of the text window, then run `sudo apt remove mawok`. To also remove the apt repository, run `sudo rm /etc/apt/sources.list.d/mawok.sources /etc/apt/keyrings/mawok.gpg`.
 3. To also remove settings and history, delete `~/.config/com.amiiby.mawok/` and `~/.local/share/com.amiiby.mawok/`. If you changed the settings folder, also delete the settings files and the `history` folder there.
 :::

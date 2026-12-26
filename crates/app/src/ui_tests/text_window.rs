@@ -8,8 +8,9 @@ use gpui_kit::{
 use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
-    advance, click, compose_into, config, configure, desktop_hotkey, lang, on, open_text_window,
-    painted_alpha, press, primary, replacement, saved, setup, snippet, text, text_window, texts,
+    activate, advance, choose_menu_item, click, compose_into, config, configure, desktop_hotkey,
+    lang, lose_focus, on, open_text_window, painted_alpha, press, primary, replacement, saved,
+    settings_shown, setup, snippet, text, text_window, texts,
 };
 use crate::{
     draft::{self, DraftState},
@@ -251,12 +252,7 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
     let dir = TempDir::new("mawok-buttons");
     let calls = setup(cx, &dir);
     let handle = open_text_window(cx);
-    for id in [
-        "draft-snippets",
-        "draft-settings",
-        "draft-copy",
-        "draft-new",
-    ] {
+    for id in ["draft-snippets", "draft-menu", "draft-copy", "draft-new"] {
         assert!(exists(cx, handle, id), "{id}");
     }
     assert!(!exists(cx, handle, "draft-older"));
@@ -273,7 +269,7 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
     assert!(disabled(cx, handle, "draft-newer"));
     // 設定でオフにすると、上下どちらの列も出さない
     configure(cx, |c| c.show_text_window_buttons = false);
-    for id in ["draft-older", "draft-snippets", "draft-copy", "draft-new"] {
+    for id in ["draft-older", "draft-menu", "draft-copy", "draft-new"] {
         assert!(!exists(cx, handle, id), "{id}");
     }
 }
@@ -1058,4 +1054,159 @@ fn 整えると空になるコピーは覚えない(cx: &mut TestAppContext) {
     copy(cx, "   ");
     assert!(calls.borrow().copies.is_empty());
     assert!(history(cx).is_empty());
+}
+
+// --- 右上のメニュー ---
+
+fn menu_shown(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
+    exists(cx, handle, "popup-menu")
+}
+
+/// 右上のメニューを開き、項目を押す
+fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, item: Msg) {
+    let item = item.text(lang(cx));
+    click(cx, handle, "draft-menu");
+    choose_menu_item(cx, handle, item);
+}
+
+/// ファイルに保存した履歴
+fn saved_history(cx: &mut TestAppContext) -> Vec<String> {
+    let path = cx.update(|cx| crate::history_file::path(cx));
+    mawok_core::history_store::load_merged(&path)
+        .unwrap()
+        .texts()
+}
+
+#[gpui_kit::test]
+fn メニューを開いている間のキーはメニューが受け_esc_はメニューだけを閉じる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-menu-escape");
+    let calls = setup(cx, &dir);
+    let handle = open_text_window(cx);
+    activate(cx, handle);
+    type_in(cx, handle, "kept");
+    click(cx, handle, "draft-menu");
+    assert!(menu_shown(cx, handle));
+    // 開いている間に非表示にならないことは、メニューを OS の窓で出すので、OS ごとの e2e で見る
+    press(cx, handle, &primary("enter"));
+    assert_eq!(text_window(cx), Some(handle));
+    assert_eq!(text(cx), "kept");
+    assert!(menu_shown(cx, handle));
+    // Tab で入力欄へ抜けると、Esc がメニューに届かなくなる
+    for key in ["tab", "shift-tab"] {
+        press(cx, handle, key);
+        assert!(!input_focused(cx, handle));
+    }
+    press(cx, handle, "escape");
+    assert!(!menu_shown(cx, handle));
+    assert_eq!(text_window(cx), Some(handle));
+    assert_eq!(calls.borrow().returns, 0);
+    // 続きを書け、次の Esc では隠れる
+    assert!(input_focused(cx, handle));
+    type_in(cx, handle, "!");
+    assert_eq!(text(cx), "kept!");
+    press(cx, handle, "escape");
+    assert_eq!(text_window(cx), None);
+}
+
+#[gpui_kit::test]
+fn メニューの設定は_テキストウィンドウを出したまま設定を開く(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-menu-settings");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    activate(cx, handle);
+    type_in(cx, handle, "kept");
+    choose(cx, handle, Msg::DraftMenuSettings);
+    assert!(settings_shown(cx));
+    assert!(!menu_shown(cx, handle));
+    // 開いているときに選んでも、閉じない
+    choose(cx, handle, Msg::DraftMenuSettings);
+    assert!(settings_shown(cx));
+    lose_focus(cx, handle);
+    assert_eq!(text_window(cx), Some(handle));
+    assert_eq!(text(cx), "kept");
+}
+
+#[gpui_kit::test]
+fn メニューから使い方を開いても_書きかけを残す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-menu-manual");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    activate(cx, handle);
+    type_in(cx, handle, "kept");
+    choose(cx, handle, Msg::DraftMenuManual);
+    assert!(cx.update(|cx| cx.global::<crate::windows::Windows>().manual.is_some()));
+    assert_eq!(text(cx), "kept");
+    // 使い方の窓へ移って隠れても、次に出したときに続きを書ける
+    lose_focus(cx, handle);
+    assert_eq!(text_window(cx), None);
+    open_text_window(cx);
+    assert_eq!(text(cx), "kept");
+}
+
+#[gpui_kit::test]
+fn メニューから終了すると_書きかけを履歴に残す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-menu-quit");
+    let calls = setup(cx, &dir);
+    let handle = open_text_window(cx);
+    type_in(cx, handle, "unfinished");
+    assert!(!calls.borrow().effects.contains(&"quit".to_owned()));
+    choose(cx, handle, Msg::DraftMenuQuit);
+    assert!(calls.borrow().effects.contains(&"quit".to_owned()));
+    assert_eq!(saved_history(cx), ["unfinished"]);
+}
+
+#[gpui_kit::test]
+fn コピーした後に履歴を消して終了しても_コピーした文を履歴に戻さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-quit-after-copy");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    type_in(cx, handle, "copied");
+    press(cx, handle, &primary("enter"));
+    assert_eq!(saved_history(cx), ["copied"]);
+    cx.update(|cx| crate::history_file::clear_file(cx, true));
+    cx.update(crate::history_file::cleared);
+    cx.update(crate::windows::quit);
+    assert!(saved_history(cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn 変換中にメニューを開くと_未確定の文字を入力欄に残す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-menu-ime");
+    setup(cx, &dir);
+    // 前面にしない。前面にすると、フォーカスが外れたときに部品の側も変換を終え、メニューの側の処理を見られない
+    let handle = open_text_window(cx);
+    compose(cx, handle, "にほん");
+    click(cx, handle, "draft-menu");
+    press(cx, handle, "escape");
+    assert_eq!(text_window(cx), Some(handle));
+    assert_eq!(text(cx), "にほん");
+    on(cx, handle, |_, cx| {
+        let input = cx.global::<DraftState>().input.clone().unwrap();
+        assert!(!input.read(cx).is_composing());
+    });
+}
+
+#[gpui_kit::test]
+fn メニューを開いたままボタンを出さない設定にしても_続きを書けて_esc_で隠せる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-menu-buttons-off");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    click(cx, handle, "draft-menu");
+    configure(cx, |c| c.show_text_window_buttons = false);
+    assert!(!menu_shown(cx, handle));
+    assert!(input_focused(cx, handle));
+    type_in(cx, handle, "kept");
+    assert_eq!(text(cx), "kept");
+    press(cx, handle, "escape");
+    assert_eq!(text_window(cx), None);
 }

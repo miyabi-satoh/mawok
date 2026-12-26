@@ -202,6 +202,12 @@ pub fn run() {
     app.run(move |cx| {
         platform::install_key_monitor();
         cx.set_quit_mode(QuitMode::Explicit);
+        // Dock の「終了」・ログアウト・サインアウトなど、windows::quit を通らずに OS が終えるときも、書きかけを残す
+        cx.on_app_quit(|cx| {
+            draft::keep_unfinished(cx);
+            async {}
+        })
+        .detach();
         #[cfg(target_os = "macos")]
         platform::forward_accessibility_focus();
         #[cfg(target_os = "macos")]
@@ -236,6 +242,10 @@ fn initialize_with_channel(
     receiver: gpui_kit::base::async_util::Receiver<Command>,
 ) {
     gpui_kit::init(cx);
+    // FIX: Wayland の gpui-fast-linux 0.1.24 は、メニューやツールチップを別の面に出したまま窓を閉じると panic する。
+    // Linux では窓の中に描く (docs/platform.md「Linux のそのほか」)
+    #[cfg(target_os = "linux")]
+    gpui_kit::base::set_popups_beyond_window(false, cx);
     cx.set_global(settings);
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
@@ -246,7 +256,7 @@ fn initialize_with_channel(
     let first_launch = cx.global::<settings::Settings>().first_launch;
     autostart::settle(cx, first_launch);
     cx.set_global(Commands(commands.clone()));
-    // 終了の記録は、トレイの「終了」・シグナルと、Windows のサインアウト・シャットダウン（WM_ENDSESSION）の
+    // 終了の記録は、メニューの「終了」・シグナルと、Windows のサインアウト・シャットダウン（WM_ENDSESSION）の
     // どれで終わっても通る、GPUI の終了の処理で残す
     cx.on_app_quit(|_| {
         log::info!("exit");

@@ -8,6 +8,9 @@ import { waitFor } from './wait.mjs';
 
 const E2E_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+/** 置き場の中の、デバイスごとの履歴 (`<デバイスの見分け>.json`) のフォルダー */
+export const HISTORY_DIR = 'history';
+
 /**
  * 中断に備えた控えの記録の置き場所。テストのプロセスの外 (e2e/ 直下。e2e/.gitignore 済み) に置き、
  * Ctrl+C などで後始末が走らなくても、次の回が読んで戻せるようにする
@@ -31,6 +34,14 @@ export async function readTextIfExists(file) {
 		if (error.code === 'ENOENT') return null;
 		throw error;
 	}
+}
+
+/** 設定の置き場にある履歴のファイルの中身を、つなげて返す。無ければ空 */
+export async function readHistoryText(configDir) {
+	const history = path.join(configDir, HISTORY_DIR);
+	const names = await fsp.readdir(history).catch(() => []);
+	const texts = await Promise.all(names.map((name) => readTextIfExists(path.join(history, name))));
+	return texts.join('\n');
 }
 
 /** ファイルの中身が `text` になるまで待つ。無い間・読めない間も待つ */

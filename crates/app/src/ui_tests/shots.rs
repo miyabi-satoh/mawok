@@ -277,6 +277,9 @@ fn テキストウィンドウと設定の各分類() {
             window.input("書きかけの文", cx)
         });
         save(&mut cx, draft, &format!("text-window-{theme}"));
+        on(&mut cx, draft, |window, cx| window.click("draft-menu", cx));
+        save(&mut cx, draft, &format!("text-window-menu-{theme}"));
+        on(&mut cx, draft, |window, cx| window.press("escape", cx));
         let handle = settings_window(&mut cx, None);
         for category in Category::ALL {
             on(&mut cx, handle, |window, cx| {

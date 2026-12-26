@@ -25,6 +25,7 @@ mod title_bar;
 use crate::{
     draft::{self, DraftState},
     hooks::{DesktopHotkey, OsHooks},
+    info_window::InfoKind,
     paths::Paths,
     settings::Settings,
     tray_model::{Entry, Item},
@@ -62,6 +63,22 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
 fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) {
     let id = id.into();
     on(cx, handle, |window, cx| window.click(id, cx));
+}
+
+/// 開いているメニューの、名前の項目を押す
+fn choose_menu_item(cx: &mut TestAppContext, handle: AnyWindowHandle, item: &str) {
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        let target = (0usize..12)
+            .find(|ix| {
+                window
+                    .within("popup-menu")
+                    .try_find(*ix)
+                    .is_some_and(|snapshot| snapshot.label() == Some(item))
+            })
+            .unwrap_or_else(|| panic!("menu item {item}"));
+        window.within("popup-menu").click(target, cx);
+    });
 }
 
 /// Tab を押してフォーカスを進め、id の部品に届いたら true を返す。キーボードだけで届くかを見る
@@ -1087,7 +1104,7 @@ fn 設定を開いている間はほかのアプリへ移っても隠さない(
 }
 
 #[gpui_kit::test]
-fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContext) {
+fn 設定か使い方を開いている間は最前面に保たない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-topmost-while-settings");
     setup(cx, &dir);
     let stays = |cx: &mut TestAppContext| cx.update(|cx| draft::stays_on_top(cx));
@@ -1095,6 +1112,16 @@ fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContex
     open_settings(cx);
     assert!(!stays(cx));
     cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    assert!(stays(cx));
+    // 作っている間から保たない。使い方が出てからは合わせ直さないため
+    cx.update(|cx| {
+        crate::windows::open_manual(cx);
+        assert!(!draft::stays_on_top(cx));
+    });
+    cx.run_until_parked();
+    assert!(!stays(cx));
+    cx.update(|cx| crate::windows::close_info(InfoKind::Manual, cx));
     cx.run_until_parked();
     assert!(stays(cx));
     configure(cx, |c| c.text_window_always_on_top = false);

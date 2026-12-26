@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changeAndWaitReload, markLog, readLogSince } from '../lib/files.mjs';
+import { changeAndWaitReload, HISTORY_DIR, markLog, readLogSince } from '../lib/files.mjs';
 import { clickScreenPoint, sendKeySequence, VK, wheelScreenPoint } from '../lib/input.mjs';
 import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
@@ -63,6 +63,8 @@ export async function requirePackage() {
 export async function preparePackage(settings = BASE_SETTINGS) {
 	const pkg = await requirePackage();
 	await stopMawok();
+	// 前の回の履歴を、この回に残ったものと取り違えないようにする
+	fs.rmSync(path.join(dataDirs(pkg).roaming, HISTORY_DIR), { recursive: true, force: true });
 	writeSettings(pkg, settings);
 	return pkg;
 }
@@ -236,6 +238,19 @@ export async function typeText(text) {
 	if (!/^[a-z ]+$/.test(text)) throw new Error(`a〜z と空白だけで渡してください: ${text}`);
 	await sendKeySequence(
 		[...text].map((c) => [c === ' ' ? VK.SPACE : c.toUpperCase().charCodeAt(0)])
+	);
+}
+
+/** 入力欄の名前 (crates/core/src/messages.rs の DraftLabel) */
+const DRAFT_LABEL = 'テキスト';
+
+/** `typeText` で打ち、テキストウィンドウの入力欄に届くまで待つ。終了の直前に打つとき、キーが届く前に終わらないようにする */
+export async function typeInDraft(draft, text) {
+	await typeText(text);
+	await waitFor(
+		async () => (await readUiaElements(draft, DRAFT_LABEL)).map((item) => item.value?.trim()),
+		(values) => values.includes(text),
+		{ label: `入力欄に「${text}」が入る` }
 	);
 }
 
