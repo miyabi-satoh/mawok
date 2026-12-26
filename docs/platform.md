@@ -149,6 +149,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - Microsoft Store 向け。`just msix`（`scripts/msix.ps1`）が、`cargo build --release -p mawok-app` の `mawok.exe` とロゴを、`packaging/windows/AppxManifest.xml` と、makepri で作成する `resources.pri` と一緒に makeappx で固める。依存のライセンス表示（`just licenses`）はビルドの前に作り直す。出力は `target/msix/Mawok_<版>_x64.msix`。
 - 識別子・StartupTask・最低の Windows の版は 1.0.2 以前の MSIX と互換で、Store では同じ製品の次の版として出す。識別子（Name・Publisher・PublisherDisplayName）は、Partner Center で予約した製品の「Product identity」の値を `scripts/msix.ps1` に書いてある。
 - 試しに入れるには、先に管理者の PowerShell で `packaging/windows/new-test-cert.ps1` を1回実行し、自己署名の証明書を作成して信頼させておく。`just msix` はその証明書で署名する。証明書の Subject は Publisher と揃える。Store に上げるビルドは `just msix -Unsigned` で署名せずに作成する（Store が署名する）。
+- 同じデバイスに入れ直すには、`just install-windows` を使う。Windows は、同じバージョンで中身の違う MSIX を上から入れさせず、先に外すと設定と履歴が消える。バージョンの4つ目をコミットの数にし、外さずに入れ替える。
 - ログイン時の起動は、マニフェストの StartupTask（既定は無効）で行う。MSIX の中から HKCU の Run に書いても、パッケージごとの場所にリダイレクトされて効かないため。アプリは「常駐」のルールで、`RequestEnableAsync` で有効にし、`Disable` で外す。タスクマネージャーや Windows の設定の「スタートアップ アプリ」で切られていると（`DisabledByUser`）アプリからは戻せないので、設定でオンにしたときは Windows の設定の「スタートアップ アプリ」を開き、戻せなかったことを伝える。
 - 設定・履歴・ログの置き場所: AppData の下に新しく作成するファイルは、パッケージごとの場所（`%LOCALAPPDATA%\Packages\<パッケージ ファミリー名>\LocalCache\{Roaming,Local}\com.amiiby.mawok`）にリダイレクトされ、アンインストールで消える（Microsoft の文書「Understanding how packaged desktop apps run on Windows」）。
   - Windows 11 では `%APPDATA%`（既定の設定の保存先）も `%LOCALAPPDATA%`（ログ・デバイスの設定・設定の控え）も回される。Windows 10（22H2 の VM で見た）では `%APPDATA%` だけが回され、`%LOCALAPPDATA%\com.amiiby.mawok` は実際の場所にできて、アンインストールの後も残る。
