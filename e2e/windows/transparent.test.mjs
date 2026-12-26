@@ -1,9 +1,7 @@
 // テキストウィンドウの背景の透過を、画面を撮って画素で見る (e2e/README.md「Windows の確認」)。
 // OS が窓を背後と重ねて描いた結果は、実物でしか分からない。設定のつまみ・保存・どこを塗るかは、UI テストが見る
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import test from 'node:test';
-import { powerShellArgs } from '../lib/os.mjs';
+import { launchHelperWindow } from '../lib/helper-window.mjs';
 import { checkInitiallyTransparent, checkOpacityChange, OPACITY } from '../lib/transparency.mjs';
 import {
 	BASE_SETTINGS,
@@ -20,48 +18,36 @@ import {
 } from './lib.mjs';
 
 /**
- * 画面の全体を、ライトの背景ともダークの背景とも見分けられる2色で塗った窓を、背後に出す。
+ * 画面の全体を、ライトの背景ともダークの背景とも見分けられる2色で塗った窓。背後に出す。
  * 確認を流すコンソールの黒い窓はダークの背景と色が近く、壁紙は回ごとに変わるため
  */
-async function openBackdrop() {
-	const script = `
+const BACKDROP_SCRIPT = `
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
 $form.WindowState = 'Maximized'
 $form.ShowInTaskbar = $false
-$form.TopMost = $true
 $form.BackColor = [System.Drawing.Color]::FromArgb(30, 110, 200)
 $right = New-Object System.Windows.Forms.Panel
 $right.Dock = 'Right'
 $right.Width = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2
 $right.BackColor = [System.Drawing.Color]::FromArgb(200, 110, 40)
 $form.Controls.Add($right)
-# ほかの窓より前に出してから最前面をやめ、テキストウィンドウの背後に残す
-$form.Add_Shown({ $form.TopMost = $false; [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
+$form.Add_Shown({ [Console]::Out.WriteLine($form.Handle.ToInt64()); [Console]::Out.Flush() })
 [System.Windows.Forms.Application]::Run($form)
 `;
-	const child = spawn('powershell', powerShellArgs(script), {
-		stdio: ['ignore', 'pipe', 'inherit']
-	});
-	await Promise.race([
-		once(child.stdout, 'data'),
-		once(child, 'exit').then(() => {
-			throw new Error('背後の窓を出せません');
-		})
-	]);
-	return child;
-}
 
 test.describe('テキストウィンドウの背景の透過', () => {
 	let pkg, mark, backdrop;
 	test.before(async () => {
 		pkg = await preparePackage({ ...BASE_SETTINGS, theme: 'light' });
 		mark = await launch(pkg);
-		backdrop = await openBackdrop();
+		backdrop = await launchHelperWindow(BACKDROP_SCRIPT, '背後の窓');
+		// 前面にしておかないと、テキストウィンドウを隠したときに、前にいたターミナルが背後の窓の前に戻る
+		await backdrop.activate();
 	});
 	test.after(async () => {
-		backdrop?.kill();
+		await backdrop?.close();
 		await stopMawok();
 	});
 
