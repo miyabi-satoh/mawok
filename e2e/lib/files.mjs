@@ -77,7 +77,7 @@ function listRotatedLogs(file) {
 	}
 }
 
-/** 終了まで書き切ったことを示す、アプリの終了の処理 (crates/app/src/lib.rs の on_app_quit) で書くログの行 (「exit requested」は、トレイの「終了」のときだけ出る) */
+/** 終了まで書き切ったことを示す、アプリの終了の処理 (crates/app/src/lib.rs の on_app_quit) で書くログの行 */
 export const EXIT_LOG_LINE = /\[INFO\] exit$/m;
 
 /** ログの、終了の処理の行の数 */
