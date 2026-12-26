@@ -41,10 +41,7 @@ pub trait OsHooks {
     /// Finder・エクスプローラー・ファイルマネージャーで、パスを選んだ状態にする
     fn reveal(&mut self, path: &std::path::Path) -> Result<(), String>;
     fn now_ms(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64
+        mawok_core::atomic_file::unix_millis(std::time::SystemTime::now()).unwrap_or_default()
     }
     /// `at` より後に、利用者がほかのアプリへ移る操作（ほかのアプリのクリック・Cmd+Tab など）をしたか。macOS だけで読む
     fn pressed_elsewhere_since(&self, _at: std::time::Instant) -> bool {
@@ -212,6 +209,31 @@ impl RealOs {
     }
 }
 
+/// URL を、Windows で決めてあるアプリで開く
+#[cfg(windows)]
+pub(crate) fn shell_open(url: &str) -> Result<(), String> {
+    use ::windows::{
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        core::{PCWSTR, w},
+    };
+    let text: Vec<u16> = url.encode_utf16().chain([0]).collect();
+    let value = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(text.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if value.0 as isize <= 32 {
+        Err("couldn't open URL".into())
+    } else {
+        Ok(())
+    }
+}
+
 impl OsHooks for RealOs {
     #[cfg(target_os = "macos")]
     fn pressed_elsewhere_since(&self, at: std::time::Instant) -> bool {
@@ -249,28 +271,7 @@ impl OsHooks for RealOs {
             }
         };
         #[cfg(windows)]
-        let result = {
-            use ::windows::{
-                Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
-                core::{PCWSTR, w},
-            };
-            let text: Vec<u16> = url.encode_utf16().chain([0]).collect();
-            let value = unsafe {
-                ShellExecuteW(
-                    None,
-                    w!("open"),
-                    PCWSTR(text.as_ptr()),
-                    PCWSTR::null(),
-                    PCWSTR::null(),
-                    SW_SHOWNORMAL,
-                )
-            };
-            if value.0 as isize <= 32 {
-                Err("couldn't open URL".into())
-            } else {
-                Ok(())
-            }
-        };
+        let result = shell_open(url);
         result
     }
     fn reveal(&mut self, path: &std::path::Path) -> Result<(), String> {

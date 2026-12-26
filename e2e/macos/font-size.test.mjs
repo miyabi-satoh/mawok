@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { DRAFT_TITLE } from '../lib/app-conf.mjs';
+import { DEFAULT_FONT_SIZE } from '../lib/files.mjs';
 import {
 	hideDraft,
 	resetTestState,
@@ -29,15 +30,13 @@ import { waitFor } from '../lib/wait.mjs';
 const KEY = { equal: 24, minus: 27, zero: 29, semicolon: 41 };
 
 const BASE = { language: 'ja' };
-/** 文字の大きさの既定値。既定のままならファイルに書かれない */
-const DEFAULT_SIZE = 16;
 
 /** 撮った画面の置き場。ユーザーに見せるためのもので、リポジトリには入れない（e2e/screenshots は .gitignore） */
 const SHOTS = path.resolve(import.meta.dirname, '..', 'screenshots', 'macos-font-size');
 
-/** 設定のファイルの文字の大きさ。既定のままなら書かないので 16 */
+/** 設定のファイルの文字の大きさ。既定のままなら書かれないので、既定値にする */
 async function savedSize() {
-	return (await readConfig())?.textFontSize ?? DEFAULT_SIZE;
+	return (await readConfig())?.textFontSize ?? DEFAULT_FONT_SIZE;
 }
 
 /** 設定のファイルの、このファイルのケースが替える項目が `config` と同じか */
@@ -112,7 +111,7 @@ test.describe('macOS: テキストウィンドウの文字の大きさのキー'
 				await startWith({
 					...BASE,
 					theme,
-					...(size === DEFAULT_SIZE ? {} : { textFontSize: size })
+					...(size === DEFAULT_FONT_SIZE ? {} : { textFontSize: size })
 				});
 				await showDraftWith('文字の大きさ Text size 123\n2行目の文字', { paste: true });
 				// 撮るのは見た目の確認のため。文字の大きさが設定のとおりかは、上のテストと画面のテストが見る

@@ -1,11 +1,12 @@
 //! 設定・使い方・第三者のソフトウェアのウィンドウの出し入れと、設定を開くときのテキストウィンドウの扱い。
 //! 画面は settings_window/ と info_window.rs。
 use gpui_kit::*;
-use mawok_core::i18n::Lang;
+use mawok_core::{i18n::Lang, messages::Msg};
 
 use crate::{
     draft::{self, DraftState},
     info_window::{InfoKind, InfoView},
+    settings::lang,
     settings_window::SettingsView,
 };
 
@@ -78,10 +79,6 @@ pub(crate) const SETTINGS_MIN_SIZE: (f32, f32) = (560., 400.);
 pub(crate) const MANUAL_SIZE: (f32, f32) = (800., 640.);
 pub(crate) const LICENSES_SIZE: (f32, f32) = (640., 560.);
 pub(crate) const INFO_MIN_SIZE: (f32, f32) = (480., 320.);
-
-fn lang(cx: &App) -> Lang {
-    crate::settings::lang(cx)
-}
 
 fn alive(handle: AnyWindowHandle, cx: &mut App) -> bool {
     handle.update(cx, |_, _, _| ()).is_ok()
@@ -522,7 +519,7 @@ fn info_name(kind: InfoKind) -> &'static str {
 pub(crate) fn info_title(kind: InfoKind, lang: Lang) -> &'static str {
     match kind {
         InfoKind::Manual => lang.manual(),
-        InfoKind::Licenses => lang.licenses_title(),
+        InfoKind::Licenses => Msg::LicensesTitle.text(lang),
     }
 }
 

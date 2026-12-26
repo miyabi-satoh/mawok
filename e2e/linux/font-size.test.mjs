@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fontSizeOf } from '../lib/files.mjs';
+import { DEFAULT_FONT_SIZE, fontSizeOf, SETTINGS_FILE } from '../lib/files.mjs';
 import {
 	clipboardText,
 	CONFIG_DIR,
@@ -23,11 +23,9 @@ import { waitFor } from '../lib/wait.mjs';
 // 打った文字は、デスクトップの配列 (xkb) から GPUI が作るので、Linux の実物でしか分からない。
 // 配列は、Hyprland は設定の値、GNOME (Wayland と Xorg) は入力ソースの一覧で替え、終わったら戻す
 
-const DEFAULT_SIZE = 16;
-
 /** 保存された文字の大きさ */
 async function savedFontSize() {
-	return fontSizeOf(await fs.readFile(path.join(CONFIG_DIR, 'settings.toml'), 'utf8'));
+	return fontSizeOf(await fs.readFile(path.join(CONFIG_DIR, SETTINGS_FILE), 'utf8'));
 }
 
 /** テキストウィンドウに Shift+; を打ってコピーし、打てた文字を返す */
@@ -64,14 +62,14 @@ test.describe('Linux: 文字の大きさのキー', () => {
 			interval: 500,
 			label: 'JIS 配列で Shift+; が「+」を打つ'
 		});
-		assert.equal(await savedFontSize(), DEFAULT_SIZE, '始めは既定の大きさ');
+		assert.equal(await savedFontSize(), DEFAULT_FONT_SIZE, '始めは既定の大きさ');
 		await showDraft('mawok --toggle で出る', 'テキストウィンドウにフォーカス');
 		await pressKeys(KEY.ctrl, KEY.shift, KEY.semicolon);
-		await waitFor(savedFontSize, (size) => size === DEFAULT_SIZE + 1, {
-			label: `文字の大きさが ${DEFAULT_SIZE + 1} に保存される`
+		await waitFor(savedFontSize, (size) => size === DEFAULT_FONT_SIZE + 1, {
+			label: `文字の大きさが ${DEFAULT_FONT_SIZE + 1} に保存される`
 		});
 		await pressKeys(KEY.ctrl, KEY.digit0);
-		await waitFor(savedFontSize, (size) => size === DEFAULT_SIZE, {
+		await waitFor(savedFontSize, (size) => size === DEFAULT_FONT_SIZE, {
 			label: '文字の大きさが既定に戻る'
 		});
 		await pressKeys(KEY.esc);

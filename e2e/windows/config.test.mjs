@@ -4,7 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { markLog, readLogSince, SETTINGS_RELOADED_LOG } from '../lib/files.mjs';
+import {
+	DEVICE_FILE,
+	markLog,
+	readLogSince,
+	SETTINGS_FILE,
+	SETTINGS_RELOADED_LOG
+} from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { mawokPid } from '../lib/os.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
@@ -27,7 +33,7 @@ test.describe('設定の保存先の復帰', () => {
 	let pkg, mark, device, original, root, folder;
 	test.before(async () => {
 		pkg = await preparePackage();
-		device = path.join(dataDirs(pkg).local, 'device.json');
+		device = path.join(dataDirs(pkg).local, DEVICE_FILE);
 		original = fs.existsSync(device) ? fs.readFileSync(device) : null;
 		root = fs.mkdtempSync(path.join(process.env.USERPROFILE, 'mawok-e2e-'));
 		folder = path.join(root, 'settings');
@@ -58,7 +64,7 @@ test.describe('設定の保存先の復帰', () => {
 				const pending = path.join(root, 'pending');
 				fs.mkdirSync(pending);
 				fs.writeFileSync(
-					path.join(pending, 'settings.toml'),
+					path.join(pending, SETTINGS_FILE),
 					'language = "ja"\n[hotkey]\nwindows = "CommandOrControl+Shift+KeyJ"\n'
 				);
 				const before = markLog(logFile(pkg));

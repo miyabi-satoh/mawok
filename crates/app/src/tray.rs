@@ -5,7 +5,6 @@ use crate::{
     windows::{self, SettingsCategory},
 };
 use gpui_kit::{App, Global};
-use mawok_core::draft_keys::Platform;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Model {
@@ -59,7 +58,7 @@ pub fn model(cx: &App) -> Model {
     }
     let shortcut = tray_model::shown_hotkey(&state.config.hotkey, &problems).map(str::to_owned);
     Model {
-        entries: tray_model::menu(lang, Platform::current(), &state.config.hotkey, &problems),
+        entries: tray_model::menu(lang, &problems),
         tooltip: tray_model::tooltip(&problems).into(),
         shortcut,
     }

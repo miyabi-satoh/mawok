@@ -63,13 +63,6 @@ impl Lang {
         }
     }
 
-    pub fn licenses_title(self) -> &'static str {
-        match self {
-            Lang::En => "Third-party software",
-            Lang::Ja => "第三者のソフトウェア",
-        }
-    }
-
     /// メニューの項目と、使い方のウィンドウのタイトル
     pub fn manual(self) -> &'static str {
         match self {

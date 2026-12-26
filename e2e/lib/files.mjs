@@ -8,6 +8,9 @@ import { waitFor } from './wait.mjs';
 
 const E2E_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+export const SETTINGS_FILE = 'settings.toml';
+/** デバイスの見分け・選んだ置き場・ログイン時の起動。置き場でなく、OS 標準のアプリのデータのフォルダーに置く (settings-files.mjs の deviceDirOf) */
+export const DEVICE_FILE = 'device.json';
 /** 置き場の中の、デバイスごとの履歴 (`<デバイスの見分け>.json`) のフォルダー */
 export const HISTORY_DIR = 'history';
 
@@ -137,7 +140,10 @@ export async function changeAndWaitReload(file, write, { interval } = {}) {
 	});
 }
 
-/** 設定のファイル (settings.toml) の中身から読んだ、文字の大きさ。既定 (16) なら項目ごと無い */
+/** 文字の大きさの既定値 */
+export const DEFAULT_FONT_SIZE = 16;
+
+/** 設定のファイル (settings.toml) の中身から読んだ、文字の大きさ。既定なら項目ごと無い */
 export function fontSizeOf(toml) {
-	return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? 16);
+	return Number(toml.match(/^text_font_size = (\d+)/m)?.[1] ?? DEFAULT_FONT_SIZE);
 }

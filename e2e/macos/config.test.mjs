@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PROFILE_IDENTIFIER, SETTINGS_TITLE } from '../lib/app-conf.mjs';
-import { SETTINGS_FILE } from '../lib/settings-files.mjs';
+import { SETTINGS_FILE } from '../lib/files.mjs';
 import {
 	DATA_DIR,
 	closeFinderWindow,

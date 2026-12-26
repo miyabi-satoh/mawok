@@ -25,11 +25,13 @@ import { INSTALLED_APP } from './macos-install.mjs';
 import { createFailureRecorder, failureCapture, recordFailure } from './failure-record.mjs';
 import {
 	changeAndWaitReload,
+	DEVICE_FILE,
 	fileExists,
 	HISTORY_DIR,
 	markLog,
 	readLogSince,
 	recordPath,
+	SETTINGS_FILE,
 	writeJsonAtomic
 } from './files.mjs';
 import {
@@ -40,11 +42,9 @@ import {
 	waitProcessesGone
 } from './posix.mjs';
 import {
-	DEVICE_FILE,
 	readSettings,
 	removeConfigFiles,
 	restoreConfigDir,
-	SETTINGS_FILE,
 	snapshotConfigDir,
 	writeSettings
 } from './settings-files.mjs';
@@ -1846,7 +1846,7 @@ async function writeDraftFrame(frame) {
  */
 export async function holdUserState() {
 	if (await fileExists(BACKUP_DIR)) {
-		console.warn('前に中断された控えが残っていたので、先に戻します');
+		console.warn('[macos-check] 前に中断された控えが残っていたので、先に戻します');
 		await restoreUserState();
 	}
 	await fs.mkdir(path.join(BACKUP_DIR, 'clipboard'), { recursive: true });
@@ -1899,7 +1899,7 @@ export async function restoreUserState() {
 		{ app: PROCESS_NAME }
 	).catch((error) =>
 		console.warn(
-			`ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : ''}`
+			`[macos-check] ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : ''}`
 		)
 	);
 	await quitMawok();

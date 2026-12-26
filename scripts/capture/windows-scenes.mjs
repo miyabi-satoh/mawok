@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INTRO as INTRO_DATA, STORE as STORE_DATA, storeSettings } from './scene-data.mjs';
 import { SETTINGS_TITLES } from '../../e2e/lib/app-conf.mjs';
+import { DEVICE_FILE, HISTORY_DIR, SETTINGS_FILE } from '../../e2e/lib/files.mjs';
 import { clickClientPoint, sendKeySequence, VK } from '../../e2e/lib/input.mjs';
 import {
 	findVisibleMawokWindow,
@@ -227,7 +228,7 @@ const tomlValue = (value) => (typeof value === 'string' ? JSON.stringify(value) 
 /** 設定・置き換え辞書・定型文のファイルを、設定の保存先 `dir` に書く (docs/config.md「ファイル」) */
 function writeSettingsFiles(dir, { settings, replacements = [], snippets = [] }) {
 	writeToml(
-		path.join(dir, 'settings.toml'),
+		path.join(dir, SETTINGS_FILE),
 		`${Object.entries(settings)
 			.map(([key, value]) => `${key} = ${tomlValue(value)}`)
 			.join('\n')}\n`
@@ -268,7 +269,7 @@ async function freshDraft(label) {
 /** Mawok を止め、履歴を消して起動し直す。初めての起動で出たテキストウィンドウは、テキストを消して隠す */
 async function relaunch(pkg, settingsDir) {
 	await stopMawok();
-	fs.rmSync(path.join(settingsDir, 'history'), { recursive: true, force: true });
+	fs.rmSync(path.join(settingsDir, HISTORY_DIR), { recursive: true, force: true });
 	await launch(pkg);
 	await freshDraft('テキストを消すために出す');
 	await sendKeySequence([[VK.CONTROL, VK.A], [VK.DELETE]]);
@@ -472,7 +473,7 @@ async function store(pkg) {
 	const local = dataDirs(pkg).local;
 	fs.mkdirSync(local, { recursive: true });
 	fs.writeFileSync(
-		path.join(local, 'device.json'),
+		path.join(local, DEVICE_FILE),
 		`${JSON.stringify({ settings_dir: dir }, null, 2)}\n`
 	);
 
