@@ -108,15 +108,16 @@ pub(crate) fn apply_background(cx: &mut App) {
 }
 
 /// 窓を最前面に保つか。
-/// ADR: 設定を開いている間は保たない。出したままにするので、設定の上に重なって操作できなくなる。ファイルの窓を出している間も同じ
+/// ADR: 設定・使い方を開いている間は保たない。出したままにすると、その上に重なって操作も読むこともできなくなる。ファイルの窓を出している間も同じ
 pub(crate) fn stays_on_top(cx: &App) -> bool {
     cx.global::<Settings>().config.text_window_always_on_top
         && !crate::windows::settings_open(cx)
+        && !crate::windows::manual_open(cx)
         // ほかの OS は、ファイルの窓を出すときに層を下ろさない（platform/macos.rs の activate_for_dialog）
         && !(cfg!(target_os = "macos") && cx.global::<DraftState>().file_dialog_open)
 }
 
-/// 設定を開いた・閉じたとき・「常に最前面に表示」を変えたときに、出ている窓を最前面に保つかを合わせる
+/// 設定・使い方を開いた・閉じたとき・「常に最前面に表示」を変えたときに、出ている窓を最前面に保つかを合わせる
 pub(crate) fn apply_topmost(cx: &mut App) {
     if !cx.global::<Hooks>().0.use_native_window() {
         return;

@@ -96,6 +96,12 @@ pub fn settings_view(cx: &App) -> Option<Entity<SettingsView>> {
         .and_then(|(_, view)| view.upgrade())
 }
 
+/// 使い方のウィンドウを開いているか（作っている途中も）
+pub fn manual_open(cx: &App) -> bool {
+    cx.try_global::<Windows>()
+        .is_some_and(|windows| windows.manual.is_some() || windows.manual_opening.is_some())
+}
+
 /// 設定ウィンドウを開いているか、作っている最中か
 pub fn settings_open(cx: &App) -> bool {
     cx.try_global::<Windows>()
@@ -173,9 +179,7 @@ fn remember_bounds(name: &str, window: &Window, cx: &App) {
 fn settle_activation_policy(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
-        let windows = cx.global::<Windows>();
-        let open =
-            settings_open(cx) || windows.manual.is_some() || windows.manual_opening.is_some();
+        let open = settings_open(cx) || manual_open(cx);
         // テキストウィンドウが出ているときだけ、この操作の非アクティブの知らせを見分ける（draft.rs の schedule_blur）
         if !open && cx.global::<DraftState>().window.is_some() {
             cx.global_mut::<Windows>().settled_at = Some(std::time::Instant::now());
@@ -538,6 +542,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
         return;
     }
     *info_opening(kind, cx.global_mut::<Windows>()) = Some(Opening::default());
+    draft::apply_topmost(cx);
     let lang = lang(cx);
     let size_value = match kind {
         InfoKind::Manual => MANUAL_SIZE,
@@ -566,6 +571,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
                 .is_some_and(|opening| opening.dismiss)
             {
                 settle_activation_policy(cx);
+                draft::apply_topmost(cx);
                 remove_later(handle, cx);
                 return;
             }
@@ -578,6 +584,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
         log::error!("couldn't open the {} window: {error:#}", info_name(kind));
         *info_opening(kind, cx.global_mut::<Windows>()) = None;
         settle_activation_policy(cx);
+        draft::apply_topmost(cx);
         if kind == InfoKind::Licenses {
             update_settings_view(cx, move |view, _, cx| {
                 view.show_error(
@@ -596,6 +603,7 @@ fn info_closing(kind: InfoKind, window: &mut Window, cx: &mut App) {
     log::info!("{} window closed", info_name(kind));
     remember_bounds(info_name(kind), window, cx);
     settle_activation_policy(cx);
+    draft::apply_topmost(cx);
 }
 
 /// 使い方・第三者のソフトウェアの窓を、キー（Esc・Cmd+W）で閉じる。作っている途中なら、できてから消す

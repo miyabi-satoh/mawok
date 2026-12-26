@@ -1093,6 +1093,11 @@ fn メニューを開いている間のキーはメニューが受け_esc_はメ
     assert_eq!(text_window(cx), Some(handle));
     assert_eq!(text(cx), "kept");
     assert!(menu_shown(cx, handle));
+    // Tab で入力欄へ抜けると、Esc がメニューに届かなくなる
+    for key in ["tab", "shift-tab"] {
+        press(cx, handle, key);
+        assert!(!input_focused(cx, handle));
+    }
     press(cx, handle, "escape");
     assert!(!menu_shown(cx, handle));
     assert_eq!(text_window(cx), Some(handle));

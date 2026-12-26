@@ -25,6 +25,7 @@ mod title_bar;
 use crate::{
     draft::{self, DraftState},
     hooks::{DesktopHotkey, OsHooks},
+    info_window::InfoKind,
     paths::Paths,
     settings::Settings,
     tray_model::{Entry, Item},
@@ -1103,7 +1104,7 @@ fn 設定を開いている間はほかのアプリへ移っても隠さない(
 }
 
 #[gpui_kit::test]
-fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContext) {
+fn 設定か使い方を開いている間は最前面に保たない(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-topmost-while-settings");
     setup(cx, &dir);
     let stays = |cx: &mut TestAppContext| cx.update(|cx| draft::stays_on_top(cx));
@@ -1111,6 +1112,12 @@ fn 設定を開いている間は最前面に保たない(cx: &mut TestAppContex
     open_settings(cx);
     assert!(!stays(cx));
     cx.update(crate::windows::close_settings);
+    cx.run_until_parked();
+    assert!(stays(cx));
+    cx.update(crate::windows::open_manual);
+    cx.run_until_parked();
+    assert!(!stays(cx));
+    cx.update(|cx| crate::windows::close_info(InfoKind::Manual, cx));
     cx.run_until_parked();
     assert!(stays(cx));
     configure(cx, |c| c.text_window_always_on_top = false);

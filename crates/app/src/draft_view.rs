@@ -149,6 +149,10 @@ impl DraftView {
         let event = crate::keys::pressed(event, self.composing(cx));
         // メニューを開いている間の Esc は、メニューを閉じるのに使う（窓は隠さない）。ほかのキーもメニューに任せる
         if self.menu_open {
+            // メニューは Tab を受けない。流すと、メニューを出したままフォーカスだけが入力欄へ移り、Esc で閉じられなくなる
+            if key_event.keystroke.key == "tab" {
+                cx.stop_propagation();
+            }
             return;
         }
         let platform = Platform::current();

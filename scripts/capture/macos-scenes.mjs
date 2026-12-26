@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DRAFT_TITLE } from '../../e2e/lib/app-conf.mjs';
-import { HISTORY_DIR } from '../../e2e/lib/settings-files.mjs';
+import { HISTORY_DIR } from '../../e2e/lib/files.mjs';
 import { sleep, waitFor } from '../../e2e/lib/wait.mjs';
 import {
 	DATA_DIR,
