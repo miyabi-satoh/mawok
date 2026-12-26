@@ -10,11 +10,13 @@ import {
 import {
 	KEY,
 	closeSettings,
+	elementFrames,
 	focusByAccessibility,
 	focusedElement,
 	resetTestState,
 	keyCode,
 	openSettings,
+	openSettingsCategory,
 	pressInSettings,
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
@@ -43,7 +45,10 @@ const waitElement = (title, role, name, label) =>
 test('VoiceOver が読む要素が OS に出る', async (t) => {
 	await resetTestState();
 	t.after(quitMawok);
-	await relaunchWithTestConfig({ language: 'ja' });
+	await relaunchWithTestConfig({
+		language: 'ja',
+		snippets: [{ name: '見本', body: '本文' }]
+	});
 
 	await t.test('テキストウィンドウは入力欄にフォーカスがあり、案内を読める', async () => {
 		await showDraft();
@@ -104,6 +109,29 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 			label: '分類のフォーカス'
 		});
 	});
+
+	// 押す操作 (AXPress) が出ていないボタンは、VoiceOver から開けない
+	for (const [category, ready, button, item] of [
+		['一般', '非表示後に入力をクリア', '非表示後に入力をクリア', 'しない'],
+		['定型文', '追加', '「見本」の操作', '削除']
+	]) {
+		await t.test(`設定の「${category}」のメニューを、押す操作で開ける`, async () => {
+			if (!(await isSettingsVisible())) await openSettings();
+			await openSettingsCategory(category, ready);
+			await pressInSettings('AXButton', button);
+			await waitFor(
+				() => elementFrames(SETTINGS_TITLE, 'AXMenuItem', item),
+				(frames) => frames.length === 1,
+				{ timeout: 10_000, label: `「${button}」のメニューに「${item}」が出る` }
+			);
+			await keyCode(KEY.escape);
+			await waitFor(
+				() => elementFrames(SETTINGS_TITLE, 'AXMenuItem', item),
+				(frames) => frames.length === 0,
+				{ label: `「${button}」のメニューが閉じる` }
+			);
+		});
+	}
 
 	await t.test('第三者のソフトウェアの一覧の行を読める', async () => {
 		await openSettings('このアプリについて', 'ライセンスを表示');
