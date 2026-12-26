@@ -242,6 +242,10 @@ fn initialize_with_channel(
     receiver: gpui_kit::base::async_util::Receiver<Command>,
 ) {
     gpui_kit::init(cx);
+    // FIX: Wayland の gpui-fast-linux 0.1.24 は、メニューやツールチップを別の面に出したまま窓を閉じると panic する。
+    // Linux では窓の中に描く (docs/platform.md「Linux のそのほか」)
+    #[cfg(target_os = "linux")]
+    gpui_kit::base::set_popups_beyond_window(false, cx);
     cx.set_global(settings);
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));

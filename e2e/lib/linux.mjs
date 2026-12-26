@@ -528,7 +528,7 @@ export async function pressTrayItem(label) {
 
 // ── Mawok のプロセス ──
 
-export { mawokPids, waitMawokExited };
+export { isMawokRunning, mawokPids, waitMawokExited };
 
 /** Mawok が動いていれば終了し、終わるまで待つ */
 export async function quitMawok() {

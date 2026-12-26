@@ -149,7 +149,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
-  - `no-tray`: GNOME でトレイを出す拡張を切り、テキストウィンドウのメニューの「Mawok を終了」で終わり、書きかけが履歴に残ることを見る。
+  - `no-tray`: GNOME でトレイを出す拡張を切り、テキストウィンドウのメニューの「Mawok を終了」で終わり、書きかけが履歴に残ることを見る。メニューを開いたまま窓を隠しても、終了しても、panic しないことも見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
   - `transparent`: 背景の透過を、ほかの OS と同じ見方で見る。画面を VM の外から撮るので、`linux/*.test.mjs` でなく `scripts/linux-vm-check.sh` が行う。
   - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
