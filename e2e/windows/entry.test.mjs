@@ -84,7 +84,7 @@ test.describe('入れた MSIX 版の起動', () => {
 	let mark;
 
 	test.before(async () => {
-		pkg = await preparePackage();
+		pkg = await preparePackage(undefined, { firstLaunch: true });
 	});
 
 	test.after(async () => {

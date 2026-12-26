@@ -59,14 +59,28 @@ export async function requirePackage() {
 	return pkg;
 }
 
-/** 入っている MSIX 版を止めて設定を `settings` にし、起動する前の形にして返す。テストの before で使う */
-export async function preparePackage(settings = BASE_SETTINGS) {
+/**
+ * 入っている MSIX 版を止めて設定を `settings` にし、起動する前の形にして返す。テストの before で使う。
+ * 初めての起動ではテキストウィンドウが出て、テストが送る最初のホットキーが隠す側に働くので、1つのファイルだけを流すときも、
+ * 続けて流すときと同じ2回目からの起動にする。アプリが入れたてから作るものを見るテストだけ、`firstLaunch` で残す
+ */
+export async function preparePackage(settings = BASE_SETTINGS, { firstLaunch = false } = {}) {
 	const pkg = await requirePackage();
 	await stopMawok();
 	// 前の回の履歴を、この回に残ったものと取り違えないようにする
 	fs.rmSync(path.join(dataDirs(pkg).roaming, HISTORY_DIR), { recursive: true, force: true });
 	writeSettings(pkg, settings);
+	if (!firstLaunch) skipFirstLaunch(pkg);
 	return pkg;
+}
+
+/** デバイスの設定のファイルがなければ空で作る。アプリは、このファイルがないときを初めての起動とみなす (crates/core/src/launch.rs) */
+function skipFirstLaunch(pkg) {
+	const { local } = dataDirs(pkg);
+	const file = path.join(local, 'device.json');
+	if (fs.existsSync(file)) return;
+	fs.mkdirSync(local, { recursive: true });
+	fs.writeFileSync(file, '{}');
 }
 
 /** パッケージごとの場所 (`%LOCALAPPDATA%\Packages\<ファミリー名>`) */

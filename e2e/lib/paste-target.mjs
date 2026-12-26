@@ -1,15 +1,8 @@
-import { spawn } from 'node:child_process';
-import {
-	getClipboard,
-	handleArg,
-	powerShellArgs,
-	runPowerShell,
-	waitForegroundWindow
-} from './os.mjs';
-import { clickWindow, sendKeyCombo, VK } from './input.mjs';
-import { raiseWindow, UIA_WINDOW } from './window.mjs';
+import { getClipboard, handleArg, runPowerShell, waitForegroundWindow } from './os.mjs';
+import { launchHelperWindow } from './helper-window.mjs';
+import { sendKeyCombo, VK } from './input.mjs';
+import { UIA_WINDOW } from './window.mjs';
 import { waitFor } from './wait.mjs';
-import { recordBeforeCleanup } from './windows-failure.mjs';
 
 // 貼り付け先のアプリ。複数行のテキストボックスを1つだけ持つウィンドウを、PowerShell (WPF) で
 // 別のプロセスとして起動する。メモ帳を使わないのは、Windows 11 のメモ帳が閉じても書きかけのタブを
@@ -21,10 +14,6 @@ import { recordBeforeCleanup } from './windows-failure.mjs';
 // このテストのプロセスが強制終了されても残らないよう、ウィンドウ側でも起動したプロセスが
 // 終わったかを見て、終わっていたら自分で閉じる
 const TEXT_BOX_AUTOMATION_ID = 'pasteTargetText';
-
-// 起動からウィンドウが出るまで待つ上限。VM が遅くなっている間は、PowerShell の起動と WPF の読み込みだけで 15 秒を
-// 超えることがあるので、長めにとる。出ればすぐ先へ進み、プロセスが先に終わればすぐ失敗する
-const LAUNCH_TIMEOUT_MS = 60_000;
 
 function pasteTargetScript(parentPid) {
 	return `
@@ -66,50 +55,10 @@ $app = New-Object System.Windows.Application
  * 後始末に `close()` を必ず呼ぶこと
  */
 export async function launchPasteTarget() {
-	const child = spawn('powershell', powerShellArgs(pasteTargetScript(process.pid)), {
-		stdio: ['ignore', 'pipe', 'inherit']
-	});
-	const exited = new Promise((resolve) => child.once('exit', resolve));
-
-	let timeout;
-	const opened = new Promise((resolve, reject) => {
-		let buffered = '';
-		timeout = setTimeout(
-			() => reject(new Error('貼り付け先のウィンドウがタイムアウト内に出ませんでした')),
-			LAUNCH_TIMEOUT_MS
-		);
-		child.stdout.on('data', (chunk) => {
-			buffered += chunk.toString();
-			const line = buffered.match(/^(\d+)\r?\n/);
-			if (line) resolve(line[1]);
-		});
-		child.once('error', reject);
-		child.once('exit', (code) =>
-			reject(new Error(`貼り付け先のウィンドウが出る前にプロセスが終わりました (code=${code})`))
-		);
-	});
-	let hwnd;
-	try {
-		hwnd = await recordBeforeCleanup('貼り付け先を開く', () => opened);
-	} catch (error) {
-		child.kill();
-		throw error;
-	} finally {
-		clearTimeout(timeout);
-	}
-
+	const target = await launchHelperWindow(pasteTargetScript(process.pid), '貼り付け先');
+	const { hwnd } = target;
 	return {
-		hwnd,
-
-		/**
-		 * クリックして前面にし、前面になるまで待つ。最前面にしてあるのは最初に前面になるまでなので、2回目からは
-		 * ほかのウィンドウ (最大化したターミナルなど) に覆われていることがある。クリックの前に重なり順だけ上げる
-		 */
-		async activate() {
-			await raiseWindow(hwnd);
-			await clickWindow(hwnd);
-			await waitForegroundWindow(hwnd, '貼り付け先を前面にする');
-		},
+		...target,
 
 		/** 前面になるまで待つ (下書きを隠した後に、フォーカスが戻ってくるのを見る) */
 		async waitForeground(label = '貼り付け先へのフォーカスの戻り') {
@@ -134,12 +83,6 @@ if ($null -eq $box) { 'null' } else {
 				[handleArg(hwnd)]
 			);
 			return JSON.parse(stdout);
-		},
-
-		/** 貼り付け先を閉じ、プロセスが終わるまで待つ */
-		async close() {
-			if (child.exitCode === null && child.signalCode === null) child.kill();
-			await exited;
 		}
 	};
 }
