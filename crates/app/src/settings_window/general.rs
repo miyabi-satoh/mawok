@@ -496,7 +496,14 @@ impl SettingsView {
                     )
                     .child(reveal_button(
                         "settings-folder-reveal",
-                        reveal_labels(lang),
+                        reveal_labels(
+                            lang,
+                            [
+                                Msg::SettingsFolderRevealMacos,
+                                Msg::SettingsFolderRevealWindows,
+                                Msg::SettingsFolderRevealLinux,
+                            ],
+                        ),
                         actions::reveal_folder,
                         "the settings folder",
                         cx,
@@ -802,24 +809,17 @@ fn prompt_for_grant(
     }
 }
 
-/// 「Finder で表示」などのボタンの名前と、読み上げの名前
-fn reveal_labels(lang: Lang) -> (&'static str, &'static str) {
-    if cfg!(target_os = "macos") {
-        (
-            Msg::SettingsRevealMacos.text(lang),
-            Msg::SettingsFolderRevealMacos.text(lang),
-        )
+/// 「Finder で表示」などのボタンの名前と、読み上げの名前。`spoken` は、読み上げの名前の macOS・Windows・Linux の分
+pub(super) fn reveal_labels(lang: Lang, spoken: [Msg; 3]) -> (&'static str, &'static str) {
+    let [macos, windows, linux] = spoken;
+    let (label, spoken) = if cfg!(target_os = "macos") {
+        (Msg::SettingsRevealMacos, macos)
     } else if cfg!(windows) {
-        (
-            Msg::SettingsRevealWindows.text(lang),
-            Msg::SettingsFolderRevealWindows.text(lang),
-        )
+        (Msg::SettingsRevealWindows, windows)
     } else {
-        (
-            Msg::SettingsRevealLinux.text(lang),
-            Msg::SettingsFolderRevealLinux.text(lang),
-        )
-    }
+        (Msg::SettingsRevealLinux, linux)
+    };
+    (label.text(lang), spoken.text(lang))
 }
 
 /// 「Finder で表示」などのボタン。`names` は、ボタンの名前と読み上げの名前。`target` は、開けなかったときにログに書く開く先の名前

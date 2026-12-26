@@ -169,6 +169,6 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
 
 貼り付け先に実際に届くところは、貼り付け先のアプリに Ctrl+V を送り、UI Automation で本文を読んで確かめる (`lib/paste-target.mjs`)。貼り付け先は、テキストボックスを1つだけ持つ WPF のウィンドウを、PowerShell でテストごとに別のプロセスとして起動する。メモ帳を使わないのは、Windows 11 のメモ帳が閉じても書きかけのタブを次の起動で戻し、1つのプロセスに複数のタブをまとめるので、まっさらな貼り付け先を用意して確実に片付けるのが難しいため。WinForms でないのは、複数行のテキストボックスが UI Automation の ValuePattern も TextPattern も持たず、中身を読めないため。前面にするのも Ctrl+V を送るのも、本物の入力 (`SendInput`、`lib/input.mjs`) で行う。戻り先へのフォーカスは、テキストウィンドウを隠した後の前面のウィンドウ (`GetForegroundWindow`) が貼り付け先であることで見る。
 
-PowerShell 経由の文字列は `-EncodedCommand` で渡す。素朴に `-Command` へ日本語を渡すとコンソールのコードページ経由で化けることがある (`lib/os.mjs`)。
+別に起動する PowerShell へのスクリプトは `-EncodedCommand` で渡す (`powerShellArgs`)。素朴に `-Command` へ日本語を渡すとコンソールのコードページ経由で化けることがある (`lib/os.mjs`)。
 
 OS によって結果が変わる操作と、配布する形でしか確かめられない動きを VM のテストに加える。画面内のルールは `crates/core/src/ui/`、画面内で決まる操作は `crates/app/src/ui_tests/` のテストで確認する。

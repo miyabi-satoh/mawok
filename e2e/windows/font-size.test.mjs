@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { fontSizeOf } from '../lib/files.mjs';
+import { DEFAULT_FONT_SIZE, fontSizeOf } from '../lib/files.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
@@ -71,7 +71,9 @@ test.describe('文字の大きさのキー', () => {
 				await sendKeySequence([[VK.CONTROL, VK.SHIFT, VK.OEM_PLUS]]);
 				await waitFor(read, (size) => size === 17, { label: '文字の大きさが 17 に保存される' });
 				await sendKeySequence([[VK.CONTROL, VK.DIGIT0]]);
-				await waitFor(read, (size) => size === 16, { label: '文字の大きさが既定に戻る' });
+				await waitFor(read, (size) => size === DEFAULT_FONT_SIZE, {
+					label: '文字の大きさが既定に戻る'
+				});
 			},
 			async () => {
 				await hideDraft();

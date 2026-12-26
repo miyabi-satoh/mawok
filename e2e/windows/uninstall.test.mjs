@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { DEVICE_FILE } from '../lib/files.mjs';
 import { runPowerShell } from '../lib/os.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import {
@@ -34,7 +35,7 @@ test.describe('アンインストール', () => {
 		const dirs = dataDirs(pkg);
 		assert.ok(fs.existsSync(settingsFile(pkg)), '回された先の settings.toml');
 		assert.ok(fs.existsSync(logFile(pkg)), '回された先のログ');
-		assert.ok(fs.existsSync(path.join(dirs.local, 'device.json')), 'device.json');
+		assert.ok(fs.existsSync(path.join(dirs.local, DEVICE_FILE)), 'device.json');
 		assert.equal(fs.existsSync(EXE_DATA_DIRS.roaming), false, 'EXE 版の場所に設定ができない');
 		if (LOCAL_REDIRECTED)
 			assert.equal(fs.existsSync(EXE_DATA_DIRS.local), false, 'EXE 版の場所にログができない');

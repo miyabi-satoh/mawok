@@ -22,7 +22,7 @@ pub enum AutostartAtLaunch {
     Unregister,
     /// OS の側で切られていたので、設定もオフとして扱う
     TurnOffSetting,
-    /// 登録が有効なまま残っている。登録先が今の実行ファイルでなければ登録し直す（`registration_is_current`）
+    /// 登録が有効なまま残っている。登録先が今の実行ファイルでなければ登録し直す（`autostart_is_current`）
     Refresh,
     Nothing,
 }

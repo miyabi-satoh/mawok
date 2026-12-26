@@ -300,7 +300,7 @@ impl Unreachable {
 pub fn unreachable_link(dir: &Path) -> Option<Unreachable> {
     for name in FILE_NAMES {
         let path = dir.join(name);
-        if !is_link(&path) {
+        if !path.is_symlink() {
             continue;
         }
         match folder_access::file_reach(&path) {
@@ -314,14 +314,10 @@ pub fn unreachable_link(dir: &Path) -> Option<Unreachable> {
     }
     // 履歴のフォルダーは、先が無ければ見張りを始めるときに作るので、断られたときだけ見る
     let history = dir.join(crate::history_store::DIR_NAME);
-    if is_link(&history) && folder_access::dir_reach(&history) == Reach::Denied {
+    if history.is_symlink() && folder_access::dir_reach(&history) == Reach::Denied {
         return folder_access::link_target(&history).map(Unreachable::Denied);
     }
     None
-}
-
-fn is_link(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 /// 書く先。symlink なら、その先のファイルに書く。stow などで張った dotfiles の symlink を、

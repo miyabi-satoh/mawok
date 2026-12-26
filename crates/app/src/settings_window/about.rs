@@ -20,8 +20,9 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, actions, description, general::reveal_button, lang, outline_button, row, section,
-    text,
+    SettingsView, actions, description,
+    general::{reveal_button, reveal_labels},
+    lang, outline_button, row, section, text,
 };
 
 const TERMS_URL: &str = "https://amiiby.com/apps/mawok/terms/";
@@ -108,25 +109,6 @@ fn app_name(lang: Lang) -> &'static str {
     }
 }
 
-fn reveal_log_labels(lang: Lang) -> (&'static str, &'static str) {
-    if cfg!(target_os = "macos") {
-        (
-            Msg::SettingsRevealMacos.text(lang),
-            Msg::SettingsRevealLogMacos.text(lang),
-        )
-    } else if cfg!(windows) {
-        (
-            Msg::SettingsRevealWindows.text(lang),
-            Msg::SettingsRevealLogWindows.text(lang),
-        )
-    } else {
-        (
-            Msg::SettingsRevealLinux.text(lang),
-            Msg::SettingsRevealLogLinux.text(lang),
-        )
-    }
-}
-
 /// この画面の primary は文字と同じ色なので、下線を常に引いてリンクと分かるようにする
 fn link(
     id: &'static str,
@@ -204,7 +186,14 @@ impl SettingsView {
                     Msg::SettingsLog.text(lang),
                     reveal_button(
                         "log-reveal",
-                        reveal_log_labels(lang),
+                        reveal_labels(
+                            lang,
+                            [
+                                Msg::SettingsRevealLogMacos,
+                                Msg::SettingsRevealLogWindows,
+                                Msg::SettingsRevealLogLinux,
+                            ],
+                        ),
                         actions::reveal_log,
                         "the log",
                         cx,
@@ -277,7 +266,7 @@ impl SettingsView {
             }
             Err(error) => {
                 log::warn!("couldn't back up settings: {error}");
-                self.error = Some(Msg::SettingsFailed.text(lang).into());
+                self.show_error(Msg::SettingsFailed.text(lang).into(), cx);
             }
         }
         cx.notify();

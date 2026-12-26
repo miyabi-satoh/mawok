@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyWindowHandle, Decorations, Modifiers, MouseButton, Pixels, Point, TestAppContext,
     VisualTestContext, Window, point, px, test::TestWindowExt as _,
 };
-use mawok_core::test_support::TempDir;
+use mawok_core::{messages::Msg, test_support::TempDir};
 use std::time::Duration;
 
 /// タイトルバーをアプリが描く装飾にする
@@ -60,7 +60,7 @@ fn 装飾に応じて四つの窓のタイトルバーを出し分ける(cx: &mu
         (0, "Mawok"),
         (1, lang.settings_title()),
         (2, lang.manual()),
-        (3, lang.licenses_title()),
+        (3, Msg::LicensesTitle.text(lang)),
     ] {
         let handle = match kind {
             0 => open_text_window(cx),

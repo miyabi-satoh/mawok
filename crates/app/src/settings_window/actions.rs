@@ -11,7 +11,6 @@ use mawok_core::{
     settings_files::{self, Unreachable},
 };
 
-pub use crate::backup::dir as backups_dir;
 use crate::{
     hooks::Hooks,
     settings::{self, ConfigProblem, Settings, os_name},
@@ -91,7 +90,7 @@ pub fn clear_history(cx: &mut App) {
 /// バックアップの一覧。新しい順に、戻すと今の設定から変わる所を添える（docs/config.md「バックアップ」）
 pub fn backups(cx: &App) -> Result<Vec<backup_restore::Backup>, String> {
     let current = cx.global::<Settings>().config.clone();
-    let dir = backups_dir(cx);
+    let dir = crate::backup::dir(cx);
     let mut backups = Vec::new();
     for name in backup::names(&dir).map_err(|error| error.to_string())? {
         let backed_up = match read_backup(&dir, &name) {
@@ -129,7 +128,8 @@ pub fn restore_backup(cx: &mut App, name: &str) -> Result<(), String> {
         return Err("invalid backup name".into());
     }
     log::info!("restore settings backup {name}");
-    let backed_up = read_backup(&backups_dir(cx), name).map_err(|error| error.to_string())?;
+    let backed_up =
+        read_backup(&crate::backup::dir(cx), name).map_err(|error| error.to_string())?;
     back_up_now(cx)?;
     let current = cx.global::<Settings>().config.clone();
     let next = backup_restore::restore(&current, &backed_up);

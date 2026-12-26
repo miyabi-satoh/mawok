@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { DRAFT_TITLE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { markLog } from '../lib/files.mjs';
+import { markLog, SETTINGS_FILE } from '../lib/files.mjs';
 import {
 	clickPosition,
 	clipboardText,
@@ -202,7 +202,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 			label: '出した窓に _NET_WM_STATE_ABOVE が付く'
 		});
 		// 動いている間に設定のファイルで切り替える (ほかのデバイスやエディターで変えたときと同じ道)
-		const file = path.join(CONFIG_DIR, 'settings.toml');
+		const file = path.join(CONFIG_DIR, SETTINGS_FILE);
 		const text = await fs.readFile(file, 'utf8');
 		await fs.writeFile(
 			file,

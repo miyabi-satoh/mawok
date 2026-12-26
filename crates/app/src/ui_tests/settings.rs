@@ -12,9 +12,9 @@ use mawok_core::{
 };
 
 use super::{
-    choose_menu_item, click, config, configure, desktop_hotkey, exists, lang, on, open_settings,
-    painted_alpha, press, primary, replacement, resize, saved, settings_shown, setup, snapshot,
-    snippet, tab_to, text, text_window, texts, toggle,
+    activate, choose_menu_item, click, config, configure, desktop_hotkey, exists, lang, menu_item,
+    on, open_settings, painted_alpha, press, primary, replacement, resize, saved, settings_shown,
+    setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::{
     draft::DraftState,
@@ -29,7 +29,7 @@ fn open(cx: &mut TestAppContext) -> AnyWindowHandle {
     // 長い分類も、スクロールせずに全部の行を押せる高さにする
     resize(cx, handle, (900., 4000.));
     // 欄から離れた知らせは、前面の窓でだけ届く
-    on(cx, handle, |window, _| window.activate_window());
+    activate(cx, handle);
     handle
 }
 
@@ -939,16 +939,9 @@ fn menu_item_disabled(
     item: &str,
 ) -> Option<bool> {
     click(cx, handle, ("snippet-menu", key));
-    let item = item.to_owned();
-    let disabled = on(cx, handle, move |window, cx| {
-        window.render_frame(cx);
-        (0usize..12).find_map(|ix| {
-            window
-                .within("popup-menu")
-                .try_find(ix)
-                .filter(|snapshot| snapshot.label() == Some(item.as_str()))
-                .map(|snapshot| snapshot.disabled() == Some(true))
-        })
+    let disabled = on(cx, handle, |window, cx| {
+        let ix = menu_item(window, cx, item)?;
+        Some(window.within("popup-menu").find(ix).disabled() == Some(true))
     });
     press(cx, handle, "escape");
     disabled
@@ -1646,7 +1639,7 @@ fn two_backups(cx: &mut TestAppContext, calls: &std::cell::RefCell<super::Calls>
 
 /// 起動のときに書いた定期のバックアップを消す
 fn remove_backups(cx: &mut TestAppContext) {
-    let dir = cx.update(|cx| crate::settings_window::actions::backups_dir(cx));
+    let dir = cx.update(|cx| crate::backup::dir(cx));
     let _ = std::fs::remove_dir_all(dir);
 }
 
