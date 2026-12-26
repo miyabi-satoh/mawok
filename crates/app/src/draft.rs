@@ -55,6 +55,10 @@ pub struct DraftState {
 }
 impl Global for DraftState {}
 
+/// 位置と大きさの記録のファイル
+#[cfg(windows)]
+const STATE_FILE: &str = "window-state.json";
+
 /// テキストウィンドウの位置と大きさを書き出す（Windows）。ツールウィンドウなので、位置は画面の座標で返る（window_state::screen_bounds）
 pub(crate) fn remember_bounds(window: &Window, cx: &App) {
     #[cfg(windows)]
@@ -252,10 +256,6 @@ pub(crate) fn schedule_blur(cx: &mut App) {
     })
     .detach();
 }
-
-/// 位置と大きさの記録のファイル
-#[cfg(windows)]
-const STATE_FILE: &str = "window-state.json";
 
 /// 窓を隠す。`copy` なら、入力欄の中身を整えてクリップボードへ渡し、履歴に覚えて、入力欄を次に出すときに空にする。
 /// クリップボードへ渡せなかったら、隠さずにエラーを出し、入力欄へフォーカスを戻す

@@ -97,7 +97,7 @@ export async function disableTray() {
 }
 
 /** vm-checks の GNOME 拡張の返す、画面の大きさ (`stage`) と窓 (`windows`。重なりの下から上の順)。座標は論理の座標 */
-export async function readShell() {
+async function readShell() {
 	const { stdout } = await execFileAsync('busctl', [
 		'--user',
 		'--json=short',

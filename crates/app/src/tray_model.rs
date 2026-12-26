@@ -1,5 +1,5 @@
 //! OS のトレイを作る前に、メニューの項目と文言を決める。
-use mawok_core::{draft_keys::Platform, i18n::Lang, ui::keys::format_keys};
+use mawok_core::i18n::Lang;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
@@ -33,8 +33,6 @@ impl Problem {
 pub struct Item {
     pub id: &'static str,
     pub label: String,
-    /// メニューに出すホットキー
-    pub accelerator: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,28 +46,21 @@ pub fn shown_hotkey<'a>(hotkey: &'a str, problems: &[Problem]) -> Option<&'a str
     (!problems.contains(&Problem::Hotkey) && !hotkey.is_empty()).then_some(hotkey)
 }
 
-pub fn menu(lang: Lang, platform: Platform, hotkey: &str, problems: &[Problem]) -> Vec<Entry> {
-    let item = |id, label: String, accelerator| {
-        Entry::Item(Item {
-            id,
-            label,
-            accelerator,
-        })
-    };
+pub fn menu(lang: Lang, problems: &[Problem]) -> Vec<Entry> {
+    let item = |id, label: String| Entry::Item(Item { id, label });
     let mut entries: Vec<_> = problems
         .iter()
-        .map(|problem| item(problem.id(), format!("⚠ {}", problem.text(lang)), None))
+        .map(|problem| item(problem.id(), format!("⚠ {}", problem.text(lang))))
         .collect();
     if !entries.is_empty() {
         entries.push(Entry::Separator);
     }
-    let accelerator = shown_hotkey(hotkey, problems).map(|hotkey| format_keys(hotkey, platform));
     entries.extend([
-        item("show", lang.toggle_draft().into(), accelerator),
-        item("settings", lang.settings().into(), None),
-        item("manual", lang.manual().into(), None),
+        item("show", lang.toggle_draft().into()),
+        item("settings", lang.settings().into()),
+        item("manual", lang.manual().into()),
         Entry::Separator,
-        item("quit", lang.quit().into(), None),
+        item("quit", lang.quit().into()),
     ]);
     entries
 }
@@ -88,21 +79,13 @@ mod tests {
 
     #[test]
     fn 言語とホットキーの失敗をメニューに反映する() {
-        let ok = menu(
-            Lang::Ja,
-            Platform::Windows,
-            "CommandOrControl+Shift+Space",
-            &[],
-        );
+        let hotkey = "CommandOrControl+Shift+Space";
+        let ok = menu(Lang::Ja, &[]);
         let Entry::Item(show) = &ok[0] else { panic!() };
         assert_eq!(show.label, "テキストウィンドウを表示／非表示");
-        assert_eq!(show.accelerator.as_deref(), Some("Ctrl+Shift+Space"));
-        let failed = menu(
-            Lang::En,
-            Platform::Windows,
-            "CommandOrControl+Shift+Space",
-            &[Problem::Hotkey],
-        );
+        assert_eq!(shown_hotkey(hotkey, &[]), Some(hotkey));
+        assert_eq!(shown_hotkey("", &[]), None);
+        let failed = menu(Lang::En, &[Problem::Hotkey]);
         let Entry::Item(problem) = &failed[0] else {
             panic!()
         };
@@ -111,7 +94,7 @@ mod tests {
             panic!()
         };
         assert_eq!(show.label, "Show/Hide Text Window");
-        assert_eq!(show.accelerator, None);
+        assert_eq!(shown_hotkey(hotkey, &[Problem::Hotkey]), None);
         assert_eq!(tooltip(&[Problem::Hotkey]), "Mawok ⚠");
     }
 
@@ -129,12 +112,7 @@ mod tests {
                 "⚠ Couldn't Set Up Launch at Login",
             ),
         ] {
-            let entries = menu(
-                lang,
-                Platform::Linux,
-                "",
-                &[Problem::Settings, Problem::Autostart],
-            );
+            let entries = menu(lang, &[Problem::Settings, Problem::Autostart]);
             let Entry::Item(first) = &entries[0] else {
                 panic!()
             };

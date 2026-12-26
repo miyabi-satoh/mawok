@@ -38,7 +38,7 @@ use mawok_core::{
 use crate::{
     draft::{self, DraftState},
     palette::{Palette, PaletteEvent, PaletteKind, Picked, RegisterTarget},
-    settings::{self, Settings},
+    settings::{self, Settings, lang},
 };
 
 /// 文字の大きさのボタンを、マウスを止めてから消すまで
@@ -83,10 +83,6 @@ pub struct DraftView {
     _subscriptions: Vec<Subscription>,
     /// 出している一覧の知らせの受け口。一覧を出すたびに入れ替える
     _palette_subscription: Option<Subscription>,
-}
-
-fn lang(cx: &App) -> Lang {
-    settings::lang(cx)
 }
 
 impl DraftView {
@@ -420,13 +416,18 @@ impl DraftView {
         {
             return;
         }
-        draft::set_aside(&current, cx);
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self.palette = None;
-        draft::clear_messages(cx);
+        self.replace_draft("", window, cx);
         self.focus_input(window, cx);
         cx.notify();
+    }
+
+    /// 書きかけを履歴に入れて、入力欄を `text` に替える。カーソルは先頭に置く
+    fn replace_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        draft::set_aside(&self.value(cx), cx);
+        self.input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+        self.palette = None;
+        draft::clear_messages(cx);
     }
 
     fn toggle_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -466,7 +467,11 @@ impl DraftView {
         if kind == PaletteKind::History && !state.history.has_entries() {
             return;
         }
-        let history = state.history.search_items();
+        let history = if kind == PaletteKind::History {
+            state.history.search_items()
+        } else {
+            Vec::new()
+        };
         self.selection_before = self.input.read(cx).selected_range();
         let target = (kind == PaletteKind::Snippets).then(|| RegisterTarget {
             text: self.text_to_register(cx),
@@ -483,22 +488,8 @@ impl DraftView {
             ),
             PaletteKind::History => Msg::HistoryEmpty.text(lang).into(),
         };
-        let palette = cx.new(|cx| {
-            Palette::new(
-                kind,
-                lang,
-                snippets,
-                if kind == PaletteKind::History {
-                    history
-                } else {
-                    Vec::new()
-                },
-                target,
-                empty,
-                window,
-                cx,
-            )
-        });
+        let palette =
+            cx.new(|cx| Palette::new(kind, lang, snippets, history, target, empty, window, cx));
         let subscription =
             cx.subscribe_in(&palette, window, |this, _, event, window, cx| match event {
                 PaletteEvent::Close => this.close_palette(window, cx),
@@ -571,7 +562,6 @@ impl DraftView {
             multiple: false,
             prompt: None,
         });
-        let input = self.input.clone();
         cx.spawn_in(window, async move |this, cx| {
             // ファイルの窓を出せなかったときは、取り消しと分けてエラーを出す
             let mut failed = false;
@@ -600,14 +590,7 @@ impl DraftView {
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 match read.map(|bytes| bytes.and_then(|bytes| draft_file::decode(&bytes))) {
-                    Some(Ok(text)) => {
-                        let current = input.read(cx).value().to_string();
-                        draft::set_aside(&current, cx);
-                        // 読んだ文の頭から読めるよう、先頭に置く
-                        input.update(cx, |input, cx| input.set_value(text, window, cx));
-                        this.palette = None;
-                        draft::clear_messages(cx);
-                    }
+                    Some(Ok(text)) => this.replace_draft(&text, window, cx),
                     Some(Err(code)) => {
                         let description = draft_file_problem(&code, lang(cx));
                         show_file_error(Msg::DraftOpenFailed, description, cx);
@@ -1046,6 +1029,14 @@ impl Render for DraftView {
         let narrow = window.viewport_size().width < px(NARROW_WIDTH);
         let overlay_open = self.palette.is_some() || self.menu_open;
         let hint = |label: Msg, key: &str| key_hint(label.text(lang), key, platform, lang);
+        // キーを文の中に書く案内。割り当てを外していれば、キーに触れない文にする
+        let history_hint = |plain: Msg, with_key: Msg, key: &str| {
+            if key.is_empty() {
+                plain.text(lang).to_string()
+            } else {
+                with_key.fmt(lang, &[("keys", &format_keys(key, platform))])
+            }
+        };
 
         let top = show_buttons.then(|| {
             div()
@@ -1060,14 +1051,11 @@ impl Render for DraftView {
                             .icon(IconName::ChevronLeft)
                             .label(Msg::DraftHistoryOlder.text(lang))
                             .disabled(!can_older)
-                            .tooltip(if keys.history_older.is_empty() {
-                                Msg::DraftHistoryOlderHint.text(lang).to_string()
-                            } else {
-                                Msg::DraftHistoryOlderHintKey.fmt(
-                                    lang,
-                                    &[("keys", &format_keys(&keys.history_older, platform))],
-                                )
-                            })
+                            .tooltip(history_hint(
+                                Msg::DraftHistoryOlderHint,
+                                Msg::DraftHistoryOlderHintKey,
+                                &keys.history_older,
+                            ))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.press(DraftAction::HistoryOlder, window, cx)
                             })),
@@ -1079,14 +1067,11 @@ impl Render for DraftView {
                             .label(Msg::DraftHistoryNewer.text(lang))
                             .child(Icon::new(IconName::ChevronRight))
                             .disabled(!can_newer)
-                            .tooltip(if keys.history_newer.is_empty() {
-                                Msg::DraftHistoryNewerHint.text(lang).to_string()
-                            } else {
-                                Msg::DraftHistoryNewerHintKey.fmt(
-                                    lang,
-                                    &[("keys", &format_keys(&keys.history_newer, platform))],
-                                )
-                            })
+                            .tooltip(history_hint(
+                                Msg::DraftHistoryNewerHint,
+                                Msg::DraftHistoryNewerHintKey,
+                                &keys.history_newer,
+                            ))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.press(DraftAction::HistoryNewer, window, cx)
                             })),

@@ -173,6 +173,13 @@ fn is_digit(character: char) -> bool {
     character.is_ascii_digit() || ('\u{ff10}'..='\u{ff19}').contains(&character)
 }
 
+/// `index` の文字の前後が、どちらも数字か
+fn between_digits(characters: &[char], index: usize) -> bool {
+    index > 0
+        && is_digit(characters[index - 1])
+        && characters.get(index + 1).copied().is_some_and(is_digit)
+}
+
 /// 句読点を揃える。`Keep` のときは何もしないので、借りたまま返す。
 /// 数字に挟まれたものは、小数点や桁区切りとして使っているとみて変えない（`１．５` を `１。５` にしない）
 pub fn unify_punctuation(text: &str, style: PunctuationStyle) -> std::borrow::Cow<'_, str> {
@@ -193,10 +200,7 @@ pub fn unify_punctuation(text: &str, style: PunctuationStyle) -> std::borrow::Co
                 let Some((_, to)) = pairs.iter().find(|(from, _)| *from == character) else {
                     return character;
                 };
-                let between_digits = index > 0
-                    && is_digit(characters[index - 1])
-                    && characters.get(index + 1).copied().is_some_and(is_digit);
-                if between_digits {
+                if between_digits(&characters, index) {
                     character
                 } else {
                     *to
@@ -323,12 +327,7 @@ pub fn convert_widths<'a>(text: &'a str, widths: &CharWidths) -> std::borrow::Co
                     '゜'
                 }
             }
-            _ => {
-                let between_digits = index > 0
-                    && is_digit(characters[index - 1])
-                    && characters.get(index + 1).copied().is_some_and(is_digit);
-                convert_ascii_width(character, between_digits, widths)
-            }
+            _ => convert_ascii_width(character, between_digits(&characters, index), widths),
         };
         converted.push(next);
     }

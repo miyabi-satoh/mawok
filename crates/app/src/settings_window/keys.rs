@@ -360,12 +360,7 @@ impl SettingsView {
     }
 
     fn clear_draft_key(&mut self, action: DraftAction, cx: &mut Context<Self>) {
-        if let Err(code) = self.change_draft_key(action, "", cx) {
-            self.show_error(
-                mawok_core::ui::errors::settings_failure(&code, lang(cx)),
-                cx,
-            );
-        }
-        cx.notify();
+        let result = self.change_draft_key(action, "", cx);
+        self.after_save(result, cx);
     }
 }

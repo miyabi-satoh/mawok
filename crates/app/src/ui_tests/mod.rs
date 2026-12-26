@@ -65,18 +65,21 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<Element
     on(cx, handle, |window, cx| window.click(id, cx));
 }
 
+/// 開いているメニューの、名前の項目の番号
+fn menu_item(window: &mut Window, cx: &mut App, item: &str) -> Option<usize> {
+    window.render_frame(cx);
+    (0usize..12).find(|ix| {
+        window
+            .within("popup-menu")
+            .try_find(*ix)
+            .is_some_and(|snapshot| snapshot.label() == Some(item))
+    })
+}
+
 /// 開いているメニューの、名前の項目を押す
 fn choose_menu_item(cx: &mut TestAppContext, handle: AnyWindowHandle, item: &str) {
     on(cx, handle, |window, cx| {
-        window.render_frame(cx);
-        let target = (0usize..12)
-            .find(|ix| {
-                window
-                    .within("popup-menu")
-                    .try_find(*ix)
-                    .is_some_and(|snapshot| snapshot.label() == Some(item))
-            })
-            .unwrap_or_else(|| panic!("menu item {item}"));
+        let target = menu_item(window, cx, item).unwrap_or_else(|| panic!("menu item {item}"));
         window.within("popup-menu").click(target, cx);
     });
 }

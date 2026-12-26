@@ -8,7 +8,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changeAndWaitReload, HISTORY_DIR, markLog, readLogSince } from '../lib/files.mjs';
+import {
+	changeAndWaitReload,
+	DEVICE_FILE,
+	HISTORY_DIR,
+	markLog,
+	readLogSince,
+	SETTINGS_FILE
+} from '../lib/files.mjs';
 import { clickScreenPoint, sendKeySequence, VK, wheelScreenPoint } from '../lib/input.mjs';
 import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
@@ -77,7 +84,7 @@ export async function preparePackage(settings = BASE_SETTINGS, { firstLaunch = f
 /** デバイスの設定のファイルがなければ空で作る。アプリは、このファイルがないときを初めての起動とみなす (crates/core/src/launch.rs) */
 function skipFirstLaunch(pkg) {
 	const { local } = dataDirs(pkg);
-	const file = path.join(local, 'device.json');
+	const file = path.join(local, DEVICE_FILE);
 	if (fs.existsSync(file)) return;
 	fs.mkdirSync(local, { recursive: true });
 	fs.writeFileSync(file, '{}');
@@ -129,7 +136,7 @@ export function logFile(pkg) {
 
 /** 設定のファイル */
 export function settingsFile(pkg) {
-	return path.join(dataDirs(pkg).roaming, 'settings.toml');
+	return path.join(dataDirs(pkg).roaming, SETTINGS_FILE);
 }
 
 /** 置き換え辞書のファイル */

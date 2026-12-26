@@ -28,7 +28,6 @@ use gpui_kit::{
 use mawok_core::{
     config::{self, Config, Snippet},
     draft_keys::{DraftAction, Platform},
-    i18n::Lang,
     messages::Msg,
     text::Replacement,
     ui::{
@@ -40,6 +39,7 @@ use mawok_core::{
     },
 };
 
+pub(crate) use crate::settings::lang;
 use crate::{settings::Settings, windows::SettingsCategory};
 
 /// サイドバーの分類。選んだ分類は覚えず、開くたびに先頭の「一般」から始める
@@ -233,7 +233,7 @@ pub struct SettingsView {
     /// 次に描くときに欄へフォーカスを移す
     pub(crate) focus_next: Option<FocusHandle>,
     pub(crate) scroll: ScrollHandle,
-    /// 行の「…」メニューを開いている間。メニューが Esc を受け持つ
+    /// 行の「…」のメニューか、「非表示後に入力をクリア」の選択肢を開いている間。メニューが Esc を受け持つ
     pub(crate) menu_open: bool,
     /// 定型文の行の「…」ボタンのフォーカス。行を消した後に、隣の行の「…」へ移すのに使う
     pub(crate) menu_focus: HashMap<RowKey, FocusHandle>,
@@ -276,10 +276,6 @@ fn label(value: &SharedString) -> Stateful<Div> {
         .id(ElementId::NamedInteger("text".into(), hasher.finish()))
         .role(Role::Label)
         .aria_value(value.clone())
-}
-
-pub(crate) fn lang(cx: &App) -> Lang {
-    crate::settings::lang(cx)
 }
 
 /// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。空・数でない値なら None（呼ぶ側が今の値へ戻す）

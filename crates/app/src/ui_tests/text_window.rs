@@ -599,9 +599,7 @@ fn 件数を0にすると_コピーしても覚えず_ファイルも消す(
     configure(cx, |c| c.text_history_size = 0);
     assert!(history(cx).is_empty());
     assert!(!exists(cx, handle, "draft-older"));
-    let saved =
-        cx.update(|cx| mawok_core::history_store::load_merged(&crate::history_file::path(cx)));
-    assert!(saved.is_ok_and(|history| history.entries.is_empty()));
+    assert!(saved_history(cx).is_empty());
     let handle = copy(cx, "new");
     press(cx, handle, "up");
     assert_eq!(text(cx), "");

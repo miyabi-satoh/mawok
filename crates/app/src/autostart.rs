@@ -298,16 +298,7 @@ mod windows {
                 return if task_enabled(state) {
                     Ok(())
                 } else if state == StartupTaskState::DisabledByUser {
-                    unsafe {
-                        let _ = ::windows::Win32::UI::Shell::ShellExecuteW(
-                            None,
-                            w!("open"),
-                            w!("ms-settings:startupapps"),
-                            PCWSTR::null(),
-                            PCWSTR::null(),
-                            ::windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                        );
-                    }
+                    let _ = crate::hooks::shell_open("ms-settings:startupapps");
                     Err(AutostartError::TurnedOffInWindows)
                 } else if state == StartupTaskState::DisabledByPolicy {
                     Err(AutostartError::SetByPolicy)
