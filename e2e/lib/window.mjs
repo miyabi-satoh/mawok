@@ -177,7 +177,8 @@ $window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][lon
 
 /**
  * タスクバー (Shell_TrayWnd) のボタンの名前と、画面での位置 (物理ピクセル) を UI Automation で読む。
- * 実行中のアプリのボタンは「アプリ名 - 1 個の実行中ウィンドウ」のような名前になる
+ * 実行中のアプリのボタンは「アプリ名 - 1 個の実行中ウィンドウ」のような名前になる。
+ * タスクバーが見つからなければ空の一覧を返す
  *
  * @returns {Promise<Array<{ name: string, rect: { x: number, y: number, width: number, height: number } }>>}
  */
@@ -187,6 +188,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $isTaskbar = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')
 $taskbar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $isTaskbar)
+# FIX: タスクバーが画面に出ていても、FindFirst が null を返すことがある。空の一覧を返し、呼ぶ側に待たせる
+if ($null -eq $taskbar) { return '[]' }
 $isButton = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
 ConvertTo-Json -Depth 3 -Compress -InputObject @($taskbar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $isButton) | ForEach-Object {
     $r = $_.Current.BoundingRectangle

@@ -41,13 +41,11 @@ import {
  * (下地に載ると13%ほど、下地なしでは0だった)
  */
 async function measureTaskbarIconPlate(prefixes) {
-	const buttons = await readTaskbarButtons();
-	const button = buttons.find((candidate) => prefixes.some((p) => candidate.name.startsWith(p)));
-	if (!button) {
-		throw new Error(
-			`タスクバーに Mawok のボタンがありません: ${buttons.map((b) => b.name).join(', ')}`
-		);
-	}
+	const isMawok = (button) => prefixes.some((prefix) => button.name.startsWith(prefix));
+	const buttons = await waitFor(readTaskbarButtons, (list) => list.some(isMawok), {
+		label: 'タスクバーに Mawok のボタンが出る'
+	});
+	const button = buttons.find(isMawok);
 	const { x, y, width, height } = button.rect;
 	const stdout = await runPowerShell(
 		`${WINDOW_TYPE}
