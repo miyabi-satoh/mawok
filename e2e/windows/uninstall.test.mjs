@@ -26,7 +26,7 @@ test.describe('アンインストール', () => {
 	let pkg;
 
 	test.before(async () => {
-		pkg = await preparePackage();
+		pkg = await preparePackage(undefined, { firstLaunch: true });
 	});
 
 	test('設定・ログは LocalCache に回され、アンインストールでまるごと消える', async () => {

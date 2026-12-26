@@ -62,7 +62,7 @@ export async function requirePackage() {
 /**
  * 入っている MSIX 版を止めて設定を `settings` にし、起動する前の形にして返す。テストの before で使う。
  * 初めての起動ではテキストウィンドウが出て、テストが送る最初のホットキーが隠す側に働くので、1つのファイルだけを流すときも、
- * 続けて流すときと同じ2回目からの起動にする。入れたての初めての起動を見るテストだけ、`firstLaunch` で残す
+ * 続けて流すときと同じ2回目からの起動にする。アプリが入れたてから作るものを見るテストだけ、`firstLaunch` で残す
  */
 export async function preparePackage(settings = BASE_SETTINGS, { firstLaunch = false } = {}) {
 	const pkg = await requirePackage();
