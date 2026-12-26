@@ -159,9 +159,9 @@ install-linux: licenses build
     set -euo pipefail
     bin="$HOME/.local/bin/mawok"
     share="${XDG_DATA_HOME:-$HOME/.local/share}"
-    if pkill -U "$(id -u)" -x mawok; then
-        while pgrep -U "$(id -u)" -x mawok >/dev/null; do sleep 0.2; done
-    fi
+    pkill -U "$(id -u)" -x mawok || true
+    for _ in $(seq 50); do pgrep -U "$(id -u)" -x mawok >/dev/null || break; sleep 0.2; done
+    if pgrep -U "$(id -u)" -x mawok >/dev/null; then echo 'Mawok が 10 秒たっても終わりません' >&2; exit 1; fi
     install -Dm755 target/release/mawok "$bin"
     install -Dm644 crates/app/assets/app-icon.svg "$share/icons/hicolor/scalable/apps/mawok.svg"
     mkdir -p "$share/applications"
