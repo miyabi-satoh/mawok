@@ -784,7 +784,7 @@ export function pressInSettings(role, prefix) {
  * 開いている設定ウィンドウで、分類 `category` を出す。画面を読み込み終える前に押すと、押せても分類が切り替わらないので、
  * その分類にだけあるボタン `ready` が出るまで押し直す
  */
-function openSettingsCategory(category, ready) {
+export function openSettingsCategory(category, ready) {
 	return waitFor(
 		async () => {
 			// 分類はタブとして出る

@@ -267,8 +267,7 @@ impl DraftView {
             Msg::DraftMenu.text(lang),
             Msg::DraftMenu.text(lang).into(),
         )
-        // FIX: 押したときの処理が無いボタンは、支援技術に「押せる」と伝わらず、VoiceOver などから開けない。開くのはメニューの側が行う
-        .on_click(|_, _, _| {})
+        .map(crate::settings_window::menu_trigger)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             let settings = Msg::DraftMenuSettings.text(lang);
             let key = settings_key.clone();

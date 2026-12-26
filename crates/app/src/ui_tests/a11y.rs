@@ -6,9 +6,14 @@ use mawok_core::{i18n::Lang, messages::Msg, test_support::TempDir};
 use serde_json::Value;
 
 use super::{
-    click, configure, info, lang, on, open_settings, open_text_window, press, primary, setup,
+    click, config, configure, info, lang, on, open_settings, open_text_window, press, primary,
+    setup, snippet,
 };
-use crate::{info_window::InfoKind, settings_window::Category, windows};
+use crate::{
+    info_window::InfoKind,
+    settings_window::{Category, general::clear_after_name},
+    windows,
+};
 
 /// 読み上げに渡す木のノード。役割・名前・値
 #[derive(Debug)]
@@ -17,6 +22,8 @@ struct Node {
     label: Option<String>,
     value: Option<String>,
     selected: Option<bool>,
+    /// 支援技術から押せるか（VoiceOver の「押す」・AXPress）
+    pressable: bool,
     texts: Vec<String>,
 }
 
@@ -49,6 +56,9 @@ fn nodes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<Node> {
                 label: string(node, "label"),
                 value: string(node, "value"),
                 selected: node["aria"]["selected"].as_bool(),
+                pressable: node["aria"]["on_action"]
+                    .as_array()
+                    .is_some_and(|actions| actions.iter().any(|action| action == "Click")),
                 texts,
             }
         })
@@ -138,6 +148,47 @@ fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut T
     }
     cx.run_until_parked();
     check(cx, licenses, "第三者のソフトウェア");
+}
+
+/// 押したときの処理が無いボタンは、支援技術に「押せる」と伝わらない。メニューを開くボタンで起きやすい
+#[gpui_kit::test]
+fn メニューを開くボタンは支援技術から押せる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-a11y-menu-buttons");
+    setup(cx, &dir);
+    configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
+    let lang = lang(cx);
+    let mut stuck = Vec::new();
+    let mut look = |cx: &mut TestAppContext, handle, name: &str| {
+        let nodes = nodes(cx, handle);
+        let button = nodes
+            .iter()
+            .find(|node| node.role == "Button" && node.label.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("ボタン「{name}」が無い {nodes:?}"));
+        if !button.pressable {
+            stuck.push(name.to_owned());
+        }
+    };
+
+    let draft = open_text_window(cx);
+    look(cx, draft, Msg::DraftMenu.text(lang));
+
+    let settings = open_settings(cx);
+    click(cx, settings, "category-general");
+    let clear_after = Msg::SettingsSelectValue.fmt(
+        lang,
+        &[
+            ("label", &Msg::SettingsClearTextAfter.text(lang)),
+            (
+                "value",
+                &clear_after_name(config(cx, |c| c.clear_text_after), lang),
+            ),
+        ],
+    );
+    look(cx, settings, &clear_after);
+    click(cx, settings, "category-snippets");
+    let row_menu = Msg::SettingsRowMenu.fmt(lang, &[("name", &"a")]);
+    look(cx, settings, &row_menu);
+    assert!(stuck.is_empty(), "支援技術から押せないボタン {stuck:?}");
 }
 
 #[gpui_kit::test]

@@ -21,8 +21,8 @@ use mawok_core::{
 };
 
 use super::{
-    PendingFolder, SettingsView, actions, field, field_error, lang, outline_button, problem_alert,
-    row, saver, section, text,
+    PendingFolder, SettingsView, actions, field, field_error, lang, menu_trigger, outline_button,
+    problem_alert, row, saver, section, text,
 };
 use crate::settings::{ConfigProblem, Settings};
 
@@ -253,6 +253,7 @@ impl SettingsView {
                     ))
                     .child(text(clear_after_name(current_after, lang)))
                     .child(gpui_kit::component::Icon::new(IconName::ChevronDown).size_4())
+                    .map(menu_trigger)
                     .dropdown_menu(move |mut menu, _, _| {
                         for after in CLEAR_AFTER {
                             let view = view.clone();

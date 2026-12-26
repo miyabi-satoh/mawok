@@ -1332,6 +1332,12 @@ pub(crate) fn icon_button(
         .tooltip(label)
 }
 
+/// メニューを開くボタンにする。開くのは、この後に付けるメニューの側が行う。
+/// FIX: 押したときの処理が無いボタンは、支援技術に「押せる」と伝わらず、VoiceOver などから開けない。何もしない処理を付ける
+pub(crate) fn menu_trigger(button: Button) -> Button {
+    button.on_click(|_, _, _| {})
+}
+
 /// 欄の名前。文字の大きさは gpui-kit の Form の欄の名前（form/field.rs）と同じにする
 pub(crate) fn field_label(value: impl Into<SharedString>, cx: &App) -> Div {
     div()

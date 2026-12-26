@@ -1929,3 +1929,29 @@ fn バックアップの選択肢はtabで移り_spaceで選ぶ(cx: &mut TestApp
         Some(true)
     );
 }
+
+#[gpui_kit::test]
+fn 設定のメニューは_enter_でも_space_でも開いたままになる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-menu-keys");
+    setup(cx, &dir);
+    configure(cx, |c| c.snippets = vec![snippet("a", "1")]);
+    let handle = open(cx);
+    let key = snippet_key(cx, 0);
+    let buttons: [(&str, gpui_kit::ElementId); 2] = [
+        ("category-general", "clear-text-after-select".into()),
+        ("category-snippets", ("snippet-menu", key).into()),
+    ];
+    for (category, id) in buttons {
+        click(cx, handle, category);
+        assert!(tab_to(cx, handle, id.clone()), "{id:?}");
+        for open_key in ["enter", "space"] {
+            press(cx, handle, open_key);
+            assert!(exists(cx, handle, "popup-menu"), "{id:?} {open_key}");
+            press(cx, handle, "escape");
+            assert!(!exists(cx, handle, "popup-menu"), "{id:?} {open_key}");
+            assert_eq!(snapshot(cx, handle, id.clone()).focused(), Some(true));
+        }
+    }
+}

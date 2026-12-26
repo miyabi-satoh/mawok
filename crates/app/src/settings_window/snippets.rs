@@ -24,8 +24,8 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, add_button, copy::list_filter, field_label, icon_button, lang, no_match, row,
-    section, text,
+    SettingsView, add_button, copy::list_filter, field_label, icon_button, lang, menu_trigger,
+    no_match, row, section, text,
 };
 
 /// ドラッグしている定型文の行
@@ -311,6 +311,7 @@ impl SettingsView {
         let opened = view.clone();
         icon_button(("snippet-menu", key), IconName::Ellipsis, label)
             .track_focus(&focus)
+            .map(menu_trigger)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 let last = count.saturating_sub(1);
                 if reorderable && count > 1 {
