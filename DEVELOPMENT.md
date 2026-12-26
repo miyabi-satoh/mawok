@@ -51,6 +51,8 @@ just shots      # Linux で、画面の状態を窓を出さずに PNG に撮る
 just deb        # Linux で .deb を作る（target/deb/Mawok_<版>_amd64.deb）
 just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows の MSIX 版」）
 just bundle     # macOS で、ユニバーサルの Mawok.app を作る（target/bundle/local。→ docs/platform.md「macOS」）
+just install-linux    # Linux で、常用の Mawok を ~/.local に入れ直す（管理者の権限は使わない。起動はしない）
+just install-windows  # Windows で、常用の Mawok を入れ直す（設定と履歴は残る。起動はしない）
 just release-mas  # macOS で、Store 版の pkg を作って上げる（--no-upload で作るだけ）
 just release-mac  # macOS で、Developer ID の DMG を作って公証する（--no-notarize で作るだけ）
 ```
