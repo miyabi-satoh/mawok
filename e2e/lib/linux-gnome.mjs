@@ -228,12 +228,13 @@ export function approvePortalShortcut() {
 }
 
 /**
- * ホットキーを、確かめる道に向ける。`portal` は GNOME が付けたキー (Mawok が希望した Ctrl+Shift+Space) をそのまま使い、
+ * ホットキーを、確かめる道に向ける。`portal` は GNOME が付けたキー (Mawok が希望した Ctrl+Shift+Space)、
+ * `app` は Mawok が X11 に登録したキー (既定の Ctrl+Shift+Space) をそのまま使い、
  * `toggle` はカスタムショートカットで `mawok --toggle` を呼ぶ。押すキーの組み合わせ (linux.mjs の KEY の名前) を返す
  */
 export async function bindHotkey(mode, appPath) {
 	await unbindHotkey();
-	if (mode === 'portal') return ['ctrl', 'shift', 'space'];
+	if (mode === 'portal' || mode === 'app') return ['ctrl', 'shift', 'space'];
 	await gsettings('set', CUSTOM_SCHEMA, 'name', 'Mawok (e2e)');
 	await gsettings(
 		'set',

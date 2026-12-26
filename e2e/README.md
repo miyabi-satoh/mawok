@@ -144,7 +144,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
 - **ファイルと見るもの**:
   - `entry`: アプリの一覧と `mawok --toggle` からの起動、SIGTERM による終了を見る。
   - `autostart`: ログイン時の起動の登録、登録先の更新、デスクトップで切られた状態を見る。
-  - `hotkey`: portal とデスクトップのキー設定を通る操作を見る。
+  - `hotkey`: portal・X11 での Mawok の登録・デスクトップのキー設定を通る操作を見る。
   - `clipboard`: コピーした内容が窓を隠した後も読めることと、履歴に残さない印を見る。
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。

@@ -212,8 +212,8 @@ impl Rejection {
     }
 }
 
-/// 記録できるキーの名前（KeyboardEvent.code）。global-hotkey（0.8.0 の parse_key）が受け付ける名前のうち、
-/// KeyboardEvent.code と同じ名前のもの。ホットキーとテキストウィンドウの操作のキーで共通
+/// 記録できるキーの名前（KeyboardEvent.code）。global-hotkey（parse_key）が受け付ける名前の中から
+/// 選んだもの。ホットキーとテキストウィンドウの操作のキーで共通
 const SUPPORTED_CODES: &[&str] = &[
     "Digit0",
     "Digit1",
@@ -506,11 +506,11 @@ fn normalized_hotkey(hotkey: &str, platform: Platform) -> String {
 fn hotkey_alias(hotkey: &str, platform: Platform) -> Option<String> {
     use global_hotkey::hotkey::{HotKey as Shortcut, Modifiers};
     let (command, other) = match platform {
-        Platform::MacOs => (Modifiers::SUPER, (Modifiers::CONTROL, "Control")),
-        Platform::Windows | Platform::Linux => (Modifiers::CONTROL, (Modifiers::SUPER, "Super")),
+        Platform::MacOs => (Modifiers::META, (Modifiers::CONTROL, "Control")),
+        Platform::Windows | Platform::Linux => (Modifiers::CONTROL, (Modifiers::META, "Super")),
     };
     // global-hotkey は CommandOrControl の別名をビルドした OS で読み替えるので、platform で先に読み替えておく
-    let command_name = if command == Modifiers::SUPER {
+    let command_name = if command == Modifiers::META {
         "Super"
     } else {
         "Control"

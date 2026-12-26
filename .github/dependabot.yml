@@ -15,6 +15,9 @@ updates:
     ignore:
       - dependency-name: 'gpui-kit'
       - dependency-name: 'gpui-fast'
+      # GPUI（gpui-fast-linux）と同じ版に揃える。GPUI が 0.14 に上げたら、ここを外して一緒に上げる。
+      - dependency-name: 'x11rb'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
     groups:
       cargo-minor-patch:
         patterns: ['*']

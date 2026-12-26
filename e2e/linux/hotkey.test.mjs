@@ -19,7 +19,8 @@ import {
 
 // Wayland ではアプリがキーを奪えないので、ホットキーは portal に登録するか (portal_hotkey.rs)、デスクトップのキー設定から
 // `mawok --toggle` を呼んでもらう (toggle.rs)。どちらの道も、デスクトップの割り当てをその道に向け (linux.mjs の bindHotkey)、
-// ydotool で本物のキーを押して見る
+// ydotool で本物のキーを押して見る。
+// X11 では Mawok がキーを直に登録する (crates/app/src/hooks.rs) ので、デスクトップには何も割り当てずに押す
 
 test.describe('Linux: ホットキー', () => {
 	let app;
@@ -64,6 +65,17 @@ test.describe('Linux: ホットキー', () => {
 		);
 		await bindHotkey('portal');
 		await toggleTwice('portal のホットキー');
+	});
+
+	test('X11 では Mawok がホットキーを登録し、割り当てが無くても下書きの窓を出し入れする', async (t) => {
+		if (process.env.XDG_SESSION_TYPE !== 'x11') {
+			t.skip('アプリがキーを登録できるのは X11 だけ');
+			return;
+		}
+		await waitLog(app.mark, 'hotkey registered: CommandOrControl+Shift+Space', 'X11 への登録');
+		await bindHotkey('app');
+		await toggleTwice('X11 のホットキー');
+		await waitLog(app.mark, 'hotkey pressed', 'Mawok の登録したキーが押される');
 	});
 
 	test('デスクトップのキー設定から mawok --toggle を呼ぶと、動いている Mawok が下書きの窓を出し入れする', async () => {

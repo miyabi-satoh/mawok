@@ -25,7 +25,7 @@ toml_edit = "0.25.15"
 # 設定の置き場のファイルが、ほかのデバイスやエディターで変わったのを知る（settings_watch.rs）
 notify = "9.0.0"
 # ホットキーの別名を、OS に登録するのと同じ読み方で揃える（draft_keys.rs の hotkey_alias）。crates/app がホットキーを登録するのと同じ版にする
-global-hotkey = "0.8.0"
+global-hotkey = "0.11.0"
 
 # サンドボックスでフォルダーを読む許可をブックマークに残すため（folder_access.rs）
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -123,7 +123,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 ## If something does not work
 
 - **⚠ appears in the {macos:menu bar}{windows:system tray}{linux:system tray} menu**: Select that item to open Settings. The reason appears on the row with the problem.
-- **The hotkey does not work**: {macos:Another}{windows:Another}{linux:If you set it in Mawok's Settings, another} app uses the same key.{macos:}{windows: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.}{linux: When this happens, “⚠ Couldn't Register the Hotkey” appears in the menu.} Choose a different key under “Keyboard shortcuts” in Settings.
+- **The hotkey does not work**: {macos:Another}{windows:Another}{linux:If you set it in Mawok's Settings, another} app uses the same key. When this happens, “⚠ Couldn't Register the Hotkey” {macos:may appear}{windows:appears}{linux:appears} in the menu. Choose a different key under “Keyboard shortcuts” in Settings.
 ::: linux
 - **Mawok does not start**: A graphics driver that supports Vulkan is required.
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.

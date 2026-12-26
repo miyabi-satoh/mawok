@@ -123,8 +123,8 @@ fn join_key(modifiers: &str, name: &str) -> String {
     }
 }
 
-/// global-hotkey（X11）が、位置の名前から決め打ちで読み替える US 配列の keysym。global-hotkey 0.8.0 の
-/// `keycode_to_x11_keysym` と同じ値（Quote は apostrophe でなく leftsinglequotemark）
+/// global-hotkey（X11）が、位置の名前から決め打ちで読み替える US 配列の keysym。global-hotkey 0.11.0 の
+/// `keycode_to_x11_keysym` と同じ値
 fn us_keysym(name: &str) -> Option<u32> {
     if let Some(letter) = name.strip_prefix("Key") {
         return letter.bytes().next().map(u32::from);
@@ -139,7 +139,7 @@ fn us_keysym(name: &str) -> Option<u32> {
         "BracketRight" => 0x5d,
         "Backslash" => 0x5c,
         "Semicolon" => 0x3b,
-        "Quote" => 0xad0,
+        "Quote" => 0x27,
         "Backquote" => 0x60,
         "Comma" => 0x2c,
         "Period" => 0x2e,
@@ -197,8 +197,13 @@ mod tests {
             "KeyZ" => 52,
             "KeyQ" => 24,
             "Semicolon" => 47,
+            "Quote" => 48,
             _ => return None,
         })
+    }
+    /// US 配列の X11 で、' の位置だけを見る
+    fn us_quote_first_keycode(keysym: u32) -> Option<u32> {
+        (keysym == 0x27).then_some(48)
     }
     fn german_first_keycode(keysym: u32) -> Option<u32> {
         Some(match keysym {
@@ -229,6 +234,11 @@ mod tests {
         assert_eq!(
             for_x11_layout("Control+Semicolon", german_x11, german_first_keycode),
             None
+        );
+        // US 配列の ' は、global-hotkey が登録する keysym（apostrophe）が押した位置にある
+        assert_eq!(
+            for_x11_layout("Control+Quote", german_x11, us_quote_first_keycode).as_deref(),
+            Some("Control+Quote")
         );
         // 配列で変わらないキーはそのまま
         assert_eq!(
