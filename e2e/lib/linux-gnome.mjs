@@ -37,7 +37,7 @@ export async function exposeElements() {
 }
 
 /** Mawok の窓の中の、名前のある要素 (`{ role, name, selected }`)。役割の名前は AT-SPI のもの (タブは `page tab`、ボタンは `button`) */
-async function elements() {
+export async function elements() {
 	// ほかのアプリが終わりかけていると、読みに失敗することがある。待つ側が読み直すので、無いものとして返す
 	return atspi('elements', 'mawok').then(JSON.parse, (error) => {
 		console.error(`Mawok の要素を読めませんでした: ${error.stderr?.trim() || error.message}`);

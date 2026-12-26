@@ -1,7 +1,7 @@
-// 設定ウィンドウから OS に頼む所 (e2e/README.md「Windows の確認」)。画面の部品は UI Automation (accesskit) で押す。
+// 設定ウィンドウから OS に頼む所と、テキストウィンドウのメニューからの終了 (e2e/README.md「Windows の確認」)。画面の部品は UI Automation (accesskit) で押す。
 // - 「ログイン時に起動」で StartupTask が有効・無効になる
 // - 「スタートアップ アプリ」で切られている (DisabledByUser) と、Windows の設定が開き、設定画面とトレイの ⚠ に知らせが出る
-// - 「Mawok を終了」で、終了の処理を通って終わる
+// - テキストウィンドウの右上のメニューの「Mawok を終了」で、終了の処理を通って終わり、書きかけが履歴に残る
 // - 「設定の保存先をエクスプローラーで表示」「ログをエクスプローラーで表示」が、回された先 (LocalCache) の実物を選んで開く
 
 import assert from 'node:assert/strict';
@@ -11,7 +11,8 @@ import test from 'node:test';
 import { TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
-import { countExitLines, markLog, readLogSince } from '../lib/files.mjs';
+import { sendKeySequence, VK } from '../lib/input.mjs';
+import { countExitLines, markLog, readLogSince, readHistoryText } from '../lib/files.mjs';
 import { mawokPid, waitMawokExited } from '../lib/os.mjs';
 import { moveWindow } from '../lib/window.mjs';
 import { recordBeforeCleanup } from '../lib/windows-failure.mjs';
@@ -20,20 +21,26 @@ import {
 	STARTUP_TASK_STATE,
 	assertNoErrorLog,
 	clickUia,
+	closeSettings,
 	closeSystemSettings,
 	dataDirs,
 	describeForegroundWindow,
 	dumpUia,
+	expectDraftStays,
 	invokeUia,
 	isSystemSettings,
+	imeOff,
 	launch,
 	logFile,
 	preparePackage,
 	readStartupTaskState,
+	readUiaElements,
 	revealAndRead,
 	screenshotWindow,
 	settingsFile,
+	showDraft,
 	stopMawok,
+	typeInDraft,
 	waitUiaElements,
 	writeStartupTaskState,
 	openMawokTrayMenu,
@@ -163,13 +170,33 @@ test.describe('設定ウィンドウから OS に頼む所', () => {
 		);
 	});
 
-	test('「Mawok を終了」で終わる。ここまでのログに ERROR の行が無い', async () => {
-		await press('一般');
-		await waitUiaElements(settings, QUIT, '「一般」に終了のボタンが出る');
-		// 押した答えが返る前にアプリが終わることがあるので、押せたかは終わったことで見る
-		await invokeUia(settings, QUIT).catch(() => {});
-		await waitMawokExited('設定の「Mawok を終了」で終わる');
+	test('テキストウィンドウのメニューは、開いている間も Esc で閉じても窓を隠さず、「Mawok を終了」で終わって書きかけが履歴に残る。ここまでのログに ERROR の行が無い', async () => {
+		// 設定を開いている間は、フォーカスが外れてもテキストウィンドウを隠さないので、閉じてから見る
+		await closeSettings();
+		const draft = await showDraft();
+		await imeOff();
+		await typeInDraft(draft, 'unfinished on quit');
+		await clickUia(draft, 'Button', 'メニュー');
+		await waitUiaElements(draft, QUIT, 'メニューに「Mawok を終了」が出る');
+		await expectDraftStays('メニューを開いている間は隠れない');
+		await sendKeySequence([[VK.ESCAPE]]);
+		await waitFor(
+			() => readUiaElements(draft, QUIT),
+			(items) => items.length === 0,
+			{ label: 'Esc でメニューが閉じる' }
+		);
+		await expectDraftStays('Esc はメニューだけを閉じる');
+		await clickUia(draft, 'Button', 'メニュー');
+		await waitUiaElements(draft, QUIT, 'メニューをもう一度開ける');
+		// メニューの項目は UI Automation の「押す」を受け付けないので、本物のクリックで押す
+		await clickUia(draft, 'MenuItem', QUIT);
+		await waitMawokExited('テキストウィンドウのメニューの「Mawok を終了」で終わる');
 		assert.equal(countExitLines(readLogSince(logFile(pkg), mark)), 1, '終了の記録が1回');
+		assert.match(
+			await readHistoryText(dataDirs(pkg).roaming),
+			/unfinished on quit/,
+			'書きかけが履歴に残る'
+		);
 		assertNoErrorLog(pkg, mark, '設定ウィンドウの操作から終了まで');
 	});
 });

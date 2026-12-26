@@ -12,9 +12,9 @@ use mawok_core::{
 };
 
 use super::{
-    click, config, configure, desktop_hotkey, exists, lang, on, open_settings, painted_alpha,
-    press, primary, replacement, resize, saved, settings_shown, setup, snapshot, snippet, tab_to,
-    text, text_window, texts, toggle,
+    choose_menu_item, click, config, configure, desktop_hotkey, exists, lang, on, open_settings,
+    painted_alpha, press, primary, replacement, resize, saved, settings_shown, setup, snapshot,
+    snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::{
     draft::DraftState,
@@ -395,22 +395,7 @@ fn history_size_value(cx: &mut TestAppContext) -> String {
 }
 
 #[gpui_kit::test]
-fn 終了のボタンは打ちかけの件数を保存してからアプリを終える(
-    cx: &mut TestAppContext,
-) {
-    let dir = TempDir::new("mawok-settings-quit");
-    let calls = setup(cx, &dir);
-    let handle = open(cx);
-    clear(cx, handle, |v| Field::Line(v.history_size.clone()));
-    type_into(cx, handle, history_size, "42");
-    assert!(!calls.borrow().effects.contains(&"quit".to_owned()));
-    click(cx, handle, "quit-app");
-    assert_eq!(saved(&dir).text_history_size, 42);
-    assert!(calls.borrow().effects.contains(&"quit".to_owned()));
-}
-
-#[gpui_kit::test]
-fn 設定を開いたままトレイから終了しても打ちかけの件数を保存する(
+fn 設定を開いたまま終了しても打ちかけの件数を保存する(
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("mawok-settings-tray-quit");
@@ -944,19 +929,7 @@ fn snippet_key(cx: &mut TestAppContext, index: usize) -> usize {
 /// 行の「…」メニューを開き、名前の項目を押す
 fn menu(cx: &mut TestAppContext, handle: AnyWindowHandle, key: usize, item: &str) {
     click(cx, handle, ("snippet-menu", key));
-    let item = item.to_owned();
-    on(cx, handle, move |window, cx| {
-        window.render_frame(cx);
-        let target = (0usize..12)
-            .find(|ix| {
-                window
-                    .within("popup-menu")
-                    .try_find(*ix)
-                    .is_some_and(|snapshot| snapshot.label() == Some(item.as_str()))
-            })
-            .unwrap_or_else(|| panic!("menu item {item}"));
-        window.within("popup-menu").click(target, cx);
-    });
+    choose_menu_item(cx, handle, item);
 }
 
 fn menu_item_disabled(

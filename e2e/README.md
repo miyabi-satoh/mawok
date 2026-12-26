@@ -35,7 +35,7 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
   - `keys`・`font-size`: キーの変更と文字の大きさの変更・保存を見る。`font-size` は、JIS 配列のキーボードとして送った ⌘⇧; で大きくなることも見る。
   - `transparent`: 背景の透過を、不透明・透過・隠したところの3枚を撮って、画素の色が決めた濃さで背後と混ざっているかで見る（`lib/transparency.mjs`）。画面は `e2e/screenshots/macos-transparent/` から持ち帰る。
   - `manual`・`licenses`: 窓の開閉と Dock の表示を見る。
-  - `settings`: 設定の開け閉めと、テキストウィンドウの出方・フォーカスの戻り先、位置と大きさ、「Mawok を終了」で終わることを見る。
+  - `settings`: 設定の開け閉めと、テキストウィンドウの出方・フォーカスの戻り先、位置と大きさ、テキストウィンドウのメニューの「Mawok を終了」で終わって書きかけが履歴に残ることを見る。
   - `window`: テキストウィンドウの位置と大きさが残ること、最小の大きさ、最小化と拡大のボタンを押せないことを見る。
   - `history`: 折り返した文の ↑↓ が、端の行の端でだけ履歴を移ることを見る。
   - `a11y`: VoiceOver が読む要素が OS に出ることを見る。
@@ -104,11 +104,11 @@ just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、
   - `transparent`: 背景の透過を、不透明・透過・隠したところの3枚を撮って、画素の色が決めた濃さで背後と混ざっているかで見る（`lib/transparency.mjs`）。
   - `window`: テキストウィンドウと設定ウィンドウの最小の大きさ・位置と大きさの保存・タスクバーと Alt+Tab・辞書の行を増やしたときのスクロール・タスクバーのアイコンの下地。
   - `title-bar`: 設定ウィンドウとテキストウィンドウのタイトルバーの明暗を画素で見る。設定の「テーマ」がライト・ダークなら、OS のテーマと違っても、OS のテーマが途中で替わってもその明暗のまま・「システム」なら OS に合う。
-  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面 (UI Automation の名前で読む) とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く・「Mawok を終了」で終わる。
+  - `settings`: 「ログイン時に起動」で StartupTask が有効・無効になる・利用者が切った状態 (`DisabledByUser`。レジストリの State を 1 にして再現) では Windows の設定の「スタートアップ アプリ」が開き、設定画面 (UI Automation の名前で読む) とトレイの ⚠ に知らせが出る・設定の保存先とログを、回された先 (LocalCache) の実物を選んでエクスプローラーで開く・テキストウィンドウのメニューの「Mawok を終了」で終わり、書きかけが履歴に残る。
   - `config`: 設定の保存先が無いときのトレイの知らせと、フォルダーが戻ったときの設定の読み直し。
   - `tray`: トレイからテキストウィンドウを出して隠すと、元のアプリにフォーカスが戻る。
   - `file-dialog`: Ctrl+S・Ctrl+O の窓がテキストウィンドウに結び付いて前に出る・保存したファイルの行末が CRLF・取り消すとテキストもフォーカスも残る。
-  - `session-end`: Restart Manager (`RmShutdown`) で送るサインアウト・シャットダウンの知らせで、トレイだけのときも書きかけがあるときも、終了の処理 (ログの `exit` が1回) を通って終わる。
+  - `session-end`: Restart Manager (`RmShutdown`) で送るサインアウト・シャットダウンの知らせで、トレイだけのときも書きかけがあるときも、終了の処理 (ログの `exit` が1回) を通って終わる。書きかけは履歴に残る。
   - `uninstall` (最後に流す): アンインストール後の設定・ログを調べる。Windows 10 ではローカルのデータも残る。
 
 - **PowerShell は1つを立ち上げたままにして使い回す**: `runPowerShell` は、テストのプロセスごとに PowerShell を1つだけ起動し、スクリプトを標準入力で流して結果を受け取る (`lib/os.mjs`)。呼ぶたびに起動すると、起動 (0.4 秒ほど) と Add-Type の C# のコンパイルが毎回かかり、何度も呼ぶテストではこれが合計の 9 割近くを占めていた。読み込んだ型はプロセスに残るので、同じ名前の型を別の中身で `Add-Type` し直さないこと (エラーになる)。結果は標準出力で返すので、スクリプトの中で `Write-Host` や `[Console]::Out` に書かないこと。
@@ -149,7 +149,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - `file-dialog`: 開く・保存・取り消しの後も入力できることを見る。
   - `window`: 初回起動、書きかけ、多重起動、タイトルバーと X11 の最前面の設定を見る。
   - `tray`: メニューからの表示・設定・使い方・終了と、ほかのアプリの上でメニューから出して Esc で隠すとそのアプリへ戻ることを見る。
-  - `no-tray`: GNOME でトレイを出す拡張を切り、テキストウィンドウから設定を開いて「Mawok を終了」で終わることを見る。
+  - `no-tray`: GNOME でトレイを出す拡張を切り、テキストウィンドウのメニューの「Mawok を終了」で終わり、書きかけが履歴に残ることを見る。
   - `font-size`: デスクトップのキーボードの配列を JIS（jp）に替え、Ctrl+Shift+; で文字が大きくなって保存されることを見る。配列は、Hyprland は設定の値、GNOME は入力ソースの一覧で替え、終わったら戻す。
   - `transparent`: 背景の透過を、ほかの OS と同じ見方で見る。画面を VM の外から撮るので、`linux/*.test.mjs` でなく `scripts/linux-vm-check.sh` が行う。
   - `ime`: 日本語入力の変換中の Esc・Enter・コピーのキー（Ctrl+Enter）・ホットキーと候補の操作を見る（Windows・macOS の `ime` と同じ項目）。変換中の文字を半角カタカナにしても落ちないことも見る（Xorg の XIM で落ちていた。docs/platform.md「Linux のそのほか」）。
@@ -159,7 +159,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
   - GNOME の Wayland では、wl-copy・wl-paste が一瞬フォーカスを取り、変換を消す。クリップボードの目印は窓を出す前に置き、中身は窓を隠してから読む。
 - **タイトルバー**: GNOME Wayland では、設定とテキストウィンドウの閉じるボタンを ydotool で押し、窓が消えることを見る。
 - **窓とフォーカス**: Hyprland は hyprctl。GNOME では、アプリの窓がアクセシビリティ（AT-SPI）に出るのは支援の道具を使う設定がオンの間だけなので、vm-checks の GNOME Shell の拡張（`org.yorozuya.VmChecks`）で読む。拡張は、確認の初めに VM に入れて GDM を起こし直して読み込ませる。
-- **窓の中の要素**: GNOME では、支援の道具を使う設定をオンにしてから（`lib/linux-gnome.mjs` の `exposeElements`）、`lib/atspi.py` で名前と役割から探して押す。設定の終了のボタンと、撮影で選ぶ設定の分類に使う。
+- **窓の中の要素**: GNOME では、支援の道具を使う設定をオンにしてから（`lib/linux-gnome.mjs` の `exposeElements`）、`lib/atspi.py` で名前と役割から探して押す。テキストウィンドウのメニューと、撮影で選ぶ設定の分類に使う。
 - **ファイルの窓**は portal（FileChooser）が出す。Hyprland は GTK の窓、GNOME 50 は Nautilus で、Nautilus はパスを打った最初の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す。保存の窓は、Nautilus の名前の欄が絶対パスを受け付けないので、名前だけを打ち、Mawok が渡す既定の場所（ドキュメントのフォルダー）に保存させる。
 - **X11**: `ubuntu-2404` では、Wayland の後に Xorg のセッションに替えて同じテストを流し直し、`xprop` で WM_CLASS と「常に最前面に表示」（`_NET_WM_STATE_ABOVE`）を見る。
 - **記録**: テストの出力・落ちた時点の窓の一覧・Mawok のログ・テキストウィンドウと設定の画面を、`target/vm-checks/<VM>/<日時>-linux/<wayland|x11>/` に置く。GNOME の Wayland では VM の中から確かめなしに画面を撮れないので、画面はホストから QMP で撮る。

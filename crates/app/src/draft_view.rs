@@ -11,6 +11,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::{InputEvent, Textarea, TextareaState},
         kbd::Kbd,
+        menu::{DropdownMenu as _, PopupMenuItem},
     },
     prelude::FluentBuilder as _,
     *,
@@ -77,6 +78,8 @@ pub struct DraftView {
     highlights: Vec<Highlight>,
     highlights_key: Option<(String, Vec<Replacement>, bool)>,
     hovered: Option<Hovered>,
+    /// 右上のメニューを開いているか。開いている間のキーは、メニューが受ける
+    menu_open: bool,
     _subscriptions: Vec<Subscription>,
     /// 出している一覧の知らせの受け口。一覧を出すたびに入れ替える
     _palette_subscription: Option<Subscription>,
@@ -118,6 +121,7 @@ impl DraftView {
             highlights: Vec::new(),
             highlights_key: None,
             hovered: None,
+            menu_open: false,
             _subscriptions: vec![activation, appearance, change, keys],
             _palette_subscription: None,
         }
@@ -143,6 +147,10 @@ impl DraftView {
         self.hide_font_buttons(cx);
         let key_event = event;
         let event = crate::keys::pressed(event, self.composing(cx));
+        // メニューを開いている間の Esc は、メニューを閉じるのに使う（窓は隠さない）。ほかのキーもメニューに任せる
+        if self.menu_open {
+            return;
+        }
         let platform = Platform::current();
         // 文字の大きさのキーは変えられないキーなので、割り当てた操作より先に受ける。一覧を出していても効かせる
         if let Some(change) = font_size_key_for(&event, platform) {
@@ -180,13 +188,7 @@ impl DraftView {
         // 今は使えない操作のキーも、何もせずに止める
         if let Some(action) = action {
             cx.stop_propagation();
-            // 設定のキーは開閉する。開いていれば、見えているかに関わらず閉じる（ボタンは開くだけ）
-            if action == DraftAction::Settings {
-                // テキストウィンドウを更新している最中なので、受け口から戻ってから開閉する
-                cx.defer(crate::windows::toggle_settings);
-            } else {
-                self.run_action(action, window, cx);
-            }
+            self.run_action(action, window, cx);
             return;
         }
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
@@ -211,8 +213,9 @@ impl DraftView {
     ) {
         match action {
             DraftAction::Copy => draft::hide(true, true, self.input.clone(), window, cx),
-            // テキストウィンドウを更新している最中なので、受け口から戻ってから開く
-            DraftAction::Settings => cx.defer(|cx| crate::windows::open_settings(cx, None)),
+            // 設定のキーは開閉する。開いていれば、見えているかに関わらず閉じる（メニューの「設定...」は開くだけ）。
+            // テキストウィンドウを更新している最中なので、受け口から戻ってから開閉する
+            DraftAction::Settings => cx.defer(crate::windows::toggle_settings),
             DraftAction::Snippets => self.open_palette(PaletteKind::Snippets, window, cx),
             DraftAction::HistoryOlder => self.step_history(HistoryDirection::Older, window, cx),
             DraftAction::HistoryNewer => self.step_history(HistoryDirection::Newer, window, cx),
@@ -227,19 +230,88 @@ impl DraftView {
 
     /// ボタンを押したとき。変換中なら、未確定の文字を確定した内容として扱う（仕様の「テキストウィンドウのボタン」）
     fn press(&mut self, action: DraftAction, window: &mut Window, cx: &mut Context<Self>) {
-        if action != DraftAction::Copy && self.input.read(cx).is_composing() {
-            self.input
-                .update(cx, |input, cx| input.unmark_text(window, cx));
-            // IME の側の変換も、確定せずに取り消す。残すと IME が残りを確定して、入力欄へ書き足すため。受け口から戻った後に呼ぶ
-            #[cfg(windows)]
-            if let Some(cancel) = crate::platform::composition_canceller(window) {
-                cx.defer(move |_| cancel());
-            }
+        if action != DraftAction::Copy {
+            self.settle_composition(window, cx);
         }
         self.run_action(action, window, cx);
         if action != DraftAction::Copy && self.palette.is_none() {
             self.focus_input(window, cx);
         }
+    }
+
+    /// 変換中なら、未確定の文字を確定した内容として入力欄に残し、変換を終える
+    fn settle_composition(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.input.read(cx).is_composing() {
+            return;
+        }
+        self.input
+            .update(cx, |input, cx| input.unmark_text(window, cx));
+        // IME の側の変換も、確定せずに取り消す。残すと IME が残りを確定して、入力欄へ書き足すため。受け口から戻った後に呼ぶ
+        #[cfg(windows)]
+        if let Some(cancel) = crate::platform::composition_canceller(window) {
+            cx.defer(move |_| cancel());
+        }
+    }
+
+    /// 右上のメニュー。トレイを出さないデスクトップやアイコンが隠れている Windows でも、設定・使い方・終了に届くようにする
+    fn menu_button(&self, lang: Lang, settings_key: &str, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let settings_key = format_keys(settings_key, Platform::current());
+        icon_button(
+            "draft-menu",
+            IconName::Menu,
+            Msg::DraftMenu.text(lang),
+            Msg::DraftMenu.text(lang).into(),
+        )
+        // FIX: 押したときの処理が無いボタンは、支援技術に「押せる」と伝わらず、VoiceOver などから開けない。開くのはメニューの側が行う
+        .on_click(|_, _, _| {})
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            let settings = Msg::DraftMenuSettings.text(lang);
+            let key = settings_key.clone();
+            // テキストウィンドウを更新している最中なので、どの項目も、受け口から戻ってから行う
+            menu.item(
+                // キーは GPUI の割り当てでなく設定の値なので、項目の中に自分で並べる
+                PopupMenuItem::element(move |_, _| {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(settings)
+                        .when(!key.is_empty(), |this| {
+                            this.child(Kbd::label(key.clone()).appearance(false))
+                        })
+                })
+                .accessibility_label(settings)
+                .icon(IconName::Settings)
+                .on_click(|_, _, cx| cx.defer(|cx| crate::windows::open_settings(cx, None))),
+            )
+            .item(
+                PopupMenuItem::new(Msg::DraftMenuManual.text(lang))
+                    .icon(Icon::new(Lucide::CircleQuestionMark))
+                    .on_click(|_, _, cx| cx.defer(crate::windows::open_manual)),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::new(Msg::DraftMenuQuit.text(lang))
+                    .icon(Icon::new(Lucide::Power))
+                    .on_click(|_, _, cx| cx.defer(crate::windows::quit)),
+            )
+        })
+        .on_open_change(move |open, window, cx| {
+            let open = *open;
+            let _ = view.update(cx, |this, cx| {
+                this.menu_open = open;
+                if open {
+                    this.settle_composition(window, cx);
+                } else {
+                    this.focus_input(window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .into_any_element()
     }
 
     fn change_font_size(&mut self, change: FontSizeChange, cx: &mut Context<Self>) {
@@ -930,10 +1002,15 @@ impl Render for DraftView {
         let platform = Platform::current();
         let theme = cx.theme().clone();
         let dark = theme.is_dark();
+        let show_buttons = cx.global::<Settings>().config.show_text_window_buttons;
+        // ボタンの列ごと消えたメニューは、閉じた知らせを出さない。フォーカスもメニューと一緒に消えるので、入力欄へ戻す
+        if self.menu_open && !show_buttons {
+            self.menu_open = false;
+            cx.defer_in(window, |this, window, cx| this.focus_input(window, cx));
+        }
         let settings = cx.global::<Settings>();
         let config = &settings.config;
         let keys = config.text_window_keys.clone();
-        let show_buttons = config.show_text_window_buttons;
         let font_size = config.text_font_size;
         let background = theme.background.opacity(crate::draft::background_alpha(cx));
         let configured_color = if dark {
@@ -964,7 +1041,7 @@ impl Render for DraftView {
         let error = state.error.clone();
         let empty = self.input.read(cx).value().is_empty();
         let narrow = window.viewport_size().width < px(NARROW_WIDTH);
-        let palette_open = self.palette.is_some();
+        let overlay_open = self.palette.is_some() || self.menu_open;
         let hint = |label: Msg, key: &str| key_hint(label.text(lang), key, platform, lang);
 
         let top = show_buttons.then(|| {
@@ -1077,21 +1154,11 @@ impl Render for DraftView {
                                 button.label(Msg::DraftSnippets.text(lang))
                             }
                         })
-                        .child(
-                            icon_button(
-                                "draft-settings",
-                                IconName::Settings,
-                                Msg::DraftSettings.text(lang),
-                                hint(Msg::DraftSettingsHint, &keys.settings),
-                            )
-                            .on_click(cx.listener(
-                                |this, _, window, cx| this.press(DraftAction::Settings, window, cx),
-                            )),
-                        ),
+                        .child(self.menu_button(lang, &keys.settings, cx)),
                 )
         });
 
-        let font_size_buttons = (show_buttons && self.font_buttons && !palette_open).then(|| {
+        let font_size_buttons = (show_buttons && self.font_buttons && !overlay_open).then(|| {
             let buttons = [
                 (
                     "draft-font-smaller",

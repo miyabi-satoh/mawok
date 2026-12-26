@@ -26,6 +26,7 @@ import { createFailureRecorder, failureCapture, recordFailure } from './failure-
 import {
 	changeAndWaitReload,
 	fileExists,
+	HISTORY_DIR,
 	markLog,
 	readLogSince,
 	recordPath,
@@ -40,7 +41,6 @@ import {
 } from './posix.mjs';
 import {
 	DEVICE_FILE,
-	HISTORY_DIR,
 	readSettings,
 	removeConfigFiles,
 	restoreConfigDir,

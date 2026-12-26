@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DRAFT_TITLE, SETTINGS_MIN_SIZE, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
-import { EXIT_LOG_LINE, markLog, readLogSince } from '../lib/files.mjs';
+import { EXIT_LOG_LINE, markLog, readLogSince, readHistoryText } from '../lib/files.mjs';
 import {
 	TITLE_BAR_HEIGHT,
+	DATA_DIR,
 	KEY,
 	LOG_PATH,
 	closeSettings,
@@ -48,6 +49,16 @@ async function openSettingsFromDraft(text) {
 	await showDraftWith(text);
 	await keyCode(KEY.comma, ['command down']);
 	await waitSettingsFocused();
+}
+
+/** 下書きの右上のメニューを開く。項目は、開いた後に描かれてから押せるようになる */
+async function openDraftMenu(item) {
+	await pressWindowElement(DRAFT_TITLE, 'AXButton', 'メニュー');
+	await waitFor(
+		() => elementFrames(DRAFT_TITLE, 'AXMenuItem', item),
+		(frames) => frames.length === 1,
+		{ label: `下書きのメニューに「${item}」が出る` }
+	);
 }
 
 test.describe('macOS: 設定ウィンドウ', () => {
@@ -184,13 +195,14 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await closeSettingsWithKey();
 	});
 
-	test('設定を開いたまま下書きの歯車ボタンを押すと、設定は閉じずに前に出る', async () => {
+	test('設定を開いたまま下書きのメニューの「設定...」を選ぶと、設定は閉じずに前に出る', async () => {
 		await openSettings();
 		await pressHotkey();
 		await waitDraftFocused('設定を開いたまま、ホットキーで下書きが出る');
-		await pressWindowElement(DRAFT_TITLE, 'AXButton', '設定');
+		await openDraftMenu('設定...');
+		await pressWindowElement(DRAFT_TITLE, 'AXMenuItem', '設定...');
 		await waitSettingsFocused();
-		await expectStays(isSettingsVisible, true, { label: '歯車ボタンを押した後' });
+		await expectStays(isSettingsVisible, true, { label: 'メニューの「設定...」を選んだ後' });
 		await closeSettingsWithKey();
 		await waitDraftFocused('設定を閉じると、下書きにフォーカスが戻る');
 		await hideDraft();
@@ -235,12 +247,23 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await closeSettingsWithKey();
 	});
 
-	test('設定の「一般」の「Mawok を終了」で終了する', async () => {
-		await openSettings('一般', 'Mawok を終了');
+	test('下書きのメニューは、開いている間も Esc で閉じても下書きを隠さず、「Mawok を終了」で終わって書きかけが履歴に残る', async () => {
+		await showDraftWith('unfinished on quit');
+		await openDraftMenu('Mawok を終了');
+		await expectStays(isDraftVisible, true, { label: 'メニューを開いている間' });
+		await keyCode(KEY.escape);
+		await waitFor(
+			() => elementFrames(DRAFT_TITLE, 'AXMenuItem', 'Mawok を終了'),
+			(frames) => frames.length === 0,
+			{ label: 'Esc でメニューが閉じる' }
+		);
+		await expectStays(isDraftVisible, true, { label: 'Esc でメニューを閉じた後' });
+		await openDraftMenu('Mawok を終了');
 		const mark = markLog(LOG_PATH);
 		// 押した答えが返る前にアプリが終わることがあるので、押せたかは終わったことで見る
-		await pressWindowElement(SETTINGS_TITLE, 'AXButton', 'Mawok を終了').catch(() => {});
-		await waitMawokExited('設定の「Mawok を終了」で終了する', 10_000);
+		await pressWindowElement(DRAFT_TITLE, 'AXMenuItem', 'Mawok を終了').catch(() => {});
+		await waitMawokExited('下書きのメニューの「Mawok を終了」で終了する', 10_000);
 		assert.match(readLogSince(LOG_PATH, mark), EXIT_LOG_LINE, '終了の処理を通って終わる');
+		assert.match(await readHistoryText(DATA_DIR), /unfinished on quit/, '書きかけが履歴に残る');
 	});
 });

@@ -255,7 +255,7 @@ fn ensure_global(cx: &mut App) {
     }
 }
 
-/// トレイの「設定…」・テキストウィンドウの設定のボタン・⚠ の項目。開いていれば前面に出す
+/// トレイの「設定…」・テキストウィンドウのメニューの「設定...」・⚠ の項目。開いていれば前面に出す
 pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
     ensure_global(cx);
     log::info!("open settings");
@@ -388,6 +388,7 @@ fn follow_system_theme(window: &Window) {
 /// 届いた入力で「app was released」の ERROR をログに出す
 pub fn quit(cx: &mut App) {
     save_open_windows(cx);
+    draft::keep_unfinished(cx);
     cx.global_mut::<crate::hooks::Hooks>().0.quitting();
     #[cfg(windows)]
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
@@ -480,7 +481,7 @@ pub(crate) fn refocus_draft(cx: &mut App) {
     }
 }
 
-/// 使い方のウィンドウ。トレイの「使い方」と設定の「このアプリについて」から開く。開いていれば前面に出す
+/// 使い方のウィンドウ。トレイとテキストウィンドウのメニューの「使い方」と、設定の「このアプリについて」から開く。開いていれば前面に出す
 pub fn open_manual(cx: &mut App) {
     open_info(InfoKind::Manual, cx);
 }

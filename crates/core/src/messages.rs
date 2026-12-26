@@ -88,8 +88,10 @@ messages! {
     DraftCopy = "draft_copy" => "コピー", "Copy";
     DraftSnippets = "draft_snippets" => "定型文", "Snippets";
     DraftSnippetsHint = "draft_snippets_hint" => "定型文を挿入", "Insert a snippet";
-    DraftSettings = "draft_settings" => "設定", "Settings";
-    DraftSettingsHint = "draft_settings_hint" => "設定を開く", "Open Settings";
+    DraftMenu = "draft_menu" => "メニュー", "Menu";
+    DraftMenuSettings = "draft_menu_settings" => "設定...", "Settings...";
+    DraftMenuManual = "draft_menu_manual" => "使い方", "User guide";
+    DraftMenuQuit = "draft_menu_quit" => "Mawok を終了", "Quit Mawok";
     DraftHistoryOlder = "draft_history_older" => "前", "Previous";
     DraftHistoryOlderHint = "draft_history_older_hint" => "前にコピーしたテキストを表示 (入力欄の先頭で ↑)", "Show earlier text you copied (↑ at the start of the text box)";
     DraftHistoryNewer = "draft_history_newer" => "次", "Next";
@@ -110,13 +112,12 @@ messages! {
     SettingsCategoryCopy = "settings_category_copy" => "コピーの整え", "Copy cleanup";
     SettingsCategorySnippets = "settings_category_snippets" => "定型文", "Snippets";
     SettingsCategoryAbout = "settings_category_about" => "このアプリについて", "About";
-    SettingsSectionStartup = "settings_section_startup" => "起動と終了", "Startup and quit";
+    SettingsSectionStartup = "settings_section_startup" => "起動", "Startup";
     SettingsSectionDraftWindow = "settings_section_draft_window" => "テキストウィンドウ", "Text window";
     SettingsSectionAppearance = "settings_section_appearance" => "表示", "Appearance";
     SettingsAutostart = "settings_autostart" => "ログイン時に起動", "Launch at login";
     SettingsAutostartFailed = "settings_autostart_failed" => "ログイン時の起動を設定できません。", "Couldn't set up launch at login.";
     SettingsAutostartFailedReason = "settings_autostart_failed_reason" => "ログイン時の起動を設定できません。{reason}", "Couldn't set up launch at login. {reason}";
-    SettingsQuit = "settings_quit" => "Mawok を終了", "Quit Mawok";
     SettingsDraftAlwaysOnTop = "settings_draft_always_on_top" => "常に最前面に表示", "Always on top";
     SettingsHideDraftOnBlur = "settings_hide_draft_on_blur" => "ほかのアプリに移ったら非表示にする", "Hide when you switch apps";
     SettingsDraftButtons = "settings_draft_buttons" => "ボタンを表示", "Show buttons";

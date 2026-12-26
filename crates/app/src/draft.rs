@@ -349,6 +349,21 @@ pub(crate) fn set_aside(text: &str, cx: &mut App) {
     }
 }
 
+/// アプリを終えるときに、書きかけを履歴に入れる。入力欄はアプリと一緒に消えるので、次に起動したときに履歴から戻せるようにする。
+/// 続けて呼ばれても1回だけ行う（windows::quit と、GPUI の終了の処理の両方が呼ぶ）
+pub(crate) fn keep_unfinished(cx: &mut App) {
+    let state = cx.global_mut::<DraftState>();
+    let input = state.input.take();
+    // コピーした分は、コピーしたときに履歴に入れてある。その後に利用者が履歴から消していたら、ここで戻さない
+    if state.clear_on_show {
+        return;
+    }
+    if let Some(input) = input {
+        let text = input.read(cx).value().to_string();
+        set_aside(&text, cx);
+    }
+}
+
 /// 窓を作るときに、窓より長く生きる入力欄を渡す。隠してから設定の時間がたっていれば、書きかけを履歴に入れて空から始める
 pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<TextareaState> {
     let input = cx

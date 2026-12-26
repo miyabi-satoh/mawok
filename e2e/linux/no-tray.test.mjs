@@ -1,20 +1,21 @@
 import test from 'node:test';
-import { SETTINGS_TITLE } from '../lib/app-conf.mjs';
-import { EXIT_LOG_LINE } from '../lib/files.mjs';
+import { EXIT_LOG_LINE, readHistoryText } from '../lib/files.mjs';
 import {
+	CONFIG_DIR,
 	desktopName,
 	ensureSessionEnv,
+	isDraftVisible,
 	KEY,
 	launchApp,
 	logSince,
-	mawokWindows,
 	pressKeys,
 	quitMawok,
 	showDraft,
+	typeText,
 	waitMawokExited
 } from '../lib/linux.mjs';
-import { disableTray, exposeElements, pressElement } from '../lib/linux-gnome.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { disableTray, elements, exposeElements, pressElement } from '../lib/linux-gnome.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
 import assert from 'node:assert/strict';
 
 // トレイを出さないデスクトップ (拡張の入っていない素の GNOME) で、窓だけで終了できること。
@@ -36,7 +37,7 @@ test.describe('Linux: トレイの無いデスクトップ', () => {
 		}
 	});
 
-	test('テキストウィンドウから設定を開き、「Mawok を終了」で終わる', async (t) => {
+	test('テキストウィンドウのメニューは、開いている間も Esc で閉じても窓を隠さず、「Mawok を終了」で終わって書きかけが履歴に残る', async (t) => {
 		if (desktopName() !== 'gnome') {
 			t.skip('GNOME の拡張を切って確かめる');
 			return;
@@ -45,14 +46,19 @@ test.describe('Linux: トレイの無いデスクトップ', () => {
 		restore.push(await exposeElements());
 		const { mark } = await launchApp();
 		await showDraft();
-		await pressKeys(KEY.ctrl, KEY.comma);
-		await waitFor(
-			() => mawokWindows(SETTINGS_TITLE),
-			(w) => w.length === 1,
-			{ timeout: 10_000, label: 'テキストウィンドウから開いた設定の窓' }
-		);
-		await pressElement('button', 'Mawok を終了');
-		await waitMawokExited('設定の「Mawok を終了」で Mawok のプロセスが終わる', 10_000);
+		await typeText('unfinished on quit');
+		await pressElement('button', 'メニュー');
+		const quitItem = async () =>
+			(await elements()).some((e) => e.role === 'menu item' && e.name === 'Mawok を終了');
+		await waitFor(quitItem, Boolean, { label: 'メニューに「Mawok を終了」が出る' });
+		await expectStays(isDraftVisible, true, { label: 'メニューを開いている間' });
+		await pressKeys(KEY.esc);
+		await waitFor(quitItem, (shown) => !shown, { label: 'Esc でメニューが閉じる' });
+		await expectStays(isDraftVisible, true, { label: 'Esc でメニューを閉じた後' });
+		await pressElement('button', 'メニュー');
+		await pressElement('menu item', 'Mawok を終了');
+		await waitMawokExited('メニューの「Mawok を終了」で Mawok のプロセスが終わる', 10_000);
 		assert.match(logSince(mark), EXIT_LOG_LINE, '終了の処理を通って終わる');
+		assert.match(await readHistoryText(CONFIG_DIR), /unfinished on quit/, '書きかけが履歴に残る');
 	});
 });

@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
-import { readTextIfExists } from './files.mjs';
+import { HISTORY_DIR, readTextIfExists } from './files.mjs';
 import { XDG_DATA_HOME } from './posix.mjs';
 
 export const SETTINGS_FILE = 'settings.toml';
@@ -12,8 +12,6 @@ const SNIPPETS_FILE = 'snippets.toml';
 const REPLACEMENTS_FILE = 'replacements.toml';
 /** デバイスの見分け・選んだ置き場・ログイン時の起動。置き場でなく、OS 標準のアプリのデータのフォルダーに置く (deviceDirOf) */
 export const DEVICE_FILE = 'device.json';
-/** 置き場の中の、デバイスごとの履歴 (`<デバイスの見分け>.json`) のフォルダー */
-export const HISTORY_DIR = 'history';
 
 /** 行の並びを1つのファイルに置く項目と、そのファイル (crates/core/src/settings_files.rs の ROW_FILES) */
 const ROW_FILES = { snippets: SNIPPETS_FILE, replacements: REPLACEMENTS_FILE };

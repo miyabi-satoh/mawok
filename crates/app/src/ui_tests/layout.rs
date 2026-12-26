@@ -174,7 +174,7 @@ fn collect(
         );
         // ボタンを出す状態は、ボタンが出ていなければ入力欄を見ているだけになる
         if let Some(shown) = expect.buttons {
-            for id in ["draft-copy", "draft-settings", "draft-pin"] {
+            for id in ["draft-copy", "draft-menu", "draft-pin"] {
                 assert_eq!(
                     parts.iter().any(|p| p.path.contains(&id.into())),
                     shown,
@@ -317,7 +317,7 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
                         size,
                         // その分類にだけある部品
                         needs: match category {
-                            Category::General => &["autostart", "quit-app"],
+                            Category::General => &["autostart"],
                             Category::Keys => &["hotkey-button"],
                             Category::Text => &["text-color"],
                             Category::Copy => &["replacements-add"],

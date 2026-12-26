@@ -26,7 +26,9 @@ gpui_kit::assets::icon_assets!(
         ArrowUp,
         ArrowDown,
         ArrowUpToLine,
-        ArrowDownToLine
+        ArrowDownToLine,
+        CircleQuestionMark,
+        Power
     ]
 );
 

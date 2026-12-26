@@ -64,6 +64,22 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<Element
     on(cx, handle, |window, cx| window.click(id, cx));
 }
 
+/// 開いているメニューの、名前の項目を押す
+fn choose_menu_item(cx: &mut TestAppContext, handle: AnyWindowHandle, item: &str) {
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        let target = (0usize..12)
+            .find(|ix| {
+                window
+                    .within("popup-menu")
+                    .try_find(*ix)
+                    .is_some_and(|snapshot| snapshot.label() == Some(item))
+            })
+            .unwrap_or_else(|| panic!("menu item {item}"));
+        window.within("popup-menu").click(target, cx);
+    });
+}
+
 /// Tab を押してフォーカスを進め、id の部品に届いたら true を返す。キーボードだけで届くかを見る
 fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, id: impl Into<ElementId>) -> bool {
     let id = id.into();
