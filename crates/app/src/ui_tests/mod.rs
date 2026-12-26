@@ -1114,7 +1114,11 @@ fn 設定か使い方を開いている間は最前面に保たない(cx: &mut T
     cx.update(crate::windows::close_settings);
     cx.run_until_parked();
     assert!(stays(cx));
-    cx.update(crate::windows::open_manual);
+    // 作っている間から保たない。使い方が出てからは合わせ直さないため
+    cx.update(|cx| {
+        crate::windows::open_manual(cx);
+        assert!(!draft::stays_on_top(cx));
+    });
     cx.run_until_parked();
     assert!(!stays(cx));
     cx.update(|cx| crate::windows::close_info(InfoKind::Manual, cx));
