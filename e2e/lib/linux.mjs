@@ -228,7 +228,7 @@ export function portalShortcutRegistered() {
 /** 押すと下書きを出し入れするキーの組み合わせ (bindHotkey で決まる) */
 let hotkeyChord = ['ctrl', 'shift', 'space'];
 
-/** ホットキーを、確かめる道に向ける。`portal` は portal の登録へ、`toggle` は `mawok --toggle` へ */
+/** ホットキーを、確かめる道に向ける。`portal` は portal の登録へ、`app` は X11 での Mawok の登録へ、`toggle` は `mawok --toggle` へ */
 export async function bindHotkey(mode) {
 	hotkeyChord = await desktop.bindHotkey(mode, APP_PATH);
 }
