@@ -142,6 +142,36 @@ deb:
 msix *args:
     pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\msix.ps1 {{ args }}
 
+# 設定と履歴は残る。先に packaging/windows/new-test-cert.ps1 で証明書を作って信頼させておく (→ docs/platform.md「Windows の MSIX 版」)
+[doc('Windows の常用の Mawok を入れ直す (起動はしない)')]
+[group('ビルド')]
+[windows]
+install-windows:
+    just msix -Install
+
+# 管理者の権限を使わず、~/.local に入れる。.deb やパッケージで入れたものがあっても、こちらが先に使われるよう、
+# .desktop は同じ名前で置き、ログイン時の起動がオンならその実行ファイルも替える
+[doc('Linux の常用の Mawok を ~/.local に入れ直す (起動はしない)')]
+[group('ビルド')]
+[linux]
+install-linux: licenses build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="$HOME/.local/bin/mawok"
+    share="${XDG_DATA_HOME:-$HOME/.local/share}"
+    pkill -U "$(id -u)" -x mawok || true
+    for _ in $(seq 50); do pgrep -U "$(id -u)" -x mawok >/dev/null || break; sleep 0.2; done
+    if pgrep -U "$(id -u)" -x mawok >/dev/null; then echo 'Mawok が 10 秒たっても終わりません' >&2; exit 1; fi
+    install -Dm755 target/release/mawok "$bin"
+    install -Dm644 crates/app/assets/app-icon.svg "$share/icons/hicolor/scalable/apps/mawok.svg"
+    mkdir -p "$share/applications"
+    for file in packaging/linux/*.desktop; do
+        sed "s|^Exec=mawok$|Exec=$bin|" "$file" > "$share/applications/$(basename "$file")"
+    done
+    autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/Mawok.desktop"
+    if [ -f "$autostart" ]; then sed -i "s|^Exec=.*|Exec=$bin|" "$autostart"; fi
+    echo "installed $bin"
+
 # 出力は target/bundle/local/Mawok.app。ユニバーサルにし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
 # Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「macOS」)
 [doc('Mawok.app を作る (ユニバーサル・サンドボックス)')]

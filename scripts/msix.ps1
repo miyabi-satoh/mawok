@@ -4,12 +4,15 @@
 # 試しに入れるための自己署名の証明書 (packaging/windows/new-test-cert.ps1) で署名する。宣言は packaging/windows/AppxManifest.xml。
 # 識別子は旧版と互換にし、Store の同じ製品の次の版として出す。
 #   -Unsigned  Store に上げる版。Store が署名するので、自分では署名しない
+#   -Install   このデバイスに入れ直す (just install-windows)。設定と履歴は残し、入れた後は起動しない
 #   -NoBuild   ライセンスの一覧と実行ファイルを作り直さない (just windows-check-vm -NoBuild)
 param(
     [switch]$Unsigned,
+    [switch]$Install,
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
+if ($Unsigned -and $Install) { throw '-Unsigned は -Install と併用できません (署名の無い MSIX は入れられません)' }
 # 端末が UTF-8 で読むので、日本語の知らせを UTF-8 で書く
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -32,7 +35,15 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "ありません: $exe (-NoBuild
 
 # MSIX のバージョンは4つ組で、Store は最後を 0 に限る
 $baseVersion = Get-AppVersion
-$version = "$baseVersion.0"
+$revision = 0
+if ($Install) {
+    # 同じバージョンのまま中身を替えると上から入れられず、先に外すと設定と履歴が消える。最後をコミットの数にして、上から入れる
+    $revision = [int](& git rev-list --count HEAD)
+    if ($LASTEXITCODE -ne 0) { throw 'git rev-list に失敗しました' }
+    $installed = Get-AppxPackage -Name $identity.Name | Select-Object -First 1
+    if ($installed -and ([version]$installed.Version).Revision -eq $revision) { $revision++ }
+}
+$version = "$baseVersion.$revision"
 
 $root = Join-Path $target 'msix'
 $layout = Join-Path $root 'layout'
@@ -119,3 +130,8 @@ try {
     throw
 }
 Write-Host "wrote $output"
+if (-not $Install) { return }
+$running = @(Get-Process -Name mawok -ErrorAction SilentlyContinue)
+if ($running.Count) { $running | Stop-Process -Force; $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue }
+Add-AppxPackage -Path $output -ForceApplicationShutdown -ForceUpdateFromAnyVersion
+Write-Host "installed $($identity.Name) $version"
