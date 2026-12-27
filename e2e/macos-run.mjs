@@ -1,6 +1,6 @@
 // `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す (e2e/README.md「macOS の確認」)。
 //
-// 手元で作った版 (scripts/bundle-macos.sh local が作るユニバーサル・サンドボックスの版) で、VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
+// 手元で作った版 (scripts/bundle-macos.sh local が作るサンドボックスの版) で、VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
 // ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
 // 利用者がたどる道を確かめられないため。
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
@@ -88,6 +88,7 @@ caffeinate.on('error', (error) =>
 	console.error(`[macos-check] caffeinate を起動できません: ${error.message}`)
 );
 let dialogSeen = false;
+let testFailed = false;
 let writes = Promise.resolve();
 const stopWatching = watchSystemDialogs((windows) => {
 	dialogSeen = true;
@@ -129,7 +130,10 @@ try {
 		process.exitCode = await runTests(
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
-			FAILURE_CAPTURE_ARGS
+			FAILURE_CAPTURE_ARGS,
+			() => {
+				testFailed = true;
+			}
 		);
 	} finally {
 		await restoreUserState();
@@ -138,7 +142,7 @@ try {
 	await stopWatching();
 	await writes;
 	caffeinate.kill();
-	const reports = await crashes.collect({ failed: process.exitCode !== 0 });
+	const reports = await crashes.collect({ failed: testFailed || process.exitCode !== 0 });
 	if (reports.length > 0) {
 		console.error(
 			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`

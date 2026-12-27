@@ -419,21 +419,51 @@ export async function setIme(on) {
 	if (process.env.XDG_SESSION_TYPE === 'x11') await sleep(500);
 }
 
+/** 英語のロケールで起動し直す前の、IBus のロケールの環境変数。起動し直していなければ null */
+let sessionLocale = null;
+
+/** 今の ibus-x11 の番号と環境変数 (`名前=値` の並び)。動いていなければ番号は null */
+async function readIbusX11() {
+	const { stdout } = await execFileAsync('pgrep', ['-n', 'ibus-x11']).catch(() => ({ stdout: '' }));
+	const pid = stdout.trim() || null;
+	const environ =
+		pid === null ? '' : await fs.readFile(`/proc/${pid}/environ`, 'utf8').catch(() => '');
+	return { pid, environ: environ.split('\0') };
+}
+
+const isLocaleVariable = (entry) => /^(LANG|LANGUAGE|LC_\w+)=/.test(entry);
+
+/** (Xorg) IBus を元のロケールで起動し直す。英語のままだと、実行し直したテストが日本語のロケールの符号を見ずに通る */
+async function restartImeInSessionLocale() {
+	const old = (await readIbusX11()).pid;
+	// 確認は SSH の先で動くので、ロケールは確認のプロセスのものでなく、元の IBus のものを使う
+	const env = Object.entries(process.env).filter(([name]) => !isLocaleVariable(`${name}=`));
+	const locale = sessionLocale.map((entry) => entry.split(/=(.*)/s).slice(0, 2));
+	spawnDetached('ibus-daemon', ['--daemonize', '--replace', '--xim'], {
+		env: Object.fromEntries([...env, ...locale])
+	});
+	await waitFor(readIbusX11, ({ pid }) => pid !== null && pid !== old, {
+		timeout: 20_000,
+		label: 'ibus-x11 が元のロケールで起動する'
+	});
+	// 起動した ibus-x11 が XIM の受け口を開いたかは外から読めない
+	await sleep(2000);
+	sessionLocale = null;
+}
+
 /** 今の ibus-x11 が、英語のロケール (restartImeInEnglish) で動いているか */
 export async function imeIsEnglish() {
-	const { stdout } = await execFileAsync('pgrep', ['-n', 'ibus-x11']).catch(() => ({ stdout: '' }));
-	if (!stdout.trim()) return false;
-	const environ = await fs.readFile(`/proc/${stdout.trim()}/environ`, 'utf8').catch(() => '');
-	return environ.split('\0').includes('LC_ALL=en_US.UTF-8');
+	return (await readIbusX11()).environ.includes('LC_ALL=en_US.UTF-8');
 }
 
 /**
  * (Xorg) IBus を英語のロケールで起動し直す。XIM で送る文字の符号は ibus-x11 のロケールで決まる。
- * 動いているアプリは前の ibus-x11 につながったままなので、この後に起動し直す。元のロケールには戻さない (VM は捨てる)
+ * 動いているアプリは前の ibus-x11 につながったままなので、この後に起動し直す。元のロケールには `endIme` が戻す
  */
 export async function restartImeInEnglish() {
 	const { stdout } = await execFileAsync('locale', ['-a']);
 	if (!/^en_US\.utf8$/m.test(stdout)) throw new Error('en_US.UTF-8 のロケールがありません');
+	sessionLocale ??= (await readIbusX11()).environ.filter(isLocaleVariable);
 	spawnDetached('ibus-daemon', ['--daemonize', '--replace', '--xim'], {
 		env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }
 	});
@@ -446,10 +476,13 @@ export async function restartImeInEnglish() {
 }
 
 export async function endIme() {
-	if (heldMozcConfig === undefined) return;
-	if (heldMozcConfig === null) await fs.rm(MOZC_IBUS_CONFIG, { force: true });
-	else await fs.writeFile(MOZC_IBUS_CONFIG, heldMozcConfig);
-	heldMozcConfig = undefined;
+	try {
+		if (sessionLocale !== null) await restartImeInSessionLocale();
+	} finally {
+		if (heldMozcConfig === null) await fs.rm(MOZC_IBUS_CONFIG, { force: true });
+		else if (heldMozcConfig !== undefined) await fs.writeFile(MOZC_IBUS_CONFIG, heldMozcConfig);
+		heldMozcConfig = undefined;
+	}
 }
 
 /**

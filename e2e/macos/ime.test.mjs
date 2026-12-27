@@ -28,7 +28,8 @@ import {
 	waitDraftHidden,
 	waitDraftValue,
 	waitSettingsWindow,
-	waitClipboard
+	waitClipboard,
+	switchToRoman
 } from '../lib/macos.mjs';
 import { expectStays } from '../lib/wait.mjs';
 
@@ -45,7 +46,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 	});
 
 	test.after(async () => {
-		await keyCode(KEY.eisu).catch(() => {});
+		await switchToRoman().catch(() => {});
 		await other?.close();
 		await quitMawok();
 	});
@@ -77,7 +78,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		await pressWindowElement(DRAFT_TITLE, 'AXButton', 'コピー');
 		await waitDraftHidden('「コピー」で隠れる');
 		await waitClipboard(composing, '未確定の読みを含めてコピーされる');
-		await keyCode(KEY.eisu);
+		await switchToRoman();
 	});
 
 	test('変換中にホットキーで隠すと、未確定の文字も含めてコピーされる', async () => {
@@ -86,7 +87,7 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		await pressHotkey();
 		await waitDraftHidden('ホットキーで隠れる');
 		await waitClipboard(composing, '未確定の読みを含めてコピーされる');
-		await keyCode(KEY.eisu);
+		await switchToRoman();
 	});
 
 	test('変換候補を出しても隠れず、その間の ↑ は候補を選ぶだけで、履歴は出ない', async () => {

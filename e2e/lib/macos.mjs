@@ -1,6 +1,6 @@
 // macOS の自動の確認 (`just macos-check-vm`) の土台。
-// `osascript` の JXA で動かして読む。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API
-// (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
+// `osascript` の JXA で動かして読む。キーとウィンドウの操作は System Events、ウィンドウの様子と画面の中の要素は
+// アクセシビリティの API (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
 // macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードは、
@@ -22,6 +22,7 @@ import {
 	TRAY_MENU_JA
 } from './app-conf.mjs';
 import { INSTALLED_APP } from './macos-install.mjs';
+import { runScript } from './jxa-server.mjs';
 import { createFailureRecorder, failureCapture, recordFailure } from './failure-record.mjs';
 import {
 	changeAndWaitReload,
@@ -48,6 +49,7 @@ import {
 	snapshotConfigDir,
 	writeSettings
 } from './settings-files.mjs';
+import { timed } from './timings.mjs';
 import { expectStays, sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -61,7 +63,9 @@ const CALL_LIMIT = 60_000;
  */
 export async function execLimited(command, args, { timeout = CALL_LIMIT, ...options } = {}) {
 	try {
-		return await execFileAsync(command, args, { ...options, timeout, killSignal: 'SIGKILL' });
+		return await timed(['execLimited', 'runFreshJxa'], () =>
+			execFileAsync(command, args, { ...options, timeout, killSignal: 'SIGKILL' })
+		);
 	} catch (error) {
 		if (error.killed) error.message = `${command} が ${timeout / 1000} 秒たっても戻りません`;
 		throw error;
@@ -120,18 +124,38 @@ export const KEY = {
 // アプリの要素に AXManualAccessibility を立てて知らせる (haruka の docs/platform.md「実物の入力での確認（macOS）」)。
 // 起動し直すと消えるので、JXA を動かすたびに立てる
 const MANUAL_ACCESSIBILITY = `
+	if (axMawok !== null) {
+		$.AXUIElementSetAttributeValue(axMawok, $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
+	}
+`;
+
+// アクセシビリティの API で直に読む前置き。
+// ADR: 窓とその中の要素は、System Events でなくこちらで読む。System Events は1つ聞くごとに時間がかかり、状態を1回読むのに 0.3 秒ほど、
+// 数千の要素があるウィンドウ (ライセンスの一覧) では数分かかる
+const AX_BASE = `
 	ObjC.import('ApplicationServices');
-	try {
-		if (mawokExists()) {
-			$.AXUIElementSetAttributeValue($.AXUIElementCreateApplication(mawok().unixId()), $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
-		}
-	} catch (e) {}
+	const axGet = (el, name) => {
+		if (el === null || el === undefined) return null;
+		const ref = Ref();
+		return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ObjC.castRefToObject(ref[0]) : null;
+	};
+	const axPlain = (el, name) => {
+		const v = axGet(el, name);
+		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
+	};
+	const axItems = (list) => {
+		const out = [];
+		for (let i = 0; list !== null && i < list.count; i++) out.push(list.objectAtIndex(i));
+		return out;
+	};
+	const axList = (el, name) => axItems(axGet(el, name));
 `;
 
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・動いているか (`mawokExists()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
- * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
+ * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` と、アクセシビリティの API で直に読む
+ * `AX_BASE` と Mawok の要素 (`axMawok`。動いていなければ null)・その窓 (`axWindows()`)・前面が Mawok か (`mawokFront()`) を前置きで用意する
  */
 async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
 	const script = `
@@ -143,21 +167,37 @@ function run(argv) {
 	const mawok = () => se.processes.byName(${JSON.stringify(PROCESS_NAME)});
 	// 動いているかは、先に NSWorkspace で見る。動いていない名前を System Events の exists() で聞くと、VM では1回に8秒ほどかかり、
 	// 起動や終了を待つ間と、Mawok を起動する前の操作がすべて遅くなる
-	const mawokExists = () =>
-		ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).some(
-			(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
-		) && mawok().exists();
+	const running = ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).find(
+		(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
+	);
+	const mawokExists = () => running !== undefined && mawok().exists();
+	${AX_BASE}
+	// アクセシビリティで読む Mawok。動いていなければ null
+	const axMawok = running === undefined ? null : $.AXUIElementCreateApplication(running.processIdentifier);
 	${MANUAL_ACCESSIBILITY}
+	// Mawok の窓の要素。起動や終了の途中と、忙しい間は読めないことがある。窓が無いのと取り違えないよう、動いている間は読めるまで待つ
+	const axWindows = () => {
+		if (axMawok === null) throw new Error('Mawok が動いていません');
+		const pid = running.processIdentifier;
+		const deadline = Date.now() + 20000;
+		for (;;) {
+			const ref = Ref();
+			const code = $.AXUIElementCopyAttributeValue(axMawok, $('AXWindows'), ref);
+			if (code === 0) return axItems(ObjC.castRefToObject(ref[0]));
+			if ($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid).isNil()) return [];
+			if (Date.now() > deadline) throw new Error('Mawok の窓の一覧を読めません (AXError ' + code + ')');
+			delay(0.1);
+		}
+	};
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
 	// そのときもアクセシビリティの AXFrontmost は true になる。設定を開いたときなど、アプリごと前面になったときは NSWorkspace で読む。
 	// NSWorkspace のほうは、アプリを終了した後などに古い値 (loginwindow) を返し続けることがあるので、ほかのアプリは System Events で読む
+	const mawokFront = () =>
+		Boolean(axPlain(axMawok, 'AXFrontmost')) ||
+		$.NSWorkspace.sharedWorkspace.frontmostApplication.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)};
 	const front = () => {
-		try {
-			if (mawokExists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
-		} catch (e) {}
-		const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-		if (app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}) return ${JSON.stringify(PROCESS_NAME)};
+		if (mawokFront()) return ${JSON.stringify(PROCESS_NAME)};
 		// アプリを終了・起動した直後は、前面のプロセスが一瞬無いことがある
 		const procs = se.processes.whose({ frontmost: true });
 		return procs.length > 0 ? procs[0].name() : null;
@@ -177,8 +217,17 @@ function run(argv) {
 	return runJxa(script, args, timeout);
 }
 
-/** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を動かし、戻り値を JSON で受け取る */
+/** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を、起動したままの `osascript` で動かし、戻り値を JSON で受け取る */
 async function runJxa(script, args, timeout) {
+	const result = await timed(['jxa', 'runJxa'], () => runScript(script, args, timeout));
+	return JSON.parse(result.trim() || 'null');
+}
+
+/**
+ * `runJxa` と同じものを、新しい `osascript` で動かす。画面や Mawok が答えないときの様子を読むものに使い、
+ * それまでの操作で使った `osascript` の状態に左右されないようにする
+ */
+async function runFreshJxa(script, args, timeout) {
 	const { stdout } = await execLimited(
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
@@ -223,7 +272,7 @@ function readOrError(read) {
  * 渡さなければ、画面に出ているふつうの層の窓を返す。System Events が答えないときも読めるよう、`jxa` の前置きを通さない
  */
 function serverWindows(pids = null) {
-	return runJxa(
+	return runFreshJxa(
 		`
 ObjC.import('CoreGraphics');
 function run(argv) {
@@ -361,14 +410,12 @@ let focusedField = null;
 export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
-	const p = mawok();
-	if (!mawokExists()) return { visible: false, frontmost: false };
+	if (axMawok === null) return { visible: false, frontmost: false };
 	const w = axWindow(args.title);
-	const frontmost = front() === args.process;
+	const frontmost = mawokFront();
 	let field = null;
 	if (w !== null) axWalk(w, (el) => { if (axPlain(el, 'AXRole') === 'AXTextArea') { field = el; return true; } return false; });
-	let focusedWindow = null;
-	try { focusedWindow = p.attributes.byName('AXFocusedWindow').value().name(); } catch (e) {}
+	const focusedWindow = axPlain(axGet(axMawok, 'AXFocusedWindow'), 'AXTitle');
 	let fieldRole = 'AXTextArea';
 	if (w === null && args.field !== null && focusedWindow === args.field.title) {
 		const other = axWindow(args.field.title);
@@ -390,13 +437,13 @@ export function draftState() {
 	if (frontmost) focusedRole = field !== null && (focusedWindow === args.title || w === null) ? fieldRole : 'AXWindow';
 	return { visible: w !== null, frontmost, focusedRole, value, caret };
 `,
-		{ title: DRAFT_TITLE, process: PROCESS_NAME, field: focusedField }
+		{ title: DRAFT_TITLE, field: focusedField }
 	);
 }
 
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
-	return jxa('return mawokExists() ? mawok().windows.name() : [];');
+	return jxa("return axMawok === null ? [] : axWindows().map((w) => axPlain(w, 'AXTitle'));");
 }
 
 /** 名前のウィンドウが出ているか */
@@ -416,37 +463,51 @@ const WINDOW_LIST_PRELUDE = `
  */
 const SCREEN_WINDOWS_PRELUDE = `${WINDOW_LIST_PRELUDE}
 	const screenWindows = () => {
-		const pid = mawok().unixId();
-		return windowList().filter((w) => w.kCGWindowOwnerPID === pid);
+		if (running === undefined) return [];
+		return windowList().filter((w) => w.kCGWindowOwnerPID === running.processIdentifier);
 	};
 `;
 
 /**
- * メニューバーのアイコンのメニューを開く (`openMenu`) と、開いているかを読む (`menuOpen`) JXA の前置き。
+ * メニューバーのアイコンのメニューを開いて項目を返す (`openMenu`) のと、閉じるのを待つ (`waitMenuClosed`) のと、開いているかを読む (`menuOpen`) JXA の前置き。
  * VoiceOver の押す操作と同じ AXPress で開く (crates/app/src/tray_press.rs)。メニューの要素は開いている間だけ読める。
  * 開いているかは、画面に出ている Mawok のポップアップメニューの層 (kCGPopUpMenuWindowLevel) の窓で見る
  */
 const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 	const menuOpen = () => screenWindows().some((w) => w.kCGWindowLayer === 101);
 	const openMenu = () => {
-		const icon = trayIcon();
+		const icon = axList(axGet(axMawok, 'AXExtrasMenuBar'), 'AXChildren')[0];
+		if (icon === undefined) throw new Error('メニューバーのアイコンがありません');
 		// 窓を隠して前のアプリへ戻る途中に押すと、メニューは開いてすぐ閉じる (遅い VM では、戻り終えるのが hideDraft の待ちに
 		// 間に合わないことがある)。開いていなければ押し直す
-		for (let press = 0; press < 3 && !menuOpen(); press++) {
-			icon.actions.byName('AXPress').perform();
+		for (let press = 0; press < 3; press++) {
+			if (!menuOpen()) {
+				// メニューを開いている間、アプリは押した答えを返さない。答えを待つと時間切れまで 1.5 秒かかるので、短く切り上げて、開いたかは窓で見る
+				$.AXUIElementSetMessagingTimeout(icon, 0.2);
+				$.AXUIElementPerformAction(icon, $('AXPress'));
+				$.AXUIElementSetMessagingTimeout(icon, 0);
+			}
 			for (let i = 0; i < 25 && !menuOpen(); i++) delay(0.1);
+			// 開いてすぐ閉じたメニューを、開いたと数えない
+			delay(0.3);
+			const items = menuOpen() ? axList(axList(icon, 'AXChildren')[0], 'AXChildren') : [];
+			if (items.length > 0) return items;
 		}
-		if (!menuOpen()) throw new Error('メニューバーのアイコンのメニューが開きません');
-		return icon;
+		throw new Error('メニューバーのアイコンのメニューが開きません');
+	};
+	// 閉じ終わるまでは、キーがメニューに届き、ホットキーも効かない (crates/app/src/menu_tracking.rs)
+	const waitMenuClosed = () => {
+		for (let i = 0; i < 60 && menuOpen(); i++) delay(0.05);
+		if (menuOpen()) throw new Error('メニューバーのアイコンのメニューが閉じません');
 	};
 `;
 
 /** メニューバーのアイコンのメニューを開いて項目の名前 (区切りは null) を読み、Esc で閉じる */
 export function readTrayMenu() {
 	return jxa(`${TRAY_MENU_PRELUDE}
-	const icon = openMenu();
-	const names = icon.menus()[0].menuItems().map((m) => m.name());
+	const names = openMenu().map((m) => axPlain(m, 'AXTitle') || null);
 	se.keyCode(${KEY.escape});
+	waitMenuClosed();
 	return names;
 `);
 }
@@ -482,45 +543,25 @@ export function pressTrayMenuItem(name) {
 	return jxa(
 		`
 	${TRAY_MENU_PRELUDE}
-	const item = openMenu().menus()[0].menuItems().find((m) => m.name() === args.name);
+	const item = openMenu().find((m) => axPlain(m, 'AXTitle') === args.name);
 	if (!item) throw new Error('メニューに項目がありません: ' + args.name);
-	item.actions.byName('AXPress').perform();
+	const code = $.AXUIElementPerformAction(item, $('AXPress'));
+	// 「終了」のように、答える前にアプリが忙しくなるか終わると、答えが届かない (kAXErrorCannotComplete)
+	if (code !== 0 && code !== -25204) throw new Error('メニューの項目を押せません: ' + args.name + ' (AXError ' + code + ')');
+	waitMenuClosed();
 `,
 		{ name }
 	);
 }
 
-// 画面の中の要素は、アクセシビリティの API を直接呼んで読む。System Events は要素ごとに問い合わせるので、
-// 数千の要素があるウィンドウ (ライセンスの一覧) を読むと数分かかる
+// 窓の中の要素を読む前置き (`AX_BASE` に足す)
 const AX_PRELUDE = `
-	ObjC.import('ApplicationServices');
-	const axGet = (el, name) => {
-		const ref = Ref();
-		return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ObjC.castRefToObject(ref[0]) : null;
-	};
-	const axPlain = (el, name) => {
-		const v = axGet(el, name);
-		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
-	};
 	// 要素の名前。タイトルが無ければ説明を使う。aria-label はタイトルでなく説明に出るので、
 	// アイコンだけのボタンや入力欄の名前は説明から読む
 	const axName = (el) => axPlain(el, 'AXTitle') || axPlain(el, 'AXDescription') || '';
-	const axWindow = (title) => {
-		const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-		for (let i = 0; windows !== null && i < windows.count; i++) {
-			if (axPlain(windows.objectAtIndex(i), 'AXTitle') === title) return windows.objectAtIndex(i);
-		}
-		return null;
-	};
+	const axWindow = (title) => axWindows().find((w) => axPlain(w, 'AXTitle') === title) ?? null;
 	// 名前が titles に無い窓。フォルダーの窓は、窓の名前が OS の言語で変わるので、これで見分ける
-	const axOtherWindows = (titles) => {
-		const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-		const out = [];
-		for (let i = 0; windows !== null && i < windows.count; i++) {
-			if (!titles.includes(axPlain(windows.objectAtIndex(i), 'AXTitle'))) out.push(windows.objectAtIndex(i));
-		}
-		return out;
-	};
+	const axOtherWindows = (titles) => axWindows().filter((w) => !titles.includes(axPlain(w, 'AXTitle')));
 	// 木の順にたどり、visit が true を返したらそこで止める
 	const axWalk = (el, visit) => {
 		if (visit(el)) return true;
@@ -593,7 +634,8 @@ function actOnWindowElement(title, role, prefix, act) {
  */
 export function focusedElement() {
 	return jxa(`${AX_PRELUDE}
-	const el = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXFocusedUIElement');
+	if (axMawok === null) throw new Error('Mawok が動いていません');
+	const el = axGet(axMawok, 'AXFocusedUIElement');
 	if (el === null) return null;
 	return { role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue'), frame: axFrame(el) };
 `);
@@ -640,6 +682,26 @@ export async function draftTexts() {
 
 // ── 日本語入力 ──
 
+// このプロセスから最後に切り替えた先が英数か。始めと、かなに替えた後は false
+let roman = false;
+
+/**
+ * 英数の入力に切り替える。
+ * ADR: 切り替えが入力欄に届いたかは外から読めず、届く前に打つと前の入力のまま入るので、替わりうるときだけ少し待つ
+ */
+export async function switchToRoman() {
+	await keyCode(KEY.eisu);
+	if (!roman) await sleep(700);
+	roman = true;
+}
+
+/** 日本語入力に切り替える。待つ理由は `switchToRoman` と同じ */
+async function switchToKana() {
+	roman = false;
+	await keyCode(KEY.kana);
+	await sleep(700);
+}
+
 // 打つ読み。`nihongo` は最後まで仮名になる (`nihon` だと末尾の n が未確定のまま残る)
 const ROMAJI = 'nihongo';
 
@@ -648,7 +710,7 @@ const ROMAJI = 'nihongo';
  * ライブ変換がオンだと読みでなく漢字で出るので、ローマ字が残っていないことだけを見る
  */
 export async function typeReading(before = '') {
-	await keyCode(KEY.kana);
+	await switchToKana();
 	await keystroke(ROMAJI);
 	const { value } = await waitFor(
 		draftState,
@@ -671,7 +733,7 @@ export async function escapeComposition(before, isOpen) {
 		await keyCode(KEY.escape);
 		await expectStays(isOpen, true, { label: `変換中の Esc (${i} 回目) の後、窓が出ているか` });
 		if ((await draftState()).value === before) {
-			await keyCode(KEY.eisu);
+			await switchToRoman();
 			return;
 		}
 	}
@@ -680,9 +742,7 @@ export async function escapeComposition(before, isOpen) {
 
 /** Mawok の中で前面にあるウィンドウの名前 (無ければ null) */
 function focusedWindowName() {
-	return jxa(`
-	try { return mawok().attributes.byName('AXFocusedWindow').value().name(); } catch (e) { return null; }
-`);
+	return jxa("return axPlain(axGet(axMawok, 'AXFocusedWindow'), 'AXTitle');");
 }
 
 /** 名前のウィンドウを、Mawok の中で前面に出す */
@@ -693,12 +753,9 @@ export function raiseWindow(title) {
 /** 名前のウィンドウの位置と大きさ (タイトルバーを含む、画面の座標)。出ていなければ null */
 export function windowFrame(title) {
 	return jxa(
-		`
-	const w = win(args.title);
-	if (!w) return null;
-	const [x, y] = w.position();
-	const [width, height] = w.size();
-	return { x, y, width, height };
+		`${AX_PRELUDE}
+	const w = axWindow(args.title);
+	return w === null ? null : axFrame(w);
 `,
 		{ title }
 	);
@@ -802,16 +859,11 @@ export function openSettingsCategory(category, ready) {
  */
 export function isFileDialogOpen() {
 	return jxa(
-		`const p = mawok();
-	if (!mawokExists()) return false;
-	// 閉じている最中の窓を読むと投げる (-1728・-1719)。まだ出ているとして、呼ぶ側に読み直させる
-	try {
-		const w = win(args.title);
-		if (w !== undefined && w.sheets().length > 0) return true;
-		return p.windows.name().some((name) => name !== args.title);
-	} catch (e) {
-		return true;
-	}`,
+		`${AX_PRELUDE}
+	if (axMawok === null) return false;
+	// 閉じている最中の窓は名前を読めず、まだ出ていると数える
+	if (axOtherWindows([args.title]).length > 0) return true;
+	return axList(axWindow(args.title), 'AXChildren').some((el) => axPlain(el, 'AXRole') === 'AXSheet');`,
 		{ title: DRAFT_TITLE }
 	);
 }
@@ -876,12 +928,13 @@ export async function waitSettingsFocused() {
 		timeout: 10_000,
 		label: '設定ウィンドウが前に出る'
 	});
+	await waitFrontmost(PROCESS_NAME, '設定ウィンドウにキーが届く');
 }
 
 /** メニューから設定を開き、`category` を渡せばその分類を出す (`ready` は `openSettingsCategory` と同じ) */
 export async function openSettings(category, ready) {
 	await pressTrayMenuItem(TRAY_MENU_JA.settings);
-	await waitSettingsWindow(true);
+	await waitSettingsFocused();
 	if (category !== undefined) await openSettingsCategory(category, ready);
 }
 
@@ -911,20 +964,33 @@ export async function showDraft() {
 	await pressHotkey();
 	await waitDraftFocused();
 	// 利用者が日本語入力のまま回し始めると、打った英字が仮名になるので、英数の入力で始める
-	await keyCode(KEY.eisu);
+	await switchToRoman();
 	return draftState();
 }
 
-export function waitDraftHidden(label = '下書きウィンドウが隠れる') {
-	return waitFor(draftState, (s) => !s.visible, { timeout: 10_000, label });
+/**
+ * 下書きが隠れるまで待つ。
+ * アプリは、窓を隠した後にアプリを隠して (NSApp.hide) 前のアプリへ戻す。隠す前にホットキーを押すと、出したばかりの下書きまで隠れるので、
+ * ほかの窓が無ければ、アプリが隠れるまで待つ。ほかのアプリへ移って隠れたときのように、アプリは隠さないこともあるので、短く待って先へ進む
+ */
+export async function waitDraftHidden(label = '下書きウィンドウが隠れる') {
+	await waitFor(draftState, (s) => !s.visible, { timeout: 10_000, label });
+	await waitFor(
+		() =>
+			jxa(`
+	if (axMawok === null || axWindows().length > 0) return true;
+	return Boolean(ObjC.unwrap(running.valueForKey('hidden')));
+`),
+		Boolean,
+		{ timeout: 1000, label: '隠した後にアプリが隠れる' }
+	).catch(() => {});
 }
 
 /** 下書きを Esc で隠す */
 export async function hideDraft(label) {
 	await keyCode(KEY.escape);
 	await waitDraftHidden(label);
-	// アプリは、窓を隠した後にアプリを隠して (NSApp.hide) 前のアプリへ戻す。戻り終える前にメニューバーのアイコンを
-	// 押すと、メニューが開いてすぐ閉じるので、ほかの窓が無ければ前面から外れるまで待つ
+	// 前のアプリへ戻り終える前にメニューバーのアイコンを押すと、メニューが開いてすぐ閉じるので、ほかの窓が無ければ前面から外れるまで待つ
 	await waitFor(
 		async () => (await frontmostApp()) !== PROCESS_NAME || (await windowNames()).length > 0,
 		Boolean,
@@ -957,7 +1023,7 @@ export function waitDraftValue(expected) {
  */
 export async function showDraftWith(text, { paste = false } = {}) {
 	// 出ているときにホットキーを送ると隠れる
-	if (await isDraftVisible()) await keyCode(KEY.eisu);
+	if (await isDraftVisible()) await switchToRoman();
 	else await showDraft();
 	await keystroke('a', ['command down']);
 	await keyCode(KEY.delete);
@@ -1016,15 +1082,16 @@ export function draftPoints() {
  */
 export function finderSelection(name) {
 	return jxa(
-		`
-	const w = findWindow(se.processes.byName('Finder'), args.name);
-	if (!w) return null;
+		`${AX_PRELUDE}
+	const [finder] = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder').js;
+	const windows = finder === undefined ? [] : axList($.AXUIElementCreateApplication(finder.processIdentifier), 'AXWindows');
+	const w = windows.find((el) => axPlain(el, 'AXTitle') === args.name);
+	if (w === undefined) return null;
 	const selected = [];
-	for (const e of w.entireContents()) {
-		try {
-			if (e.role() === 'AXTextField' && e.selected()) selected.push(String(e.value()));
-		} catch (error) {}
-	}
+	axWalk(w, (el) => {
+		if (axPlain(el, 'AXRole') === 'AXTextField' && axPlain(el, 'AXSelected')) selected.push(String(axPlain(el, 'AXValue')));
+		return false;
+	});
 	return selected;
 `,
 		{ name }
@@ -1068,11 +1135,21 @@ export function scrollWheel({ x, y }, lines) {
  * はみ出た要素への AXPress を受けない
  */
 async function scrollIntoWindow(title, role, prefix) {
+	// スクロールの途中の位置で判断しないよう、続けて2回同じ位置になるまで読む
+	const settledFrame = async () => {
+		let [before] = await elementFrames(title, role, prefix);
+		for (let i = 0; i < 10; i++) {
+			const [frame] = await elementFrames(title, role, prefix);
+			if (frame?.y === before?.y) return frame;
+			before = frame;
+		}
+		return before;
+	};
 	// 向きはシステム設定の「ナチュラルなスクロール」で逆になるので、要素が遠ざかったら逆に回す
 	let sign = -1;
 	let last = null;
 	for (let i = 0; i < 40; i++) {
-		const [frame] = await elementFrames(title, role, prefix);
+		const frame = await settledFrame();
 		const win = await windowFrame(title);
 		if (!frame || !win) return;
 		const top = win.y + 40;
@@ -1390,25 +1467,54 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
  * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
  * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (ログイン時の起動が効いているかを読むとき)。
  * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す。
+ * 読み取りを拒否され続けたら起動し直す (`openAppWindow` の FIX)。`canRestart` が false なら起動し直さない。
  * 起動できなければ、呼んだ側が終了する前に、Mawok の様子を残す
  */
 export function launchMawok(options) {
 	return recordBeforeCleanup('Mawok の起動', () => launchAndWait(options), { app: PROCESS_NAME });
 }
 
-async function launchAndWait({ regular = false, reason, activate } = {}) {
-	const mark = markLog(LOG_PATH);
-	// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
-	await waitFor(
-		() => openApp({ regular, reason, activate }).then(() => true, commandErrorText),
-		(result) => result === true,
-		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
+/**
+ * メニューバーのアイコンが、アクセシビリティの API と System Events の両方で読めるか (`shown`)。許すかは読みに来た相手ごとに決まるので
+ * (`openAppWindow`)、両方で読む。読めなければ `error` に理由を入れる。System Events は、拒否されても何も無いと答えることがあるので、
+ * 直に読めるアイコンが System Events で読めないのも `error` にする
+ */
+function readTrayIcon() {
+	return readOrError(() =>
+		jxa(`
+	if (axMawok === null) return { shown: false };
+	const ref = Ref();
+	const code = $.AXUIElementCopyAttributeValue(axMawok, $('AXExtrasMenuBar'), ref);
+	if (code !== 0) return { shown: false, error: 'AXError (' + code + ')' };
+	if (axList(ObjC.castRefToObject(ref[0]), 'AXChildren').length === 0) return { shown: false };
+	if (mawokExists() && trayIcon() !== undefined) return { shown: true };
+	return { shown: false, error: ${JSON.stringify(SYSTEM_EVENTS_BLIND)} };
+`)
 	);
-	await waitFor(
-		() => jxa('return mawokExists() && trayIcon() !== undefined;').catch(() => false),
-		Boolean,
-		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
-	);
+}
+
+async function launchAndWait({ regular = false, reason, activate, canRestart = true } = {}) {
+	let mark;
+	for (let restarts = 0; ; restarts++) {
+		mark = markLog(LOG_PATH);
+		// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
+		await waitFor(
+			() => openApp({ regular, reason, activate }).then(() => true, commandErrorText),
+			(result) => result === true,
+			{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
+		);
+		const keepsDenying = watchDenied(canRestart && restarts < DENIED_RELAUNCHES);
+		const state = await waitFor(readTrayIcon, (value) => value.shown || keepsDenying(value), {
+			timeout: 20_000,
+			interval: 300,
+			label: 'Mawok の起動 (メニューバーのアイコン)'
+		});
+		if (state.shown) break;
+		console.warn(
+			`[macos-check] Mawok が読み取りを拒否し続けるので、起動し直します: ${state.error}`
+		);
+		await quitMawok();
+	}
 	// プロファイルを知らない前の版は、常用の置き場で動いて利用者の設定を書き換える。動かす前に止める
 	if (regular) return;
 	const sawProfile = await waitFor(() => readLogSince(LOG_PATH, mark) !== '', Boolean, {
@@ -1447,7 +1553,8 @@ export async function relaunchWithConfig(settings, { clearHistory = false, ...la
 	}
 	// 置き場は writeSettings が既定に戻すので、消すのは既定の置き場の履歴だけ
 	if (clearHistory) await fs.rm(path.join(DATA_DIR, HISTORY_DIR), { recursive: true, force: true });
-	await launchMawok(launch);
+	// 起動し直すと、初めての起動でなくなる
+	await launchMawok({ canRestart: settings !== null, ...launch });
 }
 
 /** 設定のファイル (settings.toml) をそのままの中身で書き換える (TOML として読めないファイルを試すとき用)。Mawok を止めてから呼ぶ */
@@ -1474,6 +1581,23 @@ function moveWindowToMainDisplay(name, x = 160) {
 const DENIED_GRACE_MS = 6000;
 /** 拒否され続けるアプリを起動し直す回数 */
 const DENIED_RELAUNCHES = 2;
+/** アクセシビリティの API で読めるアイコンが、System Events では読めないときの理由 */
+const SYSTEM_EVENTS_BLIND = 'System Events だけがメニューバーのアイコンを読めません';
+
+/**
+ * 読んだ値 (読めなければ `{ error }`) を順に渡すと、拒否が `DENIED_GRACE_MS` を超えて続いているかを返す関数。`enabled` が false なら、いつも false。
+ * 拒否のエラーの番号は、読み方で -25211 か -1728 になるので、文でも見分ける
+ */
+function watchDenied(enabled) {
+	let deniedAt = null;
+	return (value) => {
+		const error = value?.error ?? '';
+		const denied =
+			error === SYSTEM_EVENTS_BLIND || /-25211|not allowed assistive access/.test(error);
+		deniedAt = denied ? (deniedAt ?? Date.now()) : null;
+		return enabled && denied && Date.now() - deniedAt > DENIED_GRACE_MS;
+	};
+}
 
 /**
  * `open` で名前のアプリを開き、ウィンドウが出るまで待つ。読む値は、ウィンドウの数か、プロセスが無ければ null、読めなければ `{ error }`。
@@ -1492,24 +1616,16 @@ async function openAppWindow(name, open, { canRestart = true } = {}) {
 				{ timeout: 10_000, interval: 500, label: `${name} を開き直す` }
 			);
 		}
-		let deniedAt = null;
+		const keepsDenying = watchDenied(canRestart && restarts < DENIED_RELAUNCHES);
 		const count = await waitFor(
-			async () => {
-				const value = await readOrError(() =>
+			() =>
+				readOrError(() =>
 					jxa(
 						'const p = se.processes.byName(args.name); return p.exists() ? p.windows().length : null;',
 						{ name }
 					)
-				);
-				deniedAt = value?.error?.includes('-25211') ? (deniedAt ?? Date.now()) : null;
-				return value;
-			},
-			(value) =>
-				(typeof value === 'number' && value > 0) ||
-				(canRestart &&
-					restarts < DENIED_RELAUNCHES &&
-					deniedAt !== null &&
-					Date.now() - deniedAt > DENIED_GRACE_MS),
+				),
+			(value) => (typeof value === 'number' && value > 0) || keepsDenying(value),
 			{ timeout: 15_000, interval: 300, label: `${name} のウィンドウ` }
 		);
 		if (typeof count === 'number') return;
@@ -1774,7 +1890,7 @@ export function watchSystemDialogs(onFound, onStalled) {
 		if (stopped) return;
 		try {
 			// 戻らないことを画面が止まった合図に使うので、System Events や Mawok の答えを待つ `jxa` の前置きを通さない
-			const windows = await runJxa(
+			const windows = await runFreshJxa(
 				`
 ObjC.import('CoreGraphics');
 function run(argv) {
@@ -2184,6 +2300,14 @@ async function pasteIntoTarget() {
 
 /** 貼り付け先に貼り付けて (`pasteIntoTarget`)、本文が `expected` になるまで待つ */
 export async function expectPasted(expected, label = '貼り付け先の本文') {
-	await pasteIntoTarget();
-	await waitFor(pasteTargetText, (text) => text === expected, { label });
+	// 前面に戻ったばかりの貼り付け先には、キーが届かないことがある。何度貼り付けても同じ中身になるので、貼り付け直す
+	for (let left = 4; ; left--) {
+		await pasteIntoTarget();
+		try {
+			await waitFor(pasteTargetText, (text) => text === expected, { label, timeout: 2500 });
+			return;
+		} catch (error) {
+			if (left === 0) throw error;
+		}
+	}
 }

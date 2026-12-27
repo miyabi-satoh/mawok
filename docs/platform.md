@@ -112,13 +112,14 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 
 テキストウィンドウの位置と大きさは AppKit の frame autosave で記録し、記録がなければ中央に置く（`crates/app/src/platform/macos.rs`）。
 
-- `.app` は `scripts/bundle-macos.sh` が作る（`just bundle`）。`cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにし、`mawok` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）を使う。アイコンは `crates/app/assets/icon.icns`（`just icons`）、依存のライセンス表示はビルドの前に `just licenses` と同じものを作り直す。出力は `target/bundle/<種類>/Mawok.app`。
+- `.app` は `scripts/bundle-macos.sh` が作る（`just bundle`）。配る版は `cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにする。手元の版（`just bundle`・`just macos-check-vm`）は、その Mac の CPU の分だけを作る。`mawok` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）を使う。アイコンは `crates/app/assets/icon.icns`（`just icons`）、依存のライセンス表示はビルドの前に `just licenses` と同じものを作り直す。出力は `target/bundle/<種類>/Mawok.app`。
 - 署名と権限:
   - 権限は `packaging/macos/Mawok.entitlements`。
   - 手元の版も、Apple Development の証明書で署名する（無ければ ad-hoc）。hardened runtime はどの版にも付ける。
   - Store 版は、プロファイルを埋め込み、プロファイルと結ぶ権限と、Store が求める分類（`LSApplicationCategoryType`）を追加する。
 - 配布: `just release-mas` が Store 版の pkg を作って上げ、`just release-mac` が Developer ID の DMG を作って公証する（`scripts/release-mac.sh`）。どちらも「Mac 版の配布」と同じ証明書・プロファイル・キーチェーンの認証情報を使う。`--no-upload`・`--no-notarize` は、上げずに・公証せずに作るだけにする。出力は `target/release-mas/<版>/`・`target/release-mac/<版>/`。
 - サンドボックスでは、子のプロセスの `open`・`open -R` が LaunchServices に頼めずに何も開かないので、URL を開くのと Finder での表示は NSWorkspace（`openURL`・`activateFileViewerSelectingURLs`）に頼む（`crates/app/src/hooks.rs`）。
+- 設定の保存先を選ぶパネルには、`identifier` を付ける（`crates/app/src/platform/macos.rs` の `prompt_for_folder`）。macOS は、パネルで前に開いた場所を `identifier` ごとにアプリの設定に残し、付けないパネルどうしは同じ項目を使う。付けないと、選んだフォルダーが後で移動したときに、テキストを保存するパネルが、渡した場所（`directoryURL`）の代わりに、そのフォルダーをまれに出しうる。「開く」のパネルは GPUI が出し、`identifier` を付ける口がない。
 - テキストウィンドウはアプリを前面にしないパネルで、GPUI はファイルの窓（開く・保存）をシートでなく別の窓で出すので、出す前にアプリを前面にする（`crates/app/src/platform/macos.rs` の `activate_for_dialog`）。しないと、ファイルの窓が前に出ず、キーも前のアプリに届く。閉じた後は、テキストウィンドウを前に出して入力欄にフォーカスを戻す。
 - テキストウィンドウの拡大のボタンは、押せないようにする。
 - 設定・使い方・第三者のソフトウェアのウィンドウには、`collectionBehavior` に `FullScreenPrimary` を指定する。拡大のボタンは押せないので、全画面にするためではない。

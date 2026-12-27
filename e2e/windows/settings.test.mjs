@@ -72,6 +72,9 @@ test.describe('設定ウィンドウから OS に頼む所', () => {
 
 	test.before(async () => {
 		pkg = await preparePackage();
+		// 前の実行が、利用者が切った状態のまま落ちていると、有効にできない
+		if ((await readStartupTaskState(pkg)) === STARTUP_TASK_STATE.disabledByUser)
+			await writeStartupTaskState(pkg, STARTUP_TASK_STATE.disabled);
 		mark = await launch(pkg);
 		settings = await openSettings();
 	});

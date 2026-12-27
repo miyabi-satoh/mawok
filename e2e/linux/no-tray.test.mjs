@@ -1,5 +1,7 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
-import { EXIT_LOG_LINE, readHistoryText } from '../lib/files.mjs';
+import { EXIT_LOG_LINE, HISTORY_DIR, readHistoryText } from '../lib/files.mjs';
 import {
 	CONFIG_DIR,
 	desktopName,
@@ -30,6 +32,8 @@ test.describe('Linux: トレイの無いデスクトップ', () => {
 	test.before(async () => {
 		await ensureSessionEnv();
 		await quitMawok();
+		// 前の実行の書きかけを、この回に残ったものと取り違えない
+		await fs.rm(path.join(CONFIG_DIR, HISTORY_DIR), { recursive: true, force: true });
 	});
 
 	test.after(async () => {

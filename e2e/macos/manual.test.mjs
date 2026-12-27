@@ -1,5 +1,4 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MANUAL_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
@@ -23,7 +22,7 @@ import {
 	waitActivationPolicy,
 	isWindowOpen
 } from '../lib/macos.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // 使い方のウィンドウを macOS で見る。メニューバーから開くと、常駐のアプリのまま窓を出すことになるので、
 // 開いている間だけ Dock と Cmd+Tab に出し、設定とは別に閉じることを見る (activation policy の扱いは macOS だけの作り)
@@ -82,7 +81,7 @@ test.describe('macOS: 使い方', () => {
 		await showDraft();
 		await hideDraft('Esc で隠す');
 		await waitFrontmost('Finder', '前のアプリへ戻る');
-		assert.ok(await isManualOpen(), 'テキストウィンドウを閉じても使い方は残る');
+		await expectStays(isManualOpen, true, { label: 'テキストウィンドウを閉じても使い方は残る' });
 
 		await openManual('前に出す');
 		await closeManual();
@@ -94,12 +93,10 @@ test.describe('macOS: 使い方', () => {
 		await waitManualShown('設定から開く');
 
 		await closeSettings();
-		assert.ok(await isManualOpen(), '設定を閉じても使い方は残る');
-		assert.equal(
-			await activationPolicy(),
-			ACTIVATION_POLICY.regular,
-			'使い方が開いている間は Dock に出たまま'
-		);
+		await expectStays(isManualOpen, true, { label: '設定を閉じても使い方は残る' });
+		await expectStays(activationPolicy, ACTIVATION_POLICY.regular, {
+			label: '使い方が開いている間は Dock に出たまま'
+		});
 
 		await waitFocusedWindow(MANUAL_TITLE, '設定を閉じた後、使い方のウィンドウが前面');
 		await keyCode(KEY.w, ['command down']);

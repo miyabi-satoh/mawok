@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DRAFT_TITLE } from './app-conf.mjs';
+import { timed } from './timings.mjs';
 import { waitFor } from './wait.mjs';
 
 /**
@@ -132,7 +133,7 @@ function send(script, args) {
  * @param {(string | number)[]} [args]
  */
 export function runPowerShell(script, args = []) {
-	const result = queue.then(() => send(script, args));
+	const result = timed(['runPowerShell'], () => queue.then(() => send(script, args)));
 	queue = result.catch(() => {});
 	return result;
 }

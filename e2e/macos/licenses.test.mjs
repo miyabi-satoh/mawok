@@ -20,7 +20,7 @@ import {
 	waitActivationPolicy,
 	isWindowOpen
 } from '../lib/macos.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // 第三者のソフトウェアのウィンドウの、OS で決まる所 (前面に出る・閉じるキー・設定と一緒に閉じる・
 // 開いている間の Dock) を見る。一覧と条文の中身は crates/app/src/ui_tests/info.rs が見る。
@@ -84,7 +84,9 @@ test.describe('macOS: 第三者のソフトウェア', () => {
 			await waitFocusedWindow(LICENSES_TITLE, `${label} の前に、ライセンスのウィンドウが前面`);
 			await keyCode(key, modifiers);
 			await waitFor(isLicensesOpen, (open) => !open, { label: `${label} で閉じる` });
-			assert.ok(await isWindowOpen(SETTINGS_TITLE), `${label} で設定は閉じない`);
+			await expectStays(() => isWindowOpen(SETTINGS_TITLE), true, {
+				label: `${label} で設定は閉じない`
+			});
 		}
 
 		await openLicenses();

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Mawok.app を作って署名する (docs/platform.md「macOS」)。haruka の bundle-macos.sh を写したもの。
-# どの版もユニバーサル (arm64 と x86_64 を lipo で束ねる) にし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) と
+# 配る版はユニバーサル (arm64 と x86_64 を lipo で束ねる) にする。どの版にも、サンドボックスの権限 (packaging/macos/Mawok.entitlements) と
 # hardened runtime を付ける。出力は target/bundle/<版の種類>/Mawok.app。
 #   local:        手元で動かす版 (just bundle・just macos-check-vm)。Apple Development の証明書で署名する (無ければ ad-hoc)。
-#                 署名が同じなら、入れ直してもコンテナとフォルダーの許可 (ブックマーク) が続くため
+#                 署名が同じなら、入れ直してもコンテナとフォルダーの許可 (ブックマーク) が続くため。
+#                 ADR: この Mac の CPU の分だけを作る。両方を作るとビルドが倍かかり、もう片方はこの Mac でも VM でも動かないため。
+#                 --universal を付けると両方を作る (Intel の runner が、配る形の x86_64 の側を動かすとき)
 #   mas:          Mac App Store に出す版 (just release-mas)。Apple Distribution で署名し、プロファイルを埋め込む
 #   developer-id: Store の外で配る版 (just release-mac)。Developer ID Application で署名する
 set -euo pipefail
@@ -11,8 +13,17 @@ cd "$(dirname "$0")/.."
 source scripts/version.sh
 
 mode=${1:-local}
+targets=(aarch64-apple-darwin x86_64-apple-darwin)
+if [ "$mode" = local ]; then
+    if [ "$#" -eq 2 ] && [ "$2" = --universal ]; then
+        set -- local
+    else
+        # Rosetta のシェルでも、この Mac の CPU を答える
+        if [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then targets=(aarch64-apple-darwin); else targets=(x86_64-apple-darwin); fi
+    fi
+fi
 if [ "$#" -gt 1 ] || { [ "$mode" != local ] && [ "$mode" != mas ] && [ "$mode" != developer-id ]; }; then
-    echo "使い方: bash scripts/bundle-macos.sh [local|mas|developer-id]" >&2
+    echo "使い方: bash scripts/bundle-macos.sh [local [--universal]|mas|developer-id]" >&2
     exit 1
 fi
 # CFBundleIdentifier は旧版との互換のため維持する (ログイン項目・コンテナ・AppKit の窓の記録が結び付く)
@@ -63,16 +74,20 @@ case "$mode" in
 esac
 
 node scripts/generate-rust-licenses.mjs
-# 1回の cargo で両方を作る。仕上げの最適化 (lto・codegen-units = 1) は1つずつしか進まないので、分けて呼ぶとその分だけ長くかかる
-cargo build --release --locked -p mawok-app --target aarch64-apple-darwin --target x86_64-apple-darwin
+# 1回の cargo で全部を作る。仕上げの最適化 (lto・codegen-units = 1) は1つずつしか進まないので、分けて呼ぶとその分だけ長くかかる
+cargo build --release --locked -p mawok-app "${targets[@]/#/--target=}"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-# 実行ファイルをユニバーサルにする
-lipo -create target/aarch64-apple-darwin/release/mawok target/x86_64-apple-darwin/release/mawok -output "$app/Contents/MacOS/mawok"
+binaries=()
+for target in "${targets[@]}"; do binaries+=("target/$target/release/mawok"); done
+lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/mawok"
 archs=" $(lipo -archs "$app/Contents/MacOS/mawok") "
-case "$archs" in *' arm64 '*) ;; *) echo 'arm64 がありません' >&2; exit 1 ;; esac
-case "$archs" in *' x86_64 '*) ;; *) echo 'x86_64 がありません' >&2; exit 1 ;; esac
+for target in "${targets[@]}"; do
+    arch=${target%%-*}
+    arch=${arch/aarch64/arm64}
+    case "$archs" in *" $arch "*) ;; *) echo "$arch がありません" >&2; exit 1 ;; esac
+done
 cp crates/app/assets/icon.icns "$app/Contents/Resources/icon.icns"
 category=
 if [ "$mode" = mas ]; then

@@ -71,9 +71,10 @@ test.describe('macOS: ファイルを開く・保存', () => {
 	async function goTo(target) {
 		await keystroke('g', ['command down', 'shift down']);
 		// 移動の欄が出るのを待つ。出る前に打つと、ファイルの一覧の頭出しに使われる
-		await sleep(1000);
+		await sleep(1700);
 		await keystroke(target);
-		await sleep(500);
+		// 補完が出そろうのを待つ
+		await sleep(1200);
 	}
 
 	/**

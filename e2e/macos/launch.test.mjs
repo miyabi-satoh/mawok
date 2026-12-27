@@ -49,11 +49,9 @@ test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 		await openAgain();
 		await waitDraftFocused('開き直して、下書きウィンドウが出て入力欄にフォーカスが入る');
 		assert.deepEqual(await mawokPids(), before, 'プロセスは同じ1つのまま');
-		assert.equal(
-			await activationPolicy(),
-			ACTIVATION_POLICY.accessory,
-			'開き直しても、Dock と Cmd+Tab には出ない'
-		);
+		await expectStays(activationPolicy, ACTIVATION_POLICY.accessory, {
+			label: '開き直しても、Dock と Cmd+Tab には出ない'
+		});
 		await hideDraft();
 	});
 
@@ -77,11 +75,9 @@ test.describe('macOS: 多重起動と OS ごとの見え方', () => {
 	test('11.: Dock と Cmd+Tab には、設定ウィンドウを開いている間だけ出る', async () => {
 		assert.equal(await activationPolicy(), ACTIVATION_POLICY.accessory, '常駐中は出ない');
 		await showDraft();
-		assert.equal(
-			await activationPolicy(),
-			ACTIVATION_POLICY.accessory,
-			'下書きウィンドウを出しても出ない'
-		);
+		await expectStays(activationPolicy, ACTIVATION_POLICY.accessory, {
+			label: '下書きウィンドウを出しても出ない'
+		});
 		await keyCode(KEY.comma, ['command down']);
 		await waitSettingsWindow(true);
 		await waitActivationPolicy(ACTIVATION_POLICY.regular, '設定ウィンドウを開いている間は出る');

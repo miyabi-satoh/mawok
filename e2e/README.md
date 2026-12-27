@@ -2,10 +2,19 @@
 
 3つの OS の確認は、配布する形のアプリを vm-checks の VM に入れて動かす。画面の中の動きは `cargo test` のヘッドレステストで確認する。
 
+落ちたテストファイルは、続くファイルへ進む前に、同じ VM の中で2回まで実行し直す（`lib/runner.mjs` の `runWithRetries`）。実行し直して通ると全体は成功になり、出力の最後に `⚠ Flaky test: <ファイル>` を出す。この行が出たら、落ちた回の記録から原因を調べて直す。
+
+- 落ちた回の記録の名前には、何回目の実行かが入る（`1回目` など）。
+- 実行し直しても落ちたファイルが3個になったら、続くファイルは実行し直さない。広く壊れているときに、VM の見込みの時間を超えて打ち切られ、結果と記録が残らなくなるのを防ぐため。
+- Windows の `entry` と `uninstall` は実行し直さない。入れたての状態から見るか、途中でアプリを外すので、2回目は同じ状態から始められないため。
+- macOS で画面が止まったとき（「画面が止まったとき」）も実行し直さない。
+
+テストファイルごとに、終わりに `[e2e] 時間の内訳` の行を出す（`lib/timings.mjs`）。待ち（固定の待ちと、待ちの間隔）の合計と、macOS と Windows では、操作と読み取りにかかった時間を呼んだ関数ごとに出す（並べて呼んだ分は重ねて数える）。確認が長くなったら、ここから短くする所を探す。
+
 ## macOS の確認
 
 ```
-just macos-check-vm macos-27             # ユニバーサル版を作り、macOS 27 の VM で macos/*.test.mjs を全部
+just macos-check-vm macos-27             # アプリを作り、macOS 27 の VM で macos/*.test.mjs を全部
 just macos-check-vm macos-26 draft ime   # 選んだファイルだけ
 just macos-check-vm macos-27 --no-build  # ビルドを飛ばす
 ```
@@ -14,9 +23,9 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 - **流れ**: `scripts/macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと15分ほどかかる。結果・落ちたときの記録・アプリのログは `target/vm-checks/<VM>/<日時>-macos/` に残る。
 - **VM の前提**: vm-checks の `vm.sh setup` で、ゲストエージェントに画面収録・アクセシビリティ・オートメーションに加えて、フルディスクアクセスを与えておく。サンドボックスのコンテナの設定・履歴を読み書きするため（無いと `EPERM` になり、macOS 27 ではダイアログも出ない）。
-- **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
+- **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で、配る形と同じユニバーサル版を作って動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
-- **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスの版（この Mac の CPU の分だけ。`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
 - **起動の分け方**: VM の中の起動と終了は1回に数秒かかるので、必要な所だけにする。
   - 利用者の状態の控えと戻しは、`macos-run.mjs` がすべてのファイルを通して1回だけ行う。各ファイルは、始めに `resetTestState` で控えたときの状態に戻す。
   - 1つのファイルの中では起動を共有する。ケースは、1つだけでも、どの順番でも通るよう、始めに自分で状態を戻す。使うたびに読まれる設定は、起動し直さずに `withTestConfig`・`changeTestConfig` で替える。
@@ -79,6 +88,8 @@ OS がクラッシュの記録を書き終わるまで1分を超えることが�
 - `handleEvent:`: そのキーを IME に渡した。`returned` が IME の答えで、行がなければ IME を通っていない。
 - `insertText:…`・`setMarkedText:…`・`unmarkText`・`doCommandBySelector:`: IME が返した結果。`handleEvent:` の行と、その `returned` の行の間に出る。
 
+余分に入った文字のキーで、`handleEvent:` から `returned` までが約3秒かかり、間の `insertText:` が打った文字（`i` など）なら、Mawok の不具合ではない。IME が3秒を超えて応えないと、macOS は打った文字をそのまま入れる（TextEdit でも同じになる）。`nihongo` が `abci日本語` になる失敗がこれに当たる。
+
 VM と Intel の runner では、落ちたことを知らせるダイアログを止める（`defaults write com.apple.CrashReporter DialogType none`）。前面に残り、続くテストの操作が届かなくなるため。
 
 ## Windows の確認
@@ -136,7 +147,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
 - **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。
 - **配る形で見る**: `scripts/linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動する。
 - **テスト**は `e2e/linux/`。トレイ・ホットキー・起動と終了の入口も確認する。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で見る。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形で見る（起動したときに設定と登録をそろえる）。
-- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、macOS と同じく、後始末で閉じる前の画面（GNOME の Wayland では撮れない）と、エラーの文・Mawok のプロセス・窓の一覧を残す（`lib/linux-failure-capture.mjs`）。`scripts/linux-vm-check.sh` が `e2e/screenshots/linux-failures/` を VM から持ち帰る。
+- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、macOS と同じく、後始末で閉じる前の画面（GNOME では、Xorg のセッションでも撮らない）と、エラーの文・Mawok のプロセス・窓の一覧を残す（`lib/linux-failure-capture.mjs`）。`scripts/linux-vm-check.sh` が `e2e/screenshots/linux-failures/` を VM から持ち帰る。
 - **VM ごとの対象**:
   - `arch-hyprland`: Hyprland の Wayland セッションで確認する。
   - `ubuntu-2604`: GNOME 50 の Wayland セッションで確認する。
