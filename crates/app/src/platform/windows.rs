@@ -148,7 +148,7 @@ pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
     let Some(raw) = raw_hwnd(window) else {
         return;
     };
-    cx.spawn(async move |cx| {
+    cx.spawn(async move |_| {
         let hwnd = HWND(raw as *mut _);
         if let Err(error) = unsafe {
             SetWindowPos(
@@ -161,13 +161,8 @@ pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             )
         } {
+            // 当てる前に窓が閉じたときなど。設定の値は変えず、次に窓を出すときに当てる
             log::warn!("couldn't change window level: {error}");
-            cx.update(|cx| {
-                let config = &mut cx.global_mut::<crate::settings::Settings>().config;
-                if config.text_window_always_on_top == enabled {
-                    config.text_window_always_on_top = !enabled;
-                }
-            });
         }
     })
     .detach();
