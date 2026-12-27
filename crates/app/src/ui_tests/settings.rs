@@ -404,6 +404,7 @@ fn 設定を開いたまま終了しても打ちかけの件数を保存する(
     clear(cx, handle, |v| Field::Line(v.history_size.clone()));
     type_into(cx, handle, history_size, "42");
     cx.update(crate::windows::quit);
+    cx.run_until_parked();
     assert_eq!(saved(&dir).text_history_size, 42);
     // 位置と大きさを自分で保存するのは Windows だけ
     #[cfg(windows)]
@@ -493,7 +494,6 @@ fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消�
     cx.update(|cx| {
         cx.global_mut::<DraftState>().history.record("keep me");
         crate::history_file::save(cx);
-        crate::history_file::flush(cx);
     });
     cx.run_until_parked();
     let handle = open(cx);
@@ -1616,6 +1616,28 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
 }
 
 #[gpui_kit::test]
+fn バックアップに戻せなければ_画面の行も元の設定に戻す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-restore-failed");
+    let calls = setup(cx, &dir);
+    two_backups(cx, &calls);
+    let handle = open(cx);
+    click(cx, handle, "about");
+    click(cx, handle, "backup-restore-open");
+    click(cx, handle, ("backup", 1usize));
+    let file = cx
+        .update(|cx| cx.global::<Settings>().directory.clone())
+        .join("replacements.toml");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    click(cx, handle, "backup-restore");
+    cx.run_until_parked();
+    assert_eq!(config(cx, |c| c.replacements[0].from.clone()), "new");
+    assert_eq!(replacement_rows(cx)[0].0, "new");
+}
+
+#[gpui_kit::test]
 fn バックアップが無ければ_無いことを出す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-restore-empty");
     setup(cx, &dir);
@@ -1649,11 +1671,9 @@ fn remove_backups(cx: &mut TestAppContext) {
 fn pick_folder(cx: &mut TestAppContext, handle: AnyWindowHandle, dir: &std::path::Path) {
     let view = view(cx);
     on(cx, handle, |window, cx| {
-        let pending = crate::settings_window::PendingFolder {
-            picked: crate::settings_window::actions::picked_dir(Some(dir.to_owned()), cx),
-            bookmark: None,
-        };
-        view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
+        view.update(cx, |view, cx| {
+            view.look_into(Some(dir.to_owned()), None, window, cx)
+        })
     });
 }
 
@@ -1706,6 +1726,24 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     );
     assert_eq!(config(cx, |c| c.language), mawok_core::config::Language::En);
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
+}
+
+#[gpui_kit::test]
+fn 設定を閉じている間に保存先を替えられなければ_次に開いたときに出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-folder-failed");
+    setup(cx, &dir);
+    cx.update(|cx| {
+        crate::windows::folder_failed(mawok_core::error_codes::SETTINGS_FILE_NOT_READ, cx)
+    });
+    let lang = lang(cx);
+    let message = mawok_core::ui::errors::settings_folder_problem(
+        mawok_core::error_codes::SETTINGS_FILE_NOT_READ,
+        lang,
+    );
+    let handle = open(cx);
+    assert!(shows(cx, handle, &message));
 }
 
 // --- テキストウィンドウとのつながり ---

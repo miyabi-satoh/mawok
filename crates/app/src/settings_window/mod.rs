@@ -539,6 +539,12 @@ impl SettingsView {
         };
         this.sync_row_inputs(window, cx);
         crate::theme::apply(window, cx);
+        if let Some(code) = cx.global_mut::<Settings>().save_error.take() {
+            this.show_save_error(&code, cx);
+        }
+        if let Some(code) = cx.global_mut::<Settings>().folder_error.take() {
+            this.folder_failed(&code, cx);
+        }
         this
     }
 
@@ -606,12 +612,27 @@ impl SettingsView {
                 true
             }
             Err(code) => {
-                let lang = lang(cx);
-                self.error = Some(mawok_core::ui::errors::settings_failure(&code, lang));
-                cx.notify();
+                self.show_save_error(&code, cx);
                 false
             }
         }
+    }
+
+    fn show_save_error(&mut self, code: &str, cx: &mut Context<Self>) {
+        let message = mawok_core::ui::errors::settings_failure(code, lang(cx));
+        self.show_error(message, cx);
+    }
+
+    /// 保存先に書けず、設定を書く前の値に戻した。スイッチ・選択肢・件数は設定に合わせて戻るが、打って直す欄は、
+    /// 打った内容を残す。戻すと打っていた文章が消えるため
+    pub(crate) fn save_failed(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // 「既定に戻す」で出した案内は打った内容ではないので、設定に残っている案内を出し直す
+        if self.guidance_value.is_none() {
+            self.guidance_value = cx.global::<Settings>().config.input_guidance.clone();
+            let text = guidance_text(self.guidance_value.as_deref(), cx);
+            self.set_textarea(&self.guidance.clone(), text, window, cx);
+        }
+        self.show_save_error(code, cx);
     }
 
     pub(crate) fn save_replacements(&mut self, cx: &mut Context<Self>) {
@@ -682,11 +703,30 @@ impl SettingsView {
         self.follow_opacity(window, cx);
     }
 
-    /// テキストウィンドウから定型文を足した。並びの末尾に足す（保存はテキストウィンドウの側で済んでいる）
+    /// テキストウィンドウから定型文を足した。並びの末尾に足す（保存はテキストウィンドウの側でする）
     pub fn snippet_added(&mut self, snippet: Snippet, window: &mut Window, cx: &mut Context<Self>) {
         self.snippets.add(vec![snippet]);
         self.sync_row_inputs(window, cx);
         cx.notify();
+    }
+
+    /// `snippet_added` で足した定型文を保存できなかった。残すと、次に画面で直したときに一緒に保存される
+    pub fn snippet_not_added(
+        &mut self,
+        snippet: &Snippet,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(index) = self
+            .snippets
+            .rows
+            .iter()
+            .rposition(|row| row.item == *snippet)
+        {
+            self.snippets.remove(index);
+            self.sync_row_inputs(window, cx);
+            cx.notify();
+        }
     }
 
     /// 窓を閉じる前に、離れるまで保存しない欄（履歴の件数・文字の大きさ）に打った値を確定する

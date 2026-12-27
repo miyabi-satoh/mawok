@@ -1,19 +1,23 @@
 //! 設定画面の操作のうち、画面に触れないもの。
 use std::path::{Path, PathBuf};
 
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 use mawok_core::{
     backup, backup_restore,
     config::{self, Config},
     device,
     draft_keys::{self, DraftAction, Platform},
     error_codes, history_store,
+    history_sync::{self, Queued},
     settings_files::{self, Unreachable},
+    settings_watch::Seen,
 };
 
 use crate::{
+    draft::DraftState,
     hooks::Hooks,
-    settings::{self, ConfigProblem, Settings, os_name},
+    settings::{self, Settings, os_name},
+    storage,
 };
 
 /// 既定の保存先（OS 標準のアプリ設定フォルダー）
@@ -59,32 +63,17 @@ pub fn set_draft_key(cx: &mut App, action: DraftAction, key: &str) -> Result<(),
 /// 履歴の件数を変える。ピン留めより少ない件数は断る（0 は履歴を使わない値なので通す）。0 にしたら履歴を消す
 pub fn set_history_size(cx: &mut App, size: u16) -> Result<(), String> {
     log::info!("set draft history size: {size}");
-    let previous = cx.global::<Settings>().config.text_history_size;
-    if size != 0 && settings::check_folder(cx) {
-        let path = crate::history_file::path(cx);
-        // 読めなければ断らない。履歴が読めないことで、件数の設定まで変えられなくしないため
-        match history_store::load_merged(&path) {
-            Ok(history) => {
-                history_store::validate_history_size(size, history.pinned_texts().len())?
-            }
-            Err(error) => log::warn!("couldn't read draft history to count pins: {error}"),
-        }
+    if size != 0 {
+        let pinned = cx.global::<DraftState>().history.pinned_texts().len();
+        history_store::validate_history_size(size, pinned)?;
     }
-    settings::update(cx, |config| config.text_history_size = size)?;
-    if size == 0 && previous != 0 {
-        // 履歴を使わなくしたので、ほかのデバイスの履歴も含めて見せなくする（docs/config.md「履歴」）
-        crate::history_file::clear_file(cx, true);
-    }
-    Ok(())
+    settings::update(cx, |config| config.text_history_size = size)
 }
 
 /// 「履歴を削除...」。ピン留めした履歴は残す
 pub fn clear_history(cx: &mut App) {
     log::info!("clear draft history");
-    // 件数が 0 のデバイスで時刻を置くと、ほかのデバイスがその後に覚えた履歴まで消す（docs/config.md「履歴」）
-    let asked = cx.global::<Settings>().config.text_history_size != 0;
-    crate::history_file::clear_file(cx, asked);
-    crate::history_file::cleared(cx);
+    crate::history_file::clear(cx);
 }
 
 /// バックアップの一覧。新しい順に、戻すと今の設定から変わる所を添える（docs/config.md「バックアップ」）
@@ -122,8 +111,39 @@ pub fn back_up_now(cx: &App) -> Result<bool, String> {
 }
 
 /// 選んだバックアップの設定に戻す。戻す前の設定もバックアップに書くので、戻したことを戻せる。
-/// OS に断られて入れられなかった項目があれば BACKUP_RESTORE_PARTIAL を返す（残りは入れてある）
-pub fn restore_backup(cx: &mut App, name: &str) -> Result<(), String> {
+/// 保存先に書いた結果を `then` に渡す。OS に断られて入れられなかった項目があれば BACKUP_RESTORE_PARTIAL を渡す（残りは入れてある）
+pub fn restore_backup(
+    cx: &mut App,
+    name: &str,
+    then: impl FnOnce(Result<(), &str>, &mut App) + 'static,
+) {
+    let next = match backup_to_restore(cx, name) {
+        Ok(Some(next)) => next,
+        Ok(None) => return then(Ok(()), cx),
+        Err(error) => return then(Err(&error), cx),
+    };
+    settings::replace_all(cx, next, |result, cx| {
+        // 書けずに元の設定に戻した。画面の一覧に戻す前の行が残っていると、次に直したときに保存される
+        if result.is_err() {
+            crate::windows::config_replaced(cx);
+        }
+        then(
+            result.and_then(|kept| {
+                if kept.is_empty() {
+                    Ok(())
+                } else {
+                    Err(error_codes::BACKUP_RESTORE_PARTIAL)
+                }
+            }),
+            cx,
+        )
+    });
+    crate::hotkey::initialize(cx);
+    crate::windows::config_replaced(cx);
+}
+
+/// バックアップから戻した設定。今の設定と同じなら None
+fn backup_to_restore(cx: &App, name: &str) -> Result<Option<Config>, String> {
     if !backup::valid_name(name) {
         return Err("invalid backup name".into());
     }
@@ -131,61 +151,9 @@ pub fn restore_backup(cx: &mut App, name: &str) -> Result<(), String> {
     let backed_up =
         read_backup(&crate::backup::dir(cx), name).map_err(|error| error.to_string())?;
     back_up_now(cx)?;
-    let current = cx.global::<Settings>().config.clone();
-    let next = backup_restore::restore(&current, &backed_up);
-    if next == current {
-        return Ok(());
-    }
-    let rejected = adopt(cx, next, true)?;
-    crate::windows::config_replaced(cx);
-    if rejected.is_empty() {
-        Ok(())
-    } else {
-        Err(error_codes::BACKUP_RESTORE_PARTIAL.into())
-    }
-}
-
-/// 戻す設定・替えた保存先から読んだ設定を入れる。OS に断られて登録できなかったホットキーと、そのために今のホットキーと
-/// 重なるキー操作は今の値のままにし、その項目名を返す。`write` なら、入れた設定をすべて保存先に書く
-pub fn adopt(cx: &mut App, mut next: Config, write: bool) -> Result<Vec<&'static str>, String> {
-    let current = cx.global::<Settings>().config.clone();
-    let mut rejected = Vec::new();
-    // ホットキーは入れる前に当てる。当てられない値を入れると、設定と実際が食い違う
-    if next.hotkey != current.hotkey
-        && let Err(error) = crate::hotkey::replace_external(cx, &current.hotkey, &next.hotkey)
-    {
-        log::warn!("couldn't register the restored hotkey: {error}");
-        rejected.push(config::key::HOTKEY);
-        if settings::keep_current_hotkey(&mut next, &current) {
-            rejected.push(config::key::TEXT_WINDOW_KEYS);
-        }
-    }
-    let saved = if write {
-        let state = cx.global::<Settings>();
-        if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
-            Err(place.code().to_string())
-        } else {
-            settings::write_all(&state.directory, &next)
-        }
-    } else {
-        Ok(())
-    };
-    if let Err(error) = saved {
-        // 入れなかったので、先に当てたホットキーを設定に残る値へ戻す
-        if next.hotkey != current.hotkey {
-            let _ = crate::hotkey::replace_external(cx, &next.hotkey, &current.hotkey);
-        }
-        crate::hotkey::initialize(cx);
-        return Err(error);
-    }
-    // 保存先には書いたので、残りの反映（窓・履歴の件数・トレイ）は設定を変えたときと同じ経路を通す
-    let cleared = next.text_history_size == 0 && current.text_history_size != 0;
-    settings::apply(cx, next);
-    if cleared {
-        crate::history_file::clear_file(cx, true);
-    }
-    crate::hotkey::initialize(cx);
-    Ok(rejected)
+    let current = &cx.global::<Settings>().config;
+    let next = backup_restore::restore(current, &backed_up);
+    Ok((next != *current).then_some(next))
 }
 
 /// 選んだフォルダー。保存先を替える前に、そちらの設定を使うかを聞くのに使う
@@ -199,15 +167,17 @@ pub struct PickedDir {
     pub has_settings: bool,
 }
 
-pub fn picked_dir(path: Option<PathBuf>, cx: &App) -> PickedDir {
+pub fn picked_dir(path: Option<PathBuf>, cx: &App) -> Task<PickedDir> {
     let dir = path.clone().unwrap_or_else(|| default_dir(cx));
-    // 確かめを出している間に、まだ落としていない iCloud のファイルを落とし始める
-    crate::platform::download_settings(&dir);
-    PickedDir {
-        has_settings: settings_files::exists_in(&dir),
-        shown: shown_path(&dir).display().to_string(),
-        path,
-    }
+    cx.background_executor().spawn(async move {
+        // 確かめを出している間に、まだ落としていない iCloud のファイルを落とし始める
+        crate::platform::download_settings(&dir);
+        PickedDir {
+            has_settings: settings_files::exists_in(&dir),
+            shown: shown_path(&dir).display().to_string(),
+            path,
+        }
+    })
 }
 
 /// 画面に出すパス。MSIX 版では、AppData の下に作ったファイルが回された先
@@ -227,102 +197,161 @@ pub fn set_folder(
     path: Option<PathBuf>,
     use_existing: bool,
     bookmark: Option<String>,
-) -> Result<(), String> {
+) -> Task<Result<(), String>> {
     let next_dir = path.clone().unwrap_or_else(|| default_dir(cx));
     if !next_dir.is_absolute() {
-        return Err("the settings folder must be an absolute path".into());
+        return Task::ready(Err("the settings folder must be an absolute path".into()));
     }
-    // 先の無い symlink に書くと、普通のファイルに置き換えるので、替えない（docs/config.md「保存先」）
-    if next_dir.is_symlink() && !next_dir.is_dir() {
-        return Err(error_codes::SETTINGS_FOLDER_UNAVAILABLE.into());
+    if cx.global::<Settings>().moving() {
+        return Task::ready(Err("the settings folder is already being changed".into()));
     }
-    if let Some(place) = settings_files::unreachable_link(&next_dir) {
-        return Err(place.code().into());
-    }
-    std::fs::create_dir_all(&next_dir).map_err(|error| error.to_string())?;
     log::info!(
         "change the settings folder to {} (use existing: {use_existing})",
         next_dir.display()
     );
+    settings::start_moving(cx);
     let state = cx.global::<Settings>();
-    let current = state.config.clone();
-    let device = state.device.clone();
-    let read_from = settings::seen(&next_dir);
-    let adopted = if use_existing {
-        let loaded = settings_files::load_config(&next_dir, &os_name(), &device, &current);
-        if !loaded.not_read.is_empty() {
-            crate::platform::download_settings(&next_dir);
-            return Err(error_codes::SETTINGS_FILE_NOT_READ.into());
-        }
-        if !loaded.unreadable.is_empty() {
-            return Err(error_codes::SETTINGS_FILE_UNREADABLE.into());
-        }
-        let mut next = loaded.config;
-        // ログイン時の起動は保存先に無く、OS への登録に合わせた今の値を保つ
-        next.autostart = current.autostart;
-        Some(next)
-    } else {
-        settings::write_all(&next_dir, &current)?;
-        None
+    let queue = crate::history_file::queued(cx);
+    let before = state.config.clone();
+    let moving = MovingFolder {
+        from: state.directory.clone(),
+        from_chosen: state.device.settings_dir.is_some(),
+        to: next_dir.clone(),
+        device: state.device.clone(),
+        config: before.clone(),
+        history_size: state.saved().text_history_size as usize,
+        queue: queue.clone(),
+        use_existing,
     };
-    // 履歴は、預かった操作を書いてから、混ぜた今の履歴を替えた先の自分のファイルに混ぜて書く
-    crate::history_file::flush(cx);
-    let old_history = crate::history_file::path(cx);
-    let next_history = history_store::path_in(&next_dir, &device.id);
-    match (
-        history_store::load_merged(&old_history),
-        history_store::load(&next_history),
-    ) {
-        (Ok(old), Ok(there)) => {
-            let size = adopted
-                .as_ref()
-                .map_or(current.text_history_size, |next| next.text_history_size);
-            let merged = history_store::merge(&old, &there).truncated(size as usize);
-            if let Err(error) = history_store::save(&next_history, &merged) {
-                log::warn!("couldn't move the draft history: {error}");
+    let work = storage::run(cx, move || moving.run());
+    cx.spawn(async move |cx| {
+        let result = work.await;
+        cx.update(|cx| {
+            let result = result.and_then(|moved| {
+                // 終える処理が、替える前の保存先に残りを書き始めている。替えると、次の起動でその分が見えなくなる
+                if storage::finished(cx) {
+                    return Err("the app is quitting".into());
+                }
+                let state = cx.global::<Settings>();
+                let mut device = state.device.clone();
+                device.settings_dir_bookmark = match (&path, bookmark) {
+                    (Some(_), Some(bookmark)) => Some(bookmark),
+                    (Some(chosen), None) if device.settings_dir.as_ref() == Some(chosen) => {
+                        device.settings_dir_bookmark
+                    }
+                    _ => None,
+                };
+                device.settings_dir = path;
+                device::save(&state.device_path, &device).map_err(|error| error.to_string())?;
+                // 移せなかったときは預かったままにし、替えた先に書く
+                if moved.history_moved {
+                    crate::history_file::written(cx, &queue);
+                }
+                settings::moved(
+                    cx,
+                    next_dir,
+                    device,
+                    moved.config,
+                    use_existing.then_some(before),
+                    moved.read_from,
+                );
+                crate::hotkey::initialize(cx);
+                crate::history_file::reload_after_move(cx);
+                crate::windows::config_replaced(cx);
+                Ok(())
+            });
+            settings::finish_moving(cx);
+            if let Err(error) = &result {
+                log::warn!("couldn't change the settings folder: {error}");
             }
+            result
+        })
+    })
+}
+
+/// 保存先を替えるときに、裏でするファイルの読み書き
+struct MovingFolder {
+    from: PathBuf,
+    from_chosen: bool,
+    to: PathBuf,
+    device: device::Device,
+    /// 替えた先に書く設定。替えた先の設定を使うなら、そちらに無い項目に使う
+    config: Config,
+    history_size: usize,
+    /// まだ書いていない履歴の操作
+    queue: Vec<Queued>,
+    use_existing: bool,
+}
+
+struct MovedFolder {
+    /// 替えた先に書いてある設定
+    config: Config,
+    /// 替えた先を読む直前の控え
+    read_from: Seen,
+    /// 預かった操作も含めて、履歴を替えた先に書けたか
+    history_moved: bool,
+}
+
+impl MovingFolder {
+    fn run(self) -> Result<MovedFolder, String> {
+        let to = &self.to;
+        // 先の無い symlink に書くと、普通のファイルに置き換えるので、替えない（docs/config.md「保存先」）
+        if to.is_symlink() && !to.is_dir() {
+            return Err(error_codes::SETTINGS_FOLDER_UNAVAILABLE.into());
         }
-        (Err(error), _) | (_, Err(error)) => log::warn!("couldn't move the draft history: {error}"),
+        if let Some(place) = settings_files::unreachable_link(to) {
+            return Err(place.code().into());
+        }
+        std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
+        let read_from = settings::seen(to);
+        let config = if self.use_existing {
+            let loaded = settings_files::load_config(to, &os_name(), &self.device, &self.config);
+            if !loaded.not_read.is_empty() {
+                crate::platform::download_settings(to);
+                return Err(error_codes::SETTINGS_FILE_NOT_READ.into());
+            }
+            if !loaded.unreadable.is_empty() {
+                return Err(error_codes::SETTINGS_FILE_UNREADABLE.into());
+            }
+            loaded.config
+        } else {
+            settings::write_all(to, &self.config)?;
+            self.config.clone()
+        };
+        let moved = self.move_history(config.text_history_size as usize);
+        if let Err(error) = &moved {
+            log::warn!("couldn't move the draft history: {error}");
+        }
+        Ok(MovedFolder {
+            config,
+            read_from,
+            history_moved: moved.is_ok(),
+        })
     }
-    let settings_dir_bookmark = match (&path, bookmark) {
-        (Some(_), Some(bookmark)) => Some(bookmark),
-        (Some(chosen), None) if device.settings_dir.as_ref() == Some(chosen) => {
-            device.settings_dir_bookmark.clone()
+
+    /// 預かった操作を書いてから、混ぜた今の履歴を替えた先の自分のファイルに混ぜて書く
+    fn move_history(&self, size: usize) -> Result<(), String> {
+        if settings_files::unavailable_place(&self.from, self.from_chosen).is_some() {
+            return Err("the current settings folder is unavailable".into());
         }
-        _ => None,
-    };
-    let updated = device::Device {
-        settings_dir: path,
-        settings_dir_bookmark,
-        ..device
-    };
-    device::save(&cx.global::<Settings>().device_path, &updated)
-        .map_err(|error| error.to_string())?;
-    let state = cx.global_mut::<Settings>();
-    state.device = updated;
-    state.directory = next_dir;
-    state.problems.config = None;
-    settings::reading_from(cx, read_from);
-    settings::watch(cx);
-    crate::history_file::flush(cx);
-    if let Some(next) = adopted {
-        let rejected = adopt(cx, next, false)?;
-        if !rejected.is_empty() {
-            log::warn!("kept the current value of: {}", rejected.join(", "));
-        }
+        let from = history_store::path_in(&self.from, &self.device.id);
+        let to = history_store::path_in(&self.to, &self.device.id);
+        let history = history_sync::sync(&from, self.history_size, &self.queue, false)?;
+        let there = history_store::load(&to).map_err(|error| error.to_string())?;
+        let merged = history_store::merge(&history, &there).truncated(size);
+        history_store::save(&to, &merged).map_err(|error| error.to_string())
     }
-    crate::history_file::reload_after_move(cx);
-    crate::windows::config_replaced(cx);
-    crate::tray::refresh(cx);
-    Ok(())
 }
 
 /// 保存先（`dir`）の、読むのを断られた先。あれば、許可を求めるフォルダーを選んでもらう（macOS のサンドボックス）
-pub fn denied_target(dir: &Path, chosen: bool) -> Option<PathBuf> {
-    match settings_files::unavailable_place(dir, chosen) {
-        Some(Unreachable::Denied(target)) => Some(target),
-        _ => None,
-    }
+pub fn denied_target(dir: &Path, chosen: bool, cx: &App) -> Task<Option<PathBuf>> {
+    let dir = dir.to_path_buf();
+    cx.background_executor().spawn(async move {
+        match settings_files::unavailable_place(&dir, chosen) {
+            Some(Unreachable::Denied(target)) => Some(target),
+            _ => None,
+        }
+    })
 }
 
 /// 窓で許可されたフォルダーのブックマークを残す。作れない・残せないときは、今は読めるのでログにだけ出す
@@ -345,27 +374,25 @@ pub fn remember_granted_folder(cx: &mut App, folder: PathBuf) {
     }
 }
 
-/// 許可した後に、今の保存先が読めるようになったら読み直す
-pub fn access_granted(cx: &mut App) {
-    if settings::check_folder(cx) {
-        crate::windows::config_replaced(cx);
-    }
-}
-
 /// 設定の保存先を、Finder・エクスプローラーなどで開く。設定のファイルがあれば、それを選んだ状態にする
-pub fn reveal_folder(cx: &mut App) -> Result<(), String> {
+pub fn reveal_folder(cx: &mut App) -> Task<Result<(), String>> {
     let dir = cx.global::<Settings>().directory.clone();
     reveal_in(cx, dir, settings_files::SETTINGS)
 }
 
-fn reveal_in(cx: &mut App, dir: PathBuf, file_name: &str) -> Result<(), String> {
-    let file = dir.join(file_name);
-    let target = if file.exists() { file } else { dir };
-    cx.global_mut::<Hooks>().0.reveal(&target)
+fn reveal_in(cx: &mut App, dir: PathBuf, file_name: &'static str) -> Task<Result<(), String>> {
+    let target = cx.background_executor().spawn(async move {
+        let file = dir.join(file_name);
+        if file.exists() { file } else { dir }
+    });
+    cx.spawn(async move |cx| {
+        let target = target.await;
+        cx.update(|cx| cx.global_mut::<Hooks>().0.reveal(&target))
+    })
 }
 
 /// ログのファイルを開く。まだ書き出されていなければ、フォルダーを開く
-pub fn reveal_log(cx: &mut App) -> Result<(), String> {
+pub fn reveal_log(cx: &mut App) -> Task<Result<(), String>> {
     let dir = cx.global::<Settings>().paths.logs.clone();
     reveal_in(cx, dir, crate::logging::FILE_NAME)
 }

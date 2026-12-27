@@ -42,6 +42,8 @@ pub struct DraftState {
     opacity_preview: Option<u8>,
     /// 知らせとエラーを作った言語。表示言語が変わったら消し、前の言語のまま残さない
     shown_lang: Option<Lang>,
+    /// 閉じた後に出したエラーか。次に出したときに見せるので、そのときは消さない
+    error_unseen: bool,
     hidden_at: Option<u64>,
     /// コピーして隠したか。入力欄は、次に出すときに空にする
     clear_on_show: bool,
@@ -200,6 +202,7 @@ pub fn show_error(title: Msg, description: String, cx: &mut App) {
     let state = cx.global_mut::<DraftState>();
     state.error = Some((title.text(lang).into(), description));
     state.shown_lang = Some(lang);
+    state.error_unseen = state.window.is_none();
     refresh(cx);
 }
 
@@ -386,7 +389,9 @@ pub(crate) fn prepare_input(window: &mut Window, cx: &mut App) -> Entity<Textare
         set_aside(&current, cx);
         input.update(cx, |input, cx| input.set_value("", window, cx));
     }
-    clear_messages(cx);
+    if !std::mem::take(&mut cx.global_mut::<DraftState>().error_unseen) {
+        clear_messages(cx);
+    }
     let state = cx.global_mut::<DraftState>();
     state.input = Some(input.clone());
     // ファイルの窓を出したまま前の窓を閉じると、窓が返ったときに下ろす画面がもう無い。残すと、開く・保存が効かなくなる

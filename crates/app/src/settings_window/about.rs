@@ -405,25 +405,30 @@ impl SettingsView {
                                     let Some(name) = restore_state.borrow().selected.clone() else {
                                         return;
                                     };
-                                    let result = actions::restore_backup(cx, &name);
-                                    let lang = crate::settings::lang(cx);
-                                    let mut state = restore_state.borrow_mut();
-                                    match result {
-                                        // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
-                                        Ok(()) => state
-                                            .load(Some(Msg::BackupRestored.text(lang).into()), cx),
-                                        Err(code)
-                                            if code == error_codes::BACKUP_RESTORE_PARTIAL =>
-                                        {
-                                            state.load(
+                                    let restore_state = restore_state.clone();
+                                    let handle = window.window_handle();
+                                    actions::restore_backup(cx, &name, move |result, cx| {
+                                        let lang = crate::settings::lang(cx);
+                                        let mut state = restore_state.borrow_mut();
+                                        match result {
+                                            // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
+                                            Ok(()) => state.load(
+                                                Some(Msg::BackupRestored.text(lang).into()),
+                                                cx,
+                                            ),
+                                            Err(error_codes::BACKUP_RESTORE_PARTIAL) => state.load(
                                                 Some(Msg::BackupRestorePartial.text(lang).into()),
                                                 cx,
-                                            )
+                                            ),
+                                            Err(code) => {
+                                                state.notice = Some(settings_failure(code, lang))
+                                            }
                                         }
-                                        Err(code) => {
-                                            state.notice = Some(settings_failure(&code, lang))
-                                        }
-                                    }
+                                        cx.defer(move |cx| {
+                                            let _ =
+                                                handle.update(cx, |_, window, _| window.refresh());
+                                        });
+                                    });
                                     window.refresh();
                                 }),
                         ),
