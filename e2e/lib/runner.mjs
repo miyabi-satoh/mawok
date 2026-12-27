@@ -81,10 +81,15 @@ let interrupted = false;
 
 /** 落ちたテストファイルを実行し直す回数 */
 const RETRIES = 2;
+/**
+ * 実行し直しても落ちたファイルがこの数になったら、続くファイルは実行し直さない。広く壊れているときに、残りをすべて3回ずつ回すと、
+ * VM の見込みの時間を超えて打ち切られ、結果と記録が残らない
+ */
+const MAX_RETRIED_FAILURES = 3;
 
 /**
  * `files` を1つずつ順に `runFile(file, attempt)` で回す (`attempt` は 1 から。終了コードを返す)。落ちたら、続くファイルへ進む前に2回まで
- * 実行し直す。`canRetry(file)` が false のものは実行し直さない。中断されたら、そこでやめる。
+ * 実行し直す。`canRetry(file)` が false のものと、最後まで落ちたファイルが `MAX_RETRIED_FAILURES` 個になった後は、実行し直さない。中断されたら、そこでやめる。
  * `failed` は最後まで落ちたもの、`flaky` は実行し直して通ったもの
  *
  * @param {string[]} files
@@ -95,7 +100,7 @@ export async function runWithRetries(files, runFile, { canRetry = () => true } =
 	const failed = [];
 	const flaky = [];
 	for (const file of files) {
-		const attempts = canRetry(file) ? 1 + RETRIES : 1;
+		const attempts = canRetry(file) && failed.length < MAX_RETRIED_FAILURES ? 1 + RETRIES : 1;
 		for (let attempt = 1; attempt <= attempts; attempt++) {
 			const code = await runFile(file, attempt);
 			if (interrupted) return { failed, flaky };

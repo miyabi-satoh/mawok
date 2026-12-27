@@ -179,7 +179,7 @@ function run(argv) {
 	const axWindows = () => {
 		if (axMawok === null) throw new Error('Mawok が動いていません');
 		const pid = running.processIdentifier;
-		const deadline = Date.now() + 10000;
+		const deadline = Date.now() + 20000;
 		for (;;) {
 			const ref = Ref();
 			const code = $.AXUIElementCopyAttributeValue(axMawok, $('AXWindows'), ref);

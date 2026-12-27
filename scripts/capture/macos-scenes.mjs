@@ -40,7 +40,17 @@ async function size(title, width, height) {
 		width,
 		height
 	});
-	const frame = await windowFrame(title);
+	// 替わる途中の大きさを書き戻さないよう、続けて同じ大きさになるまで読む (画面に収まらない分は OS が縮めるので、頼んだ大きさとは比べない)
+	let last = null;
+	const frame = await waitFor(
+		async () => {
+			const before = last;
+			last = await windowFrame(title);
+			return before?.width === last?.width && before?.height === last?.height ? last : null;
+		},
+		Boolean,
+		{ interval: 300, label: `${title} の大きさが決まる` }
+	);
 	console.log(`${title}: ${frame.width}x${frame.height}`);
 	await setWindowFrame(title, {
 		...frame,

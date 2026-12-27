@@ -70,6 +70,7 @@ if [[ "${1:-}" == --in-vm ]]; then
 	# テストを流し、落ちた時点の記録と Mawok のログを持ち帰り、テキストウィンドウと設定の画面を撮る
 	run_checks() {
 		local label=$1 code=0 test
+		mkdir -p "$VM_OUT_DIR/$label"
 		echo "== $VM_NAME ($label) で確認を流す"
 		# ログインし直した直後の Xorg は、ydotool の仮想のキーボードから届く最初のキーを落とす (GNOME 46 で、1つ目のテストの
 		# ホットキーが届かなかった)。害のない Shift を1回打っておく
@@ -79,9 +80,8 @@ if [[ "${1:-}" == --in-vm ]]; then
 		local inside=()
 		for test in "${TESTS[@]}"; do [[ "$test" == transparent ]] || inside+=("$test"); done
 		if [[ ${#TESTS[@]} -eq 0 || ${#inside[@]} -gt 0 ]]; then
-			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 node linux-run.mjs ${inside[*]:-}" </dev/null || code=$?
+			"${SSH[@]}" "$SESSION_ENV; cd ~/mawok/e2e && MAWOK_E2E_DEPS_COPIED=1 node linux-run.mjs ${inside[*]:-}" </dev/null 2>&1 | tee "$VM_OUT_DIR/$label/output.txt" || code=$?
 		fi
-		mkdir -p "$VM_OUT_DIR/$label"
 		"${SSH[@]}" 'cd ~/mawok/e2e/screenshots/linux-failures 2>/dev/null && tar -c . || tar -c -T /dev/null' </dev/null | tar -x -C "$VM_OUT_DIR/$label"
 		"${SSH[@]}" 'cat ~/.local/share/com.amiiby.mawok.e2e/logs/Mawok.log 2>/dev/null' </dev/null >"$VM_OUT_DIR/$label/Mawok.log" || true
 		# 撮影は、設定を残したまま (日本語) 起動し直して、テキストウィンドウと設定の窓を出す
@@ -158,6 +158,10 @@ if [[ "${1:-}" == --in-vm ]]; then
 		sleep 10
 		if wait_gnome x11; then run_checks x11 || code=$?; else code=1; fi
 	fi
+	# 実行し直して通ったファイルの警告は、後の撮影やもう1周の出力に埋もれるので、最後にまとめて出し直す
+	for label in wayland x11; do
+		if [[ -f "$VM_OUT_DIR/$label/output.txt" ]]; then sed -n "s/^⚠ Flaky test: .*/& ($label)/p" "$VM_OUT_DIR/$label/output.txt"; fi
+	done
 	exit "$code"
 fi
 
