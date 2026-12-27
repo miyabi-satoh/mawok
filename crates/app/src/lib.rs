@@ -32,6 +32,7 @@ mod single_linux;
 mod single_macos;
 #[cfg(windows)]
 mod single_windows;
+mod storage;
 pub mod theme;
 mod title_bar;
 pub mod tray;
@@ -189,6 +190,8 @@ pub fn run() {
         app.on_reopen(move |cx| {
             if !cx.has_global::<draft::DraftState>() {
                 let _ = reopen.send_blocking(Command::Show);
+            } else if storage::quitting(cx) {
+                // 窓を消し、残りを書いている
             } else if cx.global::<draft::DraftState>().window.is_none() {
                 draft::show(cx);
             }
@@ -204,7 +207,7 @@ pub fn run() {
         cx.set_quit_mode(QuitMode::Explicit);
         // Dock の「終了」・ログアウト・サインアウトなど、windows::quit を通らずに OS が終えるときも、書きかけを残す
         cx.on_app_quit(|cx| {
-            draft::keep_unfinished(cx);
+            windows::ended_by_os(cx);
             async {}
         })
         .detach();
@@ -247,6 +250,7 @@ fn initialize_with_channel(
     #[cfg(target_os = "linux")]
     gpui_kit::base::set_popups_beyond_window(false, cx);
     cx.set_global(settings);
+    cx.set_global(storage::Storage::default());
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
     settings::apply_language(cx);
@@ -285,6 +289,8 @@ fn initialize_with_channel(
     cx.spawn(async move |cx| {
         while let Ok(command) = receiver.recv().await {
             cx.update(|cx| match command {
+                // 終える処理に入ったら、残りを書き終えるまでの間に窓を出し直さない
+                _ if storage::quitting(cx) => {}
                 Command::Show => draft::show(cx),
                 Command::Toggle => draft::toggle(cx),
                 Command::Tray(id) => tray::dispatch(&id, cx),
@@ -314,7 +320,6 @@ fn initialize_with_channel(
             .problems
             .settings_not_read()
         {
-            platform::download_settings(&cx.global::<settings::Settings>().directory);
             settings::wait(cx);
         }
     }

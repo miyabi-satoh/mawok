@@ -425,6 +425,104 @@ pub fn file_entries(config: &Config) -> BTreeMap<String, Value> {
     entries
 }
 
+/// `base` に、`before` から `after` までに変えた項目を、`after` の値のまま当てる。書けなかった設定（`before`）を、書いてある設定
+/// （`base`）に戻すときに、その後に変えた項目だけを残すのに使う
+pub fn with_changed_items(base: &Config, before: &Config, after: &Config) -> Config {
+    fn pick<T: Clone + PartialEq>(base: &T, before: &T, after: &T) -> T {
+        if before == after { base } else { after }.clone()
+    }
+    let entries = changed_entries(base, before, after, |_, _, after| after.cloned());
+    Config {
+        autostart: base.autostart,
+        replacements: pick(
+            &base.replacements,
+            &before.replacements,
+            &after.replacements,
+        ),
+        snippets: pick(&base.snippets, &before.snippets, &after.snippets),
+        ..from_entries(&entries).config
+    }
+}
+
+/// 別の設定（`base`。替えた先の保存先の設定）に、`before` から `after` までに変えた分を当てる。置き換え辞書・定型文は行ごと、
+/// キー操作は操作ごとに当てる。並びや表を丸ごと入れ替えると、`base` にだけある分が消えるため
+pub fn with_changes(base: &Config, before: &Config, after: &Config) -> Config {
+    let entries = changed_entries(base, before, after, table_with_changes);
+    Config {
+        autostart: base.autostart,
+        replacements: rows_with_changes(
+            &base.replacements,
+            &before.replacements,
+            &after.replacements,
+        ),
+        snippets: rows_with_changes(&base.snippets, &before.snippets, &after.snippets),
+        ..from_entries(&entries).config
+    }
+}
+
+/// `base` の項目を、`before` と `after` で違うものだけ `after` の値にする。キー操作の表は `table` で決める
+fn changed_entries(
+    base: &Config,
+    before: &Config,
+    after: &Config,
+    table: impl Fn(Option<&Value>, Option<&Value>, Option<&Value>) -> Option<Value>,
+) -> BTreeMap<String, Value> {
+    let (old, new) = (file_entries(before), file_entries(after));
+    let mut entries = file_entries(base);
+    for name in key::IN_FILES.iter().copied() {
+        let (before, after) = (old.get(name), new.get(name));
+        if before == after {
+            continue;
+        }
+        let value = if name == key::TEXT_WINDOW_KEYS {
+            table(entries.get(name), before, after)
+        } else {
+            after.cloned()
+        };
+        match value {
+            Some(value) => entries.insert(name.to_owned(), value),
+            None => entries.remove(name),
+        };
+    }
+    entries
+}
+
+fn table_with_changes(
+    base: Option<&Value>,
+    before: Option<&Value>,
+    after: Option<&Value>,
+) -> Option<Value> {
+    let table = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (mut merged, before, after) = (table(base), table(before), table(after));
+    merged.retain(|name, _| after.contains_key(name) || !before.contains_key(name));
+    for (name, value) in after {
+        if before.get(&name) != Some(&value) {
+            merged.insert(name, value);
+        }
+    }
+    Some(Value::Object(merged))
+}
+
+fn rows_with_changes<T: Clone + PartialEq>(base: &[T], before: &[T], after: &[T]) -> Vec<T> {
+    // 元が同じなら、並べ替えや同じ内容の行も含めて、変えた後のとおりにする
+    if base == before {
+        return after.to_vec();
+    }
+    let removed = |row: &&T| before.contains(row) && !after.contains(row);
+    let mut rows: Vec<T> = base.iter().filter(|row| !removed(row)).cloned().collect();
+    for row in after.iter().filter(|row| !before.contains(row)) {
+        if !rows.contains(row) {
+            rows.push(row.clone());
+        }
+    }
+    rows
+}
+
 /// 置き場に書く項目。既定と違う値だけを持つ（docs/config.md）。
 pub fn stored_entries(config: &Config) -> BTreeMap<String, Value> {
     let defaults = Config::default();
@@ -672,6 +770,104 @@ mod tests {
         assert_eq!(clamp_draft_font_size(9), MIN_DRAFT_FONT_SIZE);
         assert_eq!(clamp_draft_font_size(33), MAX_DRAFT_FONT_SIZE);
         assert_eq!(clamp_draft_font_size(17), 17);
+    }
+
+    #[test]
+    fn applies_only_the_changes_between_two_configs() {
+        let snippet = |body: &str| Snippet {
+            body: body.into(),
+            ..Snippet::default()
+        };
+        let before = Config {
+            text_font_size: 20,
+            text_history_size: 50,
+            snippets: vec![snippet("kept"), snippet("removed")],
+            ..Config::default()
+        };
+        let after = Config {
+            text_font_size: DEFAULT_DRAFT_FONT_SIZE,
+            theme: Theme::Dark,
+            snippets: vec![snippet("kept"), snippet("added")],
+            ..before.clone()
+        };
+        let base = Config {
+            text_font_size: 22,
+            text_history_size: 70,
+            language: Language::En,
+            autostart: !DEFAULT_AUTOSTART,
+            snippets: vec![snippet("own"), snippet("removed")],
+            ..Config::default()
+        };
+        assert_eq!(
+            with_changes(&base, &before, &after),
+            Config {
+                text_font_size: DEFAULT_DRAFT_FONT_SIZE,
+                theme: Theme::Dark,
+                snippets: vec![snippet("own"), snippet("added")],
+                ..base.clone()
+            }
+        );
+        assert_eq!(with_changes(&base, &before, &before), base);
+        // 元が同じなら、並べ替えと同じ内容の行も残る
+        let reordered = Config {
+            snippets: vec![snippet("removed"), snippet("kept"), snippet("kept")],
+            ..before.clone()
+        };
+        assert_eq!(with_changes(&before, &before, &reordered), reordered);
+    }
+
+    #[test]
+    fn keeps_only_the_items_changed_after_a_failed_save() {
+        let config = |size: u16, bodies: &[&str]| Config {
+            text_font_size: size,
+            snippets: bodies
+                .iter()
+                .map(|body| Snippet {
+                    body: (*body).into(),
+                    ..Snippet::default()
+                })
+                .collect(),
+            ..Config::default()
+        };
+        let saved = config(20, &["x", "y"]);
+        // 書けなかった行は元に戻り、その後に変えた大きさは残る
+        assert_eq!(
+            with_changed_items(&saved, &config(20, &["xy", "y"]), &config(22, &["xy", "y"])),
+            config(22, &["x", "y"])
+        );
+        // 続けて打った行は、書いてあった行と2つにならず、並びも残る
+        assert_eq!(
+            with_changed_items(
+                &saved,
+                &config(22, &["xy", "y"]),
+                &config(22, &["y", "xyz"])
+            ),
+            config(20, &["y", "xyz"])
+        );
+    }
+
+    #[test]
+    fn applies_the_changes_of_the_text_window_keys_one_by_one() {
+        let with_keys = |keys: Value| {
+            let entries = BTreeMap::from([(key::TEXT_WINDOW_KEYS.to_owned(), keys)]);
+            from_entries(&entries).config
+        };
+        let base =
+            with_keys(json!({"copy": "CommandOrControl+KeyJ", "new": "CommandOrControl+KeyM"}));
+        let before = with_keys(json!({"copy": "CommandOrControl+KeyU"}));
+        let after = with_keys(json!({
+            "copy": "CommandOrControl+KeyU",
+            "save": "CommandOrControl+KeyL",
+        }));
+        let merged = with_changes(&base, &before, &after);
+        let expected = with_keys(json!({
+            "copy": "CommandOrControl+KeyJ",
+            "new": "CommandOrControl+KeyM",
+            "save": "CommandOrControl+KeyL",
+        }));
+        assert_ne!(base.text_window_keys, before.text_window_keys);
+        assert_ne!(expected.text_window_keys, base.text_window_keys);
+        assert_eq!(merged.text_window_keys, expected.text_window_keys);
     }
 
     #[test]

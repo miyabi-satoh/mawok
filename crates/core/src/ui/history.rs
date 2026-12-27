@@ -143,6 +143,11 @@ impl DraftHistory {
         self.pinned.contains(text)
     }
 
+    /// ピン留めされている本文。
+    pub fn pinned_texts(&self) -> Vec<String> {
+        self.pinned.iter().cloned().collect()
+    }
+
     /// 出している履歴がピン留めされているか。
     pub fn current_pinned(&self) -> bool {
         self.index
@@ -293,14 +298,6 @@ impl DraftHistory {
         self.pinned = pins;
     }
 
-    /// ディスクから読んだ履歴を入れる。読み込み前に record されたものは新しい方として後ろに残す。
-    pub fn load(&mut self, mut entries: Vec<String>, pinned: Vec<String>) {
-        self.set_pins(pinned);
-        entries.extend(self.entries.clone());
-        self.entries = self.fit(&entries);
-        self.stop_browsing();
-    }
-
     /// 履歴をすべて消す。
     pub fn clear(&mut self) {
         self.entries.retain(|entry| self.pinned.contains(entry));
@@ -442,7 +439,7 @@ mod tests {
     #[test]
     fn keeps_pins_and_sends_only_delete_when_removing() {
         let mut h = DraftHistory::new(3);
-        h.load(strings(&["P", "A", "B"]), vec![]);
+        h.reload(strings(&["P", "A", "B"]), vec![]);
         assert!(!h.toggle_pin());
         h.jump(0, "");
         assert!(h.toggle_pin());
@@ -458,7 +455,7 @@ mod tests {
     #[test]
     fn cannot_pin_when_pin_limit_is_full() {
         let mut h = DraftHistory::new(1);
-        h.load(strings(&["Q"]), vec![]);
+        h.reload(strings(&["Q"]), vec![]);
         h.jump(0, "");
         h.reload(strings(&["P"]), strings(&["P"]));
         assert!(!h.can_pin());
@@ -580,7 +577,7 @@ mod tests {
     #[test]
     fn loads_saved_history() {
         let mut h = DraftHistory::default();
-        h.load(strings(&["古い下書き", "新しい下書き"]), vec![]);
+        h.reload(strings(&["古い下書き", "新しい下書き"]), vec![]);
         assert_eq!(h.older("").as_deref(), Some("新しい下書き"));
         assert_eq!(h.older("").as_deref(), Some("古い下書き"));
     }
@@ -589,7 +586,7 @@ mod tests {
     fn retains_preload_records_after_loaded_entries() {
         let mut h = DraftHistory::default();
         h.record("読み込み前");
-        h.load(strings(&["保存済み"]), vec![]);
+        h.reload(strings(&["保存済み"]), vec![]);
         assert_eq!(h.older("").as_deref(), Some("読み込み前"));
         assert_eq!(h.older("").as_deref(), Some("保存済み"));
     }
@@ -597,7 +594,7 @@ mod tests {
     #[test]
     fn limits_loaded_entries() {
         let mut h = DraftHistory::new(2);
-        h.load(strings(&["1", "2", "3"]), vec![]);
+        h.reload(strings(&["1", "2", "3"]), vec![]);
         assert_eq!(h.older("").as_deref(), Some("3"));
         assert_eq!(h.older("").as_deref(), Some("2"));
         assert_eq!(h.older(""), None);
@@ -606,7 +603,7 @@ mod tests {
     #[test]
     fn zero_size_does_not_load_entries() {
         let mut h = DraftHistory::new(0);
-        h.load(strings(&["保存済み"]), vec![]);
+        h.reload(strings(&["保存済み"]), vec![]);
         assert!(!h.has_entries());
         assert_eq!(h.older(""), None);
     }

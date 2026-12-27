@@ -37,14 +37,14 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// 見張りを始めた後に、設定のファイルの symlink が張られた・張り替えられたか。そうなら、新しい先を見張るよう始め直す
-    pub fn targets_changed(&self, dir: &Path) -> bool {
-        targets(dir) != self.targets
+    /// 見張りを始めた後に、設定のファイルの symlink が張られた・張り替えられたか。`targets` は今の先。そうなら、新しい先を見張るよう始め直す
+    pub fn targets_changed(&self, targets: &[PathBuf]) -> bool {
+        targets != self.targets
     }
 }
 
 /// 設定のファイルの実体のパス。symlink なら先のファイル
-fn targets(dir: &Path) -> Vec<PathBuf> {
+pub fn targets(dir: &Path) -> Vec<PathBuf> {
     settings_files::FILE_NAMES
         .iter()
         .filter_map(|name| std::fs::canonicalize(dir.join(name)).ok())
@@ -171,7 +171,7 @@ fn stamp(paths: impl Iterator<Item = PathBuf>) -> Stamp {
 }
 
 /// 設定と履歴のファイルの、ある時点の控え
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Seen {
     settings: Stamp,
     history: Stamp,
@@ -279,10 +279,10 @@ mod tests {
             |_| {},
         )
         .unwrap();
-        assert!(!watch.targets_changed(&dir));
+        assert!(!watch.targets_changed(&targets(&dir)));
         std::fs::remove_file(&link).unwrap();
         symlink(dotfiles.join("b.toml"), &link).unwrap();
-        assert!(watch.targets_changed(&dir));
+        assert!(watch.targets_changed(&targets(&dir)));
     }
 
     /// OS の知らせ（notify）が、見に行く間隔より先に届くか。見に行く分だけでも気づけるので、知らせが来なくなっても

@@ -12,6 +12,7 @@ pub mod error_codes;
 pub mod folder_access;
 pub mod hex;
 pub mod history_store;
+pub mod history_sync;
 pub mod hotkey;
 pub mod i18n;
 pub mod launch;

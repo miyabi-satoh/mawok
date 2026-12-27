@@ -28,7 +28,9 @@ pub fn write(cx: &App) -> io::Result<bool> {
 }
 
 pub fn run_if_due(cx: &mut App) {
-    if cx.global::<Settings>().problems.folder_unavailable() {
+    let settings = cx.global::<Settings>();
+    // 設定をまだ読めていない間は、既定の設定で動いているので残さない
+    if settings.problems.folder_unavailable() || !settings.loaded() {
         return;
     }
     match mawok_core::backup::due(&dir(cx), now(cx)) {

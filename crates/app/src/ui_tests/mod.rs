@@ -19,6 +19,7 @@ mod layout;
 mod settings;
 #[cfg(target_os = "linux")]
 mod shots;
+mod storage;
 mod text_window;
 mod title_bar;
 
@@ -263,6 +264,27 @@ fn tray_item(cx: &App, id: &str) -> Option<Item> {
             Entry::Item(item) if item.id == id => Some(item),
             _ => None,
         })
+}
+
+/// ファイルに保存した履歴
+fn saved_history(cx: &mut TestAppContext) -> Vec<String> {
+    let path = cx.update(|cx| crate::history_file::path(cx));
+    mawok_core::history_store::load_merged(&path)
+        .unwrap()
+        .texts()
+}
+
+/// テキストウィンドウに出す履歴
+fn history(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| cx.global::<DraftState>().history.entries())
+}
+
+/// 書いてコピーのキーで隠し、出し直す。履歴に1件足すのに使う
+fn copy(cx: &mut TestAppContext, text: &str) -> AnyWindowHandle {
+    let handle = text_window(cx).unwrap_or_else(|| open_text_window(cx));
+    on(cx, handle, |window, cx| window.input(text, cx));
+    press(cx, handle, &primary("enter"));
+    open_text_window(cx)
 }
 
 /// OS や別の起動から届く要求を送り、終わるまで進める
@@ -654,9 +676,10 @@ fn 保存先が戻ったら読み直し問題を消す(cx: &mut TestAppContext) 
         let state = cx.global_mut::<Settings>();
         state.directory = chosen.clone();
         state.device.settings_dir = Some(chosen.clone());
-        assert!(!crate::settings::check_folder(cx));
-        assert!(tray_item(cx, "problem-settings").is_some());
+        crate::settings::reload(cx);
     });
+    cx.run_until_parked();
+    assert!(cx.update(|cx| tray_item(cx, "problem-settings").is_some()));
     std::fs::create_dir_all(&chosen).unwrap();
     std::fs::write(chosen.join("settings.toml"), "language = \"ja\"\n").unwrap();
     cx.run_until_parked();
@@ -681,8 +704,10 @@ fn 起動のときに見失っていた保存先が戻ったら_それまでの�
         let state = cx.global_mut::<Settings>();
         state.directory = chosen.clone();
         state.device.settings_dir = Some(chosen.clone());
-        assert!(!crate::settings::check_folder(cx));
+        crate::settings::reload(cx);
     });
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<Settings>().problems.folder_unavailable()));
     let id = cx.update(|cx| cx.global::<Settings>().device.id.clone());
     let history = mawok_core::history_store::History::default().apply(
         &mawok_core::history_store::HistoryOp::Record {

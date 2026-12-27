@@ -8,6 +8,7 @@ use crate::{
     info_window::{InfoKind, InfoView},
     settings::lang,
     settings_window::SettingsView,
+    storage,
 };
 
 /// トレイの ⚠ の項目から開くときに出す分類。問題の行がある分類を出す
@@ -384,26 +385,38 @@ fn follow_system_theme(window: &Window) {
         .detach();
 }
 
-/// アプリを終える。窓の画面を更新している間（ボタンの受け口など）からは、`cx.defer` で抜けてから呼ぶ。Windows では、出ている窓を消してから終える。
+/// アプリを終える。窓の画面を更新している間（ボタンの受け口など）からは、`cx.defer` で抜けてから呼ぶ。出ている窓を消し、
+/// まだ保存先に書いていないものを `storage::QUIT_LIMIT` まで待って書いてから終える。
 /// FIX: gpui-fast-windows は窓を捨てても入力の受け口を外さないので、窓を残したまま終えると、GPUI が終わった後に
 /// 届いた入力で「app was released」の ERROR をログに出す
 pub fn quit(cx: &mut App) {
+    if storage::quitting(cx) {
+        return;
+    }
+    storage::start_quitting(cx);
     save_open_windows(cx);
     draft::keep_unfinished(cx);
     cx.global_mut::<crate::hooks::Hooks>().0.quitting();
-    #[cfg(windows)]
-    if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
-        cx.spawn(async move |cx| {
+    let native = cx.global::<crate::hooks::Hooks>().0.use_native_window();
+    cx.spawn(async move |cx| {
+        if native {
             for handle in cx.update(|cx| cx.windows()) {
                 remove(handle, cx).await;
             }
-            // 窓を消す処理は、GPUI がこの前に積んでいる。終える処理はその後に動く
-            cx.update(|cx| cx.quit());
-        })
-        .detach();
-        return;
-    }
-    cx.quit();
+        }
+        // 窓を消すときに保存するものもあるので、消した後に残りを書く
+        storage::finish_in_time(cx).await;
+        // 窓を消す処理は、GPUI がこの前に積んでいる。終える処理はその後に動く
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// Dock の「終了」・ログアウト・サインアウトなど、OS が終えるとき。`quit` を通った後にも呼ばれる
+pub(crate) fn ended_by_os(cx: &mut App) {
+    storage::start_quitting(cx);
+    draft::keep_unfinished(cx);
+    storage::finish_now(cx);
 }
 
 /// 開いたまま終える窓の、閉じるときに保存するもの（設定の打ちかけの欄と、窓の位置と大きさ）を保存する
@@ -686,6 +699,41 @@ pub fn snippet_added(snippet: mawok_core::config::Snippet, cx: &mut App) {
     update_settings_view(cx, move |view, window, cx| {
         view.snippet_added(snippet, window, cx)
     });
+}
+
+/// テキストウィンドウから足した定型文を保存できなかった。開いている設定画面の並びからも除く
+pub fn snippet_not_added(snippet: mawok_core::config::Snippet, cx: &mut App) {
+    update_settings_view(cx, move |view, window, cx| {
+        view.snippet_not_added(&snippet, window, cx)
+    });
+}
+
+/// 設定画面に知らせを出せるか。作っている最中は、まだ出せない
+fn has_settings_view(cx: &App) -> bool {
+    cx.try_global::<Windows>()
+        .is_some_and(|windows| windows.settings.is_some())
+}
+
+/// 保存先を替えられなかった。設定画面に出す。開いていなければ、次に開いたときに出す
+pub(crate) fn folder_failed(code: &str, cx: &mut App) {
+    let code = code.to_owned();
+    if has_settings_view(cx) {
+        update_settings_view(cx, move |view, _, cx| view.folder_failed(&code, cx));
+    } else {
+        cx.global_mut::<crate::settings::Settings>().folder_error = Some(code);
+    }
+}
+
+/// 設定を保存先に書けず、元の値に戻した。設定画面に出す。開いていなければ、次に開いたときに出す
+pub(crate) fn save_failed(code: &str, cx: &mut App) {
+    let code = code.to_owned();
+    if has_settings_view(cx) {
+        update_settings_view(cx, move |view, window, cx| {
+            view.save_failed(&code, window, cx)
+        });
+    } else {
+        cx.global_mut::<crate::settings::Settings>().save_error = Some(code);
+    }
 }
 
 /// 履歴が消えた・件数が替わったなど、設定画面の外で設定画面に出す値が変わった

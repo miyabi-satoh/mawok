@@ -9,15 +9,20 @@ use std::{
 
 /// 同じフォルダーの一時ファイルに書き切ってから差し替える。置き場所のフォルダーがなければ作る。
 /// fs::write は先にファイルを切り詰めるので、ディスクの空きがないなどで書き込みが途中で失敗すると、元のファイルが壊れてしまう。
-/// ディスクへの書き切り（sync_all）は待たない。テキストの履歴は打つたびに保存するので、待つと入力が引っかかる
+/// ディスクへの書き切り（sync_all）は待たない
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
-    write_with(path, contents, false)
+    write_with(path, contents, false, false)
 }
 
 /// `write` と同じく書き、unix では所有者だけが読めるようにする。差し替える前にディスクへ書き切る。
 /// 新しく作った一時ファイルで差し替えるので、元のファイルの権限は引き継がない
 pub fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
-    write_with(path, contents, true)
+    write_with(path, contents, true, true)
+}
+
+/// `write_private` と同じく書くが、ディスクへの書き切りは待たない。画面のスレッドで書くときに使う
+pub fn write_private_unsynced(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_with(path, contents, true, false)
 }
 
 /// UNIX 時刻のミリ秒。1970 年より前と、u64 に収まらない時刻は None
@@ -46,7 +51,9 @@ fn temp_path(path: &Path) -> PathBuf {
     }
 }
 
-fn write_with(path: &Path, contents: &[u8], private: bool) -> io::Result<()> {
+// 所有者だけが読める権限は unix だけにあるので、Windows では `private` を使わない
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn write_with(path: &Path, contents: &[u8], private: bool, sync: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -61,7 +68,7 @@ fn write_with(path: &Path, contents: &[u8], private: bool) -> io::Result<()> {
         }
         let mut file = options.open(&temp)?;
         file.write_all(contents)?;
-        if private {
+        if sync {
             file.sync_all()?;
         }
         drop(file);
