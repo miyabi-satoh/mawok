@@ -121,6 +121,9 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 - サンドボックスでは、子のプロセスの `open`・`open -R` が LaunchServices に頼めずに何も開かないので、URL を開くのと Finder での表示は NSWorkspace（`openURL`・`activateFileViewerSelectingURLs`）に頼む（`crates/app/src/hooks.rs`）。
 - テキストウィンドウはアプリを前面にしないパネルで、GPUI はファイルの窓（開く・保存）をシートでなく別の窓で出すので、出す前にアプリを前面にする（`crates/app/src/platform/macos.rs` の `activate_for_dialog`）。しないと、ファイルの窓が前に出ず、キーも前のアプリに届く。閉じた後は、テキストウィンドウを前に出して入力欄にフォーカスを戻す。
 - テキストウィンドウの拡大のボタンは、押せないようにする。
+- 設定・使い方・第三者のソフトウェアのウィンドウには、`collectionBehavior` に `FullScreenPrimary` を指定する。拡大のボタンは押せないので、全画面にするためではない。
+  - 全画面の指定がないと、AppKit は全画面にできるかを読むたびに計算し直し、答えはアプリを Dock に出しているかなどで変わる。macOS 15 の Intel の Mac で、変わった後の最初の読み取りが、タイトルバーのビューを順に見ている途中にまれに当たり、その場で全画面のボタン（`_NSThemeFullScreenButton`）が足されて落ちた。指定があれば計算されない。値は、Dock に出ている間に計算される答えと同じにしている。
+  - テキストウィンドウは `FullScreenAuxiliary` を指定しているので（「パネル」）、この計算を受けない。
 - 窓の最小の大きさは、GPUI では中身（タイトルバーの下）の大きさなので、枠はタイトルバーの分（32 ポイント）高い。
 - 2つ目の起動（`open -n`）は、すぐ終わる前にログに `another instance is running; exiting` を書く。
 - アクセシビリティ（VoiceOver と System Events から見える所）は、GPUI の accesskit で出す。ID と役割（`role`）を付けた要素だけが出る。木は初めて聞かれてから作り始めるので、最初の1回は中身が空のことがある。
