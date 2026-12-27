@@ -568,7 +568,9 @@ pub(crate) fn moved(
     state.read_from = read_from;
     watch(cx);
     if let Some(before) = before {
-        adopt_with_changes(cx, config, &before);
+        adopt_with_changes(cx, config, |saved, current| {
+            config::with_changes(saved, &before, current)
+        });
     } else {
         // 今の設定を書いたので、入れ直さない。替えている間に変えた分は、この後に書く
         set_saved(cx, config, true);
@@ -779,7 +781,9 @@ fn save_failed(cx: &mut App, code: &str, tried: &Config, all: bool, then: &mut V
         error_codes::SETTINGS_FILE_UNREADABLE | error_codes::SETTINGS_FILE_NOT_READ
     );
     if one_file && !all && !state.saving.all {
-        adopt_with_changes(cx, saved, tried);
+        adopt_with_changes(cx, saved, |saved, current| {
+            config::with_changed_items(saved, tried, current)
+        });
     } else {
         state.saving.all = false;
         then.append(&mut state.saving.then);
@@ -793,12 +797,14 @@ fn save_failed(cx: &mut App, code: &str, tried: &Config, all: bool, then: &mut V
     }
 }
 
-/// 保存先に書いてある設定（`saved`）を入れ、`before` から今までに変えた分は、まだ書いていない変更として残す
-fn adopt_with_changes(cx: &mut App, saved: Config, before: &Config) {
+/// 保存先に書いてある設定（`saved`）を入れ、待つ間に変えた分は、まだ書いていない変更として残す。`keep` は、入れた設定と
+/// 入れる前の設定から、残した設定を決める
+fn adopt_with_changes(cx: &mut App, saved: Config, keep: impl FnOnce(&Config, &Config) -> Config) {
     let current = cx.global::<Settings>().config.clone();
     adopt_saved(cx, saved, true);
-    if config::file_entries(before) != config::file_entries(&current) {
-        let mut next = config::with_changes(&cx.global::<Settings>().config, before, &current);
+    let adopted = &cx.global::<Settings>().config;
+    let mut next = keep(adopted, &current);
+    if next != *adopted {
         keep_unregistrable_hotkey(cx, &mut next);
         apply(cx, next);
     }
@@ -821,7 +827,9 @@ pub(crate) fn unsaved(cx: &App) -> Option<impl FnOnce() + Send + 'static + use<>
 
 /// 保存先を替え始める。`moved` か `finish_moving` を呼ぶまで、設定も履歴も書かない
 pub(crate) fn start_moving(cx: &mut App) {
-    cx.global_mut::<Settings>().moving = true;
+    let state = cx.global_mut::<Settings>();
+    state.moving = true;
+    state.folder_error = None;
 }
 
 /// 保存先を替え終えた（やめた）。その間に変えた設定と、届いた履歴の操作を書く

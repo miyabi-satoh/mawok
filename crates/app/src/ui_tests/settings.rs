@@ -1728,6 +1728,24 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
 }
 
+#[gpui_kit::test]
+fn 設定を閉じている間に保存先を替えられなければ_次に開いたときに出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-folder-failed");
+    setup(cx, &dir);
+    cx.update(|cx| {
+        crate::windows::folder_failed(mawok_core::error_codes::SETTINGS_FILE_NOT_READ, cx)
+    });
+    let lang = lang(cx);
+    let message = mawok_core::ui::errors::settings_folder_problem(
+        mawok_core::error_codes::SETTINGS_FILE_NOT_READ,
+        lang,
+    );
+    let handle = open(cx);
+    assert!(shows(cx, handle, &message));
+}
+
 // --- テキストウィンドウとのつながり ---
 
 #[gpui_kit::test]

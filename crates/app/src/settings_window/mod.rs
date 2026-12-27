@@ -543,10 +543,7 @@ impl SettingsView {
             this.show_save_error(&code, cx);
         }
         if let Some(code) = cx.global_mut::<Settings>().folder_error.take() {
-            this.folder_error = Some(mawok_core::ui::errors::settings_folder_problem(
-                &code,
-                lang(cx),
-            ));
+            this.folder_failed(&code, cx);
         }
         this
     }

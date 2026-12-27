@@ -708,13 +708,26 @@ pub fn snippet_not_added(snippet: mawok_core::config::Snippet, cx: &mut App) {
     });
 }
 
+/// 設定画面に知らせを出せるか。作っている最中は、まだ出せない
+fn has_settings_view(cx: &App) -> bool {
+    cx.try_global::<Windows>()
+        .is_some_and(|windows| windows.settings.is_some())
+}
+
+/// 保存先を替えられなかった。設定画面に出す。開いていなければ、次に開いたときに出す
+pub(crate) fn folder_failed(code: &str, cx: &mut App) {
+    let code = code.to_owned();
+    if has_settings_view(cx) {
+        update_settings_view(cx, move |view, _, cx| view.folder_failed(&code, cx));
+    } else {
+        cx.global_mut::<crate::settings::Settings>().folder_error = Some(code);
+    }
+}
+
 /// 設定を保存先に書けず、元の値に戻した。設定画面に出す。開いていなければ、次に開いたときに出す
 pub(crate) fn save_failed(code: &str, cx: &mut App) {
     let code = code.to_owned();
-    if cx
-        .try_global::<Windows>()
-        .is_some_and(|windows| windows.settings.is_some())
-    {
+    if has_settings_view(cx) {
         update_settings_view(cx, move |view, window, cx| {
             view.save_failed(&code, window, cx)
         });

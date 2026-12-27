@@ -800,21 +800,21 @@ impl SettingsView {
         });
     }
 
+    /// 保存先を替えられなかったことを、保存先の行に出す
+    pub(crate) fn folder_failed(&mut self, code: &str, cx: &mut Context<Self>) {
+        self.folder_error = Some(settings_folder_problem(code, lang(cx)));
+        cx.notify();
+    }
+
     fn move_folder(&mut self, pending: PendingFolder, use_existing: bool, cx: &mut Context<Self>) {
         self.pending_folder = None;
         self.folder_error = None;
         let moving = actions::set_folder(cx, pending.picked.path, use_existing, pending.bookmark);
         cx.spawn(async move |this, cx| {
-            let failed = moving.await.err();
-            let shown = this.update(cx, |this, cx| {
-                if let Some(code) = &failed {
-                    this.folder_error = Some(settings_folder_problem(code, lang(cx)));
-                }
-                cx.notify();
-            });
-            if shown.is_err() {
-                cx.update(|cx| cx.global_mut::<Settings>().folder_error = failed);
+            if let Err(code) = moving.await {
+                cx.update(|cx| crate::windows::folder_failed(&code, cx));
             }
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
         cx.notify();
