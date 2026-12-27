@@ -1,5 +1,8 @@
+import { addSleep } from './timings.mjs';
+
 /** `ms` ミリ秒待つ。状態の変わるのを待つときは、固定の時間でなく waitFor で待つ */
 export function sleep(ms) {
+	addSleep(ms);
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 

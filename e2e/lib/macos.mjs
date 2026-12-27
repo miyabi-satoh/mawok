@@ -49,6 +49,7 @@ import {
 	snapshotConfigDir,
 	writeSettings
 } from './settings-files.mjs';
+import { timed } from './timings.mjs';
 import { expectStays, sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -62,7 +63,9 @@ const CALL_LIMIT = 60_000;
  */
 export async function execLimited(command, args, { timeout = CALL_LIMIT, ...options } = {}) {
 	try {
-		return await execFileAsync(command, args, { ...options, timeout, killSignal: 'SIGKILL' });
+		return await timed(['execLimited', 'runFreshJxa'], () =>
+			execFileAsync(command, args, { ...options, timeout, killSignal: 'SIGKILL' })
+		);
 	} catch (error) {
 		if (error.killed) error.message = `${command} が ${timeout / 1000} 秒たっても戻りません`;
 		throw error;
@@ -180,7 +183,8 @@ function run(argv) {
 
 /** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を、起動したままの `osascript` で動かし、戻り値を JSON で受け取る */
 async function runJxa(script, args, timeout) {
-	return JSON.parse((await runScript(script, args, timeout)).trim() || 'null');
+	const result = await timed(['jxa', 'runJxa'], () => runScript(script, args, timeout));
+	return JSON.parse(result.trim() || 'null');
 }
 
 /**
