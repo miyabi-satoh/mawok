@@ -4,6 +4,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+/** テストファイルの何回目の実行かを、入口 (runner.mjs の `runWithRetries`) が渡す環境変数 */
+export const ATTEMPT_ENV = 'MAWOK_E2E_ATTEMPT';
+
 /** `os` (`macos`・`linux`) の確認の、記録の置き場 (`dir`) と、テストファイルの `node` に渡して記録のフックを掛ける引数 (`args`) */
 export function failureCapture(os) {
 	return {
@@ -27,7 +30,8 @@ async function failureBase(dir, name, tag) {
 		return null;
 	}
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-	return path.join(dir, `${stamp} ${name.replace(/[/\\:*?"<>|]/g, '_').slice(0, 80)}`);
+	const attempt = process.env[ATTEMPT_ENV] ? `${process.env[ATTEMPT_ENV]}回目 ` : '';
+	return path.join(dir, `${stamp} ${attempt}${name.replace(/[/\\:*?"<>|]/g, '_').slice(0, 80)}`);
 }
 
 /** 窓の一覧などの様子を `<base>.json` に書き、書いた先を返す */

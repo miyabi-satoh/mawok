@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { globSync } from 'node:fs';
+import { ATTEMPT_ENV } from './failure-record.mjs';
 
 // 入口 (macos-run.mjs・linux-run.mjs) で共通の、引数の読み方と子プロセスの動かし方。OS によらない
 
@@ -78,8 +79,45 @@ export function runPnpm(args, cwd, env = {}, options = {}) {
 
 let interrupted = false;
 
+/** 落ちたテストファイルを実行し直す回数 */
+const RETRIES = 2;
+
 /**
- * テストファイルを1つずつ順に `node` で直接回し、終了コードを返す (どれかが落ちたら 1)。
+ * `files` を1つずつ順に `runFile(file, attempt)` で回す (`attempt` は 1 から。終了コードを返す)。落ちたら、続くファイルへ進む前に2回まで
+ * 実行し直す。`canRetry(file)` が false のものは実行し直さない。中断されたら、そこでやめる。
+ * `failed` は最後まで落ちたもの、`flaky` は実行し直して通ったもの
+ *
+ * @param {string[]} files
+ * @param {(file: string, attempt: number) => number | Promise<number>} runFile
+ * @param {{ canRetry?: (file: string) => boolean }} [options]
+ */
+export async function runWithRetries(files, runFile, { canRetry = () => true } = {}) {
+	const failed = [];
+	const flaky = [];
+	for (const file of files) {
+		const attempts = canRetry(file) ? 1 + RETRIES : 1;
+		for (let attempt = 1; attempt <= attempts; attempt++) {
+			const code = await runFile(file, attempt);
+			if (interrupted) return { failed, flaky };
+			if (code === 0) {
+				if (attempt > 1) flaky.push(file);
+				break;
+			}
+			if (attempt < attempts)
+				console.error(`[e2e] ${file} が落ちました。実行し直します (${attempt}/${attempts - 1})`);
+			else failed.push(file);
+		}
+	}
+	return { failed, flaky };
+}
+
+/** 実行し直して通ったテストファイルの警告の行。通っても直さなくてよいわけではないので、出力の最後に出す */
+export function flakyWarnings(flaky) {
+	return flaky.map((file) => `⚠ Flaky test: ${file}`);
+}
+
+/**
+ * テストファイルを1つずつ順に `node` で直接回し、終了コードを返す (どれかが実行し直しても落ちたら 1)。
  * `node --test` を通さないのは、Ctrl+C を受けた `node --test` がテストのプロセスをすぐ強制終了し、
  * テスト側の書き戻しが途中で打ち切られるため (Node 24 で確認)。
  * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)
@@ -89,23 +127,17 @@ export async function runTests(files, cwd, nodeArgs = []) {
 		console.error('[e2e] 選んだテストに当たるファイルがありません');
 		return 1;
 	}
-	const failed = [];
-	for (const file of files) {
-		const code = await run(process.execPath, [...nodeArgs, file], cwd);
-		if (code !== 0) failed.push(file);
-		if (interrupted) {
-			console.error('[e2e] 中断したので、残りのテストファイルは回しません');
-			return 1;
-		}
-	}
-	if (failed.length > 0) {
+	const { failed, flaky } = await runWithRetries(files, (file, attempt) =>
+		run(process.execPath, [...nodeArgs, file], cwd, { [ATTEMPT_ENV]: String(attempt) })
+	);
+	if (interrupted) console.error('[e2e] 中断したので、残りのテストファイルは回しません');
+	else if (failed.length > 0)
 		console.error(
 			`[e2e] 落ちたテストファイル (${failed.length}/${files.length}): ${failed.join(', ')}`
 		);
-		return 1;
-	}
-	console.log(`[e2e] ${files.length} 個のテストファイルがすべて通りました`);
-	return 0;
+	else console.log(`[e2e] ${files.length} 個のテストファイルがすべて通りました`);
+	for (const line of flakyWarnings(flaky)) console.error(line);
+	return interrupted || failed.length > 0 ? 1 : 0;
 }
 
 /**

@@ -2,6 +2,12 @@
 
 3つの OS の確認は、配布する形のアプリを vm-checks の VM に入れて動かす。画面の中の動きは `cargo test` のヘッドレステストで確認する。
 
+落ちたテストファイルは、続くファイルへ進む前に、同じ VM の中で2回まで実行し直す（`lib/runner.mjs` の `runWithRetries`）。実行し直して通ると全体は成功になり、出力の最後に `⚠ Flaky test: <ファイル>` を出す。この行が出たら、落ちた回の記録から原因を調べて直す。
+
+- 落ちた回の記録の名前には、何回目の実行かが入る（`1回目` など）。
+- Windows の `entry` と `uninstall` は実行し直さない。入れたての状態から見るか、途中でアプリを外すので、2回目は同じ状態から始められないため。
+- macOS で画面が止まったとき（「画面が止まったとき」）も実行し直さない。
+
 ## macOS の確認
 
 ```
@@ -78,6 +84,8 @@ OS がクラッシュの記録を書き終わるまで1分を超えることが�
 - `keyDown:`・`performKeyEquivalent:`: ウィンドウが受けたキー。`composing` は変換中か、`source` は入力ソース。
 - `handleEvent:`: そのキーを IME に渡した。`returned` が IME の答えで、行がなければ IME を通っていない。
 - `insertText:…`・`setMarkedText:…`・`unmarkText`・`doCommandBySelector:`: IME が返した結果。`handleEvent:` の行と、その `returned` の行の間に出る。
+
+余分に入った文字のキーで、`handleEvent:` から `returned` までが約3秒かかり、間の `insertText:` が打った文字（`i` など）なら、Mawok の不具合ではない。IME が3秒を超えて応えないと、macOS は打った文字をそのまま入れる（TextEdit でも同じになる）。`nihongo` が `abci日本語` になる失敗がこれに当たる。
 
 VM と Intel の runner では、落ちたことを知らせるダイアログを止める（`defaults write com.apple.CrashReporter DialogType none`）。前面に残り、続くテストの操作が届かなくなるため。
 

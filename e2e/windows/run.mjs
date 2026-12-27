@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ATTEMPT_ENV } from '../lib/failure-record.mjs';
+import { flakyWarnings, runWithRetries } from '../lib/runner.mjs';
 import { OUT_DIR } from '../lib/windows-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +28,9 @@ const ORDER = [
 	'session-end',
 	'uninstall'
 ];
+// 実行し直さないファイル。どちらも、2回目は同じ状態から始められない。
+// entry は入れたての状態 (初めての起動) から見て、uninstall は途中でアプリを外す
+const NO_RETRY = ['entry', 'uninstall'];
 const available = fs
 	.readdirSync(here)
 	.filter((name) => name.endsWith('.test.mjs'))
@@ -41,8 +46,13 @@ for (const name of names) {
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const report = path.join(OUT_DIR, 'results.txt');
 fs.writeFileSync(report, '');
-let failed = false;
-for (const name of names) {
+/** 標準出力と results.txt の両方に出す */
+function print(text) {
+	process.stdout.write(text);
+	fs.appendFileSync(report, text);
+}
+
+function runFile(name, attempt) {
 	console.log(`=== ${name}`);
 	const result = spawnSync(
 		process.execPath,
@@ -55,11 +65,21 @@ for (const name of names) {
 			'--test-reporter-destination=stdout',
 			path.join(here, `${name}.test.mjs`)
 		],
-		{ cwd: path.dirname(here), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+		{
+			cwd: path.dirname(here),
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+			env: { ...process.env, [ATTEMPT_ENV]: String(attempt) }
+		}
 	);
-	const text = `=== ${name} (exit ${result.status})\n${result.stdout}${result.stderr}\n`;
-	process.stdout.write(text);
-	fs.appendFileSync(report, text);
-	if (result.status !== 0) failed = true;
+	const count = attempt > 1 ? `, ${attempt}回目` : '';
+	print(`=== ${name} (exit ${result.status}${count})\n${result.stdout}${result.stderr}\n`);
+	return result.status ?? 1;
 }
-process.exit(failed ? 1 : 0);
+
+const { failed, flaky } = await runWithRetries(names, runFile, {
+	canRetry: (name) => !NO_RETRY.includes(name)
+});
+if (failed.length > 0) print(`落ちたテストファイル: ${failed.join(', ')}\n`);
+for (const line of flakyWarnings(flaky)) print(`${line}\n`);
+process.exit(failed.length > 0 ? 1 : 0);
