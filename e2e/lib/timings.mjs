@@ -18,7 +18,7 @@ function callerName(skip) {
 
 /** `run()` の時間を、呼び出しの元の関数の名前で足す。`skip` は、元として数えない間の関数の名前 */
 export async function timed(skip, run) {
-	const name = callerName(['timed', ...skip]);
+	const name = callerName(['timed', 'waitFor', 'expectStays', ...skip]);
 	const start = performance.now();
 	try {
 		return await run();
