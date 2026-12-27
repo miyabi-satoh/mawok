@@ -22,6 +22,7 @@ import {
 	TRAY_MENU_JA
 } from './app-conf.mjs';
 import { INSTALLED_APP } from './macos-install.mjs';
+import { runScript } from './jxa-server.mjs';
 import { createFailureRecorder, failureCapture, recordFailure } from './failure-record.mjs';
 import {
 	changeAndWaitReload,
@@ -177,8 +178,16 @@ function run(argv) {
 	return runJxa(script, args, timeout);
 }
 
-/** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を動かし、戻り値を JSON で受け取る */
+/** 前置きなしの JXA (`run(argv)` を持つスクリプト全体) を、起動したままの `osascript` で動かし、戻り値を JSON で受け取る */
 async function runJxa(script, args, timeout) {
+	return JSON.parse((await runScript(script, args, timeout)).trim() || 'null');
+}
+
+/**
+ * `runJxa` と同じものを、新しい `osascript` で動かす。画面や Mawok が答えないときの様子を読むものに使い、
+ * それまでの操作で使った `osascript` の状態に左右されないようにする
+ */
+async function runFreshJxa(script, args, timeout) {
 	const { stdout } = await execLimited(
 		'osascript',
 		['-l', 'JavaScript', '-e', script, JSON.stringify(args)],
@@ -223,7 +232,7 @@ function readOrError(read) {
  * 渡さなければ、画面に出ているふつうの層の窓を返す。System Events が答えないときも読めるよう、`jxa` の前置きを通さない
  */
 function serverWindows(pids = null) {
-	return runJxa(
+	return runFreshJxa(
 		`
 ObjC.import('CoreGraphics');
 function run(argv) {
@@ -1774,7 +1783,7 @@ export function watchSystemDialogs(onFound, onStalled) {
 		if (stopped) return;
 		try {
 			// 戻らないことを画面が止まった合図に使うので、System Events や Mawok の答えを待つ `jxa` の前置きを通さない
-			const windows = await runJxa(
+			const windows = await runFreshJxa(
 				`
 ObjC.import('CoreGraphics');
 function run(argv) {
