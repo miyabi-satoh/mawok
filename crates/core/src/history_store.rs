@@ -227,31 +227,37 @@ impl History {
     /// 1件を消した後の形。同じ本文はすべて消し、消した時刻を残す。消した時刻は、消す本文を覚えた時刻より前にしない
     /// （時計が戻っていると、消した本文がほかのデバイスから戻るため）
     pub fn without(&self, text: &str, now: u64) -> Self {
-        let newest = newest_at(
-            self.entries
-                .iter()
-                .chain(&self.pinned)
-                .chain(&self.unpinned)
-                .filter(|entry| entry.text == text),
-        );
-        let others = |entries: &[Entry]| -> Vec<Entry> {
-            entries
-                .iter()
-                .filter(|entry| entry.text != text)
-                .cloned()
-                .collect()
+        self.without_key(&tomb_key(text), now)
+    }
+
+    /// `without` の、消す本文をハッシュ（`tomb_key`）で受けるもの
+    pub fn without_key(&self, key: &str, now: u64) -> Self {
+        let mut newest = 0;
+        let mut others = |entries: &[Entry]| -> Vec<Entry> {
+            let mut kept = Vec::with_capacity(entries.len());
+            for entry in entries {
+                if tomb_key(&entry.text) == key {
+                    newest = newest.max(entry.at);
+                } else {
+                    kept.push(entry.clone());
+                }
+            }
+            kept
         };
+        let entries = others(&self.entries);
+        let pinned = others(&self.pinned);
+        let unpinned = others(&self.unpinned);
         let mut deleted = self.deleted.clone();
         deleted.push(Entry {
-            text: tomb_key(text),
+            text: key.to_owned(),
             at: now.max(newest),
         });
         Self {
-            entries: others(&self.entries),
+            entries,
             cleared_at: self.cleared_at,
             deleted: merge_deleted(&deleted, &[], self.cleared_at),
-            pinned: others(&self.pinned),
-            unpinned: others(&self.unpinned),
+            pinned,
+            unpinned,
         }
     }
 
@@ -495,16 +501,21 @@ impl std::fmt::Display for LoadError {
 /// このデバイスのファイルが読めなければ、その理由を返す（呼ぶ側が写して退ける）。ほかのデバイスのファイルは、
 /// 読めなければログに出して飛ばす。書きかけを読んだだけのことがあり、ほかのデバイスのファイルには手を付けないため
 pub fn load_merged(own: &Path) -> Result<History, LoadError> {
-    let mut merged = load(own)?;
+    Ok(merge_others(load(own)?, own))
+}
+
+/// このデバイスの履歴（`history`。ファイルは `own`）に、同じフォルダーのほかのデバイスのファイルを混ぜる
+pub fn merge_others(history: History, own: &Path) -> History {
+    let mut merged = history;
     let Some(dir) = own.parent() else {
-        return Ok(merged);
+        return merged;
     };
     let others = match fs::read_dir(dir) {
         Ok(others) => others,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(merged),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return merged,
         Err(error) => {
             log::warn!("couldn't list the draft history of the other devices: {error}");
-            return Ok(merged);
+            return merged;
         }
     };
     for other in others.flatten() {
@@ -520,7 +531,7 @@ pub fn load_merged(own: &Path) -> Result<History, LoadError> {
             ),
         }
     }
-    Ok(merged)
+    merged
 }
 
 /// デバイスの履歴のファイルか。読めなかった履歴の写し（`<名前>.broken-….json`。set_aside）は、混ぜずに残す

@@ -195,11 +195,9 @@ fn 設定のあるフォルダーを選んだときのダイアログ() {
         std::fs::write(other.join("settings.toml"), "").unwrap();
         let view = cx.update(|cx| windows::settings_view(cx).expect("settings window"));
         on(&mut cx, handle, |window, cx| {
-            let pending = crate::settings_window::PendingFolder {
-                picked: crate::settings_window::actions::picked_dir(Some(other.clone()), cx),
-                bookmark: None,
-            };
-            view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
+            view.update(cx, |view, cx| {
+                view.look_into(Some(other.clone()), None, window, cx)
+            })
         });
         save(&mut cx, handle, &format!("settings-folder-dialog-{name}"));
     }

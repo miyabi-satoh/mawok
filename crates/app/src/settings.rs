@@ -1,5 +1,9 @@
 //! デバイス設定と保存先のファイルを読み、変更を保存する。
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::Duration,
+};
 
 use gpui_kit::{App, Global};
 use mawok_core::{
@@ -12,7 +16,12 @@ use mawok_core::{
     settings_watch::{self, Seen},
 };
 
-use crate::paths::Paths;
+use crate::{paths::Paths, storage};
+
+/// 起動のときに、設定のファイルを読み終えるのを待つ上限。
+/// ADR: 読めた設定で始めないと、ホットキーと表示言語がいったん既定になるので、クラウドストレージの保存先でふつうにかかる数秒は待つ。
+/// 応えない保存先を待ち続けると、アプリが出てこない。過ぎたら「まだ読み込めない」として始め、読めたら入れる
+const START_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigProblem {
@@ -69,7 +78,21 @@ impl Problems {
 }
 
 pub struct Settings {
+    /// 今の設定。画面から変えたら、保存先に書き終える前に入れる
     pub config: Config,
+    /// 保存先に書いてある設定。`config` との差が、まだ書いていない変更
+    saved: Config,
+    saving: Saving,
+    /// 設定（settings.toml）を一度でも読めたか。読めるまでは既定の設定で動いているので、履歴の件数などを当てにできない
+    loaded: bool,
+    /// 開いていない間に起きた、設定の保存の失敗の符号。次に設定ウィンドウを開いたときに出す
+    pub save_error: Option<String>,
+    /// 保存先を裏で読み直している間
+    reading: bool,
+    /// 読み直すよう頼まれた。書き終えてから、または今の読み直しが終わってから行う
+    read_wanted: bool,
+    /// 保存先を替えている間。終わるまで、設定も履歴も書かない
+    moving: bool,
     pub problems: Problems,
     pub first_launch: bool,
     pub device: Device,
@@ -86,6 +109,72 @@ pub struct Settings {
 
 impl Global for Settings {}
 
+/// 保存先に書いた結果を受ける処理
+type Saved = Box<dyn FnOnce(Result<(), &str>, &mut App)>;
+
+/// 設定を保存先に書く処理の状態
+#[derive(Default)]
+struct Saving {
+    running: bool,
+    /// 次は、変えた項目だけでなくすべての項目を書く（バックアップから戻したとき）
+    all: bool,
+    /// 次に書いた結果を受ける処理
+    then: Vec<Saved>,
+}
+
+/// 保存先から読んだもの
+struct FolderRead {
+    unavailable: Option<Unreachable>,
+    /// 読む直前の控えと、読んだ設定。保存先が無ければ None
+    loaded: Option<(Seen, settings_files::LoadedConfig)>,
+    /// 見張るファイル（symlink なら先）
+    targets: Vec<PathBuf>,
+}
+
+impl FolderRead {
+    /// 設定（settings.toml）を読めたか。書き間違いで読めないものは、直すまで変わらないので読めたうちに入れる
+    fn has_settings(&self) -> bool {
+        self.loaded.as_ref().is_some_and(|(_, loaded)| {
+            !loaded
+                .not_read
+                .iter()
+                .any(|name| name == settings_files::SETTINGS)
+        })
+    }
+}
+
+/// 保存先を読む。つながらない保存先では返らないことがあるので、画面のスレッドで呼ばない
+fn read_folder(directory: &Path, device: &Device, fallback: &Config) -> FolderRead {
+    let unavailable = settings_files::unavailable_place(directory, device.settings_dir.is_some());
+    if unavailable.is_some() {
+        return FolderRead {
+            unavailable,
+            loaded: None,
+            targets: Vec::new(),
+        };
+    }
+    let read_from = seen(directory);
+    let loaded = settings_files::load_config(directory, &os_name(), device, fallback);
+    if !loaded.not_read.is_empty() {
+        crate::platform::download_settings(directory);
+    }
+    FolderRead {
+        unavailable,
+        loaded: Some((read_from, loaded)),
+        targets: settings_watch::targets(directory),
+    }
+}
+
+/// 起動のときに保存先を読む。`START_LIMIT` を過ぎたら、待つのをやめて None
+fn read_folder_at_start(directory: &Path, device: &Device) -> Option<FolderRead> {
+    let (send, receive) = mpsc::channel();
+    let (directory, device) = (directory.to_path_buf(), device.clone());
+    std::thread::spawn(move || {
+        let _ = send.send(read_folder(&directory, &device, &Config::default()));
+    });
+    receive.recv_timeout(START_LIMIT).ok()
+}
+
 impl Settings {
     pub fn load(paths: &Paths) -> Self {
         let device_path = paths.local_data.join(device::FILE_NAME);
@@ -96,22 +185,49 @@ impl Settings {
             false
         });
         let saved = !made || device::save(&device_path, &device).is_ok();
-        restore_bookmarks(&mut device, &device_path, |path, error| {
+        let renewed = restore_bookmarks(&mut device, |path, error| {
             log::warn!("couldn't restore access to {}: {error}", path.display());
         });
+        if renewed {
+            save_bookmarks(&device_path, &device);
+        }
         let directory = device
             .settings_dir
             .clone()
             .unwrap_or_else(|| paths.config.clone());
-        let unavailable =
-            settings_files::unavailable_place(&directory, device.settings_dir.is_some());
-        let read_from = seen(&directory);
-        let (config, file_problem) = ConfigProblem::of(
-            settings_files::load_config(&directory, &os_name(), &device, &Config::default()),
-            None,
-        );
-        let problem = unavailable.map(ConfigProblem::Unavailable).or(file_problem);
+        let read = read_folder_at_start(&directory, &device);
+        let loaded = read.as_ref().is_some_and(FolderRead::has_settings);
+        let (read_from, config, problem) = match read {
+            Some(FolderRead {
+                loaded: Some((read_from, loaded)),
+                ..
+            }) => {
+                let (config, problem) = ConfigProblem::of(loaded, None);
+                (read_from, config, problem)
+            }
+            Some(FolderRead { unavailable, .. }) => (
+                Seen::default(),
+                default_config(&device),
+                unavailable.map(ConfigProblem::Unavailable),
+            ),
+            None => {
+                log::warn!("the settings folder doesn't respond; starting with the defaults");
+                let files = settings_files::FILE_NAMES.map(str::to_owned).to_vec();
+                (
+                    Seen::default(),
+                    default_config(&device),
+                    Some(ConfigProblem::NotRead(files)),
+                )
+            }
+        };
         Self {
+            saved: config.clone(),
+            saving: Saving::default(),
+            loaded,
+            save_error: None,
+            reading: false,
+            read_wanted: false,
+            moving: false,
             config,
             problems: Problems {
                 config: problem,
@@ -132,10 +248,37 @@ impl Settings {
     pub fn lang(&self) -> Lang {
         Lang::resolve(self.config.language, Lang::system())
     }
+
+    /// 保存先に書いてある設定
+    pub fn saved(&self) -> &Config {
+        &self.saved
+    }
+
+    /// 設定（settings.toml）を一度でも読めたか
+    pub fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// 保存先を替えている間か
+    pub fn moving(&self) -> bool {
+        self.moving
+    }
+
+    fn has_unsaved(&self) -> bool {
+        self.saving.all || config::file_entries(&self.saved) != config::file_entries(&self.config)
+    }
 }
 
-/// 選んだ保存先と許可したフォルダーを、ブックマークで読めるようにする。作り直されたブックマークは保存する
-fn restore_bookmarks(device: &mut Device, device_path: &Path, failed: impl Fn(&Path, &str)) {
+/// 保存先の設定を読めないときに始める設定。ログイン時の起動は、デバイスの設定にある
+fn default_config(device: &Device) -> Config {
+    Config {
+        autostart: device.autostart.unwrap_or(config::DEFAULT_AUTOSTART),
+        ..Config::default()
+    }
+}
+
+/// 選んだ保存先と許可したフォルダーを、ブックマークで読めるようにする。戻り値は、作り直されたブックマークがあるか
+fn restore_bookmarks(device: &mut Device, failed: impl Fn(&Path, &str)) -> bool {
     let bookmarks = device
         .settings_dir
         .clone()
@@ -158,7 +301,11 @@ fn restore_bookmarks(device: &mut Device, device_path: &Path, failed: impl Fn(&P
             Err(error) => failed(&path, &error),
         }
     }
-    if renewed && let Err(error) = device::save(device_path, device) {
+    renewed
+}
+
+fn save_bookmarks(device_path: &Path, device: &Device) {
+    if let Err(error) = device::save(device_path, device) {
         log::warn!("couldn't save the renewed bookmarks: {error}");
     }
 }
@@ -168,13 +315,8 @@ fn history_dir(directory: &Path) -> PathBuf {
 }
 
 /// 保存先の設定と履歴のファイルの、今の控え
-pub fn seen(directory: &Path) -> Seen {
+pub(crate) fn seen(directory: &Path) -> Seen {
     Seen::now(directory, &history_dir(directory))
-}
-
-/// 読む直前の控え（`seen`）を覚える
-pub fn reading_from(cx: &mut App, seen: Seen) {
-    cx.global_mut::<Settings>().read_from = seen;
 }
 
 /// 置き場が使える間は設定ファイルを監視し、通知は GPUI のスレッドへ送る。
@@ -183,48 +325,150 @@ pub fn watch(cx: &mut App) {
         return;
     }
     let directory = cx.global::<Settings>().directory.clone();
+    let read_from = cx.global::<Settings>().read_from.clone();
     let sender = cx.global::<crate::Commands>().0.clone();
-    let result = settings_watch::start(
-        &directory,
-        &history_dir(&directory),
-        cx.global::<Settings>().read_from.clone(),
-        move |changed| {
-            if changed.settings {
-                let _ = sender.send_blocking(crate::Command::SettingsChanged);
+    let started = storage::run(cx, {
+        let directory = directory.clone();
+        move || {
+            settings_watch::start(
+                &directory,
+                &history_dir(&directory),
+                read_from,
+                move |changed| {
+                    if changed.settings {
+                        let _ = sender.send_blocking(crate::Command::SettingsChanged);
+                    }
+                    if changed.history {
+                        let _ = sender.send_blocking(crate::Command::HistoryChanged);
+                    }
+                },
+            )
+        }
+    });
+    cx.spawn(async move |cx| {
+        let result = started.await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<Settings>();
+            // 始める間に、保存先を替えたか見失った。そちらで始め直すので、これは手放して止める
+            if state.directory != directory || state.problems.folder_unavailable() {
+                return;
             }
-            if changed.history {
-                let _ = sender.send_blocking(crate::Command::HistoryChanged);
+            match result {
+                Ok(watch) => state.watch = Some(watch),
+                Err(error) => log::warn!("couldn't watch the settings folder: {error}"),
             }
-        },
-    );
-    match result {
-        Ok(watch) => cx.global_mut::<Settings>().watch = Some(watch),
-        Err(error) => log::warn!("couldn't watch the settings folder: {error}"),
-    }
+        });
+    })
+    .detach();
 }
 
-/// 外部の変更を読み、ホットキーと窓に適用できた項目を採用する。
+/// 保存先を裏で読み直し、外部の変更と、保存先が無い・戻ったことを反映する
 pub fn reload(cx: &mut App) {
-    if !check_folder(cx) {
+    cx.global_mut::<Settings>().read_wanted = true;
+    read(cx);
+}
+
+/// 頼まれた読み直しを始める。書いていない変更があれば、書き終えてから行う（書く前のファイルを読むと、変更が元に戻るため）
+fn read(cx: &mut App) {
+    if storage::quitting(cx) {
         return;
     }
-    let read_from = seen(&cx.global::<Settings>().directory);
-    let state = cx.global::<Settings>();
-    let loaded =
-        settings_files::load_config(&state.directory, &os_name(), &state.device, &state.config);
-    if !loaded.not_read.is_empty() {
-        crate::platform::download_settings(&cx.global::<Settings>().directory);
+    let state = cx.global_mut::<Settings>();
+    if !state.read_wanted
+        || state.reading
+        || state.saving.running
+        || state.moving
+        || (state.has_unsaved() && !state.problems.folder_unavailable())
+    {
+        return;
     }
+    state.read_wanted = false;
+    state.reading = true;
+    let directory = state.directory.clone();
+    let mut device = state.device.clone();
+    let was_unavailable = state.problems.folder_unavailable();
+    let current = state.config.clone();
+    let reading = storage::run(cx, {
+        let (directory, current) = (directory.clone(), current.clone());
+        move || {
+            // 見回るたびに失敗するので、ログに出さない
+            let renewed = was_unavailable && restore_bookmarks(&mut device, |_, _| {});
+            let read = read_folder(&directory, &device, &current);
+            (renewed.then_some(device), read)
+        }
+    });
+    cx.spawn(async move |cx| {
+        let (renewed, folder) = reading.await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<Settings>();
+            state.reading = false;
+            if let Some(renewed) = renewed {
+                if state.device.settings_dir == renewed.settings_dir {
+                    state.device.settings_dir_bookmark = renewed.settings_dir_bookmark;
+                }
+                for folder in renewed.granted_folders {
+                    state.device.grant(folder.path, folder.bookmark);
+                }
+                save_bookmarks(&state.device_path, &state.device);
+            }
+            // 読んでいる間に保存先を替えたか設定を変えたら、読んだ分は古いので入れず、読み直す
+            if state.directory != directory || state.moving || state.config != current {
+                state.read_wanted = true;
+            } else {
+                settle(cx, folder, was_unavailable);
+            }
+            read(cx);
+        });
+    })
+    .detach();
+}
+
+/// 読んだ保存先の様子（`folder`）を入れる。見失ったら問題として出して見回りを始め、戻ったら読み直したものを入れる
+fn settle(cx: &mut App, folder: FolderRead, was_unavailable: bool) {
+    let has_settings = folder.has_settings();
+    let Some((read_from, loaded)) = folder.loaded else {
+        let problem = folder.unavailable.map(ConfigProblem::Unavailable);
+        if cx.global::<Settings>().problems.config != problem {
+            let state = cx.global_mut::<Settings>();
+            state.watch = None;
+            state.problems.config = problem;
+            crate::tray::refresh(cx);
+            crate::windows::notify_settings(cx);
+        }
+        wait(cx);
+        return;
+    };
+    if was_unavailable {
+        log::info!("the settings folder is available again");
+        cx.global_mut::<Settings>().problems.config = None;
+    }
+    let state = cx.global_mut::<Settings>();
+    let was_not_read = state.problems.settings_not_read();
+    state.loaded |= has_settings;
     reload_from(cx, read_from, loaded);
+    let state = cx.global::<Settings>();
+    if was_unavailable
+        || state
+            .watch
+            .as_ref()
+            .is_some_and(|watch| watch.targets_changed(&folder.targets))
+    {
+        watch(cx);
+    }
+    if was_unavailable || was_not_read {
+        // 読めない間に預かった履歴の操作を書き、ほかのデバイスの履歴と混ぜた履歴をテキストウィンドウに読み直す。
+        // 起動したときに見失っていたら、それまでの履歴をまだ読んでいないため
+        crate::history_file::merge_from_other_devices(cx);
+    } else {
+        crate::history_file::sync(cx);
+    }
 }
 
 /// 読んだ設定（`loaded`。読む直前の控えが `read_from`）を入れる
 fn reload_from(cx: &mut App, read_from: Seen, loaded: settings_files::LoadedConfig) {
-    reading_from(cx, read_from);
-    let state = cx.global::<Settings>();
-    let current = state.config.clone();
-    let (mut next, problem) = ConfigProblem::of(loaded, state.problems.config.as_ref());
-    next.autostart = current.autostart;
+    let state = cx.global_mut::<Settings>();
+    state.read_from = read_from;
+    let (next, problem) = ConfigProblem::of(loaded, state.problems.config.as_ref());
     if cx.global::<Settings>().problems.config != problem {
         cx.global_mut::<Settings>().problems.config = problem;
         crate::tray::refresh(cx);
@@ -232,33 +476,103 @@ fn reload_from(cx: &mut App, read_from: Seen, loaded: settings_files::LoadedConf
     if cx.global::<Settings>().problems.settings_not_read() {
         wait(cx);
     }
+    if adopt_saved(cx, next, false) {
+        log::info!("reloaded the settings changed outside the app");
+        crate::windows::config_replaced(cx);
+    }
+}
+
+/// 保存先に書いてある設定を、今の設定として入れる。`chosen` は `set_saved` と同じ。変わったかを返す
+fn adopt_saved(cx: &mut App, mut next: Config, chosen: bool) -> bool {
+    let current = cx.global::<Settings>().config.clone();
+    // ログイン時の起動は保存先に無く、OS への登録に合わせた今の値を保つ
+    next.autostart = current.autostart;
+    keep_unregistrable_hotkey(cx, &mut next);
+    let changed = next != current;
+    apply(cx, next.clone());
+    set_saved(cx, next, chosen);
+    changed
+}
+
+/// これから入れる設定のホットキーを登録する。入れる前に当てるのは、登録できない値を入れると、設定と実際が食い違うため。
+/// OS に断られたら、ホットキーと、そのために重なるキー操作を今の値のままにし、その項目名を返す
+fn keep_unregistrable_hotkey(cx: &mut App, next: &mut Config) -> Vec<&'static str> {
+    let current = cx.global::<Settings>().config.clone();
+    let mut kept = Vec::new();
     if next.hotkey != current.hotkey
         && let Err(error) = crate::hotkey::replace_external(cx, &current.hotkey, &next.hotkey)
     {
-        log::warn!("couldn't register the hotkey from the settings file: {error}");
-        keep_current_hotkey(&mut next, &current);
+        log::warn!("couldn't register the hotkey: {error}");
+        kept.push(config::key::HOTKEY);
+        if keep_current_hotkey(next, &current) {
+            kept.push(config::key::TEXT_WINDOW_KEYS);
+        }
     }
-    let changed = next != current;
-    if changed {
-        log::info!("reloaded the settings changed outside the app");
+    kept
+}
+
+/// バックアップから戻した設定を入れ、すべての項目を保存先に書く。書いた結果と、登録できずに今の値のままにした項目名を
+/// `then` に渡す。保存先が無いと分かっている間は、何も変えずに Err を渡す
+pub(crate) fn replace_all(
+    cx: &mut App,
+    mut next: Config,
+    then: impl FnOnce(Result<Vec<&'static str>, &str>, &mut App) + 'static,
+) {
+    if let Some(ConfigProblem::Unavailable(place)) = &cx.global::<Settings>().problems.config {
+        let code = place.code();
+        then(Err(code), cx);
+        return;
     }
+    let kept = keep_unregistrable_hotkey(cx, &mut next);
+    let saving = &mut cx.global_mut::<Settings>().saving;
+    saving.all = true;
+    saving
+        .then
+        .push(Box::new(move |result, cx| then(result.map(|()| kept), cx)));
     apply(cx, next);
-    if changed {
-        crate::windows::config_replaced(cx);
+    save(cx);
+}
+
+/// 替えた保存先（`directory`）を今の保存先にする。`config` はそこに書いてある設定で、`adopt` なら今の設定にも入れる。
+/// `read_from` は、読む直前の控え
+pub(crate) fn moved(
+    cx: &mut App,
+    directory: PathBuf,
+    device: Device,
+    config: Config,
+    adopt: bool,
+    read_from: Seen,
+) {
+    let state = cx.global_mut::<Settings>();
+    state.device = device;
+    state.directory = directory;
+    state.problems.config = None;
+    state.loaded = true;
+    state.watch = None;
+    state.moving = false;
+    state.read_from = read_from;
+    watch(cx);
+    if adopt {
+        adopt_saved(cx, config, true);
+    } else {
+        // 今の設定を書いたので、入れ直さない。替えている間に変えた分は、この後に書く
+        set_saved(cx, config, true);
+        apply(cx, cx.global::<Settings>().config.clone());
     }
-    let state = cx.global::<Settings>();
-    if state
-        .watch
-        .as_ref()
-        .is_some_and(|watch| watch.targets_changed(&state.directory))
-    {
-        watch(cx);
+}
+
+/// 保存先に書いてある設定を覚える。履歴の件数は、書き終えたここで当てる。`chosen` は、このデバイスで変えたとき
+fn set_saved(cx: &mut App, saved: Config, chosen: bool) {
+    let size = saved.text_history_size;
+    let previous = std::mem::replace(&mut cx.global_mut::<Settings>().saved, saved);
+    if previous.text_history_size != size {
+        crate::history_file::resize(cx, chosen);
     }
 }
 
 /// 登録できなかったホットキーを入れず、今のホットキーのままにする。入れる設定のキー操作は、入れるはずだったホットキーと
 /// 重ならないことしか確かめていないので、今のホットキーと重なるなら、キー操作も今のままにして true を返す
-pub(crate) fn keep_current_hotkey(next: &mut Config, current: &Config) -> bool {
+fn keep_current_hotkey(next: &mut Config, current: &Config) -> bool {
     next.hotkey.clone_from(&current.hotkey);
     let overlaps = mawok_core::draft_keys::check_hotkey(
         &next.text_window_keys,
@@ -275,72 +589,21 @@ pub(crate) fn keep_current_hotkey(next: &mut Config, current: &Config) -> bool {
 
 /// 見失った保存先が戻るまで、または今は読み出せない設定のファイルを読めるまで、5 秒ごとに見回る。クラウドストレージの
 /// ドライブは、ログインの後しばらくしてつながり、オンラインだけのファイルは、そのアプリが動き出すまで読み出せないため。
-/// 見回るのは見失っている間だけにし、何もしていない間にアプリを起こさない。保存先を調べるのは裏のスレッドで行う。
-/// つながらないネットワークのフォルダーは、OS が諦めるまで返らず、画面のスレッドで調べると、その間アプリが固まるため
+/// 見回るのは見失っている間だけにし、何もしていない間にアプリを起こさない
 pub fn wait(cx: &mut App) {
     if std::mem::replace(&mut cx.global_mut::<Settings>().waiting, true) {
         return;
     }
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(5))
-                .await;
-            let (directory, chosen, mut device, device_path, was_unavailable, current, not_read) =
-                cx.update(|cx| {
-                    let state = cx.global::<Settings>();
-                    (
-                        state.directory.clone(),
-                        state.device.settings_dir.is_some(),
-                        state.device.clone(),
-                        state.device_path.clone(),
-                        state.problems.folder_unavailable(),
-                        state.config.clone(),
-                        state.problems.settings_not_read(),
-                    )
-                });
-            let looked = directory.clone();
-            let snapshot = current.clone();
-            let (device, unavailable, loaded) = cx
-                .background_executor()
-                .spawn(async move {
-                    if was_unavailable {
-                        // 見回るたびに失敗するので、ログに出さない
-                        restore_bookmarks(&mut device, &device_path, |_, _| {});
-                    }
-                    let unavailable = settings_files::unavailable_place(&looked, chosen);
-                    // 今は読み出せないファイルを読み直すのも、ここで行う。同じく、つながらないと返らないため
-                    let loaded = (not_read && unavailable.is_none()).then(|| {
-                        crate::platform::download_settings(&looked);
-                        let read_from = seen(&looked);
-                        let loaded =
-                            settings_files::load_config(&looked, &os_name(), &device, &current);
-                        (read_from, loaded)
-                    });
-                    (device, unavailable, loaded)
-                })
-                .await;
+            cx.background_executor().timer(Duration::from_secs(5)).await;
             let done = cx.update(|cx| {
-                // 調べている間に保存先を替えたら、替えた先をもう一度調べる
-                if cx.global::<Settings>().directory != directory {
-                    return false;
-                }
-                if was_unavailable {
-                    let state = cx.global_mut::<Settings>();
-                    state.device.settings_dir_bookmark = device.settings_dir_bookmark;
-                    state.device.granted_folders = device.granted_folders;
-                }
-                // 読んでいる間に画面から設定を変えたら、読んだ分は古いので入れず、次の回に読み直す
-                if settle(cx, unavailable, was_unavailable)
-                    && let Some((read_from, loaded)) = loaded
-                    && cx.global::<Settings>().config == snapshot
-                    && cx.global::<Settings>().problems.settings_not_read()
-                {
-                    reload_from(cx, read_from, loaded);
-                }
-                let done = !cx.global::<Settings>().problems.needs_watching();
+                let state = cx.global_mut::<Settings>();
+                let done = !state.problems.needs_watching();
                 if done {
-                    cx.global_mut::<Settings>().waiting = false;
+                    state.waiting = false;
+                } else {
+                    reload(cx);
                 }
                 done
             });
@@ -350,46 +613,6 @@ pub fn wait(cx: &mut App) {
         }
     })
     .detach();
-}
-
-/// 保存先が使えるかを調べる。見失ったら問題として出して見回りを始め、戻ったら読み直す。
-pub fn check_folder(cx: &mut App) -> bool {
-    let was_unavailable = cx.global::<Settings>().problems.folder_unavailable();
-    if was_unavailable {
-        let state = cx.global_mut::<Settings>();
-        // 見回るたびに失敗するので、ログに出さない
-        restore_bookmarks(&mut state.device, &state.device_path, |_, _| {});
-    }
-    let state = cx.global::<Settings>();
-    let chosen = state.device.settings_dir.is_some();
-    let unavailable = settings_files::unavailable_place(&state.directory, chosen);
-    settle(cx, unavailable, was_unavailable)
-}
-
-/// 調べた保存先の様子（`unavailable`）を入れる。見失ったら問題として出して見回りを始め、戻ったら読み直す。使えるかを返す
-fn settle(cx: &mut App, unavailable: Option<Unreachable>, was_unavailable: bool) -> bool {
-    if let Some(place) = unavailable {
-        let problem = Some(ConfigProblem::Unavailable(place));
-        if cx.global::<Settings>().problems.config != problem {
-            let state = cx.global_mut::<Settings>();
-            state.watch = None;
-            state.problems.config = problem;
-            crate::tray::refresh(cx);
-        }
-        wait(cx);
-        return false;
-    }
-    if was_unavailable {
-        log::info!("the settings folder is available again");
-        cx.global_mut::<Settings>().problems.config = None;
-        reload(cx);
-        watch(cx);
-        // 見失っている間に預かった履歴の操作を書き、ほかのデバイスの履歴と混ぜた履歴をテキストウィンドウに読み直す。
-        // 起動したときに見失っていたら、それまでの履歴をまだ読んでいないため
-        crate::history_file::flush(cx);
-        crate::history_file::merge_from_other_devices(cx);
-    }
-    true
 }
 
 /// 画面の表示言語。設定で固定していなければ OS の言語に従う
@@ -421,31 +644,29 @@ pub(crate) fn write_all(directory: &Path, config: &Config) -> Result<(), String>
     )
 }
 
-/// 設定を変えて保存する。保存先に書けなければ何も変えずに Err を返す。保存先に書けてデバイス（ログイン時の起動）にだけ
-/// 書けなかったときは、ほかの設定を反映したうえで Err を返すので、呼ぶ側は Err の後も `config` を読み直して画面に出す
+/// 設定を変えて保存する。すぐに反映し、保存先には裏で書く（docs/config.md「保存先を待たない」）。書けなければ元の値に戻し、
+/// 設定画面に出す。保存先が無いと分かっている間は、何も変えずに Err を返す。デバイス（ログイン時の起動）に書けなかったときも
+/// Err を返す
 pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), String> {
+    update_then(cx, change, |_, _| {})
+}
+
+/// `update` と同じく変え、保存先に書いた結果を `then` に渡す。Err を返したときは呼ばない
+pub fn update_then(
+    cx: &mut App,
+    change: impl FnOnce(&mut Config),
+    then: impl FnOnce(Result<(), &str>, &mut App) + 'static,
+) -> Result<(), String> {
     let state = cx.global_mut::<Settings>();
     let mut next = state.config.clone();
     change(&mut next);
-    let before = config::file_entries(&state.config);
-    let after = config::file_entries(&next);
-    if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config {
-        // 保存先が戻るまで書かない。デバイスの設定（ログイン時の起動）だけを変えたときは、保存先の設定は同じなので通す
-        if before != after {
-            return Err(place.code().into());
-        }
-    } else {
-        settings_files::write(
-            &state.directory,
-            &os_name(),
-            config::key::IN_FILES,
-            settings_files::Scope::Changed(&before),
-            &after,
-        )?;
+    // 保存先が戻るまで書かない。デバイスの設定（ログイン時の起動）だけを変えたときは、保存先の設定は同じなので通す
+    if let Some(ConfigProblem::Unavailable(place)) = &state.problems.config
+        && config::file_entries(&state.config) != config::file_entries(&next)
+    {
+        return Err(place.code().into());
     }
-    // デバイスの設定（ログイン時の起動）は、保存先への書き込みが通ってから書く。先に書くと、保存先に書けなかったときに
-    // デバイスのファイルだけが新しい値になり、設定と食い違う
-    // デバイスに書けなかったら、ログイン時の起動だけを元の値に戻し、保存先に書けたほかの設定は反映してから失敗を返す
+    // デバイスに書けなかったら、ログイン時の起動だけを元の値に戻し、ほかの設定は反映してから失敗を返す
     let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
     let mut saved = Ok(());
     if state.device.autostart != autostart {
@@ -459,27 +680,132 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Config)) -> Result<(), Stri
             }
         }
     }
-    let previous = std::mem::replace(&mut state.config, next);
-    applied(cx, &previous);
+    if saved.is_ok() {
+        state.saving.then.push(Box::new(then));
+    }
+    apply(cx, next);
+    save(cx);
     saved
 }
 
-/// 書き終えた設定（またはファイルから読んだ設定）を入れ、テキストウィンドウ・ほかの窓・トレイに反映する
-pub fn apply(cx: &mut App, next: Config) {
-    let previous = std::mem::replace(&mut cx.global_mut::<Settings>().config, next);
-    applied(cx, &previous);
+/// まだ書いていない変更を書く処理。`all` なら、すべての項目を書く
+fn write_changes(state: &Settings, all: bool) -> impl FnOnce() -> Result<(), String> + use<> {
+    let directory = state.directory.clone();
+    let chosen = state.device.settings_dir.is_some();
+    let (before, next) = (state.saved.clone(), state.config.clone());
+    move || {
+        // 外れたドライブの場所に、普通のフォルダーを作らない
+        if let Some(place) = settings_files::unavailable_place(&directory, chosen) {
+            return Err(place.code().into());
+        }
+        if all {
+            return write_all(&directory, &next);
+        }
+        settings_files::write(
+            &directory,
+            &os_name(),
+            config::key::IN_FILES,
+            settings_files::Scope::Changed(&config::file_entries(&before)),
+            &config::file_entries(&next),
+        )
+    }
 }
 
-fn applied(cx: &mut App, previous: &Config) {
+/// まだ書いていない変更を裏で書く。1つずつ行い、書いている間に変えた分は、終わってからまとめて書く
+fn save(cx: &mut App) {
+    if storage::quitting(cx) {
+        return;
+    }
+    let state = cx.global_mut::<Settings>();
+    if state.saving.running || state.moving {
+        return;
+    }
+    if !state.has_unsaved() {
+        for then in std::mem::take(&mut state.saving.then) {
+            then(Ok(()), cx);
+        }
+        read(cx);
+        return;
+    }
+    state.saving.running = true;
+    let all = std::mem::take(&mut state.saving.all);
+    let then = std::mem::take(&mut state.saving.then);
+    let next = state.config.clone();
+    let work = write_changes(state, all);
+    let writing = storage::run(cx, work);
+    cx.spawn(async move |cx| {
+        let result = writing.await;
+        cx.update(|cx| {
+            let mut then = then;
+            let state = cx.global_mut::<Settings>();
+            state.saving.running = false;
+            match &result {
+                Ok(()) => set_saved(cx, next, true),
+                Err(code) => {
+                    // 待つ間の変更も一緒に戻すので、そちらにも書けなかったことを返す
+                    then.append(&mut state.saving.then);
+                    save_failed(cx, code);
+                }
+            }
+            for then in then {
+                then(result.as_ref().map(|_| ()).map_err(String::as_str), cx);
+            }
+            save(cx);
+        });
+    })
+    .detach();
+}
+
+/// 書けなかったので、書いてある設定に戻し、設定画面に出す。待つ間に変えた分も、同じ保存先に書けないので一緒に戻す
+fn save_failed(cx: &mut App, code: &str) {
+    log::warn!("couldn't save the settings: {code}");
+    let state = cx.global_mut::<Settings>();
+    state.saving.all = false;
+    let saved = state.saved.clone();
+    adopt_saved(cx, saved, true);
+    crate::windows::save_failed(code, cx);
+    if code == mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE
+        || code == mawok_core::error_codes::SETTINGS_ACCESS_DENIED
+    {
+        reload(cx);
+    }
+}
+
+/// 終えるときに、まだ書いていない設定を書く処理
+pub(crate) fn unsaved(cx: &App) -> Option<impl FnOnce() + Send + 'static + use<>> {
+    let state = cx.global::<Settings>();
+    // 途中の書き込みが先に書き終えていることがあるが、同じ中身は書かれない
+    if state.problems.folder_unavailable() || !(state.saving.running || state.has_unsaved()) {
+        return None;
+    }
+    let write = write_changes(state, state.saving.all);
+    Some(move || {
+        if let Err(error) = write() {
+            log::warn!("couldn't save the settings before exiting: {error}");
+        }
+    })
+}
+
+/// 保存先を替え始める。`moved` か `finish_moving` を呼ぶまで、設定も履歴も書かない
+pub(crate) fn start_moving(cx: &mut App) {
+    cx.global_mut::<Settings>().moving = true;
+}
+
+/// 保存先を替え終えた（やめた）。その間に変えた設定と、届いた履歴の操作を書く
+pub(crate) fn finish_moving(cx: &mut App) {
+    cx.global_mut::<Settings>().moving = false;
+    save(cx);
+    crate::history_file::sync(cx);
+}
+
+/// 設定を入れ、テキストウィンドウ・ほかの窓・トレイに反映する
+pub fn apply(cx: &mut App, next: Config) {
+    let previous = std::mem::replace(&mut cx.global_mut::<Settings>().config, next);
     let config = &cx.global::<Settings>().config;
     let top_changed = config.text_window_always_on_top != previous.text_window_always_on_top;
     let theme_changed = config.theme != previous.theme;
     let opacity_changed = config.text_window_opacity != previous.text_window_opacity;
-    let size_changed = config.text_history_size != previous.text_history_size;
     let language_changed = config.language != previous.language;
-    if size_changed {
-        crate::history_file::resize(cx);
-    }
     if language_changed {
         apply_language(cx);
     }

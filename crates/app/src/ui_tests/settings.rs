@@ -404,6 +404,7 @@ fn 設定を開いたまま終了しても打ちかけの件数を保存する(
     clear(cx, handle, |v| Field::Line(v.history_size.clone()));
     type_into(cx, handle, history_size, "42");
     cx.update(crate::windows::quit);
+    cx.run_until_parked();
     assert_eq!(saved(&dir).text_history_size, 42);
     // 位置と大きさを自分で保存するのは Windows だけ
     #[cfg(windows)]
@@ -493,7 +494,6 @@ fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消�
     cx.update(|cx| {
         cx.global_mut::<DraftState>().history.record("keep me");
         crate::history_file::save(cx);
-        crate::history_file::flush(cx);
     });
     cx.run_until_parked();
     let handle = open(cx);
@@ -1649,11 +1649,9 @@ fn remove_backups(cx: &mut TestAppContext) {
 fn pick_folder(cx: &mut TestAppContext, handle: AnyWindowHandle, dir: &std::path::Path) {
     let view = view(cx);
     on(cx, handle, |window, cx| {
-        let pending = crate::settings_window::PendingFolder {
-            picked: crate::settings_window::actions::picked_dir(Some(dir.to_owned()), cx),
-            bookmark: None,
-        };
-        view.update(cx, |view, cx| view.ask_folder(pending, window, cx))
+        view.update(cx, |view, cx| {
+            view.look_into(Some(dir.to_owned()), None, window, cx)
+        })
     });
 }
 

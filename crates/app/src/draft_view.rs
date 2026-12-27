@@ -958,17 +958,30 @@ fn register_snippet(name: &str, body: &str, cx: &mut App) {
     log::info!("add snippet");
     let snippet = new_snippet(name, body);
     let added = snippet.clone();
-    match settings::update(cx, |config| config.snippets.push(snippet)) {
+    let not_added = snippet.clone();
+    let failed = move |code: &str, cx: &mut App| {
+        log::warn!("couldn't add the snippet: {code}");
+        let description = settings_save_problem(code, lang).unwrap_or_default();
+        draft::clear_notice(cx);
+        draft::show_error(Msg::DraftSnippetRegisterFailed, description.into(), cx);
+    };
+    let saved = settings::update_then(
+        cx,
+        |config| config.snippets.push(snippet),
+        move |result, cx| {
+            if let Err(code) = result {
+                crate::windows::snippet_not_added(not_added, cx);
+                failed(code, cx);
+            }
+        },
+    );
+    match saved {
         Ok(()) => {
             // 開いている設定画面の並びにも足す。足さないと、次に設定画面で直したときに、足す前の並びで保存して消してしまう
             crate::windows::snippet_added(added, cx);
             draft::show_notice(Msg::DraftSnippetRegistered.text(lang).into(), cx)
         }
-        Err(code) => {
-            log::warn!("couldn't add the snippet: {code}");
-            let description = settings_save_problem(&code, lang).unwrap_or_default();
-            draft::show_error(Msg::DraftSnippetRegisterFailed, description.into(), cx);
-        }
+        Err(code) => failed(&code, cx),
     }
 }
 

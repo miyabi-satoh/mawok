@@ -8,9 +8,9 @@ use gpui_kit::{
 use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
-    activate, advance, choose_menu_item, click, compose_into, config, configure, desktop_hotkey,
-    lang, lose_focus, on, open_text_window, painted_alpha, press, primary, replacement, saved,
-    settings_shown, setup, snippet, text, text_window, texts,
+    activate, advance, choose_menu_item, click, compose_into, config, configure, copy,
+    desktop_hotkey, history, lang, lose_focus, on, open_text_window, painted_alpha, press, primary,
+    replacement, saved, saved_history, settings_shown, setup, snippet, text, text_window, texts,
 };
 use crate::{
     draft::{self, DraftState},
@@ -77,10 +77,6 @@ fn palette_status(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| view.read(cx).palette_status(cx))
 }
 
-fn history(cx: &mut TestAppContext) -> Vec<String> {
-    cx.update(|cx| cx.global::<DraftState>().history.entries())
-}
-
 /// 起動し直したときと同じに、履歴をファイルから読む
 fn reload_history(cx: &mut TestAppContext) {
     let size = config(cx, |c| c.text_history_size);
@@ -89,14 +85,7 @@ fn reload_history(cx: &mut TestAppContext) {
             mawok_core::ui::history::DraftHistory::new(size as usize);
         crate::history_file::start(cx);
     });
-}
-
-/// 書いてコピーのキーで隠し、出し直す。履歴に1件足すのに使う
-fn copy(cx: &mut TestAppContext, text: &str) -> AnyWindowHandle {
-    let handle = text_window(cx).unwrap_or_else(|| open_text_window(cx));
-    type_in(cx, handle, text);
-    press(cx, handle, &primary("enter"));
-    open_text_window(cx)
+    cx.run_until_parked();
 }
 
 fn type_in(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
@@ -1067,14 +1056,6 @@ fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, item: Msg) {
     choose_menu_item(cx, handle, item);
 }
 
-/// ファイルに保存した履歴
-fn saved_history(cx: &mut TestAppContext) -> Vec<String> {
-    let path = cx.update(|cx| crate::history_file::path(cx));
-    mawok_core::history_store::load_merged(&path)
-        .unwrap()
-        .texts()
-}
-
 #[gpui_kit::test]
 fn メニューを開いている間のキーはメニューが受け_esc_はメニューだけを閉じる(
     cx: &mut TestAppContext,
@@ -1167,9 +1148,9 @@ fn コピーした後に履歴を消して終了しても_コピーした文を�
     type_in(cx, handle, "copied");
     press(cx, handle, &primary("enter"));
     assert_eq!(saved_history(cx), ["copied"]);
-    cx.update(|cx| crate::history_file::clear_file(cx, true));
-    cx.update(crate::history_file::cleared);
+    cx.update(crate::history_file::clear);
     cx.update(crate::windows::quit);
+    cx.run_until_parked();
     assert!(saved_history(cx).is_empty());
 }
 
