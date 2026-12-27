@@ -7,9 +7,11 @@ import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import { waitFileText } from '../lib/files.mjs';
 import {
 	KEY,
+	confirmFileDialog,
 	draftState,
 	draftTexts,
 	fileDialogAboveDraft,
+	goToInFileDialog,
 	resetTestState,
 	isDraftVisible,
 	isFileDialogOpen,
@@ -20,9 +22,11 @@ import {
 	quitMawok,
 	showDraftWith,
 	waitDraftFocused,
-	waitDraftValue
+	waitDraftValue,
+	waitFileDialogClosed,
+	waitFileDialogState
 } from '../lib/macos.mjs';
-import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
 
 // 「開く」「保存」のファイルの窓は、macOS ではテキストウィンドウのシートでなく別の窓で出し、出ている間はフォーカスが
 // 外れてもテキストウィンドウを隠さない (crates/core/src/draft_window.rs の BlurCheck.file_dialog_open)。
@@ -60,32 +64,8 @@ test.describe('macOS: ファイルを開く・保存', () => {
 
 	/** ファイルの窓が閉じ、テキストウィンドウが出たまま入力欄にフォーカスが戻るのを確かめる */
 	async function expectDialogClosed() {
-		await waitFor(isFileDialogOpen, (open) => !open, {
-			timeout: 10_000,
-			label: 'ファイルの窓が閉じる'
-		});
+		await waitFileDialogClosed();
 		await waitDraftFocused('閉じた後、テキストウィンドウが出たまま入力欄にフォーカスが戻る');
-	}
-
-	/** 「フォルダーへ移動」にパスを打つ */
-	async function goTo(target) {
-		await keystroke('g', ['command down', 'shift down']);
-		// 移動の欄が出るのを待つ。出る前に打つと、ファイルの一覧の頭出しに使われる
-		await sleep(1700);
-		await keystroke(target);
-		// 補完が出そろうのを待つ
-		await sleep(1200);
-	}
-
-	/**
-	 * Return で決めて、窓が閉じるまで押し直す。移動の欄は、補完を選ぶのと欄を閉じるのに Return を1回ずつ使い、
-	 * 何回で窓の既定のボタン (開く・保存) に届くかは補完の出方で変わるため
-	 */
-	async function confirm() {
-		for (let i = 0; i < 5 && (await isFileDialogOpen()); i++) {
-			await keyCode(KEY.return);
-			await sleep(1000);
-		}
 	}
 
 	/** 打った文字が入力欄に入る (カーソルは末尾に置いてから打つ) */
@@ -101,8 +81,8 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await showDraftWith('before-open');
 		await keyCode(KEY.o, ['command down']);
 		await expectDialogShown();
-		await goTo(file);
-		await confirm();
+		await goToInFileDialog(file, (state) => state.selected === file);
+		await confirmFileDialog();
 		await expectDialogClosed();
 		await waitDraftValue('from-file');
 		await expectCanType('from-file');
@@ -123,10 +103,15 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await showDraftWith('to-save');
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
-		// 名前の欄にフォーカスがある
+		const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
+		await waitFileDialogState(inNameField, '名前の欄にフォーカスがある');
 		await keystroke('a', ['command down']);
 		await keystroke('saved.txt');
-		await goTo(dir);
+		await waitFileDialogState(
+			(state) => inNameField(state) && state.focused.value === 'saved.txt',
+			'名前の欄に、打った名前が入る'
+		);
+		await goToInFileDialog(dir, (state) => state.place === path.basename(dir));
 		// 知らせは3秒で消えるので、決める前から待ち、ほかの確認は後にする
 		const notice = waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
 			timeout: 15_000,
@@ -134,7 +119,7 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		});
 		// 決める操作が終わってから下で受け取る。その前に落ちても、受け手のない失敗にしない
 		notice.catch(() => {});
-		await confirm();
+		await confirmFileDialog();
 		await notice;
 		await expectDialogClosed();
 		await waitFileText(file, 'to-save', '保存したファイルの中身');

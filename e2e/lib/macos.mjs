@@ -869,6 +869,124 @@ export function isFileDialogOpen() {
 }
 
 /**
+ * 「開く」「保存」の窓の様子。キーを打つ前と後に、窓がどこまで進んだかを見分けるために読む。窓の中身は別のプロセス
+ * (openAndSavePanelService) が描くので、忙しい間は読めないことがある。「無い」と取り違えないよう、読めなければ `unreadable` に理由を入れる。
+ * `at` はフォーカスのある窓 (移動の欄が出ている間は `other`)、`focused` はフォーカスのある要素の識別子と値、`suggestion` は移動の欄の候補のうち
+ * 選ばれているものの場所 (Return で移る先)、`goingTo` は移動の欄が残っているか、`place` は「場所」の名前、`selected` は一覧で選ばれているもののパス、
+ * `canConfirm` は「開く」「保存」を押せるか
+ */
+export function fileDialogState() {
+	return jxa(`
+	const read = (el, name) => {
+		const ref = Ref();
+		const code = $.AXUIElementCopyAttributeValue(el, $(name), ref);
+		if (code === 0) return ObjC.castRefToObject(ref[0]);
+		// 値が無い (kAXErrorNoValue) か、その要素には無い属性 (kAXErrorAttributeUnsupported)
+		if (code === -25212 || code === -25205) return null;
+		throw new Error(name + ' を読めません (AXError ' + code + ')');
+	};
+	const plain = (el, name) => {
+		const v = read(el, name);
+		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
+	};
+	const children = (els, role) =>
+		els.flatMap((el) => axItems(read(el, 'AXChildren'))).filter((el) => role === undefined || plain(el, 'AXRole') === role);
+	const id = (el) => plain(el, 'AXIdentifier');
+	if (axMawok === null) return { unreadable: 'Mawok が動いていません' };
+	try {
+		const state = { frontmost: mawokFront() };
+		const focused = read(axMawok, 'AXFocusedUIElement');
+		state.focused = focused === null ? null : { id: id(focused), value: plain(focused, 'AXValue') };
+		const w = read(axMawok, 'AXFocusedWindow');
+		if (w === null) return { ...state, at: null };
+		if (!['open-panel', 'save-panel'].includes(id(w))) {
+			const row = children(children(children([w], 'AXScrollArea'), 'AXTable'), 'AXRow').find((el) => plain(el, 'AXSelected'));
+			const item = row === undefined ? undefined : children(children([row]), 'AXList')[0];
+			return { ...state, at: 'other', suggestion: item === undefined ? null : id(item) };
+		}
+		state.at = id(w);
+		state.goingTo = children([w], 'AXSheet').length > 0;
+		const top = children([w]);
+		const parts = [...top, ...children(top)];
+		const part = (name) => parts.find((el) => id(el) === name);
+		const place = part('where popup');
+		state.place = place === undefined ? null : plain(place, 'AXValue');
+		const button = part('OKButton');
+		state.canConfirm = button !== undefined && Boolean(plain(button, 'AXEnabled'));
+		state.selected = null;
+		const browser = [...parts, ...children(parts)].find((el) => id(el) === 'ColumnView');
+		if (browser !== undefined) {
+			// 選ばれている項目は、親のフォルダーの列にもある。いちばん深い列のものが「開く」で決まる
+			const columns = children(children([browser], 'AXScrollArea'), 'AXScrollArea');
+			for (const column of columns.reverse()) {
+				const item = children(children(children([column], 'AXList')), 'AXTextField').find((el) => plain(el, 'AXSelected'));
+				if (item === undefined) continue;
+				state.selected = read(item, 'AXURL').path.js;
+				break;
+			}
+		}
+		return state;
+	} catch (error) {
+		return { unreadable: String(error) };
+	}
+`);
+}
+
+/** 忙しい窓が次の様子になるまでの上限。混んだ VM では、1つの段に 10 秒近くかかることがある */
+const FILE_DIALOG_STEP = 20_000;
+
+/** 「開く」「保存」の窓の様子が `ready` を満たすまで待つ。過ぎたら、最後に読めた様子を添えて落とす */
+export function waitFileDialogState(ready, label) {
+	return waitFor(fileDialogState, (state) => state.unreadable === undefined && ready(state), {
+		timeout: FILE_DIALOG_STEP,
+		label
+	});
+}
+
+/**
+ * 「開く」「保存」の窓で、「フォルダーへ移動」(Shift+Cmd+G) に `target` を打って移る。`arrived` は、移り終えた様子か。
+ * 窓が忙しいと、打ったキーが落ちたり、前の段のものとして使われたりするので、時間でなく様子を見てから次のキーを打つ
+ */
+export async function goToInFileDialog(target, arrived) {
+	await waitFileDialogState(
+		(s) => s.frontmost && s.at !== null && s.at !== 'other',
+		'ファイルの窓にフォーカスがある'
+	);
+	await keystroke('g', ['command down', 'shift down']);
+	await waitFileDialogState((s) => s.focused?.id === 'PathTextField', '移動の欄にフォーカスが入る');
+	await keystroke(target);
+	// 候補は欄より遅れて替わる。Return で移る先は候補のほうなので、両方を見る
+	await waitFileDialogState(
+		(s) =>
+			s.focused?.id === 'PathTextField' && s.focused.value === target && s.suggestion === target,
+		'移動の欄と候補に、打った場所がすべて入る'
+	);
+	await keyCode(KEY.return);
+	await waitFileDialogState(
+		(s) => s.goingTo === false && s.canConfirm && arrived(s),
+		'移動の欄が閉じ、打った場所へ移る'
+	);
+}
+
+/** 「開く」「保存」の窓で Return を1回だけ打って決め、窓が閉じるまで待つ。閉じる途中に余分に打つと、テキストウィンドウに入る */
+export async function confirmFileDialog() {
+	await keyCode(KEY.return);
+	await waitFileDialogClosed();
+}
+
+/** 「開く」「保存」の窓が閉じるまで待つ。過ぎたら、窓の様子を添えて落とす */
+export function waitFileDialogClosed() {
+	return waitFor(isFileDialogOpen, (open) => !open, {
+		timeout: FILE_DIALOG_STEP,
+		onTimeout: async () => {
+			throw new Error(
+				`ファイルの窓が閉じません (窓の様子: ${JSON.stringify(await fileDialogState())})`
+			);
+		}
+	});
+}
+
+/**
  * 設定・テキストウィンドウでない Mawok の窓 (フォルダーの窓) の要素を `windowElements` と同じ形で並べる。
  * 出ていなければ null。サンドボックスの版でも、フォルダーの窓はアプリの窓としてアクセシビリティに出る
  */
