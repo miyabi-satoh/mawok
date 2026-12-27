@@ -114,7 +114,8 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await goToInFileDialog(dir, (state) => state.place === path.basename(dir));
 		// 知らせは3秒で消えるので、決める前から待ち、ほかの確認は後にする
 		const notice = waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
-			timeout: 15_000,
+			// 窓が閉じるのを待つ上限より長くする
+			timeout: 30_000,
 			label: '保存の知らせ'
 		});
 		// 決める操作が終わってから下で受け取る。その前に落ちても、受け手のない失敗にしない
