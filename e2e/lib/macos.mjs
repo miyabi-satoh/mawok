@@ -943,15 +943,20 @@ export function waitFileDialogState(ready, label) {
 	});
 }
 
+/** 「開く」「保存」の窓がキーを受ける (フォーカスがある) まで待つ */
+export function waitFileDialogFocused() {
+	return waitFileDialogState(
+		(s) => s.frontmost && (s.at === 'open-panel' || s.at === 'save-panel'),
+		'ファイルの窓にフォーカスがある'
+	);
+}
+
 /**
  * 「開く」「保存」の窓で、「フォルダーへ移動」(Shift+Cmd+G) に `target` を打って移る。`arrived` は、移り終えた様子か。
  * 窓が忙しいと、打ったキーが落ちたり、前の段のものとして使われたりするので、時間でなく様子を見てから次のキーを打つ
  */
 export async function goToInFileDialog(target, arrived) {
-	await waitFileDialogState(
-		(s) => s.frontmost && s.at !== null && s.at !== 'other',
-		'ファイルの窓にフォーカスがある'
-	);
+	await waitFileDialogFocused();
 	await keystroke('g', ['command down', 'shift down']);
 	await waitFileDialogState((s) => s.focused?.id === 'PathTextField', '移動の欄にフォーカスが入る');
 	await keystroke(target);

@@ -24,6 +24,7 @@ import {
 	waitDraftFocused,
 	waitDraftValue,
 	waitFileDialogClosed,
+	waitFileDialogFocused,
 	waitFileDialogState
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
@@ -48,7 +49,7 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		if (dir) await fs.rm(dir, { recursive: true, force: true });
 	});
 
-	/** ファイルの窓が出て、出ている間テキストウィンドウが隠れないのを確かめる */
+	/** ファイルの窓が出てフォーカスを受け、出ている間テキストウィンドウが隠れないのを確かめる */
 	async function expectDialogShown() {
 		// 起動した後に初めて出すときは、OS がファイルの窓を用意するのに時間がかかり、混んだ VM では 34 秒かかった
 		await waitFor(isFileDialogOpen, Boolean, { timeout: 60_000, label: 'ファイルの窓が出る' });
@@ -60,6 +61,7 @@ test.describe('macOS: ファイルを開く・保存', () => {
 			label: 'ファイルの窓が出ている間、テキストウィンドウが隠れない',
 			duration: 1500
 		});
+		await waitFileDialogFocused();
 	}
 
 	/** ファイルの窓が閉じ、テキストウィンドウが出たまま入力欄にフォーカスが戻るのを確かめる */
