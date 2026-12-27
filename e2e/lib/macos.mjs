@@ -1467,25 +1467,54 @@ async function openApp({ regular = false, reason, activate = true } = {}) {
  * Finder から開くのと同じく LaunchServices で起動し、メニューバーのアイコンが出るまで待つ。
  * `regular` なら、プロファイルを分けずに常用の Mawok として起動する (ログイン時の起動が効いているかを読むとき)。
  * `reason`・`activate` は `openApp` と同じで、Dock やログイン項目からの起動にするときに渡す。
+ * 読み取りを拒否され続けたら起動し直す (`openAppWindow` の FIX)。`canRestart` が false なら起動し直さない。
  * 起動できなければ、呼んだ側が終了する前に、Mawok の様子を残す
  */
 export function launchMawok(options) {
 	return recordBeforeCleanup('Mawok の起動', () => launchAndWait(options), { app: PROCESS_NAME });
 }
 
-async function launchAndWait({ regular = false, reason, activate } = {}) {
-	const mark = markLog(LOG_PATH);
-	// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
-	await waitFor(
-		() => openApp({ regular, reason, activate }).then(() => true, commandErrorText),
-		(result) => result === true,
-		{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
+/**
+ * メニューバーのアイコンが、アクセシビリティの API と System Events の両方で読めるか (`shown`)。許すかは読みに来た相手ごとに決まるので
+ * (`openAppWindow`)、両方で読む。読めなければ `error` に理由を入れる。System Events は、拒否されても何も無いと答えることがあるので、
+ * 直に読めるアイコンが System Events で読めないのも `error` にする
+ */
+function readTrayIcon() {
+	return readOrError(() =>
+		jxa(`
+	if (axMawok === null) return { shown: false };
+	const ref = Ref();
+	const code = $.AXUIElementCopyAttributeValue(axMawok, $('AXExtrasMenuBar'), ref);
+	if (code !== 0) return { shown: false, error: 'AXError (' + code + ')' };
+	if (axList(ObjC.castRefToObject(ref[0]), 'AXChildren').length === 0) return { shown: false };
+	if (mawokExists() && trayIcon() !== undefined) return { shown: true };
+	return { shown: false, error: ${JSON.stringify(SYSTEM_EVENTS_BLIND)} };
+`)
 	);
-	await waitFor(
-		() => jxa('return mawokExists() && trayIcon() !== undefined;').catch(() => false),
-		Boolean,
-		{ timeout: 20_000, interval: 300, label: 'Mawok の起動 (メニューバーのアイコン)' }
-	);
+}
+
+async function launchAndWait({ regular = false, reason, activate, canRestart = true } = {}) {
+	let mark;
+	for (let restarts = 0; ; restarts++) {
+		mark = markLog(LOG_PATH);
+		// 終了した直後は、LaunchServices がまだ前のプロセスを抱えていて -609 で失敗することがあるので、少し置いてやり直す
+		await waitFor(
+			() => openApp({ regular, reason, activate }).then(() => true, commandErrorText),
+			(result) => result === true,
+			{ timeout: 10_000, interval: 500, label: 'LaunchServices での起動' }
+		);
+		const keepsDenying = watchDenied(canRestart && restarts < DENIED_RELAUNCHES);
+		const state = await waitFor(readTrayIcon, (value) => value.shown || keepsDenying(value), {
+			timeout: 20_000,
+			interval: 300,
+			label: 'Mawok の起動 (メニューバーのアイコン)'
+		});
+		if (state.shown) break;
+		console.warn(
+			`[macos-check] Mawok が読み取りを拒否し続けるので、起動し直します: ${state.error}`
+		);
+		await quitMawok();
+	}
 	// プロファイルを知らない前の版は、常用の置き場で動いて利用者の設定を書き換える。動かす前に止める
 	if (regular) return;
 	const sawProfile = await waitFor(() => readLogSince(LOG_PATH, mark) !== '', Boolean, {
@@ -1524,7 +1553,8 @@ export async function relaunchWithConfig(settings, { clearHistory = false, ...la
 	}
 	// 置き場は writeSettings が既定に戻すので、消すのは既定の置き場の履歴だけ
 	if (clearHistory) await fs.rm(path.join(DATA_DIR, HISTORY_DIR), { recursive: true, force: true });
-	await launchMawok(launch);
+	// 起動し直すと、初めての起動でなくなる
+	await launchMawok({ canRestart: settings !== null, ...launch });
 }
 
 /** 設定のファイル (settings.toml) をそのままの中身で書き換える (TOML として読めないファイルを試すとき用)。Mawok を止めてから呼ぶ */
@@ -1551,6 +1581,23 @@ function moveWindowToMainDisplay(name, x = 160) {
 const DENIED_GRACE_MS = 6000;
 /** 拒否され続けるアプリを起動し直す回数 */
 const DENIED_RELAUNCHES = 2;
+/** アクセシビリティの API で読めるアイコンが、System Events では読めないときの理由 */
+const SYSTEM_EVENTS_BLIND = 'System Events だけがメニューバーのアイコンを読めません';
+
+/**
+ * 読んだ値 (読めなければ `{ error }`) を順に渡すと、拒否が `DENIED_GRACE_MS` を超えて続いているかを返す関数。`enabled` が false なら、いつも false。
+ * 拒否のエラーの番号は、読み方で -25211 か -1728 になるので、文でも見分ける
+ */
+function watchDenied(enabled) {
+	let deniedAt = null;
+	return (value) => {
+		const error = value?.error ?? '';
+		const denied =
+			error === SYSTEM_EVENTS_BLIND || /-25211|not allowed assistive access/.test(error);
+		deniedAt = denied ? (deniedAt ?? Date.now()) : null;
+		return enabled && denied && Date.now() - deniedAt > DENIED_GRACE_MS;
+	};
+}
 
 /**
  * `open` で名前のアプリを開き、ウィンドウが出るまで待つ。読む値は、ウィンドウの数か、プロセスが無ければ null、読めなければ `{ error }`。
@@ -1569,24 +1616,16 @@ async function openAppWindow(name, open, { canRestart = true } = {}) {
 				{ timeout: 10_000, interval: 500, label: `${name} を開き直す` }
 			);
 		}
-		let deniedAt = null;
+		const keepsDenying = watchDenied(canRestart && restarts < DENIED_RELAUNCHES);
 		const count = await waitFor(
-			async () => {
-				const value = await readOrError(() =>
+			() =>
+				readOrError(() =>
 					jxa(
 						'const p = se.processes.byName(args.name); return p.exists() ? p.windows().length : null;',
 						{ name }
 					)
-				);
-				deniedAt = value?.error?.includes('-25211') ? (deniedAt ?? Date.now()) : null;
-				return value;
-			},
-			(value) =>
-				(typeof value === 'number' && value > 0) ||
-				(canRestart &&
-					restarts < DENIED_RELAUNCHES &&
-					deniedAt !== null &&
-					Date.now() - deniedAt > DENIED_GRACE_MS),
+				),
+			(value) => (typeof value === 'number' && value > 0) || keepsDenying(value),
 			{ timeout: 15_000, interval: 300, label: `${name} のウィンドウ` }
 		);
 		if (typeof count === 'number') return;
