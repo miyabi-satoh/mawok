@@ -11,7 +11,8 @@ function callerName(skip) {
 	for (const line of new Error().stack.split('\n').slice(2)) {
 		const name = line.match(/^\s*at (?:async )?(\S+) \(/)?.[1];
 		if (line.includes('.test.mjs')) return '(テスト)';
-		if (name !== undefined && !skip.includes(name)) return name;
+		// 待ちに渡した無名の関数は `waitFor.timeout` のように出る
+		if (name !== undefined && !skip.includes(name.split('.')[0])) return name;
 	}
 	return '(テスト)';
 }

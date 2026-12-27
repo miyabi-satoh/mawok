@@ -469,22 +469,26 @@ const SCREEN_WINDOWS_PRELUDE = `${WINDOW_LIST_PRELUDE}
 `;
 
 /**
- * メニューバーのアイコンのメニューを開く (`openMenu`) と、開いているかを読む (`menuOpen`) JXA の前置き。
+ * メニューバーのアイコンのメニューを開いて項目を返す (`openMenu`) と、開いているかを読む (`menuOpen`) JXA の前置き。
  * VoiceOver の押す操作と同じ AXPress で開く (crates/app/src/tray_press.rs)。メニューの要素は開いている間だけ読める。
  * 開いているかは、画面に出ている Mawok のポップアップメニューの層 (kCGPopUpMenuWindowLevel) の窓で見る
  */
 const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 	const menuOpen = () => screenWindows().some((w) => w.kCGWindowLayer === 101);
 	const openMenu = () => {
-		const icon = trayIcon();
+		const icon = axList(axGet(axMawok, 'AXExtrasMenuBar'), 'AXChildren')[0];
+		if (icon === undefined) throw new Error('メニューバーのアイコンがありません');
+		// メニューを開いている間、アプリは押した答えを返さない。答えを待つと時間切れまで 1.5 秒かかるので、短く切り上げて、開いたかは窓で見る
+		$.AXUIElementSetMessagingTimeout(icon, 0.2);
 		// 窓を隠して前のアプリへ戻る途中に押すと、メニューは開いてすぐ閉じる (遅い VM では、戻り終えるのが hideDraft の待ちに
 		// 間に合わないことがある)。開いていなければ押し直す
 		for (let press = 0; press < 3; press++) {
-			if (!menuOpen()) icon.actions.byName('AXPress').perform();
+			if (!menuOpen()) $.AXUIElementPerformAction(icon, $('AXPress'));
 			for (let i = 0; i < 25 && !menuOpen(); i++) delay(0.1);
 			// 開いてすぐ閉じたメニューを、開いたと数えない
 			delay(0.3);
-			if (menuOpen()) return icon;
+			const items = menuOpen() ? axList(axList(icon, 'AXChildren')[0], 'AXChildren') : [];
+			if (items.length > 0) return items;
 		}
 		throw new Error('メニューバーのアイコンのメニューが開きません');
 	};
@@ -493,8 +497,7 @@ const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 /** メニューバーのアイコンのメニューを開いて項目の名前 (区切りは null) を読み、Esc で閉じる */
 export function readTrayMenu() {
 	return jxa(`${TRAY_MENU_PRELUDE}
-	const icon = openMenu();
-	const names = icon.menus()[0].menuItems().map((m) => m.name());
+	const names = openMenu().map((m) => axPlain(m, 'AXTitle') || null);
 	se.keyCode(${KEY.escape});
 	return names;
 `);
@@ -531,9 +534,9 @@ export function pressTrayMenuItem(name) {
 	return jxa(
 		`
 	${TRAY_MENU_PRELUDE}
-	const item = openMenu().menus()[0].menuItems().find((m) => m.name() === args.name);
+	const item = openMenu().find((m) => axPlain(m, 'AXTitle') === args.name);
 	if (!item) throw new Error('メニューに項目がありません: ' + args.name);
-	item.actions.byName('AXPress').perform();
+	$.AXUIElementPerformAction(item, $('AXPress'));
 `,
 		{ name }
 	);
