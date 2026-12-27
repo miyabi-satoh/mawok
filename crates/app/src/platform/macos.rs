@@ -327,6 +327,9 @@ pub fn prompt_for_folder(
         let _ = sender.try_send(None);
         return receiver;
     };
+    // FIX: macOS は、パネルで前に開いた場所を identifier ごとに覚え、付けなければ保存のパネルと共通になる。
+    // 共通だと、保存のパネルが、渡した場所の代わりに、ここで選んだフォルダーをまれに出す（docs/platform.md「macOS のサンドボックス」）
+    panel.setIdentifier(Some(&NSString::from_str("settings-folder")));
     panel.setCanChooseDirectories(true);
     panel.setCanChooseFiles(false);
     panel.setAllowsMultipleSelection(false);
