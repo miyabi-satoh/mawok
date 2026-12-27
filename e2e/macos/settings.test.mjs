@@ -216,14 +216,16 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		const before = await windowFrame(SETTINGS_TITLE);
 		// 空の行が残っていると「追加」は新しく足さないので、足すたびに1文字書く。英数で打つ
 		await switchToRoman();
+		// 描き直しの途中に読むと、読んでいる要素が無くなって投げることがある
+		const focusedField = () => focusedElement().catch(() => null);
 		let firstTop;
 		for (let i = 0; i < 15; i++) {
 			await pressInSettings('AXButton', '追加');
-			await waitFor(focusedElement, (e) => e?.role === 'AXTextField' && !e.value, {
+			await waitFor(focusedField, (e) => e?.role === 'AXTextField' && !e.value, {
 				label: `${i + 1} 行目の空の欄にフォーカスが入る`
 			});
 			await keystroke('r');
-			await waitFor(focusedElement, (e) => e?.value === 'r', {
+			await waitFor(focusedField, (e) => e?.value === 'r', {
 				label: `${i + 1} 行目に書いた文字が入る`
 			});
 			if (i === 0) {

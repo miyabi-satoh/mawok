@@ -40,7 +40,7 @@ test.describe('macOS: 下書きウィンドウの位置と大きさ', () => {
 		await setWindowFrame(DRAFT_TITLE, { ...opened, width: 200, height: 150 });
 		const shrunk = await waitFor(
 			() => windowFrame(DRAFT_TITLE),
-			(f) => f.width < opened.width,
+			(f) => f.width < opened.width && f.width !== 200,
 			{ label: '縮む' }
 		);
 		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分だけ高い
