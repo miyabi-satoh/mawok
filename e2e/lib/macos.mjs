@@ -124,18 +124,38 @@ export const KEY = {
 // アプリの要素に AXManualAccessibility を立てて知らせる (haruka の docs/platform.md「実物の入力での確認（macOS）」)。
 // 起動し直すと消えるので、JXA を動かすたびに立てる
 const MANUAL_ACCESSIBILITY = `
+	if (axMawok !== null) {
+		$.AXUIElementSetAttributeValue(axMawok, $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
+	}
+`;
+
+// アクセシビリティの API で直に読む前置き。
+// ADR: 窓とその中の要素は、System Events でなくこちらで読む。System Events は1つ聞くごとに時間がかかり、状態を1回読むのに 0.3 秒ほど、
+// 数千の要素があるウィンドウ (ライセンスの一覧) では数分かかる
+const AX_BASE = `
 	ObjC.import('ApplicationServices');
-	try {
-		if (mawokExists()) {
-			$.AXUIElementSetAttributeValue($.AXUIElementCreateApplication(mawok().unixId()), $('AXManualAccessibility'), $.NSNumber.numberWithBool(true));
-		}
-	} catch (e) {}
+	const axGet = (el, name) => {
+		if (el === null) return null;
+		const ref = Ref();
+		return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ObjC.castRefToObject(ref[0]) : null;
+	};
+	const axPlain = (el, name) => {
+		const v = axGet(el, name);
+		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
+	};
+	const axList = (el, name) => {
+		const list = axGet(el, name);
+		const out = [];
+		for (let i = 0; list !== null && i < list.count; i++) out.push(list.objectAtIndex(i));
+		return out;
+	};
 `;
 
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・動いているか (`mawokExists()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
- * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` を前置きで用意する
+ * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` と、アクセシビリティの API で直に読む
+ * `AX_BASE` と Mawok の要素 (`axMawok`。動いていなければ null)・前面が Mawok か (`mawokFront()`) を前置きで用意する
  */
 async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
 	const script = `
@@ -147,21 +167,23 @@ function run(argv) {
 	const mawok = () => se.processes.byName(${JSON.stringify(PROCESS_NAME)});
 	// 動いているかは、先に NSWorkspace で見る。動いていない名前を System Events の exists() で聞くと、VM では1回に8秒ほどかかり、
 	// 起動や終了を待つ間と、Mawok を起動する前の操作がすべて遅くなる
-	const mawokExists = () =>
-		ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).some(
-			(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
-		) && mawok().exists();
+	const running = ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications).find(
+		(app) => !app.executableURL.isNil() && app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}
+	);
+	const mawokExists = () => running !== undefined && mawok().exists();
+	${AX_BASE}
+	// アクセシビリティで読む Mawok。動いていなければ null
+	const axMawok = running === undefined ? null : $.AXUIElementCreateApplication(running.processIdentifier);
 	${MANUAL_ACCESSIBILITY}
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
 	// そのときもアクセシビリティの AXFrontmost は true になる。設定を開いたときなど、アプリごと前面になったときは NSWorkspace で読む。
 	// NSWorkspace のほうは、アプリを終了した後などに古い値 (loginwindow) を返し続けることがあるので、ほかのアプリは System Events で読む
+	const mawokFront = () =>
+		Boolean(axPlain(axMawok, 'AXFrontmost')) ||
+		$.NSWorkspace.sharedWorkspace.frontmostApplication.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)};
 	const front = () => {
-		try {
-			if (mawokExists() && mawok().attributes.byName('AXFrontmost').value()) return ${JSON.stringify(PROCESS_NAME)};
-		} catch (e) {}
-		const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-		if (app.executableURL.lastPathComponent.js === ${JSON.stringify(PROCESS_NAME)}) return ${JSON.stringify(PROCESS_NAME)};
+		if (mawokFront()) return ${JSON.stringify(PROCESS_NAME)};
 		// アプリを終了・起動した直後は、前面のプロセスが一瞬無いことがある
 		const procs = se.processes.whose({ frontmost: true });
 		return procs.length > 0 ? procs[0].name() : null;
@@ -374,14 +396,12 @@ let focusedField = null;
 export function draftState() {
 	return jxa(
 		`${AX_PRELUDE}
-	const p = mawok();
-	if (!mawokExists()) return { visible: false, frontmost: false };
+	if (axMawok === null) return { visible: false, frontmost: false };
 	const w = axWindow(args.title);
-	const frontmost = front() === args.process;
+	const frontmost = mawokFront();
 	let field = null;
 	if (w !== null) axWalk(w, (el) => { if (axPlain(el, 'AXRole') === 'AXTextArea') { field = el; return true; } return false; });
-	let focusedWindow = null;
-	try { focusedWindow = p.attributes.byName('AXFocusedWindow').value().name(); } catch (e) {}
+	const focusedWindow = axPlain(axGet(axMawok, 'AXFocusedWindow'), 'AXTitle');
 	let fieldRole = 'AXTextArea';
 	if (w === null && args.field !== null && focusedWindow === args.field.title) {
 		const other = axWindow(args.field.title);
@@ -403,13 +423,13 @@ export function draftState() {
 	if (frontmost) focusedRole = field !== null && (focusedWindow === args.title || w === null) ? fieldRole : 'AXWindow';
 	return { visible: w !== null, frontmost, focusedRole, value, caret };
 `,
-		{ title: DRAFT_TITLE, process: PROCESS_NAME, field: focusedField }
+		{ title: DRAFT_TITLE, field: focusedField }
 	);
 }
 
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
-	return jxa('return mawokExists() ? mawok().windows.name() : [];');
+	return jxa("return axList(axMawok, 'AXWindows').map((w) => axPlain(w, 'AXTitle'));");
 }
 
 /** 名前のウィンドウが出ているか */
@@ -429,8 +449,8 @@ const WINDOW_LIST_PRELUDE = `
  */
 const SCREEN_WINDOWS_PRELUDE = `${WINDOW_LIST_PRELUDE}
 	const screenWindows = () => {
-		const pid = mawok().unixId();
-		return windowList().filter((w) => w.kCGWindowOwnerPID === pid);
+		if (running === undefined) return [];
+		return windowList().filter((w) => w.kCGWindowOwnerPID === running.processIdentifier);
 	};
 `;
 
@@ -505,37 +525,14 @@ export function pressTrayMenuItem(name) {
 	);
 }
 
-// 画面の中の要素は、アクセシビリティの API を直接呼んで読む。System Events は要素ごとに問い合わせるので、
-// 数千の要素があるウィンドウ (ライセンスの一覧) を読むと数分かかる
+// 窓の中の要素を読む前置き (`AX_BASE` に足す)
 const AX_PRELUDE = `
-	ObjC.import('ApplicationServices');
-	const axGet = (el, name) => {
-		const ref = Ref();
-		return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ObjC.castRefToObject(ref[0]) : null;
-	};
-	const axPlain = (el, name) => {
-		const v = axGet(el, name);
-		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
-	};
 	// 要素の名前。タイトルが無ければ説明を使う。aria-label はタイトルでなく説明に出るので、
 	// アイコンだけのボタンや入力欄の名前は説明から読む
 	const axName = (el) => axPlain(el, 'AXTitle') || axPlain(el, 'AXDescription') || '';
-	const axWindow = (title) => {
-		const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-		for (let i = 0; windows !== null && i < windows.count; i++) {
-			if (axPlain(windows.objectAtIndex(i), 'AXTitle') === title) return windows.objectAtIndex(i);
-		}
-		return null;
-	};
+	const axWindow = (title) => axList(axMawok, 'AXWindows').find((w) => axPlain(w, 'AXTitle') === title) ?? null;
 	// 名前が titles に無い窓。フォルダーの窓は、窓の名前が OS の言語で変わるので、これで見分ける
-	const axOtherWindows = (titles) => {
-		const windows = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXWindows');
-		const out = [];
-		for (let i = 0; windows !== null && i < windows.count; i++) {
-			if (!titles.includes(axPlain(windows.objectAtIndex(i), 'AXTitle'))) out.push(windows.objectAtIndex(i));
-		}
-		return out;
-	};
+	const axOtherWindows = (titles) => axList(axMawok, 'AXWindows').filter((w) => !titles.includes(axPlain(w, 'AXTitle')));
 	// 木の順にたどり、visit が true を返したらそこで止める
 	const axWalk = (el, visit) => {
 		if (visit(el)) return true;
@@ -608,7 +605,7 @@ function actOnWindowElement(title, role, prefix, act) {
  */
 export function focusedElement() {
 	return jxa(`${AX_PRELUDE}
-	const el = axGet($.AXUIElementCreateApplication(mawok().unixId()), 'AXFocusedUIElement');
+	const el = axGet(axMawok, 'AXFocusedUIElement');
 	if (el === null) return null;
 	return { role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue'), frame: axFrame(el) };
 `);
@@ -715,9 +712,7 @@ export async function escapeComposition(before, isOpen) {
 
 /** Mawok の中で前面にあるウィンドウの名前 (無ければ null) */
 function focusedWindowName() {
-	return jxa(`
-	try { return mawok().attributes.byName('AXFocusedWindow').value().name(); } catch (e) { return null; }
-`);
+	return jxa("return axPlain(axGet(axMawok, 'AXFocusedWindow'), 'AXTitle');");
 }
 
 /** 名前のウィンドウを、Mawok の中で前面に出す */
@@ -728,12 +723,9 @@ export function raiseWindow(title) {
 /** 名前のウィンドウの位置と大きさ (タイトルバーを含む、画面の座標)。出ていなければ null */
 export function windowFrame(title) {
 	return jxa(
-		`
-	const w = win(args.title);
-	if (!w) return null;
-	const [x, y] = w.position();
-	const [width, height] = w.size();
-	return { x, y, width, height };
+		`${AX_PRELUDE}
+	const w = axWindow(args.title);
+	return w === null ? null : axFrame(w);
 `,
 		{ title }
 	);
@@ -837,16 +829,10 @@ export function openSettingsCategory(category, ready) {
  */
 export function isFileDialogOpen() {
 	return jxa(
-		`const p = mawok();
-	if (!mawokExists()) return false;
-	// 閉じている最中の窓を読むと投げる (-1728・-1719)。まだ出ているとして、呼ぶ側に読み直させる
-	try {
-		const w = win(args.title);
-		if (w !== undefined && w.sheets().length > 0) return true;
-		return p.windows.name().some((name) => name !== args.title);
-	} catch (e) {
-		return true;
-	}`,
+		`${AX_PRELUDE}
+	// 閉じている最中の窓は名前を読めず、まだ出ていると数える
+	if (axOtherWindows([args.title]).length > 0) return true;
+	return axList(axWindow(args.title), 'AXChildren').some((el) => axPlain(el, 'AXRole') === 'AXSheet');`,
 		{ title: DRAFT_TITLE }
 	);
 }
@@ -961,9 +947,8 @@ export async function waitDraftHidden(label = '下書きウィンドウが隠れ
 	await waitFor(
 		() =>
 			jxa(`
-	if (!mawokExists() || mawok().windows.name().length > 0) return true;
-	const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(mawok().unixId());
-	return app.isNil() || Boolean(ObjC.unwrap(app.valueForKey('hidden')));
+	if (running === undefined || axList(axMawok, 'AXWindows').length > 0) return true;
+	return Boolean(ObjC.unwrap(running.valueForKey('hidden')));
 `),
 		Boolean,
 		{ timeout: 1000, label: '隠した後にアプリが隠れる' }
@@ -1066,15 +1051,16 @@ export function draftPoints() {
  */
 export function finderSelection(name) {
 	return jxa(
-		`
-	const w = findWindow(se.processes.byName('Finder'), args.name);
-	if (!w) return null;
+		`${AX_PRELUDE}
+	const [finder] = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.apple.finder').js;
+	const windows = finder === undefined ? [] : axList($.AXUIElementCreateApplication(finder.processIdentifier), 'AXWindows');
+	const w = windows.find((el) => axPlain(el, 'AXTitle') === args.name);
+	if (w === undefined) return null;
 	const selected = [];
-	for (const e of w.entireContents()) {
-		try {
-			if (e.role() === 'AXTextField' && e.selected()) selected.push(String(e.value()));
-		} catch (error) {}
-	}
+	axWalk(w, (el) => {
+		if (axPlain(el, 'AXRole') === 'AXTextField' && axPlain(el, 'AXSelected')) selected.push(String(axPlain(el, 'AXValue')));
+		return false;
+	});
 	return selected;
 `,
 		{ name }
