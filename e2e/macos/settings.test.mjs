@@ -168,7 +168,11 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		// macOS では、最小の大きさで枠 (タイトルバーを含む) が止まる (実機で読んだ値)。
 		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分だけ高い
 		await setWindowFrame(SETTINGS_TITLE, { ...opened, width: 200, height: 150 });
-		const shrunk = await windowFrame(SETTINGS_TITLE);
+		const shrunk = await waitFor(
+			() => windowFrame(SETTINGS_TITLE),
+			(f) => f.width < opened.width && f.width !== 200,
+			{ label: '縮む' }
+		);
 		assert.deepEqual(
 			{ width: shrunk.width, height: shrunk.height },
 			{ width: SETTINGS_MIN_SIZE.width, height: SETTINGS_MIN_SIZE.height + TITLE_BAR_HEIGHT },

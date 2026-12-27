@@ -135,7 +135,7 @@ const MANUAL_ACCESSIBILITY = `
 const AX_BASE = `
 	ObjC.import('ApplicationServices');
 	const axGet = (el, name) => {
-		if (el === null) return null;
+		if (el === null || el === undefined) return null;
 		const ref = Ref();
 		return $.AXUIElementCopyAttributeValue(el, $(name), ref) === 0 ? ObjC.castRefToObject(ref[0]) : null;
 	};
@@ -143,19 +143,19 @@ const AX_BASE = `
 		const v = axGet(el, name);
 		return v !== null && (v.isKindOfClass($.NSString) || v.isKindOfClass($.NSNumber)) ? v.js : null;
 	};
-	const axList = (el, name) => {
-		const list = axGet(el, name);
+	const axItems = (list) => {
 		const out = [];
 		for (let i = 0; list !== null && i < list.count; i++) out.push(list.objectAtIndex(i));
 		return out;
 	};
+	const axList = (el, name) => axItems(axGet(el, name));
 `;
 
 /**
  * JXA を動かし、戻り値を JSON で受け取る。`body` は関数の本体で、`args` を読める。
  * System Events (`se`)・Mawok のプロセス (`mawok()`)・動いているか (`mawokExists()`)・前面のアプリのプロセス名 (`front()`)・名前でウィンドウを探す
  * `findWindow(プロセス, 名前)` と `win(名前)` (Mawok のもの)・閉じるボタンを押す `pressClose(ウィンドウ)` と、アクセシビリティの API で直に読む
- * `AX_BASE` と Mawok の要素 (`axMawok`。動いていなければ null)・前面が Mawok か (`mawokFront()`) を前置きで用意する
+ * `AX_BASE` と Mawok の要素 (`axMawok`。動いていなければ null)・その窓 (`axWindows()`)・前面が Mawok か (`mawokFront()`) を前置きで用意する
  */
 async function jxa(body, args = {}, { timeout = 30_000 } = {}) {
 	const script = `
@@ -175,6 +175,20 @@ function run(argv) {
 	// アクセシビリティで読む Mawok。動いていなければ null
 	const axMawok = running === undefined ? null : $.AXUIElementCreateApplication(running.processIdentifier);
 	${MANUAL_ACCESSIBILITY}
+	// Mawok の窓の要素。起動や終了の途中と、忙しい間は読めないことがある。窓が無いのと取り違えないよう、動いている間は読めるまで待つ
+	const axWindows = () => {
+		if (axMawok === null) throw new Error('Mawok が動いていません');
+		const pid = running.processIdentifier;
+		const deadline = Date.now() + 10000;
+		for (;;) {
+			const ref = Ref();
+			const code = $.AXUIElementCopyAttributeValue(axMawok, $('AXWindows'), ref);
+			if (code === 0) return axItems(ObjC.castRefToObject(ref[0]));
+			if ($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid).isNil()) return [];
+			if (Date.now() > deadline) throw new Error('Mawok の窓の一覧を読めません (AXError ' + code + ')');
+			delay(0.1);
+		}
+	};
 	// 前面のアプリのプロセス名。キー入力が Mawok に入るなら Mawok とする。
 	// 下書きはアプリを前面にしないパネルで出すので、NSWorkspace でも System Events の frontmost でも前のアプリのままになる。
 	// そのときもアクセシビリティの AXFrontmost は true になる。設定を開いたときなど、アプリごと前面になったときは NSWorkspace で読む。
@@ -429,7 +443,7 @@ export function draftState() {
 
 /** Mawok の出ているウィンドウの名前 (隠れたウィンドウはアクセシビリティの一覧に出ない) */
 export function windowNames() {
-	return jxa("return axList(axMawok, 'AXWindows').map((w) => axPlain(w, 'AXTitle'));");
+	return jxa("return axMawok === null ? [] : axWindows().map((w) => axPlain(w, 'AXTitle'));");
 }
 
 /** 名前のウィンドウが出ているか */
@@ -530,9 +544,9 @@ const AX_PRELUDE = `
 	// 要素の名前。タイトルが無ければ説明を使う。aria-label はタイトルでなく説明に出るので、
 	// アイコンだけのボタンや入力欄の名前は説明から読む
 	const axName = (el) => axPlain(el, 'AXTitle') || axPlain(el, 'AXDescription') || '';
-	const axWindow = (title) => axList(axMawok, 'AXWindows').find((w) => axPlain(w, 'AXTitle') === title) ?? null;
+	const axWindow = (title) => axWindows().find((w) => axPlain(w, 'AXTitle') === title) ?? null;
 	// 名前が titles に無い窓。フォルダーの窓は、窓の名前が OS の言語で変わるので、これで見分ける
-	const axOtherWindows = (titles) => axList(axMawok, 'AXWindows').filter((w) => !titles.includes(axPlain(w, 'AXTitle')));
+	const axOtherWindows = (titles) => axWindows().filter((w) => !titles.includes(axPlain(w, 'AXTitle')));
 	// 木の順にたどり、visit が true を返したらそこで止める
 	const axWalk = (el, visit) => {
 		if (visit(el)) return true;
@@ -605,6 +619,7 @@ function actOnWindowElement(title, role, prefix, act) {
  */
 export function focusedElement() {
 	return jxa(`${AX_PRELUDE}
+	if (axMawok === null) throw new Error('Mawok が動いていません');
 	const el = axGet(axMawok, 'AXFocusedUIElement');
 	if (el === null) return null;
 	return { role: axPlain(el, 'AXRole'), name: axName(el), value: axPlain(el, 'AXValue'), frame: axFrame(el) };
@@ -830,6 +845,7 @@ export function openSettingsCategory(category, ready) {
 export function isFileDialogOpen() {
 	return jxa(
 		`${AX_PRELUDE}
+	if (axMawok === null) return false;
 	// 閉じている最中の窓は名前を読めず、まだ出ていると数える
 	if (axOtherWindows([args.title]).length > 0) return true;
 	return axList(axWindow(args.title), 'AXChildren').some((el) => axPlain(el, 'AXRole') === 'AXSheet');`,
@@ -947,7 +963,7 @@ export async function waitDraftHidden(label = '下書きウィンドウが隠れ
 	await waitFor(
 		() =>
 			jxa(`
-	if (running === undefined || axList(axMawok, 'AXWindows').length > 0) return true;
+	if (axMawok === null || axWindows().length > 0) return true;
 	return Boolean(ObjC.unwrap(running.valueForKey('hidden')));
 `),
 		Boolean,

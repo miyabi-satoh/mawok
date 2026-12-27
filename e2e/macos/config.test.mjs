@@ -89,8 +89,8 @@ test.describe('macOS: 設定の置き場', () => {
 				assert.deepEqual(
 					await waitFor(
 						() => finderSelection(PROFILE_IDENTIFIER),
-						(selected) => selected !== null,
-						{ label: 'ログのフォルダーの Finder のウィンドウ' }
+						(selected) => selected?.length > 0,
+						{ label: 'ログのフォルダーの Finder のウィンドウで、ファイルが選ばれる' }
 					),
 					['Mawok.log']
 				);
