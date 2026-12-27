@@ -235,6 +235,12 @@ pub fn prepare_window(window: &Window, name: &str, _: &mut App) {
     let Some(window) = ns_window(window) else {
         return;
     };
+    // FIX: 全画面の指定がない窓では、AppKit が全画面にできるかを読むたびに計算し直す。答えが変わった後の最初の読み取りが、
+    // タイトルバーのビューを順に見ている途中に当たると、その場で全画面のボタンを足して例外で落ちる。Dock に出ている間の
+    // 答えと同じ値を指定して、計算させない（docs/platform.md「macOS」）
+    window.setCollectionBehavior(
+        window.collectionBehavior() | NSWindowCollectionBehavior::FullScreenPrimary,
+    );
     track_frame(&window, name, false);
 }
 
