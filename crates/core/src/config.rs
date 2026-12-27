@@ -425,6 +425,46 @@ pub fn file_entries(config: &Config) -> BTreeMap<String, Value> {
     entries
 }
 
+/// `base` に、`before` から `after` までに変えた分を当てる。置き換え辞書と定型文は、消した行を除き、増えた行を末尾に足す。
+/// 並びを丸ごと入れ替えると、`base` にだけある行が消えるため
+pub fn with_changes(base: &Config, before: &Config, after: &Config) -> Config {
+    let (old, new) = (file_entries(before), file_entries(after));
+    let mut entries = file_entries(base);
+    for name in key::IN_FILES {
+        if old.get(*name) != new.get(*name) {
+            match new.get(*name) {
+                Some(value) => entries.insert((*name).to_owned(), value.clone()),
+                None => entries.remove(*name),
+            };
+        }
+    }
+    Config {
+        autostart: base.autostart,
+        replacements: rows_with_changes(
+            &base.replacements,
+            &before.replacements,
+            &after.replacements,
+        ),
+        snippets: rows_with_changes(&base.snippets, &before.snippets, &after.snippets),
+        ..from_entries(&entries).config
+    }
+}
+
+fn rows_with_changes<T: Clone + PartialEq>(base: &[T], before: &[T], after: &[T]) -> Vec<T> {
+    // 元が同じなら、並べ替えや同じ内容の行も含めて、変えた後のとおりにする
+    if base == before {
+        return after.to_vec();
+    }
+    let removed = |row: &&T| before.contains(row) && !after.contains(row);
+    let mut rows: Vec<T> = base.iter().filter(|row| !removed(row)).cloned().collect();
+    for row in after.iter().filter(|row| !before.contains(row)) {
+        if !rows.contains(row) {
+            rows.push(row.clone());
+        }
+    }
+    rows
+}
+
 /// 置き場に書く項目。既定と違う値だけを持つ（docs/config.md）。
 pub fn stored_entries(config: &Config) -> BTreeMap<String, Value> {
     let defaults = Config::default();
@@ -672,6 +712,50 @@ mod tests {
         assert_eq!(clamp_draft_font_size(9), MIN_DRAFT_FONT_SIZE);
         assert_eq!(clamp_draft_font_size(33), MAX_DRAFT_FONT_SIZE);
         assert_eq!(clamp_draft_font_size(17), 17);
+    }
+
+    #[test]
+    fn applies_only_the_changes_between_two_configs() {
+        let snippet = |body: &str| Snippet {
+            body: body.into(),
+            ..Snippet::default()
+        };
+        let before = Config {
+            text_font_size: 20,
+            text_history_size: 50,
+            snippets: vec![snippet("kept"), snippet("removed")],
+            ..Config::default()
+        };
+        let after = Config {
+            text_font_size: DEFAULT_DRAFT_FONT_SIZE,
+            theme: Theme::Dark,
+            snippets: vec![snippet("kept"), snippet("added")],
+            ..before.clone()
+        };
+        let base = Config {
+            text_font_size: 22,
+            text_history_size: 70,
+            language: Language::En,
+            autostart: !DEFAULT_AUTOSTART,
+            snippets: vec![snippet("own"), snippet("removed")],
+            ..Config::default()
+        };
+        assert_eq!(
+            with_changes(&base, &before, &after),
+            Config {
+                text_font_size: DEFAULT_DRAFT_FONT_SIZE,
+                theme: Theme::Dark,
+                snippets: vec![snippet("own"), snippet("added")],
+                ..base.clone()
+            }
+        );
+        assert_eq!(with_changes(&base, &before, &before), base);
+        // 元が同じなら、並べ替えと同じ内容の行も残る
+        let reordered = Config {
+            snippets: vec![snippet("removed"), snippet("kept"), snippet("kept")],
+            ..before.clone()
+        };
+        assert_eq!(with_changes(&before, &before, &reordered), reordered);
     }
 
     #[test]

@@ -10,7 +10,10 @@ use std::{
 
 use gpui_kit::{Task, TestAppContext, test::TestWindowExt};
 use mawok_core::{
-    config::Theme, history_store, history_sync, messages::Msg, test_support::TempDir,
+    config::{Snippet, Theme},
+    history_store, history_sync,
+    messages::Msg,
+    test_support::TempDir,
 };
 
 use super::{
@@ -65,6 +68,22 @@ fn copy_and_close(cx: &mut TestAppContext, text: &str) {
         window.input(text, cx);
         window.press(&primary("enter"), cx);
     });
+}
+
+fn snippet(body: &str) -> Snippet {
+    Snippet {
+        body: body.into(),
+        ..Snippet::default()
+    }
+}
+
+fn snippet_bodies(cx: &mut TestAppContext) -> Vec<String> {
+    config(cx, |c| {
+        c.snippets
+            .iter()
+            .map(|snippet| snippet.body.clone())
+            .collect()
+    })
 }
 
 /// ほかのデバイスの履歴のファイルを置く
@@ -327,6 +346,81 @@ fn 保存先を替えている間にコピーした分も_替えた先に書く(
     assert_eq!(history(cx), ["替える前", "替えている間"]);
     assert_eq!(saved(&dir).text_font_size, 21);
     assert_eq!(kept(&dir), 0);
+}
+
+#[gpui_kit::test]
+fn 保存先を替え終える前に終えたら_替える前の保存先に残す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-quit");
+    start(cx, &dir);
+    let turn = block(cx);
+    let previous = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let next = dir.join("next");
+    let moving =
+        cx.update(|cx| crate::settings_window::actions::set_folder(cx, Some(next), false, None));
+    copy_and_close(cx, "替えている間");
+    let finishing = cx.update(storage::finish);
+    unblock(cx, turn);
+    done(cx, finishing);
+    assert!(done(cx, moving).is_err());
+    // 次の起動で読む保存先と、書いた先が同じ
+    assert_eq!(
+        cx.update(|cx| cx.global::<Settings>().device.settings_dir.clone()),
+        None
+    );
+    assert_eq!(
+        cx.update(|cx| cx.global::<Settings>().directory.clone()),
+        previous
+    );
+    assert_eq!(saved_history(cx), ["替えている間"]);
+    assert_eq!(kept(&dir), 0);
+}
+
+#[gpui_kit::test]
+fn 替えた先の設定を使うときも_替えている間に変えた分を残す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-existing");
+    start(cx, &dir);
+    let next = dir.join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    std::fs::write(next.join("settings.toml"), "text_font_size = 25\n").unwrap();
+    std::fs::write(
+        next.join("snippets.toml"),
+        "[[snippets]]\nbody = \"there\"\n",
+    )
+    .unwrap();
+    let turn = block(cx);
+    let moving = cx.update(|cx| {
+        crate::settings_window::actions::set_folder(cx, Some(next.clone()), true, None)
+    });
+    configure(cx, |config| config.snippets.push(snippet("added")));
+    unblock(cx, turn);
+    assert_eq!(done(cx, moving), Ok(()));
+    assert_eq!(config(cx, |c| c.text_font_size), 25);
+    assert_eq!(snippet_bodies(cx), ["there", "added"]);
+    let written = std::fs::read_to_string(next.join("snippets.toml")).unwrap();
+    assert!(written.contains("there") && written.contains("added"));
+}
+
+#[gpui_kit::test]
+fn 読めないファイルがあっても_待つ間に変えたほかのファイルの分は書く(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-one-file");
+    start(cx, &dir);
+    let before = config(cx, |c| c.text_font_size);
+    let turn = block(cx);
+    configure(cx, |config| config.text_font_size = 21);
+    configure(cx, |config| config.snippets.push(snippet("added")));
+    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    std::fs::create_dir_all(directory.join("settings.toml")).unwrap();
+    unblock(cx, turn);
+    assert_eq!(config(cx, |c| c.text_font_size), before);
+    assert_eq!(snippet_bodies(cx), ["added"]);
+    let written = std::fs::read_to_string(directory.join("snippets.toml")).unwrap();
+    assert!(written.contains("added"));
 }
 
 #[gpui_kit::test]

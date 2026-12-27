@@ -123,6 +123,10 @@ pub fn restore_backup(
         Err(error) => return then(Err(&error), cx),
     };
     settings::replace_all(cx, next, |result, cx| {
+        // 書けずに元の設定に戻した。画面の一覧に戻す前の行が残っていると、次に直したときに保存される
+        if result.is_err() {
+            crate::windows::config_replaced(cx);
+        }
         then(
             result.and_then(|kept| {
                 if kept.is_empty() {
@@ -208,12 +212,13 @@ pub fn set_folder(
     settings::start_moving(cx);
     let state = cx.global::<Settings>();
     let queue = crate::history_file::queued(cx);
+    let before = state.config.clone();
     let moving = MovingFolder {
         from: state.directory.clone(),
         from_chosen: state.device.settings_dir.is_some(),
         to: next_dir.clone(),
         device: state.device.clone(),
-        config: state.config.clone(),
+        config: before.clone(),
         history_size: state.saved().text_history_size as usize,
         queue: queue.clone(),
         use_existing,
@@ -223,6 +228,10 @@ pub fn set_folder(
         let result = work.await;
         cx.update(|cx| {
             let result = result.and_then(|moved| {
+                // 終える処理が、替える前の保存先に残りを書き始めている。替えると、次の起動でその分が見えなくなる
+                if storage::finished(cx) {
+                    return Err("the app is quitting".into());
+                }
                 let state = cx.global::<Settings>();
                 let mut device = state.device.clone();
                 device.settings_dir_bookmark = match (&path, bookmark) {
@@ -243,7 +252,7 @@ pub fn set_folder(
                     next_dir,
                     device,
                     moved.config,
-                    use_existing,
+                    use_existing.then_some(before),
                     moved.read_from,
                 );
                 crate::hotkey::initialize(cx);
@@ -252,6 +261,9 @@ pub fn set_folder(
                 Ok(())
             });
             settings::finish_moving(cx);
+            if let Err(error) = &result {
+                log::warn!("couldn't change the settings folder: {error}");
+            }
             result
         })
     })

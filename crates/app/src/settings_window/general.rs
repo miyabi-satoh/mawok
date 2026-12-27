@@ -805,13 +805,16 @@ impl SettingsView {
         self.folder_error = None;
         let moving = actions::set_folder(cx, pending.picked.path, use_existing, pending.bookmark);
         cx.spawn(async move |this, cx| {
-            let result = moving.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Err(code) = result {
-                    this.folder_error = Some(settings_folder_problem(&code, lang(cx)));
+            let failed = moving.await.err();
+            let shown = this.update(cx, |this, cx| {
+                if let Some(code) = &failed {
+                    this.folder_error = Some(settings_folder_problem(code, lang(cx)));
                 }
                 cx.notify();
             });
+            if shown.is_err() {
+                cx.update(|cx| cx.global_mut::<Settings>().folder_error = failed);
+            }
         })
         .detach();
         cx.notify();

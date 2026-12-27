@@ -87,6 +87,8 @@ pub struct Settings {
     loaded: bool,
     /// 開いていない間に起きた、設定の保存の失敗の符号。次に設定ウィンドウを開いたときに出す
     pub save_error: Option<String>,
+    /// 開いていない間に起きた、保存先を替えられなかった失敗の符号。`save_error` と同じ扱い
+    pub folder_error: Option<String>,
     /// 保存先を裏で読み直している間
     reading: bool,
     /// 読み直すよう頼まれた。書き終えてから、または今の読み直しが終わってから行う
@@ -101,6 +103,8 @@ pub struct Settings {
     /// 既定の保存先とログの置き場
     pub paths: Paths,
     watch: Option<mawok_core::settings_watch::Watch>,
+    /// 見張りを始めている途中のものの数
+    starting_watch: usize,
     /// 設定を読む直前の、ファイルの控え。見張りを始めるときに渡し、その間の変化を読み直す
     read_from: Seen,
     /// 見失った保存先を見回っている間。見回りを重ねて始めない
@@ -225,6 +229,7 @@ impl Settings {
             saving: Saving::default(),
             loaded,
             save_error: None,
+            folder_error: None,
             reading: false,
             read_wanted: false,
             moving: false,
@@ -239,6 +244,7 @@ impl Settings {
             directory,
             paths: paths.clone(),
             watch: None,
+            starting_watch: 0,
             read_from,
             waiting: false,
         }
@@ -324,13 +330,20 @@ pub fn watch(cx: &mut App) {
     if !cx.global::<crate::hooks::Hooks>().0.use_native_window() {
         return;
     }
-    let directory = cx.global::<Settings>().directory.clone();
-    let read_from = cx.global::<Settings>().read_from.clone();
     let sender = cx.global::<crate::Commands>().0.clone();
+    let state = cx.global_mut::<Settings>();
+    state.starting_watch += 1;
+    let directory = state.directory.clone();
+    let read_from = state.read_from.clone();
+    let chosen = state.device.settings_dir.is_some();
     let started = storage::run(cx, {
         let directory = directory.clone();
         move || {
-            settings_watch::start(
+            // 見張りは履歴のフォルダーを作るので、外れたドライブの場所に作らない
+            if settings_files::unavailable_place(&directory, chosen).is_some() {
+                return None;
+            }
+            Some(settings_watch::start(
                 &directory,
                 &history_dir(&directory),
                 read_from,
@@ -342,20 +355,23 @@ pub fn watch(cx: &mut App) {
                         let _ = sender.send_blocking(crate::Command::HistoryChanged);
                     }
                 },
-            )
+            ))
         }
     });
     cx.spawn(async move |cx| {
         let result = started.await;
         cx.update(|cx| {
             let state = cx.global_mut::<Settings>();
+            state.starting_watch -= 1;
             // 始める間に、保存先を替えたか見失った。そちらで始め直すので、これは手放して止める
             if state.directory != directory || state.problems.folder_unavailable() {
                 return;
             }
             match result {
-                Ok(watch) => state.watch = Some(watch),
-                Err(error) => log::warn!("couldn't watch the settings folder: {error}"),
+                Some(Ok(watch)) => state.watch = Some(watch),
+                Some(Err(error)) => log::warn!("couldn't watch the settings folder: {error}"),
+                // 見失ったことを画面に出し、戻るまで見回る
+                None => reload(cx),
             }
         });
     })
@@ -447,12 +463,11 @@ fn settle(cx: &mut App, folder: FolderRead, was_unavailable: bool) {
     state.loaded |= has_settings;
     reload_from(cx, read_from, loaded);
     let state = cx.global::<Settings>();
-    if was_unavailable
-        || state
-            .watch
-            .as_ref()
-            .is_some_and(|watch| watch.targets_changed(&folder.targets))
-    {
+    let watched = match &state.watch {
+        Some(watch) => !watch.targets_changed(&folder.targets),
+        None => state.starting_watch > 0,
+    };
+    if was_unavailable || !watched {
         watch(cx);
     }
     if was_unavailable || was_not_read {
@@ -533,14 +548,14 @@ pub(crate) fn replace_all(
     save(cx);
 }
 
-/// 替えた保存先（`directory`）を今の保存先にする。`config` はそこに書いてある設定で、`adopt` なら今の設定にも入れる。
-/// `read_from` は、読む直前の控え
+/// 替えた保存先（`directory`）を今の保存先にする。`config` はそこに書いてある設定。そちらの設定を使うなら、`before` に
+/// 替え始めたときの設定を渡す。`config` を今の設定に入れ、替えている間に変えた分を残す。`read_from` は、読む直前の控え
 pub(crate) fn moved(
     cx: &mut App,
     directory: PathBuf,
     device: Device,
     config: Config,
-    adopt: bool,
+    before: Option<Config>,
     read_from: Seen,
 ) {
     let state = cx.global_mut::<Settings>();
@@ -552,8 +567,8 @@ pub(crate) fn moved(
     state.moving = false;
     state.read_from = read_from;
     watch(cx);
-    if adopt {
-        adopt_saved(cx, config, true);
+    if let Some(before) = before {
+        adopt_with_changes(cx, config, &before);
     } else {
         // 今の設定を書いたので、入れ直さない。替えている間に変えた分は、この後に書く
         set_saved(cx, config, true);
@@ -737,15 +752,10 @@ fn save(cx: &mut App) {
         let result = writing.await;
         cx.update(|cx| {
             let mut then = then;
-            let state = cx.global_mut::<Settings>();
-            state.saving.running = false;
+            cx.global_mut::<Settings>().saving.running = false;
             match &result {
                 Ok(()) => set_saved(cx, next, true),
-                Err(code) => {
-                    // 待つ間の変更も一緒に戻すので、そちらにも書けなかったことを返す
-                    then.append(&mut state.saving.then);
-                    save_failed(cx, code);
-                }
+                Err(code) => save_failed(cx, code, &next, all, &mut then),
             }
             for then in then {
                 then(result.as_ref().map(|_| ()).map_err(String::as_str), cx);
@@ -756,18 +766,41 @@ fn save(cx: &mut App) {
     .detach();
 }
 
-/// 書けなかったので、書いてある設定に戻し、設定画面に出す。待つ間に変えた分も、同じ保存先に書けないので一緒に戻す
-fn save_failed(cx: &mut App, code: &str) {
+/// 書けなかったので、書いてある設定に戻し、設定画面に出す。`tried` は書こうとした設定で、`then` はその結果を受ける処理。
+/// 待つ間に変えた分は、1つのファイルだけが読めなかったのなら、ほかのファイルには書けるので残し、この後に書く。
+/// 保存先に書けなかったのなら一緒に戻し、`then` にも加える
+fn save_failed(cx: &mut App, code: &str, tried: &Config, all: bool, then: &mut Vec<Saved>) {
+    use mawok_core::error_codes;
     log::warn!("couldn't save the settings: {code}");
     let state = cx.global_mut::<Settings>();
-    state.saving.all = false;
     let saved = state.saved.clone();
-    adopt_saved(cx, saved, true);
+    let one_file = matches!(
+        code,
+        error_codes::SETTINGS_FILE_UNREADABLE | error_codes::SETTINGS_FILE_NOT_READ
+    );
+    if one_file && !all && !state.saving.all {
+        adopt_with_changes(cx, saved, tried);
+    } else {
+        state.saving.all = false;
+        then.append(&mut state.saving.then);
+        adopt_saved(cx, saved, true);
+    }
     crate::windows::save_failed(code, cx);
-    if code == mawok_core::error_codes::SETTINGS_FOLDER_UNAVAILABLE
-        || code == mawok_core::error_codes::SETTINGS_ACCESS_DENIED
+    if code == error_codes::SETTINGS_FOLDER_UNAVAILABLE
+        || code == error_codes::SETTINGS_ACCESS_DENIED
     {
         reload(cx);
+    }
+}
+
+/// 保存先に書いてある設定（`saved`）を入れ、`before` から今までに変えた分は、まだ書いていない変更として残す
+fn adopt_with_changes(cx: &mut App, saved: Config, before: &Config) {
+    let current = cx.global::<Settings>().config.clone();
+    adopt_saved(cx, saved, true);
+    if config::file_entries(before) != config::file_entries(&current) {
+        let mut next = config::with_changes(&cx.global::<Settings>().config, before, &current);
+        keep_unregistrable_hotkey(cx, &mut next);
+        apply(cx, next);
     }
 }
 

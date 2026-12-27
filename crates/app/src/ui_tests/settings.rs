@@ -1616,6 +1616,28 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
 }
 
 #[gpui_kit::test]
+fn バックアップに戻せなければ_画面の行も元の設定に戻す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-restore-failed");
+    let calls = setup(cx, &dir);
+    two_backups(cx, &calls);
+    let handle = open(cx);
+    click(cx, handle, "about");
+    click(cx, handle, "backup-restore-open");
+    click(cx, handle, ("backup", 1usize));
+    let file = cx
+        .update(|cx| cx.global::<Settings>().directory.clone())
+        .join("replacements.toml");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    click(cx, handle, "backup-restore");
+    cx.run_until_parked();
+    assert_eq!(config(cx, |c| c.replacements[0].from.clone()), "new");
+    assert_eq!(replacement_rows(cx)[0].0, "new");
+}
+
+#[gpui_kit::test]
 fn バックアップが無ければ_無いことを出す(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-restore-empty");
     setup(cx, &dir);
