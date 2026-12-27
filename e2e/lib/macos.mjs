@@ -1,6 +1,6 @@
 // macOS の自動の確認 (`just macos-check-vm`) の土台。
-// `osascript` の JXA で動かして読む。キーとウィンドウは System Events、画面の中の要素はアクセシビリティの API
-// (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
+// `osascript` の JXA で動かして読む。キーとウィンドウの操作は System Events、ウィンドウの様子と画面の中の要素は
+// アクセシビリティの API (AXUIElement)、マウスは CGEvent、ウィンドウの重なりはウィンドウサーバーの一覧 (CGWindowList) を使う。
 // Terminal.app に必要な許可を付けて回す (→ e2e/README.md「macOS の確認」)。
 //
 // macos-run.mjs が今のビルドに入れ替えた /Applications/Mawok.app を動かす。設定・履歴・位置の記録・クリップボードは、

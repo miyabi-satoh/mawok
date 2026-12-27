@@ -33,6 +33,7 @@ async function paste(text) {
 	await keystroke('v', cmd);
 	await sleep(500);
 }
+/** ウィンドウを画面の中央に、頼んだ大きさで置く。大きさが替わる前に撮らないよう、替わるまで待ち、替わらなければ落とす */
 async function size(title, width, height) {
 	await setWindowFrame(title, {
 		x: Math.round((1440 - width) / 2),
@@ -40,23 +41,12 @@ async function size(title, width, height) {
 		width,
 		height
 	});
-	// 替わる途中の大きさを書き戻さないよう、続けて同じ大きさになるまで読む (画面に収まらない分は OS が縮めるので、頼んだ大きさとは比べない)
-	let last = null;
-	const frame = await waitFor(
-		async () => {
-			const before = last;
-			last = await windowFrame(title);
-			return before?.width === last?.width && before?.height === last?.height ? last : null;
-		},
-		Boolean,
-		{ interval: 300, label: `${title} の大きさが決まる` }
+	await waitFor(
+		() => windowFrame(title),
+		(frame) => frame?.width === width && frame.height === height,
+		{ timeout: 10000, label: `${title} が ${width}x${height} になる` }
 	);
-	console.log(`${title}: ${frame.width}x${frame.height}`);
-	await setWindowFrame(title, {
-		...frame,
-		x: Math.round((1440 - frame.width) / 2),
-		y: Math.round((900 - frame.height) / 2)
-	});
+	console.log(`${title}: ${width}x${height}`);
 }
 async function shot(name, title) {
 	await moveMouse({ x: 1439, y: 899 });
