@@ -54,10 +54,7 @@ fn size(cx: &App) -> usize {
 
 /// 起動したときに、前の起動で書けずに残った操作を引き継ぎ、保存した履歴を読む。件数が 0 なら、読まずに保存した履歴を消す
 pub fn start(cx: &mut App) {
-    let queue = history_sync::load(&queue_path(cx)).unwrap_or_else(|error| {
-        log::warn!("couldn't read the unsaved draft history: {error}");
-        Vec::new()
-    });
+    let queue = history_sync::load_or_set_aside(&queue_path(cx), std::time::SystemTime::now());
     if !queue.is_empty() {
         log::info!("took over {} unsaved draft history changes", queue.len());
     }

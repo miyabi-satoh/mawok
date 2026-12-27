@@ -235,6 +235,19 @@ pub fn load(path: &Path) -> Result<Vec<Queued>, String> {
     }
 }
 
+/// `load` と同じ。読めなければ、次に控えるときに書き換えて失わないよう、同じフォルダーの別の名前に退けてから、空で始める
+pub fn load_or_set_aside(path: &Path, now: SystemTime) -> Vec<Queued> {
+    load(path).unwrap_or_else(|error| {
+        log::warn!("couldn't read the unsaved draft history: {error}");
+        match history_store::set_aside(path, now) {
+            Ok(Some(copy)) => log::info!("set it aside to {}", copy.display()),
+            Ok(None) => {}
+            Err(error) => log::warn!("couldn't set it aside: {error}"),
+        }
+        Vec::new()
+    })
+}
+
 /// まだ書いていない操作を控える。無ければファイルを消す。
 /// ADR: 画面のスレッドで、コピーのたびに書く。保存先に書き終える前に、強制終了・シャットダウンでアプリが終わっても、
 /// 次の起動で書けるようにするため。デバイスの手元のファイルなので、待ちは気づかない長さで済む
@@ -503,5 +516,8 @@ mod tests {
         assert!(!path.exists());
         fs::write(&path, "{").unwrap();
         assert!(load(&path).is_err());
+        assert_eq!(load_or_set_aside(&path, SystemTime::now()), []);
+        assert!(!path.exists());
+        assert!(dir.has_file_starting_with("history-pending.broken-"));
     }
 }
