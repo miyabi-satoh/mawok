@@ -88,6 +88,7 @@ caffeinate.on('error', (error) =>
 	console.error(`[macos-check] caffeinate を起動できません: ${error.message}`)
 );
 let dialogSeen = false;
+let testFailed = false;
 let writes = Promise.resolve();
 const stopWatching = watchSystemDialogs((windows) => {
 	dialogSeen = true;
@@ -129,7 +130,10 @@ try {
 		process.exitCode = await runTests(
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
-			FAILURE_CAPTURE_ARGS
+			FAILURE_CAPTURE_ARGS,
+			() => {
+				testFailed = true;
+			}
 		);
 	} finally {
 		await restoreUserState();
@@ -138,7 +142,7 @@ try {
 	await stopWatching();
 	await writes;
 	caffeinate.kill();
-	const reports = await crashes.collect({ failed: process.exitCode !== 0 });
+	const reports = await crashes.collect({ failed: testFailed || process.exitCode !== 0 });
 	if (reports.length > 0) {
 		console.error(
 			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`

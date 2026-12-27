@@ -498,14 +498,19 @@ ConvertTo-Json -Compress -Depth 3 -InputObject $windows
  */
 export async function revealAndRead(action, label) {
 	const before = new Set((await listExplorerWindows()).map((window) => window.hwnd));
-	await action();
-	const opened = await waitFor(
-		async () => (await listExplorerWindows()).find((window) => !before.has(window.hwnd)) ?? null,
-		(window) => window !== null && window.folder !== null && window.selected.length > 0,
-		{ label: `${label} で開いたエクスプローラーの窓`, timeout: 15000, interval: 300 }
-	);
-	await closeWindow(opened.hwnd);
-	return { folder: opened.folder, selected: opened.selected };
+	const added = async () => (await listExplorerWindows()).filter(({ hwnd }) => !before.has(hwnd));
+	try {
+		await action();
+		const opened = await waitFor(
+			async () => (await added())[0] ?? null,
+			(window) => window !== null && window.folder !== null && window.selected.length > 0,
+			{ label: `${label} で開いたエクスプローラーの窓`, timeout: 15000, interval: 300 }
+		);
+		return { folder: opened.folder, selected: opened.selected };
+	} finally {
+		// 落ちたときも閉じる。残った窓は、実行し直したときに使い回されて、開いた窓に見えない
+		for (const { hwnd } of await added()) await closeWindow(hwnd);
+	}
 }
 
 // --- UI Automation (窓は accesskit で UI Automation に出る) ---

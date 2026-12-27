@@ -120,23 +120,31 @@ export function flakyWarnings(flaky) {
  * テストファイルを1つずつ順に `node` で直接回し、終了コードを返す (どれかが実行し直しても落ちたら 1)。
  * `node --test` を通さないのは、Ctrl+C を受けた `node --test` がテストのプロセスをすぐ強制終了し、
  * テスト側の書き戻しが途中で打ち切られるため (Node 24 で確認)。
- * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)
+ * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)。
+ * `onFailure(file, attempt)` は、ファイルが落ちるたびに、実行し直す前に呼ぶ (次の回が消す記録を写すなど)
  */
-export async function runTests(files, cwd, nodeArgs = []) {
+export async function runTests(files, cwd, nodeArgs = [], onFailure = () => {}) {
 	if (files.length === 0) {
 		console.error('[e2e] 選んだテストに当たるファイルがありません');
 		return 1;
 	}
-	const { failed, flaky } = await runWithRetries(files, (file, attempt) =>
-		run(process.execPath, [...nodeArgs, file], cwd, { [ATTEMPT_ENV]: String(attempt) })
-	);
+	const { failed, flaky } = await runWithRetries(files, async (file, attempt) => {
+		const code = await run(process.execPath, [...nodeArgs, file], cwd, {
+			[ATTEMPT_ENV]: String(attempt)
+		});
+		if (code !== 0) await onFailure(file, attempt);
+		return code;
+	});
 	if (interrupted) console.error('[e2e] 中断したので、残りのテストファイルは回しません');
 	else if (failed.length > 0)
 		console.error(
 			`[e2e] 落ちたテストファイル (${failed.length}/${files.length}): ${failed.join(', ')}`
 		);
 	else console.log(`[e2e] ${files.length} 個のテストファイルがすべて通りました`);
-	for (const line of flakyWarnings(flaky)) console.error(line);
+	// 入口の後始末の出力に埋もれないよう、最後に出す
+	process.once('exit', () => {
+		for (const line of flakyWarnings(flaky)) console.error(line);
+	});
 	return interrupted || failed.length > 0 ? 1 : 0;
 }
 

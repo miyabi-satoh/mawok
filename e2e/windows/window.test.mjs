@@ -93,6 +93,8 @@ test.describe('窓の形と位置', () => {
 
 	test('テキストウィンドウ: 最小化・最大化のボタンがなく、タスクバーと Alt+Tab に出ず、最小の大きさより小さくならない', async () => {
 		const hwnd = await showDraft();
+		// 前の実行が縮めたまま落ちていても、縮むところを見られるようにする
+		await moveWindow(hwnd, { x: 300, y: 200, width: 760, height: 460 });
 		const before = await readWindow(hwnd);
 		assert.equal(before.minimizeBox, false, '最小化のボタンがない');
 		assert.equal(before.maximizeBox, false, '最大化のボタンがない');
