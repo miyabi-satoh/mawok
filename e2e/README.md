@@ -147,7 +147,7 @@ just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続け�
 - **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。
 - **配る形で見る**: `scripts/linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動する。
 - **テスト**は `e2e/linux/`。トレイ・ホットキー・起動と終了の入口も確認する。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で見る。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形で見る（起動したときに設定と登録をそろえる）。
-- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、macOS と同じく、後始末で閉じる前の画面（GNOME の Wayland では撮れない）と、エラーの文・Mawok のプロセス・窓の一覧を残す（`lib/linux-failure-capture.mjs`）。`scripts/linux-vm-check.sh` が `e2e/screenshots/linux-failures/` を VM から持ち帰る。
+- **失敗時の記録**: テストの本体・`before`・`after` が落ちると、macOS と同じく、後始末で閉じる前の画面（GNOME では、Xorg のセッションでも撮らない）と、エラーの文・Mawok のプロセス・窓の一覧を残す（`lib/linux-failure-capture.mjs`）。`scripts/linux-vm-check.sh` が `e2e/screenshots/linux-failures/` を VM から持ち帰る。
 - **VM ごとの対象**:
   - `arch-hyprland`: Hyprland の Wayland セッションで確認する。
   - `ubuntu-2604`: GNOME 50 の Wayland セッションで確認する。
