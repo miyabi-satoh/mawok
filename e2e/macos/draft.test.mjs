@@ -79,7 +79,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await waitDraftValue('git status\n');
 		await keyCode(KEY.return, ['command down']);
 		await waitDraftHidden();
-		assert.equal(await frontmostApp(), 'TextEdit', 'フォーカスが前のアプリに戻る');
+		await waitFrontmost('TextEdit', 'フォーカスが前のアプリに戻る');
 		await waitClipboard('git status');
 
 		await expectPasted('git status', '貼り付け先の本文 (末尾の改行なし)');
@@ -89,7 +89,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await setClipboard('before-hide');
 		await showDraftWith('kakikake');
 		await hideDraft();
-		assert.equal(await frontmostApp(), 'TextEdit', 'Esc で隠すと、フォーカスが前のアプリに戻る');
+		await waitFrontmost('TextEdit', 'Esc で隠すと、フォーカスが前のアプリに戻る');
 		assert.equal(await getClipboard(), 'before-hide', 'Esc で隠した後のクリップボード');
 		await expectPasted('before-hide');
 
@@ -104,7 +104,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		assert.equal(afterClose.value, 'kakikake', '閉じるボタンで隠した後の書きかけ');
 		await click(await pasteTargetPoint());
 		await waitDraftHidden('ほかのアプリをクリックして、下書きウィンドウが隠れる');
-		assert.equal(await frontmostApp(), 'TextEdit', 'クリックしたアプリが前面のまま');
+		await expectStays(frontmostApp, 'TextEdit', { label: 'クリックしたアプリが前面のまま' });
 		assert.equal(await getClipboard(), 'before-hide', 'クリックで隠した後のクリップボード');
 
 		const afterClick = await showDraft();
@@ -151,7 +151,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		// ボタンのクリックで入力欄からフォーカスが外れても、前のアプリに戻ることを見るので、本物のマウスで押す
 		await click(await elementCenter(DRAFT_TITLE, 'AXButton', 'コピー'));
 		await waitDraftHidden();
-		assert.equal(await frontmostApp(), 'TextEdit', 'フォーカスが前のアプリに戻る');
+		await waitFrontmost('TextEdit', 'フォーカスが前のアプリに戻る');
 		await waitClipboard('git log');
 		await expectPasted('git log');
 

@@ -28,7 +28,8 @@ import {
 	withTestConfig,
 	startSharedCase,
 	waitFrontmost,
-	waitMawokExited
+	waitMawokExited,
+	switchToRoman
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -93,7 +94,7 @@ test.describe('macOS: メニューバー', () => {
 		await other.activate();
 		await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 		await waitDraftFocused('メニューから出した下書きウィンドウ');
-		await keyCode(KEY.eisu);
+		await switchToRoman();
 		await keystroke('kakikake');
 		await waitDraftValue('kakikake');
 		await setClipboard('before-tray');
@@ -140,11 +141,9 @@ test.describe('macOS: メニューバー', () => {
 		await withTestConfig(BASE, { hideTextWindowOnBlur: false }, async () => {
 			await showDraft();
 			await other.clickWindow();
-			assert.equal(
-				await isDraftVisible(),
-				true,
-				'ほかのアプリに移っても、下書きウィンドウは出たまま'
-			);
+			await expectStays(isDraftVisible, true, {
+				label: 'ほかのアプリに移っても、下書きウィンドウは出たまま'
+			});
 			await pressTrayMenuItem(TRAY_MENU_JA.toggleDraft);
 			await waitDraftHidden('メニューから隠す');
 			await expectStays(frontmostApp, other.name, {

@@ -441,12 +441,14 @@ const TRAY_MENU_PRELUDE = `${SCREEN_WINDOWS_PRELUDE}
 		const icon = trayIcon();
 		// 窓を隠して前のアプリへ戻る途中に押すと、メニューは開いてすぐ閉じる (遅い VM では、戻り終えるのが hideDraft の待ちに
 		// 間に合わないことがある)。開いていなければ押し直す
-		for (let press = 0; press < 3 && !menuOpen(); press++) {
-			icon.actions.byName('AXPress').perform();
+		for (let press = 0; press < 3; press++) {
+			if (!menuOpen()) icon.actions.byName('AXPress').perform();
 			for (let i = 0; i < 25 && !menuOpen(); i++) delay(0.1);
+			// 開いてすぐ閉じたメニューを、開いたと数えない
+			delay(0.3);
+			if (menuOpen()) return icon;
 		}
-		if (!menuOpen()) throw new Error('メニューバーのアイコンのメニューが開きません');
-		return icon;
+		throw new Error('メニューバーのアイコンのメニューが開きません');
 	};
 `;
 
@@ -649,6 +651,26 @@ export async function draftTexts() {
 
 // ── 日本語入力 ──
 
+// このプロセスから最後に切り替えた先が英数か。始めと、かなに替えた後は false
+let roman = false;
+
+/**
+ * 英数の入力に切り替える。
+ * ADR: 切り替えが入力欄に届いたかは外から読めず、届く前に打つと前の入力のまま入るので、替わりうるときだけ少し待つ
+ */
+export async function switchToRoman() {
+	await keyCode(KEY.eisu);
+	if (!roman) await sleep(700);
+	roman = true;
+}
+
+/** 日本語入力に切り替える。待つ理由は `switchToRoman` と同じ */
+async function switchToKana() {
+	roman = false;
+	await keyCode(KEY.kana);
+	await sleep(700);
+}
+
 // 打つ読み。`nihongo` は最後まで仮名になる (`nihon` だと末尾の n が未確定のまま残る)
 const ROMAJI = 'nihongo';
 
@@ -657,7 +679,7 @@ const ROMAJI = 'nihongo';
  * ライブ変換がオンだと読みでなく漢字で出るので、ローマ字が残っていないことだけを見る
  */
 export async function typeReading(before = '') {
-	await keyCode(KEY.kana);
+	await switchToKana();
 	await keystroke(ROMAJI);
 	const { value } = await waitFor(
 		draftState,
@@ -680,7 +702,7 @@ export async function escapeComposition(before, isOpen) {
 		await keyCode(KEY.escape);
 		await expectStays(isOpen, true, { label: `変換中の Esc (${i} 回目) の後、窓が出ているか` });
 		if ((await draftState()).value === before) {
-			await keyCode(KEY.eisu);
+			await switchToRoman();
 			return;
 		}
 	}
@@ -885,12 +907,13 @@ export async function waitSettingsFocused() {
 		timeout: 10_000,
 		label: '設定ウィンドウが前に出る'
 	});
+	await waitFrontmost(PROCESS_NAME, '設定ウィンドウにキーが届く');
 }
 
 /** メニューから設定を開き、`category` を渡せばその分類を出す (`ready` は `openSettingsCategory` と同じ) */
 export async function openSettings(category, ready) {
 	await pressTrayMenuItem(TRAY_MENU_JA.settings);
-	await waitSettingsWindow(true);
+	await waitSettingsFocused();
 	if (category !== undefined) await openSettingsCategory(category, ready);
 }
 
@@ -920,20 +943,34 @@ export async function showDraft() {
 	await pressHotkey();
 	await waitDraftFocused();
 	// 利用者が日本語入力のまま回し始めると、打った英字が仮名になるので、英数の入力で始める
-	await keyCode(KEY.eisu);
+	await switchToRoman();
 	return draftState();
 }
 
-export function waitDraftHidden(label = '下書きウィンドウが隠れる') {
-	return waitFor(draftState, (s) => !s.visible, { timeout: 10_000, label });
+/**
+ * 下書きが隠れるまで待つ。
+ * アプリは、窓を隠した後にアプリを隠して (NSApp.hide) 前のアプリへ戻す。隠す前にホットキーを押すと、出したばかりの下書きまで隠れるので、
+ * ほかの窓が無ければ、アプリが隠れるまで待つ。ほかのアプリへ移って隠れたときのように、アプリは隠さないこともあるので、短く待って先へ進む
+ */
+export async function waitDraftHidden(label = '下書きウィンドウが隠れる') {
+	await waitFor(draftState, (s) => !s.visible, { timeout: 10_000, label });
+	await waitFor(
+		() =>
+			jxa(`
+	if (!mawokExists() || mawok().windows.name().length > 0) return true;
+	const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(mawok().unixId());
+	return app.isNil() || Boolean(ObjC.unwrap(app.valueForKey('hidden')));
+`),
+		Boolean,
+		{ timeout: 1000, label: '隠した後にアプリが隠れる' }
+	).catch(() => {});
 }
 
 /** 下書きを Esc で隠す */
 export async function hideDraft(label) {
 	await keyCode(KEY.escape);
 	await waitDraftHidden(label);
-	// アプリは、窓を隠した後にアプリを隠して (NSApp.hide) 前のアプリへ戻す。戻り終える前にメニューバーのアイコンを
-	// 押すと、メニューが開いてすぐ閉じるので、ほかの窓が無ければ前面から外れるまで待つ
+	// 前のアプリへ戻り終える前にメニューバーのアイコンを押すと、メニューが開いてすぐ閉じるので、ほかの窓が無ければ前面から外れるまで待つ
 	await waitFor(
 		async () => (await frontmostApp()) !== PROCESS_NAME || (await windowNames()).length > 0,
 		Boolean,
@@ -966,7 +1003,7 @@ export function waitDraftValue(expected) {
  */
 export async function showDraftWith(text, { paste = false } = {}) {
 	// 出ているときにホットキーを送ると隠れる
-	if (await isDraftVisible()) await keyCode(KEY.eisu);
+	if (await isDraftVisible()) await switchToRoman();
 	else await showDraft();
 	await keystroke('a', ['command down']);
 	await keyCode(KEY.delete);
@@ -1077,11 +1114,21 @@ export function scrollWheel({ x, y }, lines) {
  * はみ出た要素への AXPress を受けない
  */
 async function scrollIntoWindow(title, role, prefix) {
+	// スクロールの途中の位置で判断しないよう、続けて2回同じ位置になるまで読む
+	const settledFrame = async () => {
+		let [before] = await elementFrames(title, role, prefix);
+		for (let i = 0; i < 10; i++) {
+			const [frame] = await elementFrames(title, role, prefix);
+			if (frame?.y === before?.y) return frame;
+			before = frame;
+		}
+		return before;
+	};
 	// 向きはシステム設定の「ナチュラルなスクロール」で逆になるので、要素が遠ざかったら逆に回す
 	let sign = -1;
 	let last = null;
 	for (let i = 0; i < 40; i++) {
-		const [frame] = await elementFrames(title, role, prefix);
+		const frame = await settledFrame();
 		const win = await windowFrame(title);
 		if (!frame || !win) return;
 		const top = win.y + 40;
@@ -2193,6 +2240,14 @@ async function pasteIntoTarget() {
 
 /** 貼り付け先に貼り付けて (`pasteIntoTarget`)、本文が `expected` になるまで待つ */
 export async function expectPasted(expected, label = '貼り付け先の本文') {
-	await pasteIntoTarget();
-	await waitFor(pasteTargetText, (text) => text === expected, { label });
+	// 前面に戻ったばかりの貼り付け先には、キーが届かないことがある。何度貼り付けても同じ中身になるので、貼り付け直す
+	for (let left = 4; ; left--) {
+		await pasteIntoTarget();
+		try {
+			await waitFor(pasteTargetText, (text) => text === expected, { label, timeout: 2500 });
+			return;
+		} catch (error) {
+			if (left === 0) throw error;
+		}
+	}
 }

@@ -24,7 +24,8 @@ import {
 	showDraft,
 	windowElements,
 	windowFrame,
-	isSettingsVisible
+	isSettingsVisible,
+	hideDraft
 } from '../lib/macos.mjs';
 import { waitFor } from '../lib/wait.mjs';
 
@@ -54,7 +55,7 @@ test('VoiceOver が読む要素が OS に出る', async (t) => {
 		await showDraft();
 		await waitElement(DRAFT_TITLE, 'AXStaticText', 'ここに書いて', '入力欄の案内');
 		await waitFor(focusedElement, (e) => e?.role === 'AXTextArea', { label: '入力欄のフォーカス' });
-		await keyCode(KEY.escape);
+		await hideDraft();
 	});
 
 	await t.test(

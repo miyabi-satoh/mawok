@@ -15,7 +15,7 @@ source scripts/version.sh
 mode=${1:-local}
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 if [ "$mode" = local ]; then
-    if [ "${2:-}" = --universal ]; then
+    if [ "$#" -eq 2 ] && [ "$2" = --universal ]; then
         set -- local
     else
         # Rosetta のシェルでも、この Mac の CPU を答える

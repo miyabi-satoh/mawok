@@ -36,7 +36,9 @@ import {
 	windowFrame,
 	startSharedCase,
 	waitFrontmost,
-	closeSettingsWithKey
+	closeSettingsWithKey,
+	focusedElement,
+	switchToRoman
 } from '../lib/macos.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
 
@@ -152,7 +154,7 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await expectStays(isSettingsVisible, true, { label: 'もう一度メニューの「設定…」を押した後' });
 		await pressHotkey();
 		await waitDraftFocused('設定を開いたまま、ホットキーで下書きが出る');
-		await keyCode(KEY.eisu);
+		await switchToRoman();
 		await keyCode(KEY.comma, ['command down']);
 		await waitSettingsWindow(false, '下書きの Cmd+, で設定ウィンドウが閉じる');
 		await waitDraftFocused('設定が閉じた後も、下書きの入力欄にフォーカスが残る');
@@ -213,11 +215,17 @@ test.describe('macOS: 設定ウィンドウ', () => {
 		await openSettings('コピーの整え', '追加');
 		const before = await windowFrame(SETTINGS_TITLE);
 		// 空の行が残っていると「追加」は新しく足さないので、足すたびに1文字書く。英数で打つ
-		await keyCode(KEY.eisu);
+		await switchToRoman();
 		let firstTop;
 		for (let i = 0; i < 15; i++) {
 			await pressInSettings('AXButton', '追加');
+			await waitFor(focusedElement, (e) => e?.role === 'AXTextField' && !e.value, {
+				label: `${i + 1} 行目の空の欄にフォーカスが入る`
+			});
 			await keystroke('r');
+			await waitFor(focusedElement, (e) => e?.value === 'r', {
+				label: `${i + 1} 行目に書いた文字が入る`
+			});
 			if (i === 0) {
 				const [first] = await waitFor(
 					() => elementFrames(SETTINGS_TITLE, 'AXTextField', '置き換える前の文字列'),
