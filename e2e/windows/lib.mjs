@@ -500,16 +500,22 @@ export async function revealAndRead(action, label) {
 	const before = new Set((await listExplorerWindows()).map((window) => window.hwnd));
 	const added = async () => (await listExplorerWindows()).filter(({ hwnd }) => !before.has(hwnd));
 	try {
-		await action();
-		const opened = await waitFor(
-			async () => (await added())[0] ?? null,
-			(window) => window !== null && window.folder !== null && window.selected.length > 0,
-			{ label: `${label} で開いたエクスプローラーの窓`, timeout: 15000, interval: 300 }
-		);
-		return { folder: opened.folder, selected: opened.selected };
+		return await recordBeforeCleanup(label, async () => {
+			await action();
+			const opened = await waitFor(
+				async () => (await added())[0] ?? null,
+				(window) => window !== null && window.folder !== null && window.selected.length > 0,
+				{ label: `${label} で開いたエクスプローラーの窓`, timeout: 15000, interval: 300 }
+			);
+			return { folder: opened.folder, selected: opened.selected };
+		});
 	} finally {
 		// 落ちたときも閉じる。残った窓は、実行し直したときに使い回されて、開いた窓に見えない
-		for (const { hwnd } of await added()) await closeWindow(hwnd);
+		try {
+			for (const { hwnd } of await added()) await closeWindow(hwnd);
+		} catch (error) {
+			console.warn(`エクスプローラーの窓を閉じられませんでした: ${error.message}`);
+		}
 	}
 }
 
