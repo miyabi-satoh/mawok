@@ -13,7 +13,7 @@ Rust、just、[lefthook](https://github.com/evilmartians/lefthook)（2.2.3 以�
 配布物を作るときは、次のものも必要。
 
 - cargo-about（どの OS でも、ライセンス一覧を作る。→ docs/third-party-licenses.md）
-- macOS: Rust の Apple シリコンと Intel のターゲット（ユニバーサル版）
+- macOS: Rust の Apple シリコンと Intel のターゲット（配る版はユニバーサル）
 - Windows: Windows SDK（MSIX を作る）と、試用の署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）
 - Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。Ubuntu 24.04 以外では [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「Linux の配布」）
 
@@ -35,7 +35,7 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
 
 - Linux: `just linux-check-vm <VM> [テスト]` が、`just deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「Linux の確認」にあります。
-- macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスのユニバーサル版を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
+- macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスの版（この Mac の CPU の分だけ）を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
 - Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win11-26h2`・`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・タイトルバーの明暗・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
 
 ## ビルド
@@ -50,7 +50,7 @@ just icons      # macOS で、crates/app/assets の SVG からアイコンを作
 just shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（target/shots）
 just deb        # Linux で .deb を作る（target/deb/Mawok_<版>_amd64.deb）
 just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows の MSIX 版」）
-just bundle     # macOS で、ユニバーサルの Mawok.app を作る（target/bundle/local。→ docs/platform.md「macOS」）
+just bundle     # macOS で、この Mac の CPU の分の Mawok.app を作る（target/bundle/local。→ docs/platform.md「macOS」）
 just install-linux    # Linux で、常用の Mawok を ~/.local に入れ直す（管理者の権限は使わない。起動はしない）
 just install-windows  # Windows で、常用の Mawok を入れ直す（設定と履歴は残る。起動はしない）
 just release-mas  # macOS で、Store 版の pkg を作って上げる（--no-upload で作るだけ）

@@ -11,7 +11,7 @@
 ## macOS の確認
 
 ```
-just macos-check-vm macos-27             # ユニバーサル版を作り、macOS 27 の VM で macos/*.test.mjs を全部
+just macos-check-vm macos-27             # アプリを作り、macOS 27 の VM で macos/*.test.mjs を全部
 just macos-check-vm macos-26 draft ime   # 選んだファイルだけ
 just macos-check-vm macos-27 --no-build  # ビルドを飛ばす
 ```
@@ -20,9 +20,9 @@ macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で�
 
 - **流れ**: `scripts/macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと15分ほどかかる。結果・落ちたときの記録・アプリのログは `target/vm-checks/<VM>/<日時>-macos/` に残る。
 - **VM の前提**: vm-checks の `vm.sh setup` で、ゲストエージェントに画面収録・アクセシビリティ・オートメーションに加えて、フルディスクアクセスを与えておく。サンドボックスのコンテナの設定・履歴を読み書きするため（無いと `EPERM` になり、macOS 27 ではダイアログも出ない）。
-- **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
+- **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で、配る形と同じユニバーサル版を作って動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
-- **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスのユニバーサル版（`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
+- **入れる版**: `scripts/bundle-macos.sh local` が作る、Apple Development で署名したサンドボックスの版（この Mac の CPU の分だけ。`target/bundle/local/Mawok.app`）を、VM の `/Applications/Mawok.app` に入れる。ビルドより新しいソースの変更（`crates/`・`packaging/macos/`・`docs/manual/` など）があれば、`--no-build` は止まる。
 - **起動の分け方**: VM の中の起動と終了は1回に数秒かかるので、必要な所だけにする。
   - 利用者の状態の控えと戻しは、`macos-run.mjs` がすべてのファイルを通して1回だけ行う。各ファイルは、始めに `resetTestState` で控えたときの状態に戻す。
   - 1つのファイルの中では起動を共有する。ケースは、1つだけでも、どの順番でも通るよう、始めに自分で状態を戻す。使うたびに読まれる設定は、起動し直さずに `withTestConfig`・`changeTestConfig` で替える。

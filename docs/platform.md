@@ -112,7 +112,7 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
 
 テキストウィンドウの位置と大きさは AppKit の frame autosave で記録し、記録がなければ中央に置く（`crates/app/src/platform/macos.rs`）。
 
-- `.app` は `scripts/bundle-macos.sh` が作る（`just bundle`）。`cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにし、`mawok` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）を使う。アイコンは `crates/app/assets/icon.icns`（`just icons`）、依存のライセンス表示はビルドの前に `just licenses` と同じものを作り直す。出力は `target/bundle/<種類>/Mawok.app`。
+- `.app` は `scripts/bundle-macos.sh` が作る（`just bundle`）。配る版は `cargo build --release -p mawok-app` を aarch64 と x86_64 で作って `lipo` で1つにする。手元の版（`just bundle`・`just macos-check-vm`）は、その Mac の CPU の分だけを作る。`mawok` を `Contents/MacOS/mawok` の名前で入れる。識別子（`com.amiiby.mawok`）・版（`crates/app/Cargo.toml`）・メニューバーだけに出す `LSUIElement`・最低の macOS の版（13.0）を使う。アイコンは `crates/app/assets/icon.icns`（`just icons`）、依存のライセンス表示はビルドの前に `just licenses` と同じものを作り直す。出力は `target/bundle/<種類>/Mawok.app`。
 - 署名と権限:
   - 権限は `packaging/macos/Mawok.entitlements`。
   - 手元の版も、Apple Development の証明書で署名する（無ければ ad-hoc）。hardened runtime はどの版にも付ける。

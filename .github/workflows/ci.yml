@@ -130,7 +130,7 @@ jobs:
       # 配る形 (ユニバーサル・サンドボックス) を入れて、x86_64 の側で動かす。OS の日本語の画面や日本語入力を使うテストは VM で見る
       - name: Run the app on Intel
         run: |
-          just bundle
+          bash scripts/bundle-macos.sh local --universal
           test "$(uname -m)" = x86_64
           defaults write com.apple.finder FXPreferredViewStyle Nlsv
           # 落ちたときのダイアログが前面に残ると、続くテストの操作が届かない

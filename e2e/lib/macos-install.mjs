@@ -11,7 +11,7 @@ import { staleBuildMessage } from './build-freshness.mjs';
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const INSTALLED_APP = '/Applications/Mawok.app';
-// scripts/bundle-macos.sh local (just bundle) が作るユニバーサル・サンドボックスの版
+// scripts/bundle-macos.sh local (just bundle) が作るサンドボックスの版
 const BUILT_APP = path.join(repoRoot, 'target/bundle/local/Mawok.app');
 const BUILT_BINARY = path.join(BUILT_APP, 'Contents/MacOS/mawok');
 // 差し替えの途中の置き場。/Applications と同じボリュームに置き、名前の付け替えで入れ替える

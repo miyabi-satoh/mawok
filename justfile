@@ -172,9 +172,9 @@ install-linux: licenses build
     if [ -f "$autostart" ]; then sed -i "s|^Exec=.*|Exec=$bin|" "$autostart"; fi
     echo "installed $bin"
 
-# 出力は target/bundle/local/Mawok.app。ユニバーサルにし、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
+# 出力は target/bundle/local/Mawok.app。この Mac の CPU の分だけを作り、サンドボックスの権限 (packaging/macos/Mawok.entitlements) を付けて
 # Apple Development の証明書 (無ければ ad-hoc) で署名する。ライセンスの一覧も作る (→ docs/platform.md「macOS」)
-[doc('Mawok.app を作る (ユニバーサル・サンドボックス)')]
+[doc('Mawok.app を作る (この Mac の CPU の分だけ・サンドボックス)')]
 [group('ビルド')]
 [macos]
 bundle:

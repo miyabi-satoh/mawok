@@ -1,6 +1,6 @@
 // `just macos-check-vm` が VM の中で実行する入口。macOS の自動の確認 (`macos/*.test.mjs`) を回す (e2e/README.md「macOS の確認」)。
 //
-// 手元で作った版 (scripts/bundle-macos.sh local が作るユニバーサル・サンドボックスの版) で、VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
+// 手元で作った版 (scripts/bundle-macos.sh local が作るサンドボックスの版) で、VM の /Applications/Mawok.app を差し替えてから回す。差し替えと新しさの確かめは lib/macos-install.mjs。
 // ADR: ほかの場所のビルドを指して回さない。Dock とログイン項目からの起動は /Applications に入れた版を開くので、
 // 利用者がたどる道を確かめられないため。
 // `--no-build` はビルドだけを飛ばす。前に作ったビルドを (違っていれば) 入れ、そのビルドの後にソースが変わっていれば止まる。
