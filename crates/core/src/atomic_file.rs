@@ -51,6 +51,8 @@ fn temp_path(path: &Path) -> PathBuf {
     }
 }
 
+// 所有者だけが読める権限は unix だけにあるので、Windows では `private` を使わない
+#[cfg_attr(not(unix), allow(unused_variables))]
 fn write_with(path: &Path, contents: &[u8], private: bool, sync: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
