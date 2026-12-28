@@ -1,35 +1,42 @@
-// 設定画面で記録したホットキーの登録 (e2e/README.md「Windows の確認」)。
+// 設定画面で記録したホットキーと、テキストウィンドウのキー (e2e/README.md「Windows の確認」)。
 import test from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
-import { expectStays } from '../lib/wait.mjs';
+import { getClipboard, setClipboard } from '../lib/os.mjs';
+import { expectStays, waitFor } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
 	withCleanup,
+	clickUia,
 	closeSettings,
 	hideDraft,
-	invokeUia,
+	imeOff,
 	isDraftWindowVisible,
 	launch,
 	openSettings,
 	preparePackage,
 	sendGlobalHotkey,
+	showDraft,
 	showSettingsCategory,
 	stopMawok,
+	typeText,
 	waitDraftForeground,
+	waitDraftHidden,
 	waitUiaElements,
 	writeSettings
 } from './lib.mjs';
 
 const NEW = [VK.CONTROL, VK.SHIFT, VK.J];
+const SHIFT_DIGIT = [VK.CONTROL, VK.SHIFT, VK.DIGIT7];
+const HOTKEY = 'ホットキーを変更';
 
-/** 設定のホットキーの欄で記録を始め、`keys` を本物のキー入力で送って `next` になるまで待つ */
-async function record(hwnd, current, keys, next) {
-	await waitUiaElements(hwnd, `ホットキーを変更 (今は ${current})`, 'ホットキーのボタン');
-	await invokeUia(hwnd, `ホットキーを変更 (今は ${current})`);
+/** 設定の `button` (「〜を変更」) のキーの記録を始め、`keys` を本物のキー入力で送って `next` になるまで待つ */
+async function record(hwnd, button, current, keys, next) {
+	// 下のほうの行は、ウィンドウの見える所まで送らないと押せない
+	await clickUia(hwnd, 'Button', `${button} (今は ${current})`);
 	await waitUiaElements(hwnd, 'キーを押してください', 'キーの記録');
 	await sendKeySequence([keys]);
-	await waitUiaElements(hwnd, `ホットキーを変更 (今は ${next})`, '記録したホットキー');
+	await waitUiaElements(hwnd, `${button} (今は ${next})`, '記録したキー');
 }
 
 test.describe('ホットキーの変更', () => {
@@ -47,7 +54,7 @@ test.describe('ホットキーの変更', () => {
 			async () => {
 				let hwnd = await openSettings();
 				await showSettingsCategory(hwnd, 'キー操作');
-				await record(hwnd, 'Ctrl+Shift+Space', NEW, 'Ctrl+Shift+J');
+				await record(hwnd, HOTKEY, 'Ctrl+Shift+Space', NEW, 'Ctrl+Shift+J');
 				// 設定を閉じるときにも登録し直すので、記録での登録は閉じる前に見る
 				await sendKeySequence([NEW]);
 				await waitDraftForeground('設定を閉じる前に新しいキーで出る');
@@ -60,11 +67,47 @@ test.describe('ホットキーの変更', () => {
 				await hideDraft();
 				hwnd = await openSettings();
 				await showSettingsCategory(hwnd, 'キー操作');
-				await record(hwnd, 'Ctrl+Shift+J', [VK.CONTROL, VK.SHIFT, VK.SPACE], 'Ctrl+Shift+Space');
+				await record(
+					hwnd,
+					HOTKEY,
+					'Ctrl+Shift+J',
+					[VK.CONTROL, VK.SHIFT, VK.SPACE],
+					'Ctrl+Shift+Space'
+				);
 				await closeSettings();
 				await sendGlobalHotkey();
 				await waitDraftForeground('既定のキーで出る');
 				await hideDraft();
+			},
+			async () => {
+				await stopMawok();
+				writeSettings(pkg, BASE_SETTINGS);
+				await launch(pkg);
+			}
+		);
+	});
+	// GPUI は、Shift で記号になるキーから Shift を外して渡すので、アプリが OS から Shift を読む (crates/app/src/keys.rs)
+	test('「コピーして閉じる」のキーを Shift と数字の組み合わせにすると、そのキーでコピーして閉じる', async (t) => {
+		await withCleanup(
+			t,
+			async () => {
+				const hwnd = await openSettings();
+				await showSettingsCategory(hwnd, 'キー操作');
+				await record(
+					hwnd,
+					'「コピーして閉じる」のキーを変更',
+					'Ctrl+Enter',
+					SHIFT_DIGIT,
+					'Ctrl+Shift+7'
+				);
+				await closeSettings();
+				await setClipboard('before-shift-digit');
+				await showDraft();
+				await imeOff();
+				await typeText('shifted');
+				await sendKeySequence([SHIFT_DIGIT]);
+				await waitDraftHidden('Shift と数字のキーでコピーして閉じる');
+				await waitFor(getClipboard, (text) => text === 'shifted', { label: 'コピーした中身' });
 			},
 			async () => {
 				await stopMawok();

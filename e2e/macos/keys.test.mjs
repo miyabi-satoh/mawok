@@ -38,6 +38,8 @@ import { expectStays, waitFor } from '../lib/wait.mjs';
 const pressNewHotkey = () => keyCode(KEY.j, ['command down', 'option down', 'shift down']);
 // 既定のキーとも、入力欄の編集のキーとも重ならないキー
 const pressNewCopyKey = () => keyCode(KEY.g, ['command down']);
+// Shift+Cmd+3〜5 は、OS が画面の撮影に使う
+const pressShiftDigit = () => keyCode(KEY.digit7, ['command down', 'shift down']);
 
 /** メニューから設定を開き、「キー操作」の分類を出す */
 const openKeySettings = () => openSettings('キー操作', 'ホットキーを変更');
@@ -144,5 +146,17 @@ test.describe('macOS: ホットキーと下書きのキーの変更', () => {
 
 		await showDraftWith('default');
 		await copyAndHide('default');
+	});
+
+	// GPUI は、Shift で記号になるキーから Shift を外して渡すので、アプリが OS から Shift を読む (crates/app/src/keys.rs)
+	test('「コピーして閉じる」のキーを Shift と数字の組み合わせにすると、そのキーでコピーして閉じる', async () => {
+		await openKeySettings();
+		await record('「コピーして閉じる」のキーを変更', pressShiftDigit, '⇧⌘7');
+		await closeSettings();
+		await setClipboard('before-shift-digit');
+		await showDraftWith('shifted');
+		await pressShiftDigit();
+		await waitDraftHidden('Shift と数字のキーでコピーして閉じる');
+		await waitClipboard('shifted');
 	});
 });

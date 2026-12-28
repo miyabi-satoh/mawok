@@ -110,8 +110,11 @@ export const KEY = {
 	g: 5,
 	j: 38,
 	o: 31,
+	q: 12,
 	s: 1,
 	w: 13,
+	/** 最上段の「7」 */
+	digit7: 26,
 	left: 123,
 	right: 124,
 	down: 125,
@@ -2244,7 +2247,7 @@ export async function withTestConfig(base, extra, run) {
 
 /**
  * 各テストファイルの始めに呼ぶ。Mawok を止め、設定・履歴・位置の記録を、控えたときの状態に戻す。前のファイルが途中で落ちて
- * 何を残していても、ここで消える。ログイン項目は、次の起動が設定 (既定はオフ) にそろえる
+ * 何を残していても、ここで消える。ログイン項目は戻らない (次の起動は、設定のほうを OS の状態に合わせる)
  */
 export async function resetTestState() {
 	await quitMawok();

@@ -227,6 +227,7 @@ export const VK = Object.freeze({
 	S: 0x53,
 	V: 0x56,
 	DIGIT0: 0x30,
+	DIGIT7: 0x37,
 	/** US 配列の「=」（Shift で「+」）。JIS 配列では「;」（Shift で「+」）のキー */
 	OEM_PLUS: 0xbb,
 	COMMA: 0xbc

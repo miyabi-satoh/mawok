@@ -15,7 +15,14 @@ import { waitFor } from './wait.mjs';
 // 終わったかを見て、終わっていたら自分で閉じる
 const TEXT_BOX_AUTOMATION_ID = 'pasteTargetText';
 
-function pasteTargetScript(parentPid) {
+// ふつうの貼り付け先と並べて出すので、重ならない所に置く。重なると、覆われたほうをクリックで前面にできない
+const TOOL_WINDOW = `
+$window.WindowStyle = 'ToolWindow'
+$window.ShowInTaskbar = $false
+$window.Top = 320
+`;
+
+function pasteTargetScript(parentPid, toolWindow) {
 	return `
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $parent = [System.Diagnostics.Process]::GetProcessById(${parentPid})
@@ -29,6 +36,7 @@ $window.Left = 40
 $window.Top = 40
 $window.Width = 480
 $window.Height = 240
+${toolWindow ? TOOL_WINDOW : ''}
 # クリックで前面にするときに、ほかのウィンドウに覆われていないよう、最初だけ最前面にする
 $window.Topmost = $true
 $window.Add_Activated({ $window.Topmost = $false })
@@ -52,10 +60,10 @@ $app = New-Object System.Windows.Application
 
 /**
  * 貼り付け先のウィンドウを起動する。前面にはしないので、使う前に `activate()` を呼ぶ。
- * 後始末に `close()` を必ず呼ぶこと
+ * 後始末に `close()` を必ず呼ぶこと。`toolWindow` なら、タスクバーに出ない小さな道具の窓 (WS_EX_TOOLWINDOW) にする
  */
-export async function launchPasteTarget() {
-	const target = await launchHelperWindow(pasteTargetScript(process.pid), '貼り付け先');
+export async function launchPasteTarget({ toolWindow = false } = {}) {
+	const target = await launchHelperWindow(pasteTargetScript(process.pid, toolWindow), '貼り付け先');
 	const { hwnd } = target;
 	return {
 		...target,
