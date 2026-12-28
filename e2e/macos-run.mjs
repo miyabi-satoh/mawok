@@ -145,10 +145,12 @@ try {
 	await stopWatching();
 	await writes;
 	caffeinate.kill();
-	const reports = await crashes.collect({ failed: testFailed || process.exitCode !== 0 });
+	const { reports, crashed } = await crashes.collect({
+		failed: testFailed || process.exitCode !== 0
+	});
+	// 利用者の状態を控える・戻す間に落ちた分は、runTests の結果に入らない
+	if (crashed) process.exitCode ||= 1;
 	if (reports.length > 0) {
-		// 利用者の状態を控える・戻す間に落ちた分は、runTests の結果に入らない
-		process.exitCode ||= 1;
 		console.error(
 			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`
 		);

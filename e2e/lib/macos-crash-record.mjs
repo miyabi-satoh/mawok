@@ -120,7 +120,8 @@ async function copyLogs(logs, dir) {
 }
 
 /**
- * クラッシュの記録を見張る。すべて回した後に `collect` を呼ぶと、増えた .ips があるか `failed` なら `dir` に集め、増えた .ips の名前を返す。
+ * クラッシュの記録を見張る。すべて回した後に `collect` を呼ぶと、増えた .ips があるか `failed` なら `dir` に集め、
+ * 増えた .ips の名前 (`reports`) と、落ちたか (`crashed`。調べられないときも true) を返す。
  * 最後に1回だけ集めてよいのは、確認で起動したアプリは古いログを消さないため (crates/app/src/view_log.rs の KEEP_LOGS)
  *
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
@@ -137,9 +138,12 @@ export function watchCrashes({ dir, logs }) {
 	return {
 		async collect({ failed }) {
 			const reports = [];
+			/** 落ちた回数。null は調べられない */
+			let crashed = null;
+			const result = () => ({ reports, crashed: crashed !== 0 || reports.length > 0 });
 			try {
 				const known = await before;
-				const crashed = await countCrashes(since).catch((error) => {
+				crashed = await countCrashes(since).catch((error) => {
 					console.error(
 						`[macos-check] 落ちた回数をカーネルのログから読めないので、クラッシュの記録を上限まで待ちます: ${error.message}`
 					);
@@ -180,13 +184,13 @@ export function watchCrashes({ dir, logs }) {
 						}
 					);
 				}
-				if (reports.length === 0 && crashed === 0 && !failed) return reports;
+				if (reports.length === 0 && crashed === 0 && !failed) return result();
 				await fs.mkdir(dir, { recursive: true });
 				await copyLogs(logs, path.join(dir, 'logs'));
 			} catch (error) {
 				console.error(`[macos-check] クラッシュの記録を集められませんでした: ${error.message}`);
 			}
-			return reports;
+			return result();
 		}
 	};
 }
