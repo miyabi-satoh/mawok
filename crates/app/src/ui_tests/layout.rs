@@ -5,12 +5,18 @@ use gpui_kit::{
     AppContext as _, Role, TestAppContext,
     test::{TestQueryExt, TestWindowExt},
 };
-use mawok_core::test_support::TempDir;
+use mawok_core::{messages::Msg, test_support::TempDir};
 
-use super::{click, info, on, open_settings, press, primary, resize, setup, text_window};
+use super::{
+    SHADOW, click, client_decorations, configure, exists, frame, info, lang, on, open_settings,
+    open_text_window, press, primary, replacement, resize, setup, snapshot, snippet, tab_to,
+    text_window, texts,
+};
 use crate::{
     draft::{self, DraftState},
     info_window::InfoKind,
+    settings_window::actions::back_up_now,
+    windows,
 };
 
 #[derive(Clone, Debug)]
@@ -197,7 +203,7 @@ fn collect(
 
 #[gpui_kit::test]
 fn 画面の部品の矩形(cx: &mut TestAppContext) {
-    use crate::{settings::Settings, settings_window::Category, windows};
+    use crate::{settings::Settings, settings_window::Category};
     use mawok_core::config::{Language, MAX_DRAFT_FONT_SIZE, MIN_DRAFT_FONT_SIZE, Snippet};
     let dir = TempDir::new("mawok-layout");
     setup(cx, &dir);
@@ -375,6 +381,100 @@ fn 画面の部品の矩形(cx: &mut TestAppContext) {
             press(cx, handle, "escape");
         }
     }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// 装飾をデスクトップが描く窓と、アプリが描く窓（GNOME）の両方にして、見える大きさが同じ窓で見る
+fn with_both_decorations(
+    cx: &mut TestAppContext,
+    handle: gpui_kit::AnyWindowHandle,
+    mut check: impl FnMut(&mut TestAppContext, &str, f32),
+) {
+    check(cx, "desktop frame", 0.);
+    client_decorations(cx, handle);
+    check(cx, "app frame", SHADOW * 2.);
+}
+
+#[gpui_kit::test]
+fn 項目の多い一覧は下の列に重ならない(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-layout-palette");
+    setup(cx, &dir);
+    configure(cx, |c| {
+        c.show_text_window_buttons = true;
+        c.snippets = (0..40).map(|n| snippet(&format!("{n}"), "text")).collect();
+    });
+    let handle = open_text_window(cx);
+    let mut found = Vec::new();
+    with_both_decorations(cx, handle, |cx, name, shadow| {
+        for (width, height) in [draft::DRAFT_SIZE, draft::DRAFT_MIN_SIZE] {
+            resize(cx, handle, (width + shadow, height + shadow));
+            press(cx, handle, &primary("k"));
+            let list = snapshot(cx, handle, "palette").bounds();
+            let bottom_row = snapshot(cx, handle, "draft-copy").bounds();
+            if list.bottom() > bottom_row.top() {
+                found.push(format!(
+                    "{name} {width}x{height}: {list:?} / {bottom_row:?}"
+                ));
+            }
+            press(cx, handle, "escape");
+            assert!(!exists(cx, handle, "palette"));
+        }
+    });
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[gpui_kit::test]
+fn バックアップの一覧が長くても_ボタンまで窓に収まる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-layout-backups");
+    let calls = setup(cx, &dir);
+    for n in 0..12u64 {
+        calls.borrow_mut().now = 1_800_000_000_000 + n * 60_000;
+        configure(cx, |c| {
+            c.replacements = vec![replacement(&format!("{n}"), "x")]
+        });
+        cx.update(|cx| back_up_now(cx).unwrap());
+    }
+    let handle = open_settings(cx);
+    click(cx, handle, "about");
+    let mut found = Vec::new();
+    with_both_decorations(cx, handle, |cx, name, shadow| {
+        for (width, height) in [windows::SETTINGS_SIZE, windows::SETTINGS_MIN_SIZE] {
+            // 開くボタンは最小の大きさではスクロールしないと押せないので、既定の大きさで開いてから変える
+            let (open_width, open_height) = windows::SETTINGS_SIZE;
+            resize(cx, handle, (open_width + shadow, open_height + shadow));
+            click(cx, handle, "backup-restore-open");
+            resize(cx, handle, (width + shadow, height + shadow));
+            // 戻すと、一覧の上に知らせが出て、一覧はその分だけ低くなる
+            for notice in [false, true] {
+                if notice {
+                    // 今と同じ設定のバックアップは選べないので、選べるもののうち先頭を選ぶ
+                    let index = (0..12usize)
+                        .find(|n| snapshot(cx, handle, ("backup", *n)).disabled() != Some(true))
+                        .unwrap();
+                    assert!(tab_to(cx, handle, ("backup", index)));
+                    press(cx, handle, "space");
+                    click(cx, handle, "backup-restore");
+                    let restored = Msg::BackupRestored.text(lang(cx)).to_owned();
+                    assert!(texts(cx, handle).contains(&restored));
+                }
+                let list = snapshot(cx, handle, "backups").bounds();
+                let button = snapshot(cx, handle, "backup-restore").bounds();
+                let frame = on(cx, handle, |window, _| frame(window));
+                if list.top() < frame.top()
+                    || list.bottom() > button.top()
+                    || button.bottom() > frame.bottom()
+                {
+                    found.push(format!(
+                        "{name} {width}x{height} notice={notice}: {list:?} / {button:?} / {frame:?}"
+                    ));
+                }
+            }
+            press(cx, handle, "escape");
+            assert!(!exists(cx, handle, "backups"));
+        }
+    });
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 

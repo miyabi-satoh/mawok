@@ -2,9 +2,10 @@
 use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, ElementId, ElementInputHandler, Entity, EntityInputHandler,
-    TestAppContext, VisualTestContext, Window,
+    AnyWindowHandle, App, AppContext, Bounds, Decorations, ElementId, ElementInputHandler, Entity,
+    EntityInputHandler, Pixels, Point, TestAppContext, VisualTestContext, Window,
     base::test_support::ElementSnapshot,
+    px,
     test::{TestInput, TestWindowExt},
 };
 use mawok_core::{
@@ -141,6 +142,28 @@ fn texts(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
 fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, (width, height): (f32, f32)) {
     VisualTestContext::from_window(handle, cx)
         .simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+}
+
+/// 窓の装飾をアプリが描く状態にする（GNOME と同じ）。タイトルバーに加えて、窓の内側に枠線を、Linux では影も描く
+fn client_decorations(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.simulate_window_decorations_change(
+        handle,
+        Decorations::Client {
+            tiling: Default::default(),
+        },
+    );
+}
+
+/// `client_decorations` の窓で、影が片側に取る幅。デスクトップは窓の大きさを影を除いて決めるので、GPUI の窓はその分だけ大きい
+const SHADOW: f32 = if cfg!(target_os = "linux") { 20. } else { 0. };
+
+/// 影と枠線の内側の、アプリの画面を描く範囲
+fn frame(window: &Window) -> Bounds<Pixels> {
+    let whole = Bounds::new(Point::default(), window.viewport_size());
+    match window.window_decorations() {
+        Decorations::Server => whole,
+        Decorations::Client { .. } => whole.inset(px(SHADOW + 1.)),
+    }
 }
 
 /// 時計を進め、その間に来た処理が終わるまで進める
