@@ -17,12 +17,12 @@
 ```
 just macos-check-vm macos-27             # アプリを作り、macOS 27 の VM で macos/*.test.mjs を全部
 just macos-check-vm macos-26 draft ime   # 選んだファイルだけ
-just macos-check-vm macos-27 --no-build  # ビルドを飛ばす
+just macos-check-vm macos-27 --no-build  # ビルドを飛ばし、just bundle で作った版を使う
 ```
 
 macOS の確認。vm-checks の VM（Tart。`macos-27`・`macos-26`）の中で流すので、手元の画面・キーボード・常用の Mawok には触れない。
 
-- **流れ**: `scripts/macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと15分ほどかかる。結果・落ちたときの記録・アプリのログは `target/vm-checks/<VM>/<日時>-macos/` に残る。
+- **流れ**: `scripts/macos-vm-check.sh` が、手元でビルドと e2e の依存の導入を済ませてから、vm-checks の `vm.sh run` で使い捨ての複製を起動し、アプリ・e2e 一式・手元の Node の実行ファイルを送って流す。終わると複製は消える。1つの VM で全部流すと、ビルドを除いて12分ほどかかる。結果・落ちたときの記録・アプリのログは `target/vm-checks/<VM>/<日時>-macos/` に残る。
 - **VM の前提**: vm-checks の `vm.sh setup` で、ゲストエージェントに画面収録・アクセシビリティ・オートメーションに加えて、フルディスクアクセスを与えておく。サンドボックスのコンテナの設定・履歴を読み書きするため（無いと `EPERM` になり、macOS 27 ではダイアログも出ない）。
 - **Intel の Mac**: VM は Apple シリコンなので、x86_64 の側は GitHub の Intel の runner（macOS 15）で、配る形と同じユニバーサル版を作って動かす。公開の前に `gh workflow run ci.yml --ref <ブランチ>` で実行する（`.github/workflows/ci.yml` の `macos-intel`）。日本語入力を使う `ime`、日本語の OS が前提の `config` などは対象に入れない。
 - **VM の中の準備**（スクリプトが毎回行う）: 言語を日本語にする・日本語入力を有効にする・Finder をリスト表示にする・通知センターを止める（右上の通知がテストのクリックを受けるため）。
@@ -98,14 +98,14 @@ VM と Intel の runner では、落ちたことを知らせるダイアログ�
 ```
 just windows-check-vm win11-26h2              # MSIX を作り直して、Windows 11 の VM ですべて流す
 just windows-check-vm win10-22h2              # Windows 10 の VM で
-just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばし、選んだファイルだけ
+just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばして just msix のものを使い、選んだファイルだけ
 ```
 
 `e2e/windows/`。配る形の MSIX (`just msix`) を vm-checks の VM に入れ、スタートメニューと同じ `shell:AppsFolder` の AUMID で起動して、OS の側から動かして読む。キーとマウスは SendInput、窓は Win32 の API、設定画面の部品とトレイのメニューは UI Automation (GPUI の accesskit)、ほかにクリップボード・レジストリ (StartupTask)・エクスプローラー・Restart Manager を使う。補助は `e2e/lib/` と `e2e/windows/lib.mjs` に置く。
 
 - **動かし方**: `scripts/windows-vm-check.ps1` が MSIX を作り、確認のファイル・手元の `node.exe`・試しの署名の証明書 (公開鍵だけ) を写して、vm-checks の流し手 (`vm.ps1 run <VM> -Interactive`) で VM のチェックポイントから起動する。VM の中では、管理者で証明書を信頼させ (`vm-trust-cert.ps1`)、ログインした利用者の画面で MSIX を入れて (`vm-guest.ps1`) `run.mjs` が各ファイルを順に `node --test` で流す。手元の画面・キーボード・常用の Mawok には触れないので、入力の鍵は要らない (VM の鍵は流し手が取る)。
 - **記録**: `target/vm-checks/<VM>/<日時>-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちた時点の画面と、エラーの文・プロセスと窓の一覧は、名前に `failure` の付いた `.png` と `.json`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
-- **ビルドを省くとき**: `-NoBuild` は実行ファイルのビルドを省く。MSIX の作成と署名は毎回行う。
+- **ビルドを省くとき**: `-NoBuild` は実行ファイルのビルドを省き、`just msix` で作ったものを使う。MSIX の作成と署名は毎回行う。ビルドの後にアプリのソース（`crates/`・`docs/manual/` など）が変わっていれば止まる（`scripts/check-build-current.mjs`）。
 - **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面では、OS に頼む所と、ホットキーの記録・IME・辞書の表示を確認する。
 - **ファイルと見るもの**:
   - `entry`: 素の VM で入れた MSIX が動く (cargo のソースの木なし)・窓のアイコン・初めての起動でテキストウィンドウが出る・2回目はトレイに常駐する・動いている間の2つ目の起動はプロセスもトレイのアイコンも増やさずに窓を出す・起動した親がエクスプローラー・トレイのメニューの項目と動き・トレイの「終了」でログに `exit`・設定ウィンドウと使い方を開いたままの「終了」の繰り返し。どれもログに ERROR の行が無いこと (終了の後の行も見る)。
@@ -145,6 +145,7 @@ just linux-check-vm ubuntu-2604 tray       # VM の GNOME 50 で tray だけ
 just linux-check-vm ubuntu-2404            # GNOME 46 の Wayland と、続けて Xorg のセッション
 ```
 
+- **古い .deb では止まる**: .deb を作った後にアプリのソース（`crates/`・`packaging/linux/` など）が変わっていれば、VM を起動する前に止まる（`scripts/check-build-current.mjs`）。
 - **VM は vm-checks の流し手の共通の VM**（ユーザー `e2e`。`~/.claude/skills/vm-checks/scripts/linux/vm.sh run`）。流し手が VM の鍵を取って起動し、終わったら止める。
 - **配る形で見る**: `scripts/linux-vm-check.sh` が、.deb を Ubuntu では `apt-get install`、Arch では AUR の PKGBUILD（`packaging/aur/PKGBUILD.in`）の `depends` を入れてから展開して入れ、`ldd` で足りないライブラリが無いことを見てから、`e2e/linux-run.mjs` を流す。`/usr/bin/mawok` を起動する。
 - **テスト**は `e2e/linux/`。トレイ・ホットキー・起動と終了の入口も確認する。クリップボード・ファイルの窓・テキストウィンドウは、入力欄の中身を外から読めないので、打った文字をコピーしてクリップボードで読む形で見る。ログイン時の起動は、設定のファイルを書いて起動し、autostart の .desktop を読む形で見る（起動したときに設定と登録をそろえる）。

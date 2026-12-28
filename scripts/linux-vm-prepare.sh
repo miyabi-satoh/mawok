@@ -37,6 +37,7 @@ find_deb() {
 		echo "$DEB がありません。just deb で作ってください" >&2
 		exit 1
 	fi
+	node scripts/check-build-current.mjs linux "$DEB"
 }
 
 # e2e と $2 から後のもの (tar の引数) を、$OUT の $1 に固めて、その場所を ARCHIVE に入れる

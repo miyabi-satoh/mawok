@@ -49,7 +49,7 @@ lint:
 [group('検査')]
 test:
     {{ cargo }} test --workspace
-    node --test scripts/format-staged.test.mjs scripts/cargo-retry.test.mjs e2e/lib/runner.test.mjs
+    node --test scripts/format-staged.test.mjs scripts/cargo-retry.test.mjs e2e/lib/runner.test.mjs e2e/lib/build-freshness.test.mjs
 
 [doc('Rust の型を検査する')]
 [group('検査')]
@@ -57,7 +57,7 @@ check:
     {{ cargo }} check --workspace --all-targets
 
 # 配る形を macOS の使い捨て VM に入れ、手元の画面と入力を使わずに確認する。
-# --no-build はビルドを飛ばす。例: just macos-check-vm macos-27 draft
+# --no-build はビルドを飛ばし、just bundle で作ったものを使う。例: just macos-check-vm macos-27 --no-build draft
 [doc('macOS の確認を VM の中で流す')]
 [group('実機の確認')]
 [macos]
@@ -65,7 +65,7 @@ macos-check-vm vm *args:
     bash scripts/macos-vm-check.sh {{ vm }} {{ args }}
 
 # 配る形の MSIX (just msix) を vm-checks の VM (win11-26h2・win10-22h2) に入れ、e2e/windows のテストを VM の中の画面で流す。
-# 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、前に作った実行ファイルを固め直す。
+# 手元の画面・キーボードは使わない。VM の鍵は vm-checks の流し手が取る。-NoBuild はビルドを飛ばし、just msix で作った実行ファイルを固め直す。
 # 引数でテストファイルを選べる (例: just windows-check-vm win10-22h2 draft ime)。
 # 記録は target/vm-checks/<VM>/<日時>-windows に残る。詳細は e2e/README.md の「Windows の確認」
 [doc('Windows の確認を VM の中で流す (MSIX を入れて動かす)')]

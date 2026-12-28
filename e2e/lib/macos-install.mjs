@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { APP_IDENTIFIER } from './app-conf.mjs';
-import { staleBuildMessage } from './build-freshness.mjs';
+import { isAppSource, staleBuildMessage } from './build-freshness.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -76,14 +76,7 @@ export async function assertBuildIsCurrent() {
 		hint: '--no-build を外して回してください',
 		// アプリのソースと、束を作るスクリプト・権限・マニュアルを見る
 		isSource: (file) =>
-			/^(crates|packaging\/macos|docs\/manual|\.cargo)\//.test(file) ||
-			[
-				'Cargo.toml',
-				'Cargo.lock',
-				'scripts/bundle-macos.sh',
-				'scripts/generate-rust-licenses.mjs',
-				'scripts/license-display.mjs'
-			].includes(file)
+			isAppSource(file) || file.startsWith('packaging/macos/') || file === 'scripts/bundle-macos.sh'
 	});
 	if (message) throw new Error(message);
 }
