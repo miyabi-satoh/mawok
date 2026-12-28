@@ -135,7 +135,7 @@ fn raw_hwnd(window: &Window) -> Option<isize> {
 }
 
 /// 窓の HWND を渡して、GPUI の受け口から戻った後に `run` を行う。
-/// ADR: 受け口の中で OS の窓を動かすと、OS が同期で送り返す通知が GPUI に再入する
+/// FIX: SetWindowPos などは窓の手続きを同期で呼び、GPUI へ再入する。受け口の中では呼ばない
 fn with_hwnd_later(window: &Window, cx: &App, run: impl FnOnce(HWND) + 'static) {
     let Some(raw) = raw_hwnd(window) else {
         return;
@@ -402,24 +402,16 @@ pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static>
 /// 設定・使い方・第三者のソフトウェアの窓。最大化のボタンを外す。
 /// 位置と大きさは windows.rs が記録から戻す
 pub fn prepare_window(window: &Window, _: &str, cx: &mut App) {
-    let Some(raw) = raw_hwnd(window) else {
-        return;
-    };
-    // FIX: SetWindowPos は窓の手続きを同期で呼び、GPUI へ再入する。受け口から戻ってから呼ぶ
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
-        unsafe {
-            remove_maximize_box(hwnd);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-        }
-    })
-    .detach();
+    with_hwnd_later(window, cx, |hwnd| unsafe {
+        remove_maximize_box(hwnd);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    });
 }
