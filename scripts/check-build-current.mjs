@@ -1,5 +1,5 @@
 // VM の確認でビルドを飛ばすとき、手元のビルドの後にアプリのソースが変わっていれば止める (古い版を確認しないため)。
-//   node scripts/check-build-current.mjs <linux|windows> <ビルドを終えた時刻を持つファイル>
+//   node scripts/check-build-current.mjs <linux|windows> <更新時刻がビルドの時刻のファイル>
 // macOS は e2e/lib/macos-install.mjs の assertBuildIsCurrent が見る
 
 import path from 'node:path';
