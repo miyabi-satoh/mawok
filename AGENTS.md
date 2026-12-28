@@ -88,5 +88,8 @@
 共通の流れに、このリポジトリでは次を追加する。
 
 - 実機の確認を受けた直しも、二重のレビューに出してから積む。
-- マージの前の OS ごとの自動の確認は、macOS は `just ci` と `just macos-check-vm <macos-27|macos-26>`、Windows は `just ci` と `just windows-check-vm <VM>`、Linux は `just ci` と `just linux-check-vm <VM>`。
+- マージの前の OS ごとの自動の確認は、次のコマンドを1つずつ、重い処理の列（`heavy-task` skill）に並べて実行する。ビルドと VM の確認を1つのコマンドにまとめると、1件が15分を超え、ほかの処理を待たせるため。
+  - macOS: `just ci`・`just bundle`・`just macos-check-vm <macos-27|macos-26> --no-build`
+  - Windows: `just ci`・`just msix`・`just windows-check-vm <VM> -NoBuild`
+  - Linux: `just ci`・`just deb`・`just linux-check-vm <VM>`
   - OS で結果が変わる所（OS で分けたコードの動き・ホットキー・トレイ・窓のフォーカス・IME・クリップボード）は、その OS の自動の確認を追加して見る。画面の側の共通のコードで決まる表示や文言は、作業したマシンでだけ撮る。

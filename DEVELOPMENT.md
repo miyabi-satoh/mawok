@@ -35,8 +35,8 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 テストは、`just ci` の `cargo test` が、画面のルール（`crates/core`）と、窓を出さずに画面を動かすテスト（`crates/app/src/ui_tests/`）を3つの OS で流します。OS で結果が変わる所（ホットキー・トレイ・フォーカスの戻り・IME・クリップボードの印・ログイン時の起動・ファイルの窓・起動と終了の入口）は、配る形のアプリを入れて動かす確認で見ます。
 
 - Linux: `just linux-check-vm <VM> [テスト]` が、`just deb` で作った .deb を vm-checks の VM（`arch-hyprland`・`ubuntu-2604`・`ubuntu-2404`）に入れて、`e2e/linux/` を流します。`ubuntu-2404` では、続けて Xorg のセッションに替えて流し直します（X11 の「常に最前面に表示」）。手元の画面と入力は使いません。詳しくは [e2e/README.md](e2e/README.md) の「Linux の確認」にあります。
-- macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスの版（この Mac の CPU の分だけ）を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
-- Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win11-26h2`・`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・タイトルバーの明暗・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばせます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
+- macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスの版（この Mac の CPU の分だけ）を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばし、先に `just bundle` で作った版を使えます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
+- Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win11-26h2`・`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・タイトルバーの明暗・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばし、先に `just msix` で作った実行ファイルを使えます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
 
 ## ビルド
 

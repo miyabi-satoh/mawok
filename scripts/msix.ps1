@@ -23,13 +23,23 @@ $identity = @{ Name = 'amiiby.Mawok'; Publisher = 'CN=BA27F417-AAC4-43D9-9E55-33
 # ビルドの置き場は cargo の既定の target/
 $target = Join-Path $PWD 'target'
 $exe = Join-Path $target 'release/mawok.exe'
+$built = Join-Path $target 'msix/built'
 
 if (-not $NoBuild) {
+    $startedAt = Get-Date
     # 第三者のソフトウェアの一覧は、build.rs が実行ファイルに埋め込むので先に作る
     node scripts/generate-rust-licenses.mjs
     if ($LASTEXITCODE -ne 0) { throw 'ライセンスの一覧の作成に失敗しました' }
     node scripts/cargo-retry.mjs cargo build --release -p mawok-app --locked
     if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました' }
+    # cargo は、作り直すものが無ければ mawok.exe の時刻を変えないので、ビルドの時刻を別に残す。
+    # 始めた時刻にするのは、ビルドの途中で保存した変更も、-NoBuild のときに見つけるため
+    New-Item -ItemType Directory -Force (Split-Path -Parent $built) | Out-Null
+    Set-Content -LiteralPath $built -Value ''
+    (Get-Item -LiteralPath $built).LastWriteTime = $startedAt
+} else {
+    node scripts/check-build-current.mjs windows $built
+    if ($LASTEXITCODE -ne 0) { throw '-NoBuild を外してビルドしてください' }
 }
 if (-not (Test-Path -LiteralPath $exe)) { throw "ありません: $exe (-NoBuild を外してビルドしてください)" }
 
