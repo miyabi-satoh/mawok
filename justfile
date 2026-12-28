@@ -114,9 +114,22 @@ linux-check-vm vm *tests:
 build:
     {{ cargo }} build -p mawok-app --release
 
-# 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は target/deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)。
-# 支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、置き場を分ける (scripts/zig-cc-glibc.sh)。
-# CI の Ubuntu 24.04 ではそのまま組む (docs/platform.md「Linux の配布」)
+# Linux のリリースのビルドの置き場。支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、
+# 置き場を分ける (scripts/zig-cc-glibc.sh)。CI の Ubuntu 24.04 ではそのまま組む (docs/platform.md「Linux の配布」)
+linux_target := "x86_64-unknown-linux-gnu"
+linux_target_dir := if os() == "linux" { `if [ "$(ldd --version | sed -n '1s/.* //p')" = 2.39 ]; then echo target; else echo target/glibc-2.39; fi` } else { "" }
+
+# .deb と常用版で同じ cargo の設定を使い、片方のために組んだものをもう片方で使い回す
+[linux]
+_linux-cargo +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ '{{ linux_target_dir }}' != target ]; then
+        export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-cc-glibc.sh"
+    fi
+    CARGO_TARGET_DIR='{{ linux_target_dir }}' cargo {{ args }} -p mawok-app --locked --target {{ linux_target }}
+
+# 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は target/deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)
 [doc('.deb を作る')]
 [group('ビルド')]
 [linux]
@@ -126,12 +139,9 @@ deb:
     node scripts/generate-rust-licenses.mjs
     source scripts/version.sh
     version=$(app_version)
-    if [ "$(ldd --version | sed -n '1s/.* //p')" != 2.39 ]; then
-        export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-cc-glibc.sh" CARGO_TARGET_DIR=target/glibc-2.39
-    fi
     mkdir -p target/deb
     deb="target/deb/Mawok_${version}_amd64.deb"
-    cargo deb -p mawok-app --locked --target x86_64-unknown-linux-gnu --output "$deb"
+    just _linux-cargo deb --output "$deb"
     # dpkg の無い Linux (Arch) では中身を出さない
     if command -v dpkg-deb >/dev/null; then dpkg-deb --info "$deb"; dpkg-deb --contents "$deb"; fi
     echo "$deb"
@@ -157,15 +167,16 @@ install-windows:
 [doc('Linux の常用の Mawok を ~/.local に入れ直す (起動はしない)')]
 [group('ビルド')]
 [linux]
-install-linux: licenses build
+install-linux: licenses
     #!/usr/bin/env bash
     set -euo pipefail
+    just _linux-cargo build --release
     bin="$HOME/.local/bin/mawok"
     share="${XDG_DATA_HOME:-$HOME/.local/share}"
     pkill -U "$(id -u)" -x mawok || true
     for _ in $(seq 50); do pgrep -U "$(id -u)" -x mawok >/dev/null || break; sleep 0.2; done
     if pgrep -U "$(id -u)" -x mawok >/dev/null; then echo 'Mawok が 10 秒たっても終わりません' >&2; exit 1; fi
-    install -Dm755 target/release/mawok "$bin"
+    install -Dm755 "{{ linux_target_dir }}/{{ linux_target }}/release/mawok" "$bin"
     install -Dm644 crates/app/assets/app-icon.svg "$share/icons/hicolor/scalable/apps/mawok.svg"
     mkdir -p "$share/applications"
     for file in packaging/linux/*.desktop; do

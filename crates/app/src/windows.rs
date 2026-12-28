@@ -85,13 +85,15 @@ fn alive(handle: AnyWindowHandle, cx: &mut App) -> bool {
     handle.update(cx, |_, _, _| ()).is_ok()
 }
 
+/// 開いている設定ウィンドウと、その画面。作っている最中は、まだ無い
+fn open_settings_view(cx: &App) -> Option<(AnyWindowHandle, WeakEntity<SettingsView>)> {
+    cx.try_global::<Windows>()?.settings.clone()
+}
+
 /// 開いている設定ウィンドウの画面
 #[cfg(test)]
 pub fn settings_view(cx: &App) -> Option<Entity<SettingsView>> {
-    cx.try_global::<Windows>()?
-        .settings
-        .as_ref()
-        .and_then(|(_, view)| view.upgrade())
+    open_settings_view(cx)?.1.upgrade()
 }
 
 /// 使い方のウィンドウを開いているか（作っている途中も）
@@ -316,13 +318,8 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
 /// テキストウィンドウの設定のキー。開いていれば閉じ、無ければ開く。作っている間に押しても閉じない
 pub fn toggle_settings(cx: &mut App) {
     ensure_global(cx);
-    let open = cx
-        .global::<Windows>()
-        .settings
-        .as_ref()
-        .map(|(handle, _)| *handle);
     // 閉じる後始末を通らずに無くなった窓を、開いているものとして数えない
-    if open.is_some_and(|handle| alive(handle, cx)) {
+    if open_settings_view(cx).is_some_and(|(handle, _)| alive(handle, cx)) {
         close_settings(cx);
     } else {
         open_settings(cx, None);
@@ -331,10 +328,7 @@ pub fn toggle_settings(cx: &mut App) {
 
 /// キー（Esc・Cmd+W）やテキストウィンドウの設定のキーで、設定ウィンドウを閉じる。OS の閉じるボタンと同じ後始末を通す
 pub fn close_settings(cx: &mut App) {
-    let Some((handle, _)) = cx
-        .try_global::<Windows>()
-        .and_then(|windows| windows.settings.clone())
-    else {
+    let Some((handle, _)) = open_settings_view(cx) else {
         return;
     };
     // FIX: 窓を閉じる操作の OS の通知が GPUI を再入しないよう、受け口から戻ってから閉じる（draft.rs の hide と同じ）。
@@ -421,9 +415,8 @@ pub(crate) fn ended_by_os(cx: &mut App) {
 
 /// 開いたまま終える窓の、閉じるときに保存するもの（設定の打ちかけの欄と、窓の位置と大きさ）を保存する
 fn save_open_windows(cx: &mut App) {
-    let windows = cx.try_global::<Windows>();
-    let settings = windows.and_then(|windows| windows.settings.clone());
-    let infos = windows.map(|windows| {
+    let settings = open_settings_view(cx);
+    let infos = cx.try_global::<Windows>().map(|windows| {
         [
             (InfoKind::Manual, windows.manual.clone()),
             (InfoKind::Licenses, windows.licenses.clone()),
@@ -672,10 +665,7 @@ fn update_settings_view(
     f: impl FnOnce(&mut SettingsView, &mut Window, &mut Context<SettingsView>) + 'static,
 ) {
     cx.defer(move |cx| {
-        let Some((handle, view)) = cx
-            .try_global::<Windows>()
-            .and_then(|windows| windows.settings.clone())
-        else {
+        let Some((handle, view)) = open_settings_view(cx) else {
             return;
         };
         let Some(view) = view.upgrade() else {
@@ -708,16 +698,10 @@ pub fn snippet_not_added(snippet: mawok_core::config::Snippet, cx: &mut App) {
     });
 }
 
-/// 設定画面に知らせを出せるか。作っている最中は、まだ出せない
-fn has_settings_view(cx: &App) -> bool {
-    cx.try_global::<Windows>()
-        .is_some_and(|windows| windows.settings.is_some())
-}
-
 /// 保存先を替えられなかった。設定画面に出す。開いていなければ、次に開いたときに出す
 pub(crate) fn folder_failed(code: &str, cx: &mut App) {
     let code = code.to_owned();
-    if has_settings_view(cx) {
+    if open_settings_view(cx).is_some() {
         update_settings_view(cx, move |view, _, cx| view.folder_failed(&code, cx));
     } else {
         cx.global_mut::<crate::settings::Settings>().folder_error = Some(code);
@@ -727,7 +711,7 @@ pub(crate) fn folder_failed(code: &str, cx: &mut App) {
 /// 設定を保存先に書けず、元の値に戻した。設定画面に出す。開いていなければ、次に開いたときに出す
 pub(crate) fn save_failed(code: &str, cx: &mut App) {
     let code = code.to_owned();
-    if has_settings_view(cx) {
+    if open_settings_view(cx).is_some() {
         update_settings_view(cx, move |view, window, cx| {
             view.save_failed(&code, window, cx)
         });
@@ -744,8 +728,5 @@ pub fn notify_settings(cx: &mut App) {
 /// 開いている設定ウィンドウ
 #[cfg(test)]
 pub fn settings_window(cx: &App) -> Option<AnyWindowHandle> {
-    cx.try_global::<Windows>()?
-        .settings
-        .as_ref()
-        .map(|(handle, _)| *handle)
+    open_settings_view(cx).map(|(handle, _)| handle)
 }

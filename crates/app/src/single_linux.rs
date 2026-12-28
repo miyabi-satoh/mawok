@@ -39,16 +39,8 @@ pub fn claim(identifier: &str, commands: Sender<Command>) -> Result<Claim, Strin
         Ok(connection) => Ok(Claim::First(connection)),
         Err(zbus::Error::NameTaken) => {
             let connection = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
-            let args: Vec<String> = std::env::args().collect();
-            let cwd = std::env::current_dir().unwrap_or_default();
-            connection
-                .call_method(
-                    Some(name.as_str()),
-                    path.as_str(),
-                    Some("org.SingleInstance.DBus"),
-                    "ExecuteCallback",
-                    &(args, cwd.to_string_lossy().as_ref()),
-                )
+            let args = std::env::args().collect();
+            mawok_core::toggle::call_running(&connection, identifier, args)
                 .map_err(|e| e.to_string())?;
             Ok(Claim::Second)
         }

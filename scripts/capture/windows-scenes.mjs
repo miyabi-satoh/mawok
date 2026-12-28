@@ -50,13 +50,19 @@ function capturePwsh(command, { keepOpen = false } = {}) {
 	});
 }
 
-async function runCapture(command) {
-	const child = capturePwsh(command);
+/** `child` が標準出力と標準エラーに出した文字を溜める。返した関数で、そこまでの分を読む */
+function collectOutput(child) {
 	let output = '';
 	child.stdout.on('data', (chunk) => (output += chunk));
 	child.stderr.on('data', (chunk) => (output += chunk));
+	return () => output;
+}
+
+async function runCapture(command) {
+	const child = capturePwsh(command);
+	const output = collectOutput(child);
 	const code = await new Promise((resolve) => child.on('exit', resolve));
-	if (code !== 0) throw new Error(`撮れませんでした (${command}): ${output}`);
+	if (code !== 0) throw new Error(`撮れませんでした (${command}): ${output()}`);
 }
 
 /** 窓を前面に出し、見えている枠で切り抜いた PNG を shots/<name>.png に書く */
@@ -73,22 +79,19 @@ async function startRecording(name, hwnd) {
 		`Start-VmRecording ${name} -Handle ([IntPtr][long]${BigInt(hwnd)}); 'started'; [void][Console]::In.ReadLine(); Stop-VmRecording | Out-Null; 'stopped'`,
 		{ keepOpen: true }
 	);
-	let output = '';
-	child.stdout.on('data', (chunk) => (output += chunk));
-	child.stderr.on('data', (chunk) => (output += chunk));
+	const output = collectOutput(child);
 	const exited = new Promise((resolve) => child.on('exit', resolve));
-	await waitFor(
-		() => output,
-		(text) => text.includes('started') || child.exitCode !== null,
-		{ label: `録画 ${name} の開始`, timeout: 60000 }
-	);
-	if (!output.includes('started')) throw new Error(`録画を始められません: ${output}`);
+	await waitFor(output, (text) => text.includes('started') || child.exitCode !== null, {
+		label: `録画 ${name} の開始`,
+		timeout: 60000
+	});
+	if (!output().includes('started')) throw new Error(`録画を始められません: ${output()}`);
 	return {
 		async stop() {
 			child.stdin.end('\n');
 			const code = await exited;
-			if (code !== 0 || !output.includes('stopped'))
-				throw new Error(`録画を止められません: ${output}`);
+			if (code !== 0 || !output().includes('stopped'))
+				throw new Error(`録画を止められません: ${output()}`);
 		}
 	};
 }

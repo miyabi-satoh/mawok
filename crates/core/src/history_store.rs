@@ -497,14 +497,8 @@ impl std::fmt::Display for LoadError {
     }
 }
 
-/// このデバイスのファイル（`own`）と、同じフォルダーのほかのデバイスのファイルを混ぜた履歴。
-/// このデバイスのファイルが読めなければ、その理由を返す（呼ぶ側が写して退ける）。ほかのデバイスのファイルは、
-/// 読めなければログに出して飛ばす。書きかけを読んだだけのことがあり、ほかのデバイスのファイルには手を付けないため
-pub fn load_merged(own: &Path) -> Result<History, LoadError> {
-    Ok(merge_others(load(own)?, own))
-}
-
-/// このデバイスの履歴（`history`。ファイルは `own`）に、同じフォルダーのほかのデバイスのファイルを混ぜる
+/// このデバイスの履歴（`history`。ファイルは `own`）に、同じフォルダーのほかのデバイスのファイルを混ぜる。
+/// 読めないファイルは、ログに出して飛ばす。書きかけを読んだだけのことがあり、ほかのデバイスのファイルには手を付けないため
 pub fn merge_others(history: History, own: &Path) -> History {
     let mut merged = history;
     let Some(dir) = own.parent() else {
@@ -724,12 +718,15 @@ mod tests {
         // 書きかけなどで読めないファイルは飛ばす
         fs::write(dir.join("broken.json"), "{").unwrap();
         fs::write(dir.join("notes.txt"), "not a history").unwrap();
-        let merged = load_merged(&own).unwrap();
+        let merged = merge_others(load(&own).unwrap(), &own);
         assert_eq!(merged, history(&[("a", 10), ("c", 20), ("b", 40)], 5));
         assert_eq!(fs::read_to_string(&other).unwrap(), other_text);
         // ほかのデバイスで消した時刻より前の履歴は、どのデバイスの分も落とす
         fs::write(&other, r#"{"version": 1, "entries": [], "cleared_at": 25}"#).unwrap();
-        assert_eq!(load_merged(&own).unwrap(), history(&[("b", 30)], 25));
+        assert_eq!(
+            merge_others(load(&own).unwrap(), &own),
+            history(&[("b", 30)], 25)
+        );
     }
 
     #[test]

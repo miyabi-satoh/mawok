@@ -9,6 +9,7 @@ import {
 	relaunchWithTestConfig,
 	quitMawok,
 	setWindowFrame,
+	shrinkWindow,
 	showDraft,
 	windowButtonsEnabled,
 	windowFrame
@@ -37,12 +38,7 @@ test.describe('macOS: 下書きウィンドウの位置と大きさ', () => {
 	test('縮めても、最小の大きさより小さくならない', async () => {
 		await showDraft();
 		const opened = await windowFrame(DRAFT_TITLE);
-		await setWindowFrame(DRAFT_TITLE, { ...opened, width: 200, height: 150 });
-		const shrunk = await waitFor(
-			() => windowFrame(DRAFT_TITLE),
-			(f) => f.width < opened.width && f.width !== 200,
-			{ label: '縮む' }
-		);
+		const shrunk = await shrinkWindow(DRAFT_TITLE, opened);
 		// アプリは中身 (タイトルバーの下) の最小の大きさなので、枠はタイトルバーの分だけ高い
 		assert.deepEqual(
 			{ width: shrunk.width, height: shrunk.height },

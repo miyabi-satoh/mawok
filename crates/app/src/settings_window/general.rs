@@ -16,7 +16,7 @@ use mawok_core::{
     config::{ClearTextAfter, Config, Language, TextWindowDisplay, Theme},
     i18n::Lang,
     messages::Msg,
-    settings_files::Unreachable,
+    settings_files::{Folder, Unreachable},
     ui::errors::{SettingsProblem, settings_folder_problem, settings_problem_notice},
 };
 
@@ -551,9 +551,6 @@ impl SettingsView {
     /// 「変更...」。フォルダーを選ぶ窓を出し、替えた先に設定があれば、使うか上書きするかを聞く
     fn change_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder_error = None;
-        // 選ぶ窓が開いている間は押せなくする。OS によっては窓が設定の窓をふさがず、もう一度押すと2つ目が開く
-        self.folder_busy = true;
-        cx.notify();
         let lang = lang(cx);
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -561,42 +558,50 @@ impl SettingsView {
             multiple: false,
             prompt: Some(lang.pick_settings_folder().into()),
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let picked = receiver.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.folder_busy = false;
-                let path = match picked {
-                    Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
-                    Ok(Ok(_)) => {
-                        cx.notify();
-                        return;
-                    }
-                    Ok(Err(error)) => {
-                        log::warn!("couldn't show the folder picker: {error:#}");
-                        this.show_error(Msg::SettingsFailed.text(lang).into(), cx);
-                        return;
-                    }
-                    Err(_) => {
-                        cx.notify();
-                        return;
-                    }
-                };
-                if path == cx.global::<Settings>().directory {
-                    cx.notify();
+        // OS によっては選ぶ窓が設定の窓をふさがず、もう一度押すと2つ目が開く
+        self.while_busy(receiver, window, cx, move |this, picked, window, cx| {
+            let path = match picked {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => paths.remove(0),
+                Ok(Ok(_)) | Err(_) => return,
+                Ok(Err(error)) => {
+                    log::warn!("couldn't show the folder picker: {error:#}");
+                    this.show_error(Msg::SettingsFailed.text(lang).into(), cx);
                     return;
                 }
-                let bookmark = mawok_core::folder_access::bookmark(&path).unwrap_or_else(|error| {
-                    log::warn!("couldn't bookmark {}: {error}", path.display());
-                    None
-                });
-                this.grant_then(
-                    path.clone(),
-                    true,
-                    None,
-                    window,
-                    cx,
-                    move |this, window, cx| this.look_into(Some(path), bookmark, window, cx),
-                );
+            };
+            if path == cx.global::<Settings>().directory {
+                return;
+            }
+            let bookmark = mawok_core::folder_access::bookmark(&path).unwrap_or_else(|error| {
+                log::warn!("couldn't bookmark {}: {error}", path.display());
+                None
+            });
+            let folder = Folder {
+                path: path.clone(),
+                chosen: true,
+            };
+            this.grant_then(folder, None, window, cx, move |this, window, cx| {
+                this.look_into(Some(path), bookmark, window, cx)
+            });
+        });
+    }
+
+    /// `work` が終わるまで保存先のボタンを押せなくし、終わったら `then` に結果を渡す
+    fn while_busy<T: 'static>(
+        &mut self,
+        work: impl Future<Output = T> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.folder_busy = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.folder_busy = false;
+                cx.notify();
+                then(this, result, window, cx);
             });
         })
         .detach();
@@ -605,8 +610,11 @@ impl SettingsView {
     /// 「既定に戻す」
     fn reset_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder_error = None;
-        let dir = actions::default_dir(cx);
-        self.grant_then(dir, false, None, window, cx, |this, window, cx| {
+        let folder = Folder {
+            path: actions::default_dir(cx),
+            chosen: false,
+        };
+        self.grant_then(folder, None, window, cx, |this, window, cx| {
             this.look_into(None, None, window, cx)
         });
     }
@@ -619,96 +627,70 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.folder_busy = true;
-        cx.notify();
         let picked = actions::picked_dir(path, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let picked = picked.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.folder_busy = false;
-                cx.notify();
-                this.ask_folder(PendingFolder { picked, bookmark }, window, cx);
-            });
-        })
-        .detach();
+        self.while_busy(picked, window, cx, |this, picked, window, cx| {
+            this.ask_folder(PendingFolder { picked, bookmark }, window, cx);
+        });
     }
 
-    /// `dir` の symlink の先のうち、サンドボックスが読ませないものの許可を、1つずつ求める（macOS）。
+    /// `folder` の symlink の先のうち、サンドボックスが読ませないものの許可を、1つずつ求める（macOS）。
     /// 読ませないものが残っていなければ `then` を呼ぶ。取り消されたら何もしない。`granted` は、直前に許可された先
     fn grant_then(
         &mut self,
-        dir: std::path::PathBuf,
-        chosen: bool,
+        folder: Folder,
         granted: Option<std::path::PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        self.folder_busy = true;
-        cx.notify();
-        let denied = actions::denied_target(&dir, chosen, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let denied = denied.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.folder_busy = false;
-                cx.notify();
-                match denied {
-                    None => then(this, window, cx),
-                    // 許可しても読めない先に、窓を出し続けない
-                    Some(target) if granted.as_ref() == Some(&target) => {
-                        log::warn!("still can't read {} after granting", target.display());
-                    }
-                    Some(target) => this.ask_access(target, dir, chosen, window, cx, then),
+        let denied = actions::denied_target(folder.clone(), cx);
+        self.while_busy(denied, window, cx, move |this, denied, window, cx| {
+            match denied {
+                None => then(this, window, cx),
+                // 許可しても読めない先に、窓を出し続けない
+                Some(target) if granted.as_ref() == Some(&target) => {
+                    log::warn!("still can't read {} after granting", target.display());
                 }
-            });
-        })
-        .detach();
+                Some(target) => this.ask_access(target, folder, window, cx, then),
+            }
+        });
     }
 
     /// `target` を読む許可を求め、許可されたら `grant_then` に戻る
     fn ask_access(
         &mut self,
         target: std::path::PathBuf,
-        dir: std::path::PathBuf,
-        chosen: bool,
+        folder: Folder,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        self.folder_busy = true;
-        cx.notify();
         let lang = lang(cx);
         let receiver = prompt_for_grant(&target, lang.grant_access_prompt());
-        cx.spawn_in(window, async move |this, cx| {
-            let picked = receiver.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.folder_busy = false;
-                cx.notify();
-                let Some(folder) = picked else {
-                    return;
-                };
-                if mawok_core::folder_access::contains(&folder, &target) {
-                    actions::remember_granted_folder(cx, folder);
-                    this.grant_then(dir, chosen, Some(target), window, cx, then);
-                } else {
-                    log::info!(
-                        "{} doesn't contain {}; asking again",
-                        folder.display(),
-                        target.display()
-                    );
-                    let message = lang.grant_access_wrong_folder(&target.display().to_string());
-                    let answer = window.prompt(PromptLevel::Warning, &message, None, &["OK"], cx);
-                    cx.spawn_in(window, async move |this, cx| {
-                        let _ = answer.await;
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            this.grant_then(dir, chosen, None, window, cx, then)
-                        });
-                    })
-                    .detach();
-                }
-            });
-        })
-        .detach();
+        self.while_busy(receiver, window, cx, move |this, picked, window, cx| {
+            let Some(granted) = picked else {
+                return;
+            };
+            if mawok_core::folder_access::contains(&granted, &target) {
+                actions::remember_granted_folder(cx, granted);
+                this.grant_then(folder, Some(target), window, cx, then);
+            } else {
+                log::info!(
+                    "{} doesn't contain {}; asking again",
+                    granted.display(),
+                    target.display()
+                );
+                let message = lang.grant_access_wrong_folder(&target.display().to_string());
+                let answer = window.prompt(PromptLevel::Warning, &message, None, &["OK"], cx);
+                cx.spawn_in(window, async move |this, cx| {
+                    let _ = answer.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.grant_then(folder, None, window, cx, then)
+                    });
+                })
+                .detach();
+            }
+        });
     }
 
     /// 替え先に設定が無ければ、聞かずにこのデバイスの設定を書いて替える
@@ -823,10 +805,8 @@ impl SettingsView {
     /// 「アクセスを許可...」。今の保存先の symlink の先を読む許可を求め、読めるようになったら読み直す
     fn grant_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder_error = None;
-        let settings = cx.global::<Settings>();
-        let dir = settings.directory.clone();
-        let chosen = settings.device.settings_dir.is_some();
-        self.grant_then(dir, chosen, None, window, cx, |_, _, cx| {
+        let folder = cx.global::<Settings>().folder();
+        self.grant_then(folder, None, window, cx, |_, _, cx| {
             crate::settings::reload(cx)
         });
     }

@@ -15,7 +15,7 @@ Rust、just、[lefthook](https://github.com/evilmartians/lefthook)（2.2.3 以�
 - cargo-about（どの OS でも、ライセンス一覧を作る。→ docs/third-party-licenses.md）
 - macOS: Rust の Apple シリコンと Intel のターゲット（配る版はユニバーサル）
 - Windows: Windows SDK（MSIX を作る）と、試用の署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）
-- Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。Ubuntu 24.04 以外では [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「Linux の配布」）
+- Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。glibc が 2.39（Ubuntu 24.04 のバージョン）でない Linux では、.deb と常用版のビルドに [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。2.39 に向けてリンクする。→ docs/platform.md「Linux の配布」）
 
 ## 開発
 
@@ -51,7 +51,7 @@ just shots      # Linux で、画面の状態を窓を出さずに PNG に撮る
 just deb        # Linux で .deb を作る（target/deb/Mawok_<版>_amd64.deb）
 just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows の MSIX 版」）
 just bundle     # macOS で、この Mac の CPU の分の Mawok.app を作る（target/bundle/local。→ docs/platform.md「macOS」）
-just install-linux    # Linux で、常用の Mawok を ~/.local に入れ直す（管理者の権限は使わない。起動はしない）
+just install-linux    # Linux で、常用の Mawok を ~/.local に入れ直す（管理者の権限は使わない。起動はしない。ビルドは just deb と共有する）
 just install-windows  # Windows で、常用の Mawok を入れ直す（設定と履歴は残る。起動はしない）
 just release-mas  # macOS で、Store 版の pkg を作って上げる（--no-upload で作るだけ）
 just release-mac  # macOS で、Developer ID の DMG を作って公証する（--no-notarize で作るだけ）

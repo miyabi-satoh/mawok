@@ -17,7 +17,7 @@ use mawok_core::{
 };
 
 use super::{
-    Calls, advance, click, config, configure, copy, history, lang, on, open_settings,
+    Calls, advance, click, config, configure, copy, directory, history, lang, on, open_settings,
     open_text_window, press, primary, saved, saved_history, send, setup, text_window, texts,
     toggle,
 };
@@ -88,7 +88,7 @@ fn snippet_bodies(cx: &mut TestAppContext) -> Vec<String> {
 
 /// ほかのデバイスの履歴のファイルを置く
 fn put_other_device(cx: &mut TestAppContext, entries: &str) {
-    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let directory = directory(cx);
     let path = history_store::path_in(&directory, "fedcba9876543210");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(
@@ -100,7 +100,7 @@ fn put_other_device(cx: &mut TestAppContext, entries: &str) {
 
 /// 保存先を書けなくする（フォルダーの場所にファイルを置く）
 fn break_folder(cx: &mut TestAppContext) -> PathBuf {
-    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let directory = directory(cx);
     std::fs::remove_dir_all(&directory).ok();
     std::fs::write(&directory, "").unwrap();
     directory
@@ -271,7 +271,7 @@ fn 設定はすぐに反映し_書いている間の変更と_ほかで変わっ
     );
     assert_ne!(saved(&dir).text_font_size, 21);
     // エディターでの変更の知らせが、書き終える前に届いた
-    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let directory = directory(cx);
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("settings.toml"), "text_history_size = 7\n").unwrap();
     send(cx, crate::Command::SettingsChanged);
@@ -307,7 +307,7 @@ fn 設定を書けなければ_書いてある値とホットキーに戻し_設
     copy(cx, "消さない");
     assert!(calls.borrow().registered.contains(hotkey));
     // 設定のファイルだけを読めなくする
-    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let directory = directory(cx);
     std::fs::create_dir_all(directory.join("settings.toml")).unwrap();
     unblock(cx, turn);
     // 待つ間に変えた分も、書けなかったことが伝わる
@@ -338,10 +338,7 @@ fn 保存先を替えている間にコピーした分も_替えた先に書く(
     unblock(cx, turn);
     assert_eq!(done(cx, moving), Ok(()));
     cx.run_until_parked();
-    assert_eq!(
-        cx.update(|cx| cx.global::<Settings>().directory.clone()),
-        next
-    );
+    assert_eq!(directory(cx), next);
     assert_eq!(saved_history(cx), ["替える前", "替えている間"]);
     assert_eq!(history(cx), ["替える前", "替えている間"]);
     assert_eq!(saved(&dir).text_font_size, 21);
@@ -355,7 +352,7 @@ fn 保存先を替え終える前に終えたら_替える前の保存先に残�
     let dir = TempDir::new("mawok-storage-move-quit");
     start(cx, &dir);
     let turn = block(cx);
-    let previous = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let previous = directory(cx);
     let next = dir.join("next");
     let moving =
         cx.update(|cx| crate::settings_window::actions::set_folder(cx, Some(next), false, None));
@@ -369,10 +366,7 @@ fn 保存先を替え終える前に終えたら_替える前の保存先に残�
         cx.update(|cx| cx.global::<Settings>().device.settings_dir.clone()),
         None
     );
-    assert_eq!(
-        cx.update(|cx| cx.global::<Settings>().directory.clone()),
-        previous
-    );
+    assert_eq!(directory(cx), previous);
     assert_eq!(saved_history(cx), ["替えている間"]);
     assert_eq!(kept(&dir), 0);
 }
@@ -414,7 +408,7 @@ fn 読めないファイルがあっても_待つ間に変えたほかのファ�
     let turn = block(cx);
     configure(cx, |config| config.text_font_size = 21);
     configure(cx, |config| config.snippets.push(snippet("added")));
-    let directory = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let directory = directory(cx);
     std::fs::create_dir_all(directory.join("settings.toml")).unwrap();
     unblock(cx, turn);
     assert_eq!(config(cx, |c| c.text_font_size), before);

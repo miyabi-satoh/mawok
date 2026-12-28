@@ -173,20 +173,24 @@ pub fn key_combo_keys(code: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// コードの囲みの外の行と、0 から数えた行の番号
+#[cfg(test)]
+fn lines_outside_code(markdown: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut fenced = false;
+    markdown.lines().enumerate().filter(move |(_, line)| {
+        let line = line.trim_start();
+        let fence = line.starts_with("```") || line.starts_with("~~~");
+        fenced ^= fence;
+        !fence && !fenced
+    })
+}
+
 /// 見出し1を題名、見出し2を番号付きの目次にする。本文の節へのリンクに対応する見出しが無ければエラーにする。
 #[cfg(test)]
 pub fn manual_outline(markdown: &str) -> Result<ManualOutline, ManualError> {
     let mut title = String::new();
     let mut sections = Vec::new();
-    let mut fenced = false;
-    for line in markdown.lines() {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced {
-            continue;
-        }
+    for (_, line) in lines_outside_code(markdown) {
         if let Some(t) = line.strip_prefix("# ") {
             title = t.trim().into();
         } else if let Some(t) = line.strip_prefix("## ") {
@@ -198,15 +202,7 @@ pub fn manual_outline(markdown: &str) -> Result<ManualOutline, ManualError> {
             });
         }
     }
-    fenced = false;
-    for (i, line) in markdown.lines().enumerate() {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced {
-            continue;
-        }
+    for (i, line) in lines_outside_code(markdown) {
         let mut rest = line;
         while let Some(start) = rest.find("](#") {
             let after = &rest[start + 3..];
