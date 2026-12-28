@@ -15,7 +15,7 @@ import {
 	assertInstalledIsBuild,
 	installBuild
 } from './lib/macos-install.mjs';
-import { watchCrashes } from './lib/macos-crash-record.mjs';
+import { countCrashes, watchCrashes } from './lib/macos-crash-record.mjs';
 import {
 	exitOnError,
 	killRunning,
@@ -131,8 +131,11 @@ try {
 			testFiles('macos', options.tests, e2eDir),
 			e2eDir,
 			FAILURE_CAPTURE_ARGS,
-			() => {
-				testFailed = true;
+			{
+				onFailure: () => {
+					testFailed = true;
+				},
+				countCrashes
 			}
 		);
 	} finally {
@@ -144,6 +147,8 @@ try {
 	caffeinate.kill();
 	const reports = await crashes.collect({ failed: testFailed || process.exitCode !== 0 });
 	if (reports.length > 0) {
+		// 利用者の状態を控える・戻す間に落ちた分は、runTests の結果に入らない
+		process.exitCode ||= 1;
 		console.error(
 			`[macos-check] 実行中に Mawok が落ちました (${reports.length} 件)。クラッシュの記録とアプリのログは e2e/screenshots/macos-failures/ にあります: ${reports.join(', ')}`
 		);

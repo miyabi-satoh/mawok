@@ -4,6 +4,7 @@
 // クリップボードは wl-clipboard で扱う。窓とフォーカス・ホットキーの割り当てはデスクトップごとに違うので、
 // linux-hyprland.mjs (hyprctl) と linux-gnome.mjs (GNOME 拡張と gsettings) に分けてある。入れ方は e2e/README.md「Linux の確認」
 import { execFile, spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -625,7 +626,48 @@ export async function launchApp(settings = {}) {
 
 /** アプリを直接起動する。起動を待たずに返す */
 export function launchDirect(args = []) {
-	spawnDetached(APP_PATH, args, { env: { ...process.env, [PROFILE_ENV]: PROFILE } });
+	const child = spawnDetached(APP_PATH, args, {
+		env: { ...process.env, [PROFILE_ENV]: PROFILE }
+	});
+	child.once('exit', (_code, signal) => {
+		if (!CRASH_SIGNALS.includes(signal)) return;
+		mkdirSync(FAILURE_DIR, { recursive: true });
+		appendFileSync(CRASH_LOG, `${new Date().toISOString()} ${signal} (pid ${child.pid})\n`);
+	});
+}
+
+/** 止めるときに送る合図 (SIGTERM・SIGKILL) を除いた、落ちたときの合図 */
+const CRASH_SIGNALS = ['SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL', 'SIGSEGV', 'SIGSYS', 'SIGTRAP'];
+/** 直接起動した Mawok が落ちるたびに1行を書く記録。テストのファイルごとに別のプロセスなので、ファイルで入口に渡す */
+const CRASH_LOG = path.join(FAILURE_DIR, 'crashes.txt');
+
+/**
+ * `since` から後に Mawok が落ちたことを示す行の数。デスクトップが起動したもの (アプリの一覧・割り当てたキー) の終わり方は
+ * ここから見えないので、アプリのログの panic の行 (crates/app/src/logging.rs の record_panics) でも数える
+ */
+export async function countCrashes(since) {
+	const logDir = path.dirname(LOG_PATH);
+	const names = await orIfMissing(fs.readdir(logDir), []);
+	const logs = names.filter((name) => /^Mawok.*\.log$/.test(name));
+	const [crashes, ...texts] = await Promise.all(
+		[CRASH_LOG, ...logs.map((name) => path.join(logDir, name))].map((file) =>
+			orIfMissing(fs.readFile(file, 'utf8'), '')
+		)
+	);
+	const lines = [
+		...crashes.split('\n'),
+		...texts.flatMap((text) => text.split('\n').filter((line) => line.includes('panicked at ')))
+	];
+	// どの行も UTC の時刻で始まる
+	return lines.filter((line) => Date.parse(line.split(' ')[0]) >= since.getTime()).length;
+}
+
+/** ファイルかフォルダーが無いときだけ `fallback` にする */
+function orIfMissing(reading, fallback) {
+	return reading.catch((error) => {
+		if (error.code === 'ENOENT') return fallback;
+		throw error;
+	});
 }
 
 /**
@@ -782,7 +824,7 @@ function captureFailure(name, { error } = {}) {
 		state: async () => ({
 			error: errorText(error),
 			mawokPids: await mawokPids().catch((failure) => ({ error: failure.message })),
-			// 後のテスト (window) がログのフォルダーごと消すので、その時点の終わりの行を残す
+			// 後のテストの行が続くので、その時点の終わりの行を残す
 			mawokLog: await fs.readFile(LOG_PATH, 'utf8').then(
 				(log) => log.trimEnd().split('\n').slice(-60),
 				(failure) => [failure.message]

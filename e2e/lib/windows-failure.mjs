@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { createFailureRecorder, errorText, recordFailure } from './failure-record.mjs';
 import { runPowerShell } from './os.mjs';
+import { sleep } from './wait.mjs';
 
 /** 記録 (画面・ログ) の置き場。流し手が手元へ持ち帰る */
 export const OUT_DIR =
@@ -93,3 +94,26 @@ function captureFailure(name, { error } = {}) {
 }
 
 export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);
+
+/** `since` (Date) から後に、mawok.exe が落ちたか固まったと OS がイベントログに残した数 */
+export async function countCrashes(since) {
+	// OS は、落ちてから少し後にイベントログへ書く
+	await sleep(3000);
+	const stdout = await runPowerShell(
+		`
+try {
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = @('Application Error', 'Windows Error Reporting', 'Application Hang'); StartTime = [datetime]::Parse($args[0]) } -ErrorAction Stop)
+} catch {
+    # 1件も無いときもエラーになる
+    if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+    $events = @()
+}
+@($events | Where-Object { $_.Message -match 'mawok\\.exe' }).Count
+`,
+		[since.toISOString()]
+	);
+	const count = Number(stdout.trim());
+	if (!Number.isInteger(count) || stdout.trim() === '')
+		throw new Error(`イベントログの件数を読めません: ${stdout}`);
+	return count;
+}

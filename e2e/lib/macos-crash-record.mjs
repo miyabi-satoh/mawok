@@ -1,5 +1,5 @@
 // 確認の間に Mawok が落ちたら、OS のクラッシュの記録 (.ips) とアプリのログを集める (e2e/README.md「落ちたときの記録」)。
-// テストが通っていても、.ips が増えていれば集める。集めるのに失敗しても、テストの結果は変えずにログに出す
+// テストが通っていても、.ips が増えていれば集める。集めるのに失敗しても、ログに出すだけにする (落ちた回があれば失敗にするのは runner.mjs)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { INSTALLED_APP } from './macos-install.mjs';
 import { PROCESS_NAME } from './posix.mjs';
-import { waitFor } from './wait.mjs';
+import { sleep, waitFor } from './wait.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -27,15 +27,26 @@ async function crashReports() {
 	});
 }
 
+/** カーネルが落ちたことをログに残してから、読めるようになるまでの待ち (ミリ秒) */
+const LOG_DELAY = 3000;
+
 /**
- * `since` (UNIX 時刻の秒) から後に落ちた Mawok の数。落ちた時点でカーネルがログに残す行を、プロセスごとに1回と数える。
+ * `since` (Date) から後に落ちた Mawok の数。落ちた時点でカーネルがログに残す行を、プロセスごとに1回と数える。
  * .ips を書くプロセスの有無では、macOS の版によって常駐しているので見分けられない
  */
-async function countCrashes(since) {
+export async function countCrashes(since) {
+	await sleep(LOG_DELAY);
 	const { stdout } = await execFileAsync(
 		'/usr/bin/log',
 		[
-			...['show', '--start', `@${since}`, '--style', 'compact', '--predicate'],
+			...[
+				'show',
+				'--start',
+				`@${Math.floor(since.getTime() / 1000)}`,
+				'--style',
+				'compact',
+				'--predicate'
+			],
 			`process == "kernel" AND eventMessage BEGINSWITH "${PROCESS_NAME}[" AND eventMessage CONTAINS "Corpse allowed"`
 		],
 		{ timeout: 60_000 }
@@ -115,7 +126,7 @@ async function copyLogs(logs, dir) {
  * @param {{ dir: string, logs: string[] }} options `dir` は集める先、`logs` はアプリのログ
  */
 export function watchCrashes({ dir, logs }) {
-	const since = Math.floor(Date.now() / 1000);
+	const since = new Date();
 	const before = crashReports().then(
 		(files) => new Set(files.map((file) => path.basename(file))),
 		(error) => {

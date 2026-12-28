@@ -90,31 +90,62 @@ const MAX_RETRIED_FAILURES = 3;
 /**
  * `files` を1つずつ順に `runFile(file, attempt)` で回す (`attempt` は 1 から。終了コードを返す)。落ちたら、続くファイルへ進む前に2回まで
  * 実行し直す。`canRetry(file)` が false のものと、最後まで落ちたファイルが `MAX_RETRIED_FAILURES` 個になった後は、実行し直さない。中断されたら、そこでやめる。
+ * `countCrashes(since)` は、その時刻から後に Mawok が落ちた回数を返す。落ちた回は、実行し直して通ると不具合が隠れるので、実行し直さない。
+ * 通ったファイルの間に落ちていることもあるので、最後に全体でも数えて `crashed` に入れる。調べられないときは、落ちたとみる。
  * `failed` は最後まで落ちたもの、`flaky` は実行し直して通ったもの
  *
  * @param {string[]} files
  * @param {(file: string, attempt: number) => number | Promise<number>} runFile
- * @param {{ canRetry?: (file: string) => boolean }} [options]
+ * @param {{ canRetry?: (file: string) => boolean, countCrashes?: (since: Date) => Promise<number> }} [options]
+ * @returns {Promise<{ failed: string[], flaky: string[], crashed: boolean }>}
  */
-export async function runWithRetries(files, runFile, { canRetry = () => true } = {}) {
+export async function runWithRetries(
+	files,
+	runFile,
+	{ canRetry = () => true, countCrashes = async () => 0 } = {}
+) {
+	const crashedSince = async (since) => {
+		try {
+			return (await countCrashes(since)) > 0;
+		} catch (error) {
+			console.error(`[e2e] Mawok が落ちたかを調べられません: ${error.message}`);
+			return true;
+		}
+	};
+	const startedAt = new Date();
 	const failed = [];
 	const flaky = [];
 	for (const file of files) {
 		const attempts = canRetry(file) && failed.length < MAX_RETRIED_FAILURES ? 1 + RETRIES : 1;
 		for (let attempt = 1; attempt <= attempts; attempt++) {
+			const since = new Date();
 			const code = await runFile(file, attempt);
-			if (interrupted) return { failed, flaky };
+			if (interrupted) return { failed, flaky, crashed: false };
 			if (code === 0) {
 				if (attempt > 1) flaky.push(file);
 				break;
 			}
-			if (attempt < attempts)
-				console.error(`[e2e] ${file} が落ちました。実行し直します (${attempt}/${attempts - 1})`);
-			else failed.push(file);
+			if (attempt === attempts) {
+				failed.push(file);
+				break;
+			}
+			const crashed = await crashedSince(since);
+			// 調べている間に中断されることもある
+			if (interrupted) return { failed, flaky, crashed: false };
+			if (crashed) {
+				console.error(`[e2e] 途中で Mawok が落ちたので、${file} は実行し直しません`);
+				failed.push(file);
+				break;
+			}
+			console.error(`[e2e] ${file} が落ちました。実行し直します (${attempt}/${attempts - 1})`);
 		}
 	}
-	return { failed, flaky };
+	return { failed, flaky, crashed: await crashedSince(startedAt) };
 }
+
+/** 途中で Mawok が落ちたときに、最後に出す文 */
+export const CRASHED_MESSAGE =
+	'[e2e] 途中で Mawok が落ちたか、落ちたかを調べられなかったので、テストが通っていても失敗にします';
 
 /** 実行し直して通ったテストファイルの警告の行。通っても直さなくてよいわけではないので、出力の最後に出す */
 export function flakyWarnings(flaky) {
@@ -126,31 +157,41 @@ export function flakyWarnings(flaky) {
  * `node --test` を通さないのは、Ctrl+C を受けた `node --test` がテストのプロセスをすぐ強制終了し、
  * テスト側の書き戻しが途中で打ち切られるため (Node 24 で確認)。
  * 中断されたら、残りのファイルは回さない。`nodeArgs` は各ファイルの `node` に先に渡す引数 (`--import` など)。
- * `onFailure(file, attempt)` は、ファイルが落ちるたびに、実行し直す前に呼ぶ (次の回が消す記録を写すなど)
+ * `onFailure(file, attempt)` は、ファイルが落ちるたびに、実行し直す前に呼ぶ (次の回が消す記録を写すなど)。`countCrashes` は `runWithRetries` に渡す
  */
-export async function runTests(files, cwd, nodeArgs = [], onFailure = () => {}) {
+export async function runTests(
+	files,
+	cwd,
+	nodeArgs = [],
+	{ onFailure = () => {}, countCrashes } = {}
+) {
 	if (files.length === 0) {
 		console.error('[e2e] 選んだテストに当たるファイルがありません');
 		return 1;
 	}
-	const { failed, flaky } = await runWithRetries(files, async (file, attempt) => {
-		const code = await run(process.execPath, [...nodeArgs, file], cwd, {
-			[ATTEMPT_ENV]: String(attempt)
-		});
-		if (code !== 0) await onFailure(file, attempt);
-		return code;
-	});
+	const { failed, flaky, crashed } = await runWithRetries(
+		files,
+		async (file, attempt) => {
+			const code = await run(process.execPath, [...nodeArgs, file], cwd, {
+				[ATTEMPT_ENV]: String(attempt)
+			});
+			if (code !== 0) await onFailure(file, attempt);
+			return code;
+		},
+		{ countCrashes }
+	);
 	if (interrupted) console.error('[e2e] 中断したので、残りのテストファイルは回しません');
 	else if (failed.length > 0)
 		console.error(
 			`[e2e] 落ちたテストファイル (${failed.length}/${files.length}): ${failed.join(', ')}`
 		);
 	else console.log(`[e2e] ${files.length} 個のテストファイルがすべて通りました`);
+	if (crashed) console.error(CRASHED_MESSAGE);
 	// 入口の後始末の出力に埋もれないよう、最後に出す
 	process.once('exit', () => {
 		for (const line of flakyWarnings(flaky)) console.error(line);
 	});
-	return interrupted || failed.length > 0 ? 1 : 0;
+	return interrupted || failed.length > 0 || crashed ? 1 : 0;
 }
 
 /**

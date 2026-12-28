@@ -38,10 +38,15 @@ const execFileAsync = promisify(execFile);
 // テキストウィンドウの出し入れを、配る形 (.deb) で見る。初めての起動で出る・トレイ・コピーして隠れる・Esc で隠れてクリップボードを変えない・書きかけが残る・もう一度の起動で出ることと、X11 の「常に最前面に表示」を見る。
 // Wayland には窓を最前面に保つ口が無いので、「常に最前面に表示」は X11 のセッションでだけ見る (docs/platform.md)
 
-/** 初めての起動の扱いにするため、設定とデバイスのファイルを消す */
+/** 初めての起動の扱いにするため、設定とデバイスのファイルを消す。ログは、落ちたかを最後に数えるので残す (linux.mjs の countCrashes) */
 async function clearProfile() {
 	await fs.rm(CONFIG_DIR, { recursive: true, force: true });
-	await fs.rm(path.dirname(path.dirname(LOG_PATH)), { recursive: true, force: true });
+	const logDir = path.dirname(LOG_PATH);
+	const dataDir = path.dirname(logDir);
+	for (const name of await fs.readdir(dataDir).catch(() => [])) {
+		if (name !== path.basename(logDir))
+			await fs.rm(path.join(dataDir, name), { recursive: true, force: true });
+	}
 }
 
 /** X11 の窓で、題が `Mawok` のものの _NET_WM_STATE */
