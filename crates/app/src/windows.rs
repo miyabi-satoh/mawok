@@ -198,6 +198,13 @@ fn settle_activation_policy(cx: &mut App) {
     let _ = cx;
 }
 
+/// 設定・使い方を開いた・閉じた・開けなかったときに、アプリの種類とテキストウィンドウの最前面を合わせる。
+/// FIX: 常駐のアプリに戻す操作は、アプリを非アクティブにすることがあるので、最前面より先に行う（`settings_closed`）
+fn settle_open_windows(cx: &mut App) {
+    settle_activation_policy(cx);
+    draft::apply_topmost(cx);
+}
+
 /// 窓を前面に出す。UI テストの窓は OS の窓を持たないので、GPUI の中だけで前面にする
 pub(crate) fn bring_to_front(window: &mut Window, cx: &mut App) {
     if cx.global::<crate::hooks::Hooks>().0.use_native_window() {
@@ -280,8 +287,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         log::info!("open settings: already opening");
         return;
     }
-    settle_activation_policy(cx);
-    draft::apply_topmost(cx);
+    settle_open_windows(cx);
     let lang = lang(cx);
     let options = options(
         "settings",
@@ -314,8 +320,7 @@ pub fn open_settings(cx: &mut App, category: Option<SettingsCategory>) {
         log::error!("couldn't open the settings window: {error:#}");
         cx.global_mut::<Windows>().settings_opening = false;
         // 設定は出ないので、閉じたときの後始末も起きない。テキストウィンドウの最前面をここで戻す
-        settle_activation_policy(cx);
-        draft::apply_topmost(cx);
+        settle_open_windows(cx);
     });
 }
 
@@ -481,8 +486,7 @@ fn settings_closed(cx: &mut App) {
     if settings_open(cx) {
         return;
     }
-    settle_activation_policy(cx);
-    draft::apply_topmost(cx);
+    settle_open_windows(cx);
     refocus_draft(cx);
 }
 
@@ -580,8 +584,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
                 .take()
                 .is_some_and(|opening| opening.dismiss)
             {
-                settle_activation_policy(cx);
-                draft::apply_topmost(cx);
+                settle_open_windows(cx);
                 remove_later(handle, cx);
                 return;
             }
@@ -593,8 +596,7 @@ fn open_info(kind: InfoKind, cx: &mut App) {
     on_open_failed(opening, cx, move |error, cx| {
         log::error!("couldn't open the {} window: {error:#}", info_name(kind));
         *info_opening(kind, cx.global_mut::<Windows>()) = None;
-        settle_activation_policy(cx);
-        draft::apply_topmost(cx);
+        settle_open_windows(cx);
         if kind == InfoKind::Licenses {
             update_settings_view(cx, move |view, _, cx| {
                 view.show_error(
@@ -612,8 +614,7 @@ fn info_closing(kind: InfoKind, window: &mut Window, cx: &mut App) {
     }
     log::info!("{} window closed", info_name(kind));
     remember_bounds(info_name(kind), window, cx);
-    settle_activation_policy(cx);
-    draft::apply_topmost(cx);
+    settle_open_windows(cx);
 }
 
 /// 使い方・第三者のソフトウェアの窓を、キー（Esc・Cmd+W）で閉じる。作っている途中なら、できてから消す

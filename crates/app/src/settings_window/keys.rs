@@ -366,6 +366,6 @@ impl SettingsView {
 
     fn clear_draft_key(&mut self, action: DraftAction, cx: &mut Context<Self>) {
         let result = self.change_draft_key(action, "", cx);
-        self.after_save(result, cx);
+        self.after_save(&result, cx);
     }
 }

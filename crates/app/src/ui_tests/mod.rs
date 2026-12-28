@@ -525,7 +525,7 @@ fn ログイン時の起動は初回と以後でosの状態に合わせる(
         }
         cx.update(|cx| {
             cx.global_mut::<Settings>().config.autostart = configured;
-            crate::autostart::settle_with_hooks(cx, first);
+            crate::autostart::settle(cx, first);
         });
         let writes: Vec<_> = calls
             .borrow()
@@ -561,7 +561,7 @@ fn 入れ直しで消えたログイン時の起動は_登録し直す(cx: &mut 
         }
         cx.update(|cx| {
             cx.global_mut::<Settings>().config.autostart = true;
-            crate::autostart::settle_with_hooks(cx, false);
+            crate::autostart::settle(cx, false);
         });
         assert_eq!(calls.borrow().autostart, reset);
         assert_eq!(config(cx, |c| c.autostart), reset);

@@ -39,8 +39,21 @@ async function record(hwnd, button, current, keys, next) {
 	await waitUiaElements(hwnd, `${button} (今は ${next})`, '記録したキー');
 }
 
+/** 設定ウィンドウを開き、「キー操作」の分類を出す */
+async function openKeySettings() {
+	const hwnd = await openSettings();
+	await showSettingsCategory(hwnd, 'キー操作');
+	return hwnd;
+}
+
 test.describe('ホットキーの変更', () => {
 	let pkg, mark;
+	// 変えたキーを、設定を書き直して起動し直すことで元に戻す
+	const resetSettings = async () => {
+		await stopMawok();
+		writeSettings(pkg, BASE_SETTINGS);
+		await launch(pkg);
+	};
 	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
@@ -52,8 +65,7 @@ test.describe('ホットキーの変更', () => {
 		await withCleanup(
 			t,
 			async () => {
-				let hwnd = await openSettings();
-				await showSettingsCategory(hwnd, 'キー操作');
+				let hwnd = await openKeySettings();
 				await record(hwnd, HOTKEY, 'Ctrl+Shift+Space', NEW, 'Ctrl+Shift+J');
 				// 設定を閉じるときにも登録し直すので、記録での登録は閉じる前に見る
 				await sendKeySequence([NEW]);
@@ -65,8 +77,7 @@ test.describe('ホットキーの変更', () => {
 				await sendKeySequence([NEW]);
 				await waitDraftForeground('新しいキーで出る');
 				await hideDraft();
-				hwnd = await openSettings();
-				await showSettingsCategory(hwnd, 'キー操作');
+				hwnd = await openKeySettings();
 				await record(
 					hwnd,
 					HOTKEY,
@@ -79,11 +90,7 @@ test.describe('ホットキーの変更', () => {
 				await waitDraftForeground('既定のキーで出る');
 				await hideDraft();
 			},
-			async () => {
-				await stopMawok();
-				writeSettings(pkg, BASE_SETTINGS);
-				await launch(pkg);
-			}
+			resetSettings
 		);
 	});
 	// GPUI は、Shift で記号になるキーから Shift を外して渡すので、アプリが OS から Shift を読む (crates/app/src/keys.rs)
@@ -91,8 +98,7 @@ test.describe('ホットキーの変更', () => {
 		await withCleanup(
 			t,
 			async () => {
-				const hwnd = await openSettings();
-				await showSettingsCategory(hwnd, 'キー操作');
+				const hwnd = await openKeySettings();
 				await record(
 					hwnd,
 					'「コピーして閉じる」のキーを変更',
@@ -109,11 +115,7 @@ test.describe('ホットキーの変更', () => {
 				await waitDraftHidden('Shift と数字のキーでコピーして閉じる');
 				await waitFor(getClipboard, (text) => text === 'shifted', { label: 'コピーした中身' });
 			},
-			async () => {
-				await stopMawok();
-				writeSettings(pkg, BASE_SETTINGS);
-				await launch(pkg);
-			}
+			resetSettings
 		);
 	});
 	test('ホットキーの変更のログに ERROR の行が無い', () =>

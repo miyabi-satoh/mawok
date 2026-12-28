@@ -27,6 +27,7 @@ function New-VmStage([string]$Stage, $Cert) {
     New-Item -ItemType Directory -Force (Join-Path $Stage 'e2e/lib'), (Join-Path $Stage 'e2e/windows') | Out-Null
     Copy-Item -LiteralPath e2e/package.json -Destination (Join-Path $Stage 'e2e')
     Copy-Item -Path e2e/lib/*.mjs -Destination (Join-Path $Stage 'e2e/lib')
+    Copy-Item -LiteralPath e2e/windows/vm-install.ps1 -Destination (Join-Path $Stage 'e2e/windows')
     Copy-Item -LiteralPath $msix -Destination (Join-Path $Stage 'Mawok.msix')
     # VM には Node が無いので、手元の node.exe を写す (1つの実行ファイルで動く)
     $node = (Get-Command node -ErrorAction Stop).Source

@@ -422,9 +422,7 @@ impl SettingsView {
         if !self.save(cx, move |config| config.autostart = enabled) {
             return;
         }
-        // 開発版は OS のログイン項目を変えない（起動のときに合わせる autostart::settle と同じ）
-        let real = cx.global::<crate::hooks::Hooks>().0.use_native_window();
-        if real && cfg!(debug_assertions) {
+        if !crate::autostart::manages_os(cx) {
             return;
         }
         let hooks = &mut cx.global_mut::<crate::hooks::Hooks>().0;
