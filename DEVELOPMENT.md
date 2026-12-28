@@ -15,7 +15,7 @@ Rust、just、[lefthook](https://github.com/evilmartians/lefthook)（2.2.3 以�
 - cargo-about（どの OS でも、ライセンス一覧を作る。→ docs/third-party-licenses.md）
 - macOS: Rust の Apple シリコンと Intel のターゲット（配る版はユニバーサル）
 - Windows: Windows SDK（MSIX を作る）と、試用の署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）
-- Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。Ubuntu 24.04 以外では、.deb と常用版のビルドに [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。Ubuntu 24.04 の glibc に向けてリンクする。→ docs/platform.md「Linux の配布」）
+- Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。glibc が 2.39（Ubuntu 24.04 のバージョン）でない Linux では、.deb と常用版のビルドに [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。2.39 に向けてリンクする。→ docs/platform.md「Linux の配布」）
 
 ## 開発
 
