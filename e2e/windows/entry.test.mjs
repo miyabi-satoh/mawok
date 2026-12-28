@@ -130,7 +130,9 @@ test.describe('入れた MSIX 版の起動', () => {
 		const pid = await mawokPid();
 		await startFromStartMenu(pkg);
 		await waitFor(isDraftWindowVisible, (visible) => visible, {
-			label: '2つ目の起動でテキストウィンドウが出る'
+			label: '2つ目の起動でテキストウィンドウが出る',
+			// 起動を待つので、lib.mjs の launch と同じ長さにする。ホストが混むと、起動に5秒以上かかる
+			timeout: 30000
 		});
 		// 2つ目は1つ目に頼んで終わる。終わるまでの間は2つ数えることがある
 		await waitFor(mawokPids, (pids) => pids.length === 1, {
