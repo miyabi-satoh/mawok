@@ -25,6 +25,9 @@
 		},
 		{
 			"regex": "^node( -\\S+)* --test\\b"
+		},
+		{
+			"regex": "^node scripts/cargo-retry\\.mjs\\b"
 		}
 	]
 }

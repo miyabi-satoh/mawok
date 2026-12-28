@@ -1,5 +1,8 @@
 set windows-shell := ["cmd.exe", "/c"]
 
+# Windows では、まれな C1056 のときだけビルドをやり直す (scripts/cargo-retry.mjs)
+cargo := if os() == "windows" { "node scripts/cargo-retry.mjs cargo" } else { "cargo" }
+
 [private]
 default:
     @just --list --unsorted
@@ -36,7 +39,7 @@ fmt-check:
 [doc('lint を流す (clippy・eslint・文言の括弧と長音・画面の説明文)')]
 [group('検査')]
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    {{ cargo }} clippy --workspace --all-targets -- -D warnings
     pnpm run lint
     node scripts/check-parentheses.mjs
     node scripts/check-long-vowel.mjs
@@ -45,13 +48,13 @@ lint:
 [doc('テストを実行する (cargo test + フックのスクリプト)')]
 [group('検査')]
 test:
-    cargo test --workspace
-    node --test scripts/format-staged.test.mjs
+    {{ cargo }} test --workspace
+    node --test scripts/format-staged.test.mjs scripts/cargo-retry.test.mjs
 
 [doc('Rust の型を検査する')]
 [group('検査')]
 check:
-    cargo check --workspace --all-targets
+    {{ cargo }} check --workspace --all-targets
 
 # 配る形を macOS の使い捨て VM に入れ、手元の画面と入力を使わずに確認する。
 # --no-build はビルドを飛ばす。例: just macos-check-vm macos-27 draft
@@ -109,7 +112,7 @@ linux-check-vm vm *tests:
 [doc('リリースの設定でビルドする')]
 [group('ビルド')]
 build:
-    cargo build -p mawok-app --release
+    {{ cargo }} build -p mawok-app --release
 
 # 要: cargo-deb (DEVELOPMENT.md「セットアップ」)。出力は target/deb/Mawok_<版>_amd64.deb (AUR の PKGBUILD が読む名前)。
 # 支える中でいちばん古い Ubuntu 24.04 の glibc (2.39) で動くよう、ほかの Linux では zig でリンクし、置き場を分ける (scripts/zig-cc-glibc.sh)。
