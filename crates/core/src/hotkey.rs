@@ -326,6 +326,16 @@ mod tests {
         stuck: BTreeSet<String>,
     }
 
+    impl FakeRegistrar {
+        /// `hotkey` だけを登録してある
+        fn holding(hotkey: &str) -> Self {
+            Self {
+                registered: keys(&[hotkey]),
+                ..Default::default()
+            }
+        }
+    }
+
     impl Registrar for FakeRegistrar {
         fn register(&mut self, hotkey: &str) -> Result<(), String> {
             if self.taken.contains(hotkey) {
@@ -354,10 +364,7 @@ mod tests {
 
     #[test]
     fn unregisters_old_hotkey_after_new_one_is_registered() {
-        let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
-            ..Default::default()
-        };
+        let mut registrar = FakeRegistrar::holding("CommandOrControl+Shift+Space");
         replace(
             &mut registrar,
             "CommandOrControl+Shift+Space",
@@ -370,9 +377,8 @@ mod tests {
     #[test]
     fn keeps_old_hotkey_when_new_one_cannot_be_registered() {
         let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
             taken: keys(&["CommandOrControl+Shift+KeyK"]),
-            ..Default::default()
+            ..FakeRegistrar::holding("CommandOrControl+Shift+Space")
         };
         let result = replace(
             &mut registrar,
@@ -389,9 +395,8 @@ mod tests {
     #[test]
     fn removes_the_new_hotkey_when_the_old_one_cannot_be_unregistered() {
         let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
             stuck: keys(&["CommandOrControl+Shift+Space"]),
-            ..Default::default()
+            ..FakeRegistrar::holding("CommandOrControl+Shift+Space")
         };
         let result = replace(
             &mut registrar,
@@ -408,9 +413,8 @@ mod tests {
     #[test]
     fn reports_both_reasons_when_the_new_hotkey_cannot_be_unregistered_either() {
         let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
             stuck: keys(&["CommandOrControl+Shift+Space", "CommandOrControl+Alt+KeyK"]),
-            ..Default::default()
+            ..FakeRegistrar::holding("CommandOrControl+Shift+Space")
         };
         let error = replace(
             &mut registrar,
@@ -424,10 +428,7 @@ mod tests {
 
     #[test]
     fn choosing_the_current_hotkey_keeps_it_registered() {
-        let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
-            ..Default::default()
-        };
+        let mut registrar = FakeRegistrar::holding("CommandOrControl+Shift+Space");
         replace(
             &mut registrar,
             "CommandOrControl+Shift+Space",
@@ -442,10 +443,7 @@ mod tests {
 
     #[test]
     fn clearing_the_hotkey_unregisters_it_and_registers_nothing() {
-        let mut registrar = FakeRegistrar {
-            registered: keys(&["CommandOrControl+Shift+Space"]),
-            ..Default::default()
-        };
+        let mut registrar = FakeRegistrar::holding("CommandOrControl+Shift+Space");
         replace(&mut registrar, "CommandOrControl+Shift+Space", "").unwrap();
         assert!(registrar.registered.is_empty());
     }
