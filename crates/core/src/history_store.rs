@@ -352,7 +352,8 @@ pub fn merge(local: &History, remote: &History) -> History {
 }
 
 /// 保存先を替えるときに、替える前の履歴（`history`）を、替えた先にある自分のファイル（`there`）に混ぜる。
-/// `history` で履歴を消した時刻は、自分のファイルの履歴とピン留めにだけ当てて、替えた先には持っていかない。持っていくと、
+/// `history` で履歴を消した時刻は、自分のファイルの履歴とピン留めにだけ当てて、替えた先には持っていかない。当てないと、
+/// 前に使っていた保存先へ戻したときに、消した履歴が出てくる。持っていくと、
 /// 替えた先を使うほかのデバイスが、それより前に覚えた履歴まで消える。`there` で1件ずつ消した・ピン留めを外した記録は、
 /// 消した時刻より前のものも残す。落とすと、ほかのデバイスのファイルに残る同じ本文とピン留めが戻る
 pub fn merge_moved(history: &History, there: &History) -> History {
@@ -694,7 +695,8 @@ mod tests {
         let other_there = history(&[("other", 20)], 0);
         let moved = merge_moved(&history_before, &own_there);
         assert_eq!(moved.cleared_at, 3);
-        assert!(moved.texts().contains(&"before".to_string()));
+        // 自分のファイルにあった履歴は、消した時刻までのものを落とす
+        assert_eq!(moved.texts(), texts(&["before"]));
         assert!(merge(&moved, &other_there)
             .texts()
             .contains(&"other".to_string()));
