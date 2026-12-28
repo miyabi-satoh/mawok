@@ -13,7 +13,7 @@ const C1056 = "vswhom.cpp : fatal error C1056: 'a.o' の日時スタンプ フ�
 // 初めの failures 回は message を stderr に出して 101 で終わり、その後は成功する偽の cargo を流す
 function run(t, { failures, message, extra = '' }) {
 	const dir = mkdtempSync(path.join(tmpdir(), 'cargo-retry-'));
-	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 	const calls = path.join(dir, 'calls');
 	const fake = path.join(dir, 'fake.mjs');
 	writeFileSync(calls, '');
