@@ -59,10 +59,12 @@ pub struct Backup {
     pub changes: Vec<BackupDifference>,
 }
 
-/// バックアップへ戻した後の設定。デバイスごとに決める項目（ログイン時の起動）は今のまま残す
+/// バックアップへ戻した後の設定。デバイスごとに決める項目（ログイン時の起動）は今のまま残す。履歴の件数も、減るときは
+/// 今のまま残す。履歴はバックアップに入っていないので、減らして消えた履歴は、戻す前のバックアップからも戻せない
 pub fn restore(current: &Config, backup: &Config) -> Config {
     Config {
         autostart: current.autostart,
+        text_history_size: current.text_history_size.max(backup.text_history_size),
         ..backup.clone()
     }
 }
@@ -205,6 +207,20 @@ mod tests {
                 change(order(), order()),
             ]
         );
+    }
+
+    /// 件数を減らして消えた履歴は戻せないので、減るときは今の件数のままにする
+    #[test]
+    fn does_not_reduce_the_history_size() {
+        let with = |text_history_size| Config {
+            text_history_size,
+            ..Config::default()
+        };
+        for (current, backup, expected) in [(100, 0, 100), (100, 20, 100), (20, 100, 100)] {
+            let restored = restore(&with(current), &with(backup));
+            assert_eq!(restored.text_history_size, expected, "{current} {backup}");
+        }
+        assert!(differences(&with(100), &restore(&with(100), &with(20))).is_empty());
     }
 
     #[test]

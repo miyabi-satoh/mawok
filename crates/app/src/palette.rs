@@ -96,6 +96,7 @@ impl Palette {
                 // 絞り込みを変えたら、先頭を選んだ状態に戻す
                 this.active = 0;
                 this.rendered = RENDER_STEP;
+                this.scroll.set_offset(Point::default());
                 cx.notify();
             }
         });
@@ -139,6 +140,11 @@ impl Palette {
     #[cfg(test)]
     pub(crate) fn filter_for_test(&self) -> Entity<InputState> {
         self.filter.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scroll_for_test(&self) -> ScrollHandle {
+        self.scroll.clone()
     }
 
     #[cfg(test)]

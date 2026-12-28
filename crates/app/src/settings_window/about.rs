@@ -72,6 +72,32 @@ pub(crate) struct BackupDialog {
     pub notice: Option<String>,
 }
 
+/// 選んだバックアップに戻す。窓は開いたまま、結果を知らせて一覧を読み直す。選んでいなければ何もせずに false を返す
+fn restore_selected(state: &Rc<RefCell<BackupDialog>>, window: &mut Window, cx: &mut App) -> bool {
+    let Some(name) = state.borrow().selected.clone() else {
+        return false;
+    };
+    let state = state.clone();
+    let handle = window.window_handle();
+    actions::restore_backup(cx, &name, move |result, cx| {
+        let lang = crate::settings::lang(cx);
+        let mut state = state.borrow_mut();
+        match result {
+            // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
+            Ok(()) => state.load(Some(Msg::BackupRestored.text(lang).into()), cx),
+            Err(error_codes::BACKUP_RESTORE_PARTIAL) => {
+                state.load(Some(Msg::BackupRestorePartial.text(lang).into()), cx)
+            }
+            Err(code) => state.notice = Some(settings_failure(code, lang)),
+        }
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.refresh());
+        });
+    });
+    window.refresh();
+    true
+}
+
 impl BackupDialog {
     fn load(&mut self, message: Option<String>, cx: &App) {
         self.selected = None;
@@ -289,7 +315,11 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .max_h(window.viewport_size().height - px(220.))
+                // 知らせは一覧の上に出すので、その分だけ低くする
+                .max_h(
+                    window.viewport_size().height
+                        - px(if current.notice.is_some() { 280. } else { 220. }),
+                )
                 // 選択肢のフォーカスリングは枠の外に描くので、スクロールで切られないよう内側に余白を取り、同じだけ外へ出す
                 .p_1()
                 .m_neg_1()
@@ -301,15 +331,6 @@ impl SettingsView {
                         .text_color(theme.muted_foreground)
                         .child(text(Msg::BackupRestoreDescription.text(lang))),
                 )
-                .when_some(current.notice.clone(), |this, notice| {
-                    this.child(
-                        div()
-                            .id("backup-dialog-notice")
-                            .test_support()
-                            .text_sm()
-                            .child(text(notice)),
-                    )
-                })
                 .when(current.backups.is_empty(), |this| {
                     this.child(
                         div()
@@ -379,13 +400,27 @@ impl SettingsView {
             } else {
                 Msg::CommonCancel
             };
-            let restore_state = state.clone();
+            // 一覧の下のほうを選んで戻しても見えるよう、知らせは一覧と一緒に送らない
+            let notice = current.notice.clone().map(|notice| {
+                div()
+                    .id("backup-dialog-notice")
+                    .test_support()
+                    .text_sm()
+                    .child(text(notice))
+            });
+            let restored = current.notice.is_some();
+            let (restore_state, confirm_state) = (state.clone(), state.clone());
             dialog
                 .w(px(512.))
                 // 題は文字列で渡す。読み上げのダイアログの名前になる。閉じるボタンは名前が英語の「Close」に決め打ちされているので
                 // 出さず、下のボタンと Esc で閉じる
                 .title(Msg::BackupRestoreTitle.text(lang))
                 .close_button(false)
+                // Enter は「戻す」。選んでいなければ閉じず、戻した後なら「閉じる」
+                .on_ok(move |_, window, cx| {
+                    !restore_selected(&confirm_state, window, cx) && restored
+                })
+                .children(notice)
                 .child(crate::reveal::container(&scroll, list))
                 .footer(
                     div()
@@ -402,34 +437,7 @@ impl SettingsView {
                                 .disabled(selected.is_none())
                                 .child(text(Msg::BackupRestoreConfirm.text(lang)))
                                 .on_click(move |_, window, cx| {
-                                    let Some(name) = restore_state.borrow().selected.clone() else {
-                                        return;
-                                    };
-                                    let restore_state = restore_state.clone();
-                                    let handle = window.window_handle();
-                                    actions::restore_backup(cx, &name, move |result, cx| {
-                                        let lang = crate::settings::lang(cx);
-                                        let mut state = restore_state.borrow_mut();
-                                        match result {
-                                            // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
-                                            Ok(()) => state.load(
-                                                Some(Msg::BackupRestored.text(lang).into()),
-                                                cx,
-                                            ),
-                                            Err(error_codes::BACKUP_RESTORE_PARTIAL) => state.load(
-                                                Some(Msg::BackupRestorePartial.text(lang).into()),
-                                                cx,
-                                            ),
-                                            Err(code) => {
-                                                state.notice = Some(settings_failure(code, lang))
-                                            }
-                                        }
-                                        cx.defer(move |cx| {
-                                            let _ =
-                                                handle.update(cx, |_, window, _| window.refresh());
-                                        });
-                                    });
-                                    window.refresh();
+                                    restore_selected(&restore_state, window, cx);
                                 }),
                         ),
                 )

@@ -110,7 +110,7 @@ If two devices change the same file at the same time, the one saved last is kept
 | Open the snippet list | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | Open Settings | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-You can change the keys under “Keyboard shortcuts” in Settings, except `Esc` and the text size keys.
+You can change the keys under “Keyboard shortcuts” in Settings, except `Esc`, `↑`, `↓`, and the text size keys.
 
 ## Settings
 

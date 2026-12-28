@@ -15,6 +15,9 @@ pub enum AutostartError {
     /// 利用者がタスクマネージャーや Windows の設定（スタートアップ アプリ）でオフにしていて、アプリからは戻せない（MSIX 版）
     #[cfg_attr(not(windows), allow(dead_code))]
     TurnedOffInWindows,
+    /// 利用者が macOS のシステム設定（ログイン項目）でオフにしていて、アプリからは戻せない
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    TurnedOffInMacos,
     /// 組織のポリシーで決められていて、アプリからは変えられない（MSIX 版）
     #[cfg_attr(not(windows), allow(dead_code))]
     SetByPolicy,
@@ -32,6 +35,7 @@ impl std::fmt::Display for AutostartError {
         f.write_str(match self {
             Self::Os(text) => text,
             Self::TurnedOffInWindows => "turned off in Startup apps in Windows Settings",
+            Self::TurnedOffInMacos => "turned off in Login Items in System Settings",
             Self::SetByPolicy => "set by policy",
         })
     }
@@ -43,6 +47,7 @@ impl AutostartError {
         let reason = match self {
             Self::Os(_) => return Msg::SettingsAutostartFailed.text(lang).into(),
             Self::TurnedOffInWindows => lang.autostart_turned_off_in_windows(),
+            Self::TurnedOffInMacos => lang.autostart_turned_off_in_macos(),
             Self::SetByPolicy => lang.autostart_set_by_policy(),
         };
         Msg::SettingsAutostartFailedReason.fmt(lang, &[("reason", &reason)])
@@ -66,6 +71,9 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
             return;
         }
     };
+    // 入れ直したときに OS が登録を戻していたら、利用者が切ったのではないので、初めての起動と同じく登録する
+    let first_launch = first_launch
+        || (configured && !registered && cx.global_mut::<Hooks>().0.autostart_was_reset());
     let result = match autostart_at_launch(configured, registered, first_launch) {
         AutostartAtLaunch::Register => cx.global_mut::<Hooks>().0.set_autostart(true),
         AutostartAtLaunch::Unregister => cx.global_mut::<Hooks>().0.set_autostart(false),
@@ -79,6 +87,11 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
             cx.global_mut::<Settings>().config.autostart = false;
             Ok(())
         }
+        AutostartAtLaunch::TurnOnSetting => {
+            log::info!("launch at login was turned on outside Mawok; keeping it on");
+            cx.global_mut::<Settings>().config.autostart = true;
+            Ok(())
+        }
         _ => Ok(()),
     };
     if let Err(error) = &result {
@@ -86,6 +99,31 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
     }
     cx.global_mut::<Settings>().problems.autostart = result.err();
     crate::tray::refresh(cx);
+}
+
+/// 設定ウィンドウを開いたか前面に出したときに、OS の側で切り替えられた分を設定と知らせに反映する。
+/// 登録できなかったと知らせている間は、OS の側で直るまで、設定と知らせを変えない
+pub fn follow_os(cx: &mut App) {
+    // 開発版は OS のログイン項目を変えない（`settle` と同じ）
+    if cfg!(debug_assertions) && cx.global::<Hooks>().0.use_native_window() {
+        return;
+    }
+    let Ok(registered) = cx.global_mut::<Hooks>().0.autostart() else {
+        return;
+    };
+    let state = cx.global_mut::<Settings>();
+    let failed = state.problems.autostart.is_some();
+    if (state.config.autostart == registered) != failed {
+        return;
+    }
+    if failed {
+        state.problems.autostart = None;
+    } else {
+        log::info!("launch at login was changed outside Mawok: {registered}");
+        state.config.autostart = registered;
+    }
+    crate::tray::refresh(cx);
+    crate::windows::notify_settings(cx);
 }
 
 #[cfg(target_os = "linux")]
@@ -174,6 +212,7 @@ mod linux {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use super::AutostartError;
     use objc2_service_management::{SMAppService, SMAppServiceStatus};
     pub fn enabled() -> Result<bool, String> {
         Ok(unsafe { SMAppService::mainAppService().status() } == SMAppServiceStatus::Enabled)
@@ -181,23 +220,26 @@ mod macos {
     pub fn current() -> bool {
         true
     }
-    pub fn set(enabled: bool) -> Result<(), String> {
+    pub fn set(enabled: bool) -> Result<(), AutostartError> {
         let service = unsafe { SMAppService::mainAppService() };
         let status = unsafe { service.status() };
         if enabled {
             if status == SMAppServiceStatus::Enabled {
                 return Ok(());
             }
-            if status == SMAppServiceStatus::RequiresApproval {
+            let registered = unsafe { service.registerAndReturnError() };
+            // 利用者がシステム設定で切っていると、登録しても、そこで許可するまで効かない
+            if unsafe { service.status() } == SMAppServiceStatus::RequiresApproval {
                 unsafe { SMAppService::openSystemSettingsLoginItems() };
+                return Err(AutostartError::TurnedOffInMacos);
             }
-            unsafe { service.registerAndReturnError() }.map_err(|e| e.to_string())
+            Ok(registered.map_err(|e| e.to_string())?)
         } else {
             if status == SMAppServiceStatus::NotRegistered || status == SMAppServiceStatus::NotFound
             {
                 return Ok(());
             }
-            unsafe { service.unregisterAndReturnError() }.map_err(|e| e.to_string())
+            Ok(unsafe { service.unregisterAndReturnError() }.map_err(|e| e.to_string())?)
         }
     }
 }
@@ -287,6 +329,14 @@ mod windows {
     pub fn current() -> bool {
         mawok_core::package::packaged()
     }
+    /// 登録が、一度も頼んでいない状態か（MSIX 版）。利用者が Windows の設定で切ったときは `DisabledByUser` になる
+    pub fn was_reset() -> bool {
+        mawok_core::package::packaged()
+            && task().is_ok_and(|task| {
+                task.State()
+                    .is_ok_and(|state| state == StartupTaskState::Disabled)
+            })
+    }
     pub fn set(enabled: bool) -> Result<(), AutostartError> {
         if mawok_core::package::packaged() {
             let task = task()?;
@@ -374,13 +424,17 @@ use linux::set as set_login_item;
 #[cfg(target_os = "linux")]
 pub use linux::{current, enabled};
 #[cfg(target_os = "macos")]
-use macos::set as set_login_item;
-#[cfg(target_os = "macos")]
-pub use macos::{current, enabled};
+pub use macos::{current, enabled, set};
 #[cfg(windows)]
-pub use windows::{current, enabled, set};
+pub use windows::{current, enabled, set, was_reset};
 
+/// 入れ直しで OS が登録を戻すのは、Windows の MSIX 版だけ
 #[cfg(not(windows))]
+pub fn was_reset() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
 pub fn set(enabled: bool) -> Result<(), AutostartError> {
     Ok(set_login_item(enabled)?)
 }

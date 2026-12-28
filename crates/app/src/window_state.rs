@@ -1,5 +1,5 @@
 //! Windows のウィンドウ（テキスト・設定・使い方・第三者のソフトウェア）の位置と大きさを、デバイスの手元に保存する。
-use gpui_kit::{App, Bounds, Pixels, Window, point, px, size};
+use gpui_kit::{App, Bounds, DisplayId, Pixels, Window, point, px, size};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -28,8 +28,27 @@ pub fn save(path: &Path, bounds: Bounds<Pixels>) {
     }
 }
 
+/// 保存した位置と大きさと、それを出すディスプレイ。ディスプレイを渡さないと、GPUI は主ディスプレイに無い位置を捨て、
+/// 大きさも自分の既定にする。保存したディスプレイが今は無ければ、大きさを保って主ディスプレイの中央に出す
+pub fn restore(
+    path: &Path,
+    min: (f32, f32),
+    cx: &App,
+) -> Option<(Bounds<Pixels>, Option<DisplayId>)> {
+    let saved = read(path, min)?;
+    let center = saved.center();
+    let display = cx
+        .displays()
+        .into_iter()
+        .find(|display| display.bounds().contains(&center));
+    Some(match display {
+        Some(display) => (saved, Some(display.id())),
+        None => (Bounds::centered(None, saved.size, cx), None),
+    })
+}
+
 /// 保存した位置と大きさ（画面の座標）。読めない・最小より小さい記録は使わない
-pub fn restore(path: &Path, min: (f32, f32)) -> Option<Bounds<Pixels>> {
+fn read(path: &Path, min: (f32, f32)) -> Option<Bounds<Pixels>> {
     let record: Record = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     if ![record.x, record.y, record.width, record.height]
         .iter()

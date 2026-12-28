@@ -298,6 +298,17 @@ pub fn merge_from_other_devices(cx: &mut App) {
     want(cx, Wanted::Merge);
 }
 
+/// 応えない保存先の読み書きを待つのをやめた。書いていた操作は、書けているかもしれないものとして預かり直す
+pub(crate) fn storage_abandoned(cx: &mut App) {
+    let pending = cx.global_mut::<Pending>();
+    if std::mem::take(&mut pending.running) {
+        pending.want(Wanted::Read);
+        for queued in &mut pending.queue {
+            queued.late = true;
+        }
+    }
+}
+
 /// 保存先を替えるときに、替える前の保存先へ書く操作。もう書けているかもしれないものとして渡す
 pub(crate) fn queued(cx: &App) -> Vec<Queued> {
     cx.global::<Pending>()

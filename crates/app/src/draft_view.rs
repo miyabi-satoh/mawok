@@ -89,7 +89,7 @@ impl DraftView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::theme::apply(window, cx);
         let input = draft::prepare_input(window, cx);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
+        input.update(cx, |input, cx| input.focus(window, cx));
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             draft::activation_changed(window, cx)
         });
@@ -127,8 +127,9 @@ impl DraftView {
         self.input.read(cx).value().to_string()
     }
 
+    /// 入力欄にフォーカスを移す。欄の側の `focus` を通さないと、カーソルが点滅を始めない
     fn focus_input(&self, window: &mut Window, cx: &mut App) {
-        window.focus(&self.input.read(cx).focus_handle(cx), cx);
+        self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
     fn composing(&self, cx: &App) -> bool {
@@ -142,7 +143,7 @@ impl DraftView {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.hide_font_buttons(cx);
         let key_event = event;
-        let event = crate::keys::pressed(event, self.composing(cx));
+        let event = crate::keys::pressed(event, self.composing(cx), window);
         // メニューを開いている間の Esc は、メニューを閉じるのに使う（窓は隠さない）。ほかのキーもメニューに任せる
         if self.menu_open {
             // メニューは Tab を受けない。流すと、メニューを出したままフォーカスだけが入力欄へ移り、Esc で閉じられなくなる
@@ -196,7 +197,7 @@ impl DraftView {
         if is_tab_key(&event) && focused {
             cx.stop_propagation();
             self.input
-                .update(cx, |input, cx| input.insert("\t", window, cx));
+                .update(cx, |input, cx| input.replace("\t", window, cx));
             return;
         }
         if focused && let Some(direction) = history_direction(&event) {
@@ -857,24 +858,41 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
             .range_to_bounds(&(offset..offset))
             .map(|bounds| bounds.top())
     };
-    let (Some(cursor_top), Some(first_top), Some(last_top)) =
-        (top(cursor), top(0), top(value.len()))
-    else {
-        // まだ描いていなければ、改行だけで数える
-        return (
-            !value[..cursor].contains('\n'),
-            !value[cursor..].contains('\n'),
-        );
-    };
+    let cursor_top = top(cursor);
     let previous = value[..cursor].char_indices().next_back();
-    let down_top = match previous {
+    let down_top = cursor_top.map(|cursor_top| match previous {
         Some((offset, ch)) if ch != '\n' => match top(offset) {
             Some(before) if before < cursor_top => before,
             _ => cursor_top,
         },
         _ => cursor_top,
+    });
+    // 長いテキストでは、見えている行の位置しか分からない。カーソルとその端のどちらかだけが見えていれば、別の行にある。
+    // どちらも分からなければ（まだ描いていない）、改行だけで数える
+    let same_row = |cursor: Option<Pixels>,
+                    end: Option<Pixels>,
+                    reached: fn(Pixels, Pixels) -> bool,
+                    lines: &str| {
+        match (cursor, end) {
+            (Some(cursor), Some(end)) => reached(cursor, end),
+            (None, None) => !lines.contains('\n'),
+            _ => false,
+        }
     };
-    (cursor_top <= first_top, down_top >= last_top)
+    (
+        same_row(
+            cursor_top,
+            top(0),
+            |cursor, end| cursor <= end,
+            &value[..cursor],
+        ),
+        same_row(
+            down_top,
+            top(value.len()),
+            |cursor, end| cursor >= end,
+            &value[cursor..],
+        ),
+    )
 }
 
 /// テキストのフォントの設定を、GPUI の書体にする。先頭から入っている書体を使い、総称は OS 標準の書体に読み替え、
@@ -883,19 +901,12 @@ fn caret_rows(state: &TextareaState, value: &str, cursor: usize) -> (bool, bool)
 /// `Meiryo` が一覧に無いが、DirectWrite はどの言語の名前でも引けるため
 fn draft_font(setting: &str, installed: &[String], resolves: impl Fn(&str) -> bool) -> Font {
     let system = ".SystemUIFont".to_string();
-    let monospace = if cfg!(target_os = "macos") {
-        "Menlo"
-    } else if cfg!(windows) {
-        "Consolas"
-    } else {
-        "DejaVu Sans Mono"
-    };
     let mut names: Vec<String> = font_families(setting)
         .into_iter()
         .map(|family| match family {
             FontFamily::Named(name) => name,
             FontFamily::Generic(GenericFamily::Monospace | GenericFamily::UiMonospace) => {
-                monospace.into()
+                crate::platform::monospace_font().into()
             }
             FontFamily::Generic(_) => system.clone(),
         })
@@ -1445,6 +1456,9 @@ impl DraftView {
             .as_ref()
             .map(|palette| palette.read(cx).pins(cx))
             .unwrap_or_default()
+    }
+    pub(crate) fn palette_scroll(&self, cx: &App) -> gpui_kit::ScrollHandle {
+        self.palette.as_ref().unwrap().read(cx).scroll_for_test()
     }
     pub(crate) fn palette_status(&self, cx: &App) -> Option<String> {
         self.palette

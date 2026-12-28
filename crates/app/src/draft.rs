@@ -528,11 +528,14 @@ fn open(cx: &mut App) {
         .unwrap_or(size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1)));
     #[cfg(not(target_os = "linux"))]
     let initial_size = size(px(DRAFT_SIZE.0), px(DRAFT_SIZE.1));
-    let initial_bounds = Bounds::centered(None, initial_size, cx);
+    let initial = (Bounds::centered(None, initial_size, cx), None);
     #[cfg(windows)]
-    let initial_bounds =
-        crate::window_state::restore(&crate::windows::state_file(STATE_FILE, cx), DRAFT_MIN_SIZE)
-            .unwrap_or(initial_bounds);
+    let initial = crate::window_state::restore(
+        &crate::windows::state_file(STATE_FILE, cx),
+        DRAFT_MIN_SIZE,
+        cx,
+    )
+    .unwrap_or(initial);
     let options = WindowOptions {
         kind: if cfg!(target_os = "macos") {
             WindowKind::PopUp
@@ -540,7 +543,7 @@ fn open(cx: &mut App) {
             WindowKind::Normal
         },
         window_background: background_appearance(cx),
-        ..crate::windows::base_options("Mawok", initial_bounds, DRAFT_MIN_SIZE, cx)
+        ..crate::windows::base_options("Mawok", initial, DRAFT_MIN_SIZE, cx)
     };
     let opening = open_window(options, cx, move |window, cx| {
         window.on_window_should_close(cx, |window, cx| {

@@ -107,7 +107,16 @@ fn read_backup(dir: &Path, name: &str) -> std::io::Result<Config> {
 /// 今の設定をバックアップに書く。いちばん新しいバックアップと同じ中身なら書かずに false
 pub fn back_up_now(cx: &App) -> Result<bool, String> {
     log::info!("back up settings");
+    if !knows_settings(cx) {
+        return Err("the settings haven't been loaded".into());
+    }
     crate::backup::write(cx).map_err(|error| error.to_string())
+}
+
+/// 今の設定が、保存先に書いてあるものか。読めていない間は既定の設定で動いているので、バックアップに残さない
+fn knows_settings(cx: &App) -> bool {
+    let settings = cx.global::<Settings>();
+    settings.loaded() && !settings.problems.folder_unavailable()
 }
 
 /// 選んだバックアップの設定に戻す。戻す前の設定もバックアップに書くので、戻したことを戻せる。
@@ -150,7 +159,9 @@ fn backup_to_restore(cx: &App, name: &str) -> Result<Option<Config>, String> {
     log::info!("restore settings backup {name}");
     let backed_up =
         read_backup(&crate::backup::dir(cx), name).map_err(|error| error.to_string())?;
-    back_up_now(cx)?;
+    if knows_settings(cx) {
+        back_up_now(cx)?;
+    }
     let current = &cx.global::<Settings>().config;
     let next = backup_restore::restore(current, &backed_up);
     Ok((next != *current).then_some(next))
@@ -191,7 +202,8 @@ pub fn shown_path(path: &Path) -> PathBuf {
 
 /// 保存先を替える（docs/config.md「保存先」）。`path` が None なら既定に戻す。`use_existing` なら替えた先の設定を読んで使い、
 /// でなければ今の設定を替えた先に書く（そちらの設定は上書きする）。このデバイスの履歴は、替えた先の履歴に混ぜて持っていく。
-/// `bookmark` は、窓で選んだときに作ったブックマーク（macOS）
+/// `bookmark` は、窓で選んだときに作ったブックマーク（macOS）。
+/// 今の保存先が応えないときは、待つのをやめて替える。このデバイスの履歴は持っていけない
 pub fn set_folder(
     cx: &mut App,
     path: Option<PathBuf>,
@@ -210,20 +222,31 @@ pub fn set_folder(
         next_dir.display()
     );
     settings::start_moving(cx);
-    let state = cx.global::<Settings>();
-    let queue = crate::history_file::queued(cx);
-    let before = state.config.clone();
-    let moving = MovingFolder {
-        from: state.folder(),
-        to: next_dir.clone(),
-        device: state.device.clone(),
-        config: before.clone(),
-        history_size: state.saved().text_history_size as usize,
-        queue: queue.clone(),
-        use_existing,
-    };
-    let work = storage::run(cx, move || moving.run());
+    let before = cx.global::<Settings>().config.clone();
     cx.spawn(async move |cx| {
+        let (turn, responds) = storage::turn_to_move(cx).await;
+        let (queue, work) = cx.update(|cx| {
+            let state = cx.global::<Settings>();
+            let queue = crate::history_file::queued(cx);
+            let loaded = state.loaded();
+            let moving = MovingFolder {
+                from: responds.then(|| state.folder()),
+                to: next_dir.clone(),
+                device: state.device.clone(),
+                config: before.clone(),
+                loaded,
+                // 件数の設定を読めていなければ、替える前の履歴を既定の件数に縮めない
+                history_size: if loaded {
+                    state.saved().text_history_size
+                } else {
+                    config::MAX_DRAFT_HISTORY_SIZE
+                } as usize,
+                queue: queue.clone(),
+                use_existing,
+            };
+            let work = storage::run_in(turn, cx, move || moving.run());
+            (queue, work)
+        });
         let result = work.await;
         cx.update(|cx| {
             let result = result.and_then(|moved| {
@@ -270,11 +293,14 @@ pub fn set_folder(
 
 /// 保存先を替えるときに、裏でするファイルの読み書き
 struct MovingFolder {
-    from: Folder,
+    /// 替える前の保存先。応えなければ None
+    from: Option<Folder>,
     to: PathBuf,
     device: device::Device,
     /// 替えた先に書く設定。替えた先の設定を使うなら、そちらに無い項目に使う
     config: Config,
+    /// 今の設定を読めているか。読めていなければ `config` は既定の設定で、替えた先の設定を上書きしない
+    loaded: bool,
     history_size: usize,
     /// まだ書いていない履歴の操作
     queue: Vec<Queued>,
@@ -299,6 +325,9 @@ impl MovingFolder {
         }
         if let Some(place) = settings_files::unreachable_link(to) {
             return Err(place.code().into());
+        }
+        if !self.loaded && !self.use_existing && settings_files::exists_in(to) {
+            return Err(error_codes::SETTINGS_FILE_NOT_READ.into());
         }
         std::fs::create_dir_all(to).map_err(|error| error.to_string())?;
         let read_from = settings::seen(to);
@@ -329,14 +358,32 @@ impl MovingFolder {
 
     /// 預かった操作を書いてから、混ぜた今の履歴を替えた先の自分のファイルに混ぜて書く
     fn move_history(&self, size: usize) -> Result<(), String> {
-        if self.from.unavailable().is_some() {
-            return Err("the current settings folder is unavailable".into());
-        }
-        let from = history_store::path_in(&self.from.path, &self.device.id);
+        let from = self
+            .from
+            .clone()
+            .ok_or("the current settings folder doesn't respond")?;
+        let (id, history_size, queue) = (
+            self.device.id.clone(),
+            self.history_size,
+            self.queue.clone(),
+        );
+        // 替える前の保存先が応えなければ、そのスレッドは残して先へ進む
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let history = if from.unavailable().is_some() {
+                Err("the current settings folder is unavailable".into())
+            } else {
+                let path = history_store::path_in(&from.path, &id);
+                history_sync::sync(&path, history_size, &queue, false)
+            };
+            let _ = send.send(history);
+        });
+        let history = receive
+            .recv_timeout(storage::MOVE_LIMIT)
+            .map_err(|_| "the current settings folder doesn't respond")??;
         let to = history_store::path_in(&self.to, &self.device.id);
-        let history = history_sync::sync(&from, self.history_size, &self.queue, false)?;
         let there = history_store::load(&to).map_err(|error| error.to_string())?;
-        let merged = history_store::merge(&history, &there).truncated(size);
+        let merged = history_store::merge_moved(&history, &there).truncated(size);
         history_store::save(&to, &merged).map_err(|error| error.to_string())
     }
 }

@@ -52,13 +52,14 @@ pub fn targets(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// `dir` の設定のファイルと、`history_dir` の履歴のファイルを見張る。履歴のフォルダーが無ければ作ってから見張る。
+/// 作れなくても（先の無い symlink など）、設定のファイルは見張る。
 /// `read_from` は、読む前に取った控え（`Seen::now`）。読んでから見張りが始まるまでに変わっていたら、始めてすぐに知らせる
 pub fn start(
     dir: &Path,
     history_dir: &Path,
     read_from: Seen,
     on_change: impl Fn(Changed) + Send + 'static,
-) -> notify::Result<Watch> {
+) -> Watch {
     start_polling_every(dir, history_dir, read_from, POLL, on_change)
 }
 
@@ -69,8 +70,10 @@ fn start_polling_every(
     read_from: Seen,
     every: Duration,
     on_change: impl Fn(Changed) + Send + 'static,
-) -> notify::Result<Watch> {
-    std::fs::create_dir_all(history_dir)?;
+) -> Watch {
+    if let Err(error) = std::fs::create_dir_all(history_dir) {
+        log::warn!("couldn't make the history folder: {error}");
+    }
     let (sender, receiver) = mpsc::channel::<Changed>();
     // 見張るのも比べるのも実体のパスにする。notify 9 の知らせは、どの OS も見張ったパスに名前を付けたパスで届く
     // （notify の CHANGELOG「Event paths preserve the registered path」）ので、揃えておけば比べられる。
@@ -108,7 +111,9 @@ fn start_polling_every(
         for settings_dir in &watched {
             watcher.watch(settings_dir, RecursiveMode::NonRecursive)?;
         }
-        watcher.watch(&history_watched, RecursiveMode::NonRecursive)?;
+        if let Err(error) = watcher.watch(&history_watched, RecursiveMode::NonRecursive) {
+            log::warn!("couldn't watch the history folder; polling only: {error}");
+        }
         notify::Result::Ok(watcher)
     })()
     // 見張れなくても、見に行く分で気づける。止めると、起動し直すまでほかのデバイスの変更を読まない
@@ -132,11 +137,11 @@ fn start_polling_every(
             on_change(changed);
         }
     });
-    Ok(Watch {
+    Watch {
         _watcher: watcher,
         _stop_polling: stop_polling,
         targets,
-    })
+    }
 }
 
 /// 中身が変わったかもしれない知らせか。開いた・読んだ（Linux の inotify が知らせる）は除く。除かないと、
@@ -277,8 +282,7 @@ mod tests {
             &dir.join("history"),
             Seen::now(&dir, &dir.join("history")),
             |_| {},
-        )
-        .unwrap();
+        );
         assert!(!watch.targets_changed(&targets(&dir)));
         std::fs::remove_file(&link).unwrap();
         symlink(dotfiles.join("b.toml"), &link).unwrap();
@@ -308,8 +312,7 @@ mod tests {
             move |changed| {
                 let _ = sender.send(changed);
             },
-        )
-        .unwrap();
+        );
         // FIX: macOS の FSEvents は、見張りが付く前の変化を知らせない。付くまでに変えた分を取りこぼしても落ちないよう、
         // 変えてから知らせが落ち着いて届くまで待ち、届かなければまた変える
         let mut seen = Changed::default();
@@ -379,7 +382,6 @@ mod tests {
                     let _ = sender.send(changed);
                 },
             )
-            .unwrap()
         };
         let _watch = start(before);
         let changed = receiver.recv_timeout(Duration::from_secs(60)).unwrap();

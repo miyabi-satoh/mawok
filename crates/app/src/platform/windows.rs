@@ -12,7 +12,7 @@ use ::windows::Win32::{
     UI::Input::Ime::{
         CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
     },
-    UI::Input::KeyboardAndMouse::GetActiveWindow,
+    UI::Input::KeyboardAndMouse::{GetActiveWindow, GetKeyState, VK_SHIFT},
     UI::WindowsAndMessaging::{
         CallNextHookEx, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
         GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
@@ -44,20 +44,27 @@ pub fn install_key_monitor() {
         log::warn!("couldn't install keyboard hook: {error}");
     }
 }
-pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
+pub fn physical_code(_: &Keystroke, _: bool) -> Option<&'static str> {
     super::code_name(CODES, LAST_KEY.swap(u32::MAX, Ordering::Relaxed))
+}
+
+/// 今受けているキーを、Shift を押しながら打ったか
+pub fn shift_pressed(_: &Window) -> bool {
+    unsafe { GetKeyState(i32::from(VK_SHIFT.0)) < 0 }
+}
+
+/// 等幅の総称（monospace）で使う書体
+pub fn monospace_font() -> &'static str {
+    "Consolas"
 }
 include!("windows_codes.rs");
 
-fn usable(hwnd: HWND) -> bool {
+/// 見えていて、フォーカスを戻せる窓か
+fn shown(hwnd: HWND) -> bool {
     if hwnd.is_invalid()
         || !unsafe { IsWindowVisible(hwnd) }.as_bool()
         || unsafe { IsIconic(hwnd) }.as_bool()
     {
-        return false;
-    }
-    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
-    if style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
         return false;
     }
     let mut cloaked = 0u32;
@@ -82,9 +89,16 @@ fn usable(hwnd: HWND) -> bool {
     )
 }
 
+/// 前面の窓が分からないときに、重なりの順から選んでよい窓か。浮かせて出す小さな窓は、使っていた窓とは限らないので選ばない
+fn usable(hwnd: HWND) -> bool {
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    shown(hwnd) && style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
+}
+
 pub fn capture_return_target() -> isize {
+    // 前面にあった窓は、ツールウィンドウでも利用者が使っていたもの
     let foreground = unsafe { GetForegroundWindow() };
-    if usable(foreground) {
+    if shown(foreground) {
         return foreground.0 as isize;
     }
     let mut next = unsafe { GetTopWindow(None) }.ok();

@@ -312,6 +312,11 @@ fn tab_はタブ文字を入れ_フォーカスを入力欄に残す(cx: &mut Te
     type_in(cx, handle, "b");
     assert_eq!(text(cx), "a\tb");
     assert!(input_focused(cx, handle));
+    // 選んでいる文字は、ほかの文字を打ったときと同じく置き換える
+    set_selection(cx, 0..3);
+    press(cx, handle, "tab");
+    assert_eq!(text(cx), "\t");
+    assert_eq!(selection(cx), 1..1);
 }
 
 #[gpui_kit::test]
@@ -326,6 +331,36 @@ fn 設定で変えたキーでコピーし_元のキーではコピーしない(
     press(cx, handle, &primary("enter"));
     assert!(calls.borrow().copies.is_empty());
     press(cx, handle, "alt-c");
+    assert_eq!(calls.borrow().copies[0].0, "x");
+}
+
+/// GPUI は、Shift で打つ数字や記号のキーから Shift を外して渡す。macOS と Windows は Shift を OS から読むので、Linux だけで見る
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn shift_と数字に割り当てたキーが効く(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent as _, Modifiers, ModifiersChangedEvent};
+    let dir = TempDir::new("mawok-shift-digit");
+    let calls = setup(cx, &dir);
+    configure(cx, |c| {
+        c.text_window_keys.copy = "CommandOrControl+Shift+Digit1".into()
+    });
+    let handle = open_text_window(cx);
+    type_in(cx, handle, "x");
+    // Shift を押していなければ、別のキー
+    press(cx, handle, "ctrl-1");
+    assert!(calls.borrow().copies.is_empty());
+    on(cx, handle, |window, cx| {
+        let event = ModifiersChangedEvent {
+            modifiers: Modifiers {
+                control: true,
+                shift: true,
+                ..Modifiers::default()
+            },
+            ..ModifiersChangedEvent::default()
+        };
+        window.dispatch_event(event.to_platform_input(), cx);
+        window.press("ctrl-!", cx);
+    });
     assert_eq!(calls.borrow().copies[0].0, "x");
 }
 
@@ -397,6 +432,57 @@ fn 一行目の途中の上キーは先頭へ移り_二行目以降では履歴�
     assert_eq!(selection(cx), 3..3);
     press(cx, handle, "down");
     assert_eq!(text(cx), "ab\ncd");
+}
+
+/// 入力欄は見えている行の位置しか教えない。見えていない端の行を、折り返した段落の途中のカーソルの行と取り違えない
+#[gpui_kit::test]
+fn 長いテキストの折り返した段落の途中では_上下キーで端へ飛ばない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-history-long");
+    setup(cx, &dir);
+    let paragraph = "word ".repeat(200);
+    let lines = vec!["line"; 300].join("\n");
+    // 先頭が長い段落のテキストの、段落の途中で上キー
+    let first = format!("{paragraph}\n{lines}");
+    let handle = copy(cx, "old");
+    let insert = |cx: &mut TestAppContext, text: &str| {
+        let input = cx.update(|cx| cx.global::<DraftState>().input.clone().unwrap());
+        let text = text.to_owned();
+        on(cx, handle, |window, cx| {
+            input.update(cx, |input, cx| input.replace(text, window, cx));
+            window.render_frame(cx);
+        });
+    };
+    let press_at = |cx: &mut TestAppContext, at: usize, key: &str| {
+        set_selection(cx, at..at);
+        on(cx, handle, |window, cx| window.render_frame(cx));
+        press(cx, handle, key);
+        selection(cx).start
+    };
+    insert(cx, &first);
+    let moved = press_at(cx, 500, "up");
+    assert!(0 < moved && moved < 500, "{moved}");
+    assert_eq!(text(cx), first);
+    // 端の行では、端へ移ってから履歴を出す
+    assert_eq!(press_at(cx, 2, "up"), 0);
+    press(cx, handle, &primary("a"));
+    press(cx, handle, "backspace");
+
+    // 末尾が長い段落の履歴を出しているときの、段落の途中で下キー
+    let last = format!("{lines}\n{paragraph}end");
+    insert(cx, &last);
+    press(cx, handle, &primary("enter"));
+    let handle = open_text_window(cx);
+    press(cx, handle, &primary("alt-up"));
+    assert_eq!(text(cx), last);
+    let at = lines.len() + 1 + 2;
+    set_selection(cx, at..at);
+    on(cx, handle, |window, cx| window.render_frame(cx));
+    press(cx, handle, "down");
+    assert_eq!(text(cx), last);
+    let moved = selection(cx).start;
+    assert!(at < moved && moved < last.len(), "{moved}");
 }
 
 #[gpui_kit::test]
@@ -576,6 +662,14 @@ fn 多い履歴は少しずつ描き_下キーで端まで行くと続きを描�
         }
     });
     assert_eq!(palette_labels(cx).len(), 200);
+    // 絞り込みを変えたら、選んだ先頭の行が見えるよう、いちばん上へ戻す
+    let view = view(cx);
+    let offset =
+        |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).palette_scroll(cx).offset().y);
+    assert!(offset(cx) < px(0.));
+    type_in(cx, handle, "entry");
+    on(cx, handle, |window, cx| window.render_frame(cx));
+    assert_eq!(offset(cx), px(0.));
 }
 
 #[gpui_kit::test]

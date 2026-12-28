@@ -216,21 +216,62 @@ pub fn return_focus(_: isize) {}
 static TABLE: Mutex<Vec<(&'static str, String, String)>> = Mutex::new(Vec::new());
 
 /// 同じ文字を出すキーが別の位置にもある場合は位置を決めつけない。
-pub fn physical_code(key: &Keystroke) -> Option<&'static str> {
-    let table = TABLE.lock().ok()?;
-    let mut matches = table
+/// 表に無ければ None。いくつもの位置で打てる文字で、位置を決められなければ空にする（日本語配列の ¥ と ろ の「\」など）。
+/// 空の位置は、記録で「使えません」と断る。US 配列の位置で決めると、別のキーを割り当てたことになる
+pub fn physical_code(key: &Keystroke, shift: bool) -> Option<&'static str> {
+    code_in(&TABLE.lock().ok()?, &key.key, shift)
+}
+
+fn code_in(
+    table: &[(&'static str, String, String)],
+    key: &str,
+    shift: bool,
+) -> Option<&'static str> {
+    let codes: Vec<&'static str> = table
         .iter()
         .filter(|(_, base, shifted)| {
-            let value = if key.modifiers.shift { shifted } else { base };
-            !value.is_empty() && value.eq_ignore_ascii_case(&key.key)
+            let value = if shift { shifted } else { base };
+            !value.is_empty() && value.eq_ignore_ascii_case(key)
         })
-        .map(|(code, _, _)| *code);
-    let found = matches.next()?;
-    if matches.any(|code| code != found) {
-        None
-    } else {
-        Some(found)
+        .map(|(code, _, _)| *code)
+        .collect();
+    let first = *codes.first()?;
+    if codes.iter().all(|code| *code == first) {
+        return Some(first);
     }
+    // Enter とテンキーの Enter のように同じ名前のキーは、US 配列と同じ位置のほうにする
+    let usual = crate::keys::fallback_code(key);
+    Some(
+        codes
+            .into_iter()
+            .find(|code| usual.as_deref() == Some(*code))
+            .unwrap_or_default(),
+    )
+}
+
+/// 今受けているキーを、Shift を押しながら打ったか
+pub fn shift_pressed(window: &gpui_kit::Window) -> bool {
+    window.modifiers().shift
+}
+
+/// 等幅の総称（monospace）で使う書体。デスクトップで決めてある書体を fontconfig に聞き、聞けなければ DejaVu Sans Mono にする。
+/// 決め打ちにすると、その書体を入れていないディストリビューションで、等幅でない書体になる
+pub fn monospace_font() -> &'static str {
+    static FAMILY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    FAMILY.get_or_init(|| {
+        std::process::Command::new("fc-match")
+            .args(["--format=%{family[0]}", "monospace"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|family| family.trim().to_owned())
+            .filter(|family| !family.is_empty())
+            .unwrap_or_else(|| {
+                log::warn!("couldn't ask fontconfig for the monospace font");
+                "DejaVu Sans Mono".into()
+            })
+    })
 }
 
 pub fn install_key_monitor() {
@@ -472,4 +513,36 @@ pub fn hotkey_for_layout(hotkey: &str) -> Option<String> {
                 .map(|index| u32::from(min) + index as u32)
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_character_on_several_keys_has_no_position() {
+        // 日本語配列の一部。¥ と ろ は、どちらも「\\」を打つ
+        let table: Vec<_> = [
+            ("Digit2", "2", "\""),
+            ("IntlYen", "\\", "|"),
+            ("IntlRo", "\\", "_"),
+            ("Enter", "enter", "enter"),
+            ("NumpadEnter", "enter", "enter"),
+        ]
+        .map(|(code, base, shifted)| (code, base.to_owned(), shifted.to_owned()))
+        .into();
+        for (key, shift, expected) in [
+            ("2", false, Some("Digit2")),
+            ("\"", true, Some("Digit2")),
+            // 位置を決められないキーは、US 配列の Backslash にしない
+            ("\\", false, Some("")),
+            ("|", true, Some("IntlYen")),
+            // 同じ名前のキーは、US 配列と同じ位置のほう
+            ("enter", false, Some("Enter")),
+            // 表に無い
+            ("f1", false, None),
+        ] {
+            assert_eq!(code_in(&table, key, shift), expected, "{key} {shift}");
+        }
+    }
 }

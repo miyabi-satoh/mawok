@@ -154,6 +154,18 @@ impl Lang {
         }
     }
 
+    /// 同じ行に出す、設定できなかった理由（macOS）
+    pub fn autostart_turned_off_in_macos(self) -> String {
+        match self {
+            Lang::En => {
+                "It's turned off in Login Items in System Settings. Turn it on there.".into()
+            }
+            Lang::Ja => {
+                "システム設定のログイン項目でオフになっています。そこでオンにしてください。".into()
+            }
+        }
+    }
+
     pub fn autostart_set_by_policy(self) -> String {
         match self {
             Lang::En => "It's set by your organization's policy.".into(),

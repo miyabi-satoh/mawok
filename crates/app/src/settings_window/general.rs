@@ -703,6 +703,8 @@ impl SettingsView {
         self.pending_folder = Some(pending.clone());
         let view = cx.entity().downgrade();
         let shown = pending.picked.shown.clone();
+        // 今の設定を読めていない間は、既定の設定で上書きすることになるので、上書きを選ばせない
+        let can_overwrite = cx.global::<Settings>().loaded();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (overwrite, use_existing) = (view.clone(), view.clone());
             let mono = cx.theme().mono_font_family.clone();
@@ -750,20 +752,22 @@ impl SettingsView {
                                 .flex_none()
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
-                        .child(
-                            Button::new("settings-folder-overwrite")
-                                .flex_none()
-                                .danger()
-                                .child(text(Msg::SettingsFolderOverwrite.text(lang)))
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    let _ = overwrite.update(cx, |this, cx| {
-                                        if let Some(pending) = this.pending_folder.take() {
-                                            this.move_folder(pending, false, cx);
-                                        }
-                                    });
-                                }),
-                        )
+                        .when(can_overwrite, |this| {
+                            this.child(
+                                Button::new("settings-folder-overwrite")
+                                    .flex_none()
+                                    .danger()
+                                    .child(text(Msg::SettingsFolderOverwrite.text(lang)))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        let _ = overwrite.update(cx, |this, cx| {
+                                            if let Some(pending) = this.pending_folder.take() {
+                                                this.move_folder(pending, false, cx);
+                                            }
+                                        });
+                                    }),
+                            )
+                        })
                         .child(
                             Button::new("settings-folder-use-existing")
                                 .flex_none()

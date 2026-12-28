@@ -14,10 +14,12 @@ use objc2_foundation::{NSPoint, NSRect, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     ptr::NonNull,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 
 static LAST_KEY_CODE: AtomicU32 = AtomicU32::new(u32::MAX);
+/// 最後のキーを、Shift を押しながら打ったか
+static LAST_KEY_SHIFTED: AtomicBool = AtomicBool::new(false);
 /// 利用者が、ほかのアプリへ移る操作を最後にした時刻（起動してからの秒数の `f64` のビット）
 static LAST_LEAVING_PRESS: AtomicU64 = AtomicU64::new(0);
 
@@ -35,6 +37,12 @@ pub fn install_key_monitor() {
         // キーの番号は、ほかの種類のイベントから読むと例外になることがある
         if pressed.r#type() == NSEventType::KeyDown {
             LAST_KEY_CODE.store(pressed.keyCode() as u32, Ordering::Relaxed);
+            LAST_KEY_SHIFTED.store(
+                pressed
+                    .modifierFlags()
+                    .contains(NSEventModifierFlags::Shift),
+                Ordering::Relaxed,
+            );
         } else if pressed.modifierFlags().intersects(
             NSEventModifierFlags::Command
                 | NSEventModifierFlags::Control
@@ -107,8 +115,18 @@ pub fn forward_accessibility_focus() {
     }
 }
 
-pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
+pub fn physical_code(_: &Keystroke, _: bool) -> Option<&'static str> {
     super::code_name(CODES, LAST_KEY_CODE.swap(u32::MAX, Ordering::Relaxed))
+}
+
+/// 今受けているキーを、Shift を押しながら打ったか
+pub fn shift_pressed(_: &Window) -> bool {
+    LAST_KEY_SHIFTED.load(Ordering::Relaxed)
+}
+
+/// 等幅の総称（monospace）で使う書体
+pub fn monospace_font() -> &'static str {
+    "Menlo"
 }
 
 include!("macos_codes.rs");

@@ -382,6 +382,39 @@ fn linux_では表示するディスプレイを選べない(cx: &mut TestAppCon
     assert!(!exists(cx, handle, "draft-display"));
 }
 
+#[gpui_kit::test]
+fn osの側で切り替えたログイン時の起動に_設定ウィンドウを合わせる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-autostart-outside");
+    let calls = setup(cx, &dir);
+    let before = config(cx, |c| c.autostart);
+    calls.borrow_mut().autostart = !before;
+    // 開いたとき
+    let handle = open(cx);
+    assert_eq!(config(cx, |c| c.autostart), !before);
+    assert_eq!(
+        snapshot(cx, handle, "autostart-switch").checked(),
+        Some(!before)
+    );
+    // 登録できなかったと知らせている間は、OS の側で登録されるまで知らせを残す
+    cx.update(|cx| {
+        let settings = cx.global_mut::<Settings>();
+        settings.config.autostart = true;
+        settings.problems.autostart = Some(crate::autostart::AutostartError::TurnedOffInWindows);
+    });
+    let mut back = |registered| {
+        calls.borrow_mut().autostart = registered;
+        gpui_kit::VisualTestContext::from_window(handle, cx).deactivate_window();
+        activate(cx, handle);
+        let problem = cx.update(|cx| cx.global::<Settings>().problems.autostart.is_some());
+        (problem, config(cx, |c| c.autostart))
+    };
+    assert_eq!(back(false), (true, true));
+    assert_eq!(back(true), (false, true));
+    assert_eq!(back(false), (false, false));
+}
+
 // --- 履歴の件数 ---
 
 fn history_size(view: &SettingsView, cx: &App) -> gpui_kit::FocusHandle {
@@ -440,6 +473,45 @@ fn 履歴の件数は打っている途中では保存せず_欄から離れた�
 }
 
 #[gpui_kit::test]
+fn 全角の数字で打った件数を保存する(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-settings-history-size-wide");
+    setup(cx, &dir);
+    let handle = open(cx);
+    clear(cx, handle, |v| Field::Line(v.history_size.clone()));
+    type_into(cx, handle, history_size, "４２");
+    blur(cx, handle);
+    assert_eq!(saved(&dir).text_history_size, 42);
+    assert_eq!(history_size_value(cx), "42");
+}
+
+#[gpui_kit::test]
+fn 書き換えていない件数の欄は_ほかで変わった値を元に戻さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-history-size-follow");
+    setup(cx, &dir);
+    let handle = open(cx);
+    let view = view(cx);
+    on(cx, handle, |window, cx| {
+        let focus = history_size(view.read(cx), cx);
+        window.focus(&focus, cx);
+    });
+    // 欄にフォーカスがあるまま、ほかのデバイスの変更が届いた
+    configure(cx, |c| c.text_history_size = 33);
+    assert_eq!(history_size_value(cx), "33");
+    blur(cx, handle);
+    assert_eq!(config(cx, |c| c.text_history_size), 33);
+    assert_eq!(saved(&dir).text_history_size, 33);
+    // 打っている途中の値は書き換えず、離れたときに保存する
+    clear(cx, handle, |v| Field::Line(v.history_size.clone()));
+    type_into(cx, handle, history_size, "4");
+    configure(cx, |c| c.text_history_size = 34);
+    assert_eq!(history_size_value(cx), "4");
+    blur(cx, handle);
+    assert_eq!(saved(&dir).text_history_size, 4);
+}
+
+#[gpui_kit::test]
 fn 打った件数を_欄から離れずに窓を閉じても保存する(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-settings-history-size-close");
     setup(cx, &dir);
@@ -483,6 +555,40 @@ fn ピン留めの件数より小さければ欄に理由を出して値を戻�
     ));
     assert_eq!(saved(&dir).text_history_size, before);
     assert_eq!(history_size_value(cx), before.to_string());
+    // 欄から離れずに窓を閉じたら、次に開いたときに理由を出す
+    clear(cx, handle, |v| Field::Line(v.history_size.clone()));
+    type_into(cx, handle, history_size, "1");
+    press(cx, handle, "escape");
+    assert!(!settings_shown(cx));
+    let handle = open(cx);
+    assert!(shows(
+        cx,
+        handle,
+        &Msg::SettingsHistorySizePinnedError.fmt(lang, &[("count", &"3".to_owned())])
+    ));
+    assert_eq!(saved(&dir).text_history_size, before);
+}
+
+#[gpui_kit::test]
+fn 保存先が戻ったら_保存できなかった知らせを消す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-settings-error-cleared");
+    setup(cx, &dir);
+    configure(cx, |c| c.text_font_size = 21);
+    let handle = open(cx);
+    let lang = lang(cx);
+    let file = directory(cx).join("settings.toml");
+    let written = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, "text_font_size = \n").unwrap();
+    super::send(cx, crate::Command::SettingsChanged);
+    click(cx, handle, "draft-always-on-top-switch");
+    let message = mawok_core::ui::errors::settings_failure(
+        mawok_core::error_codes::SETTINGS_FILE_UNREADABLE,
+        lang,
+    );
+    assert!(shows(cx, handle, &message));
+    std::fs::write(&file, written).unwrap();
+    super::send(cx, crate::Command::SettingsChanged);
+    assert!(!shows(cx, handle, &message));
 }
 
 #[gpui_kit::test]
@@ -1610,9 +1716,32 @@ fn 選んだバックアップに戻せる_今と同じバックアップは選�
     assert_eq!(saved(&dir).replacements[0].from, "old");
     // 閉じずに一覧を読み直し、戻せたことを出す
     assert!(shows(cx, handle, Msg::BackupRestored.text(lang)));
+    // 戻した後の Enter は「閉じる」
+    press(cx, handle, "enter");
+    assert!(!asks(cx, handle, Msg::BackupRestoreTitle.text(lang)));
     // 開いている画面も戻した設定にする
     click(cx, handle, "copy");
     assert_eq!(replacement_rows(cx)[0].0, "old");
+}
+
+#[gpui_kit::test]
+fn バックアップの一覧の_enter_は_選んでいれば戻し_選んでいなければ閉じない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-restore-enter");
+    let calls = setup(cx, &dir);
+    two_backups(cx, &calls);
+    let handle = open(cx);
+    click(cx, handle, "about");
+    click(cx, handle, "backup-restore-open");
+    let lang = lang(cx);
+    press(cx, handle, "enter");
+    assert!(asks(cx, handle, Msg::BackupRestoreTitle.text(lang)));
+    assert_eq!(saved(&dir).replacements[0].from, "new");
+    click(cx, handle, ("backup", 1usize));
+    press(cx, handle, "enter");
+    assert_eq!(saved(&dir).replacements[0].from, "old");
+    assert!(shows(cx, handle, Msg::BackupRestored.text(lang)));
 }
 
 #[gpui_kit::test]
@@ -1718,6 +1847,23 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     assert_eq!(directory(cx), other);
     assert_eq!(config(cx, |c| c.language), mawok_core::config::Language::En);
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
+}
+
+#[gpui_kit::test]
+fn 今の設定を読めていなければ_替えた先の設定の上書きを選ばせない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-folder-not-loaded");
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config/settings.toml"), "theme = \n").unwrap();
+    setup(cx, &dir);
+    let handle = open(cx);
+    let other = dir.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("settings.toml"), "text_font_size = 25\n").unwrap();
+    pick_folder(cx, handle, &other);
+    assert!(exists(cx, handle, "settings-folder-use-existing"));
+    assert!(!exists(cx, handle, "settings-folder-overwrite"));
 }
 
 #[gpui_kit::test]

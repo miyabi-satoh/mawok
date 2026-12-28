@@ -143,9 +143,14 @@ pub fn github_slug(text: &str) -> String {
 pub fn is_key_combo(code: &str) -> bool {
     !code.is_empty()
         && code.split(" / ").all(|combo| {
-            combo.split('+').all(|key| {
+            let keys = split_combo(combo);
+            keys.iter().all(|key| {
+                // 「+」と「-」は、ほかのキーと組み合わせたときだけキーとみなす
+                if matches!(*key, "+" | "-") {
+                    return keys.len() > 1;
+                }
                 matches!(
-                    key,
+                    *key,
                     "Cmd"
                         | "Ctrl"
                         | "Shift"
@@ -166,10 +171,18 @@ pub fn is_key_combo(code: &str) -> bool {
         })
 }
 
+/// `Cmd+Enter` をキーに分ける。`Cmd++` の最後の + は、区切りでなくキー
+fn split_combo(combo: &str) -> Vec<&str> {
+    match combo.strip_suffix("++") {
+        Some(rest) => rest.split('+').chain(["+"]).collect(),
+        None => combo.split('+').collect(),
+    }
+}
+
 /// キーの組み合わせを、組とキーの並びに分ける。
 pub fn key_combo_keys(code: &str) -> Vec<Vec<String>> {
     code.split(" / ")
-        .map(|combo| combo.split('+').map(str::to_string).collect())
+        .map(|combo| split_combo(combo).into_iter().map(str::to_string).collect())
         .collect()
 }
 
@@ -299,6 +312,14 @@ mod tests {
         }
         assert_eq!(key_combo_keys("Cmd+,"), vec![vec!["Cmd", ","]]);
         assert_eq!(key_combo_keys("Esc"), vec![vec!["Esc"]]);
+        assert!(is_key_combo("Ctrl++ / Ctrl+- / Ctrl+0"));
+        assert_eq!(
+            key_combo_keys("Ctrl++ / Ctrl+-"),
+            vec![vec!["Ctrl", "+"], vec!["Ctrl", "-"]]
+        );
+        for text in ["+", "-", "++"] {
+            assert!(!is_key_combo(text), "{text}");
+        }
         assert_eq!(
             key_combo_keys("Ctrl+Alt+↑ / Ctrl+Alt+↓"),
             vec![vec!["Ctrl", "Alt", "↑"], vec!["Ctrl", "Alt", "↓"]]

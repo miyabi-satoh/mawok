@@ -136,12 +136,13 @@ struct FolderRead {
 }
 
 impl FolderRead {
-    /// 設定（settings.toml）を読めたか。書き間違いで読めないものは、直すまで変わらないので読めたうちに入れる
+    /// 設定（settings.toml）を読めたか。書き間違いで読めないものも、直して読めるまでは、履歴の件数などを当てにできない
     fn has_settings(&self) -> bool {
         self.loaded.as_ref().is_some_and(|(_, loaded)| {
             !loaded
                 .not_read
                 .iter()
+                .chain(&loaded.unreadable)
                 .any(|name| name == settings_files::SETTINGS)
         })
     }
@@ -377,8 +378,7 @@ pub fn watch(cx: &mut App) {
                 return;
             }
             match result {
-                Some(Ok(watch)) => state.watch = Some(watch),
-                Some(Err(error)) => log::warn!("couldn't watch the settings folder: {error}"),
+                Some(watch) => state.watch = Some(watch),
                 // 見失ったことを画面に出し、戻るまで見回る
                 None => reload(cx),
             }
@@ -469,7 +469,8 @@ fn settle(cx: &mut App, folder: FolderRead, was_unavailable: bool) {
         cx.global_mut::<Settings>().problems.config = None;
     }
     let state = cx.global_mut::<Settings>();
-    let was_not_read = state.problems.settings_not_read();
+    // 書き間違いのまま起動したときも、直して初めて読めたら、預かった履歴の操作を書いて履歴を読む
+    let was_not_read = state.problems.settings_not_read() || (has_settings && !state.loaded);
     state.loaded |= has_settings;
     reload_from(cx, read_from, loaded);
     let state = cx.global::<Settings>();
@@ -765,7 +766,11 @@ fn save(cx: &mut App) {
             let mut then = then;
             cx.global_mut::<Settings>().saving.running = false;
             match &result {
-                Ok(()) => set_saved(cx, next, true),
+                Ok(()) => {
+                    // すべての項目を書いたので、ファイルの設定は今の設定と同じ
+                    cx.global_mut::<Settings>().loaded |= all;
+                    set_saved(cx, next, true)
+                }
                 Err(code) => save_failed(cx, code, &next, all, &mut then),
             }
             for then in then {
@@ -839,6 +844,15 @@ pub(crate) fn start_moving(cx: &mut App) {
     let state = cx.global_mut::<Settings>();
     state.moving = true;
     state.folder_error = None;
+}
+
+/// 応えない保存先の読み書きを待つのをやめた。その結果はもう届かないので、途中の状態を戻す。
+/// 書いていた変更は `saved` との差に残っていて、`finish_moving` から書き直す
+pub(crate) fn storage_abandoned(cx: &mut App) {
+    let state = cx.global_mut::<Settings>();
+    state.reading = false;
+    state.saving.running = false;
+    state.starting_watch = 0;
 }
 
 /// 保存先を替え終えた（やめた）。その間に変えた設定と、届いた履歴の操作を書く
