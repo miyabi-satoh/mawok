@@ -219,7 +219,9 @@ pub fn is_close_window_key(event: &KeyEvent, platform: Platform) -> bool {
     command && !other
 }
 
-/// アプリを終える macOS のキー（Cmd+Q）か。メニューバーのメニューを出していないので、OS からは届かず、窓で受ける
+/// アプリを終える macOS のキー（Cmd+Q）か。メニューバーのメニューを出していないので、OS からは届かず、窓で受ける。
+/// ADR: 設定・使い方・第三者のソフトウェアで受け、テキストウィンドウでは受けない。テキストウィンドウは Mawok を前面のアプリに
+/// せずに出し、メニューバーには直前のアプリが残るので、そのアプリを終えるつもりで押すと、常駐が止まってホットキーが効かなくなる
 pub fn is_quit_key(event: &KeyEvent, platform: Platform) -> bool {
     if platform != Platform::MacOs || event.alt || event.shift {
         return false;
