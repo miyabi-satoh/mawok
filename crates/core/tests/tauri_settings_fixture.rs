@@ -255,8 +255,8 @@ fn reads_the_device_file() {
 
 #[test]
 fn merges_the_history_of_both_devices() {
-    let merged =
-        history_store::load_merged(&history_store::path_in(&settings_dir(), DEVICE_ID)).unwrap();
+    let own = history_store::path_in(&settings_dir(), DEVICE_ID);
+    let merged = history_store::merge_others(history_store::load(&own).unwrap(), &own);
     // 消した本文は、ほかのデバイスのファイルから戻らない。ピン留めは残る
     assert_eq!(
         merged.texts(),

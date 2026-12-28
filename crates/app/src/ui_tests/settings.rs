@@ -12,9 +12,9 @@ use mawok_core::{
 };
 
 use super::{
-    activate, choose_menu_item, click, config, configure, desktop_hotkey, exists, lang, menu_item,
-    on, open_settings, painted_alpha, press, primary, replacement, resize, saved, settings_shown,
-    setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
+    activate, choose_menu_item, click, config, configure, desktop_hotkey, directory, exists, lang,
+    menu_item, on, open_settings, painted_alpha, press, primary, replacement, resize, saved,
+    settings_shown, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::{
     draft::DraftState,
@@ -1626,9 +1626,7 @@ fn バックアップに戻せなければ_画面の行も元の設定に戻す(
     click(cx, handle, "about");
     click(cx, handle, "backup-restore-open");
     click(cx, handle, ("backup", 1usize));
-    let file = cx
-        .update(|cx| cx.global::<Settings>().directory.clone())
-        .join("replacements.toml");
+    let file = directory(cx).join("replacements.toml");
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
     click(cx, handle, "backup-restore");
@@ -1701,10 +1699,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
     std::fs::create_dir_all(&empty).unwrap();
     pick_folder(cx, handle, &empty);
     assert!(!exists(cx, handle, "settings-folder-pending"));
-    assert_eq!(
-        cx.update(|cx| cx.global::<Settings>().directory.clone()),
-        empty
-    );
+    assert_eq!(directory(cx), empty);
     assert!(mawok_core::settings_files::exists_in(&empty));
     assert_eq!(saved(&dir).replacements[0].from, "mine");
     assert!(exists(cx, handle, "settings-folder-reset"));
@@ -1720,10 +1715,7 @@ fn 設定の無いフォルダーを選ぶと_聞かずにこのデバイスの�
         Msg::SettingsFolderHasSettingsTitle.text(lang)
     ));
     click(cx, handle, "settings-folder-use-existing");
-    assert_eq!(
-        cx.update(|cx| cx.global::<Settings>().directory.clone()),
-        other
-    );
+    assert_eq!(directory(cx), other);
     assert_eq!(config(cx, |c| c.language), mawok_core::config::Language::En);
     assert_eq!(config(cx, |c| c.replacements.len()), 0);
 }

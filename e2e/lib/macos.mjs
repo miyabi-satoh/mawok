@@ -773,6 +773,17 @@ export function setWindowFrame(title, { x, y, width, height }) {
 	);
 }
 
+/** 名前のウィンドウを `opened` (今の位置と大きさ) から最小の大きさより小さくしようとし、止まった後の位置と大きさを返す */
+export async function shrinkWindow(title, opened) {
+	const asked = { ...opened, width: 200, height: 150 };
+	await setWindowFrame(title, asked);
+	return waitFor(
+		() => windowFrame(title),
+		(f) => f.width < opened.width && f.width !== asked.width,
+		{ label: '縮む' }
+	);
+}
+
 /** 名前のウィンドウのタイトルバーの、最小化と拡大のボタンが押せるか */
 export function windowButtonsEnabled(title) {
 	return jxa(
@@ -875,7 +886,7 @@ export function isFileDialogOpen() {
  * 選ばれているものの場所 (Return で移る先)、`goingTo` は移動の欄が残っているか、`place` は「場所」の名前、`selected` は一覧で選ばれているもののパス、
  * `canConfirm` は「開く」「保存」を押せるか
  */
-export function fileDialogState() {
+function fileDialogState() {
 	return jxa(`
 	const read = (el, name) => {
 		const ref = Ref();

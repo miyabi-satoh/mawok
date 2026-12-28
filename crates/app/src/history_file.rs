@@ -6,7 +6,6 @@ use gpui_kit::{App, Global};
 use mawok_core::{
     history_store::{self, History},
     history_sync::{self, Change, Queued},
-    settings_files,
 };
 
 use crate::{draft::DraftState, hooks::now_ms, settings::Settings, storage};
@@ -22,6 +21,13 @@ pub struct Pending {
     wanted: Wanted,
 }
 impl Global for Pending {}
+
+impl Pending {
+    /// 保存先に頼むことを足す。前に頼んだことのほうが多ければ、そちらを残す
+    fn want(&mut self, wanted: Wanted) {
+        self.wanted = self.wanted.max(wanted);
+    }
+}
 
 /// 操作を書くほかに、保存先に頼むこと
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,8 +84,7 @@ pub fn start(cx: &mut App) {
 }
 
 fn want(cx: &mut App, wanted: Wanted) {
-    let pending = cx.global_mut::<Pending>();
-    pending.wanted = pending.wanted.max(wanted);
+    cx.global_mut::<Pending>().want(wanted);
     sync(cx);
 }
 
@@ -154,19 +159,17 @@ pub fn sync(cx: &mut App) {
     pending.running = true;
     let queue = pending.queue.clone();
     let path = path(cx);
-    let settings = cx.global::<Settings>();
-    let directory = settings.directory.clone();
-    let chosen = settings.device.settings_dir.is_some();
+    let folder = cx.global::<Settings>().folder();
     let started = Instant::now();
     let work = {
-        let (path, directory, queue) = (path.clone(), directory.clone(), queue.clone());
+        let (path, queue) = (path.clone(), queue.clone());
         storage::run(cx, move || {
             // 外れたドライブの場所に、普通のフォルダーを作らない
-            if settings_files::unavailable_place(&directory, chosen).is_some() {
+            if folder.unavailable().is_some() {
                 return Err(Failure::Unavailable);
             }
             // まだ落としていない iCloud のファイルは読めないか読み飛ばすので、落とし始める。落ちたら、見張りが混ぜて読み直す
-            crate::platform::download_settings(&directory);
+            crate::platform::download_settings(&folder.path);
             history_sync::sync(&path, size, &queue, wanted == Wanted::Merge).map_err(Failure::Other)
         })
     };
@@ -187,14 +190,13 @@ pub fn sync(cx: &mut App) {
                     if self::path(cx) == path && self::size(cx) == size {
                         show(cx, history);
                     } else {
-                        let pending = cx.global_mut::<Pending>();
-                        pending.wanted = pending.wanted.max(Wanted::Read);
+                        cx.global_mut::<Pending>().want(Wanted::Read);
                     }
                     false
                 }
                 Err(failure) => {
                     let pending = cx.global_mut::<Pending>();
-                    pending.wanted = pending.wanted.max(wanted);
+                    pending.want(wanted);
                     for queued in &mut pending.queue {
                         queued.late = true;
                     }
@@ -321,10 +323,9 @@ pub(crate) fn unsaved(cx: &App) -> Option<impl FnOnce() + Send + 'static + use<>
         return None;
     }
     let (path, queue_path, size) = (path(cx), queue_path(cx), size(cx));
-    let directory = settings.directory.clone();
-    let chosen = settings.device.settings_dir.is_some();
+    let folder = settings.folder();
     Some(move || {
-        if settings_files::unavailable_place(&directory, chosen).is_some() {
+        if folder.unavailable().is_some() {
             return;
         }
         match history_sync::sync(&path, size, &queue, false) {

@@ -9,7 +9,7 @@ use mawok_core::{
     draft_keys::{self, DraftAction, Platform},
     error_codes, history_store,
     history_sync::{self, Queued},
-    settings_files::{self, Unreachable},
+    settings_files::{self, Folder, Unreachable},
     settings_watch::Seen,
 };
 
@@ -214,8 +214,7 @@ pub fn set_folder(
     let queue = crate::history_file::queued(cx);
     let before = state.config.clone();
     let moving = MovingFolder {
-        from: state.directory.clone(),
-        from_chosen: state.device.settings_dir.is_some(),
+        from: state.folder(),
         to: next_dir.clone(),
         device: state.device.clone(),
         config: before.clone(),
@@ -271,8 +270,7 @@ pub fn set_folder(
 
 /// 保存先を替えるときに、裏でするファイルの読み書き
 struct MovingFolder {
-    from: PathBuf,
-    from_chosen: bool,
+    from: Folder,
     to: PathBuf,
     device: device::Device,
     /// 替えた先に書く設定。替えた先の設定を使うなら、そちらに無い項目に使う
@@ -331,10 +329,10 @@ impl MovingFolder {
 
     /// 預かった操作を書いてから、混ぜた今の履歴を替えた先の自分のファイルに混ぜて書く
     fn move_history(&self, size: usize) -> Result<(), String> {
-        if settings_files::unavailable_place(&self.from, self.from_chosen).is_some() {
+        if self.from.unavailable().is_some() {
             return Err("the current settings folder is unavailable".into());
         }
-        let from = history_store::path_in(&self.from, &self.device.id);
+        let from = history_store::path_in(&self.from.path, &self.device.id);
         let to = history_store::path_in(&self.to, &self.device.id);
         let history = history_sync::sync(&from, self.history_size, &self.queue, false)?;
         let there = history_store::load(&to).map_err(|error| error.to_string())?;
@@ -343,11 +341,10 @@ impl MovingFolder {
     }
 }
 
-/// 保存先（`dir`）の、読むのを断られた先。あれば、許可を求めるフォルダーを選んでもらう（macOS のサンドボックス）
-pub fn denied_target(dir: &Path, chosen: bool, cx: &App) -> Task<Option<PathBuf>> {
-    let dir = dir.to_path_buf();
+/// 保存先の、読むのを断られた先。あれば、許可を求めるフォルダーを選んでもらう（macOS のサンドボックス）
+pub fn denied_target(folder: Folder, cx: &App) -> Task<Option<PathBuf>> {
     cx.background_executor().spawn(async move {
-        match settings_files::unavailable_place(&dir, chosen) {
+        match folder.unavailable() {
             Some(Unreachable::Denied(target)) => Some(target),
             _ => None,
         }

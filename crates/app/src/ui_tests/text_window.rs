@@ -9,14 +9,14 @@ use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
 
 use super::{
     activate, advance, choose_menu_item, click, compose_into, config, configure, copy,
-    desktop_hotkey, history, lang, lose_focus, on, open_text_window, painted_alpha, press, primary,
-    replacement, saved, saved_history, settings_shown, setup, snippet, text, text_window, texts,
+    desktop_hotkey, directory, history, lang, lose_focus, on, open_text_window, painted_alpha,
+    press, primary, replacement, saved, saved_history, settings_shown, setup, snippet, text,
+    text_window, texts,
 };
 use crate::{
     draft::{self, DraftState},
     draft_view::DraftView,
     palette::PaletteKind,
-    settings::Settings,
 };
 
 fn view(cx: &mut TestAppContext) -> Entity<DraftView> {
@@ -886,7 +886,7 @@ fn 登録できなければエラーの帯で知らせる(cx: &mut TestAppContex
     setup(cx, &dir);
     let handle = open_text_window(cx);
     // 設定の保存先を書けなくする
-    let path = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let path = directory(cx);
     std::fs::remove_dir_all(&path).ok();
     std::fs::write(&path, "").unwrap();
     type_in(cx, handle, "text");
@@ -1020,7 +1020,7 @@ fn ほかのデバイスの履歴が替わった知らせで読み直す(cx: &mu
     let dir = TempDir::new("mawok-history-merge");
     setup(cx, &dir);
     copy(cx, "mine");
-    let folder = cx.update(|cx| cx.global::<Settings>().directory.clone());
+    let folder = directory(cx);
     std::fs::write(
         mawok_core::history_store::path_in(&folder, "fedcba9876543210"),
         r#"{"version":1,"entries":[{"text":"other","at":1}],"cleared_at":0}"#,

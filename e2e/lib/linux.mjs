@@ -372,15 +372,20 @@ export async function clipboardTypes() {
 	}
 }
 
-/**
- * クリップボードに置く。`type` を省けば文字として置く。wl-copy は中身を配るために裏で残るので、標準出力も標準エラーも
- * 渡さない (渡すと、裏の wl-copy が握ったままになり、ssh で回す linux-check-vm が閉じずに止まる)
- */
+/** クリップボードに置く。`type` を省けば文字として置く */
 export async function setClipboard(data, type) {
+	const [command, args] = onX11()
+		? ['xclip', [...XCLIP, '-i', ...(type ? ['-t', type] : [])]]
+		: ['wl-copy', type ? ['-t', type] : []];
+	await feedClipboard(command, args, data);
+}
+
+/**
+ * クリップボードに置くコマンドに `data` を渡し、終わるまで待つ。wl-copy は中身を配るために裏で残るので、標準出力も
+ * 標準エラーも渡さない (渡すと、裏の wl-copy が握ったままになり、ssh で回す linux-check-vm が閉じずに止まる)
+ */
+export async function feedClipboard(command, args, data) {
 	await new Promise((resolve, reject) => {
-		const [command, args] = onX11()
-			? ['xclip', [...XCLIP, '-i', ...(type ? ['-t', type] : [])]]
-			: ['wl-copy', type ? ['-t', type] : []];
 		const child = spawn(command, args, {
 			stdio: ['pipe', 'ignore', 'ignore']
 		});

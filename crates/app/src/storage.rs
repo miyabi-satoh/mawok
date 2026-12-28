@@ -145,7 +145,7 @@ pub async fn finish_in_time(cx: &mut AsyncApp) -> bool {
         .await
         .is_ok();
     if !finished {
-        log::warn!("the settings folder doesn't respond; exiting without saving to it");
+        warn_unfinished();
     }
     finished
 }
@@ -158,6 +158,10 @@ pub fn finish_now(cx: &mut App) {
         .block_with_timeout(QUIT_LIMIT, finishing)
         .is_err()
     {
-        log::warn!("the settings folder doesn't respond; exiting without saving to it");
+        warn_unfinished();
     }
+}
+
+fn warn_unfinished() {
+    log::warn!("the settings folder doesn't respond; exiting without saving to it");
 }

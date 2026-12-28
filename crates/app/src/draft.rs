@@ -333,17 +333,21 @@ pub(crate) fn hide(
         }
         #[cfg(not(target_os = "macos"))]
         if return_focus {
-            let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
-            effect();
+            give_focus_back(cx);
         }
         crate::windows::remove(handle, cx).await;
         #[cfg(target_os = "macos")]
         if return_focus {
-            let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
-            effect();
+            give_focus_back(cx);
         }
     })
     .detach();
+}
+
+/// 前のアプリにフォーカスを返す
+fn give_focus_back(cx: &mut AsyncApp) {
+    let effect = cx.update(|cx| cx.global_mut::<Hooks>().0.return_focus());
+    effect();
 }
 
 /// 書きかけを履歴に入れて保存する
