@@ -15,6 +15,7 @@ import {
 	pressHotkey,
 	pressKeys,
 	quitMawok,
+	setClipboard,
 	typeText,
 	unbindHotkey,
 	waitActiveApp,
@@ -28,6 +29,9 @@ import { promisify } from 'node:util';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 
 const execFileAsync = promisify(execFile);
+
+// linux/input-event-codes.h のうち、linux.mjs の KEY に無いもの
+const KEY_V = 47;
 
 // ファイルの窓は、デスクトップの portal
 // (FileChooser) が出すので、Mawok でない窓として出る。入力欄の中身は外から読めないので、Ctrl+Enter でコピーした結果で見る。
@@ -84,11 +88,12 @@ test.describe('Linux: ファイルを開く・保存', () => {
 		await copyAndHide(expected);
 	}
 
-	/** 開く窓で、場所の欄 (Ctrl+L) にパスを打って決める */
-	async function openPath(file) {
+	/** 開く窓で、場所の欄 (Ctrl+L) に、クリップボードに置いてあるパスを貼って決める */
+	async function openCopiedPath() {
 		await pressKeys(KEY.ctrl, KEY.l);
-		await typeText(file);
-		// 打ち終えてすぐの Enter は、GTK が場所の欄の補完を作り直している間に落ちて決まらない
+		// FIX: GTK の場所の欄は、打っている途中に続きを補い、補った残りがパスの後ろに混ざることがあるので、1文字ずつ打たない
+		await pressKeys(KEY.ctrl, KEY_V);
+		// 貼ってすぐの Enter は、GTK が場所の欄の補完を作り直している間に落ちて決まらない
 		await sleep(500);
 		await pressKeys(KEY.enter);
 		// GNOME 50 の portal (Nautilus) は、1回目の Enter でファイルを選ぶだけなので、窓が残っていればもう一度押す
@@ -125,11 +130,13 @@ test.describe('Linux: ファイルを開く・保存', () => {
 	test('Ctrl+O で開く窓が手前に出て、選んだファイルの中身が入り、入力欄で続けて打てる', async () => {
 		const file = path.join(dir, 'open-me.txt');
 		await fs.writeFile(file, 'from-file');
+		// GNOME の Wayland では、wl-copy が自分の窓を一瞬出してフォーカスを取るので、窓を操作し始める前に置く
+		await setClipboard(file);
 		await showDraftWith('before-open');
 		await pressKeys(KEY.ctrl, KEY.o);
 		await expectDialogInFront();
 		const mark = markLog(LOG_PATH);
-		await openPath(file);
+		await openCopiedPath();
 		await expectDialogClosed();
 		// 選んだファイルは、窓が閉じてフォーカスが戻った後に portal から届く。届く前に打つと、打った文字が読んだ中身で置き換わる
 		await waitLog(mark, 'open draft file', '選んだファイルが Mawok に届く');
