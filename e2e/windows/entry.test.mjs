@@ -130,13 +130,16 @@ test.describe('入れた MSIX 版の起動', () => {
 		const pid = await mawokPid();
 		await startFromStartMenu(pkg);
 		await waitFor(isDraftWindowVisible, (visible) => visible, {
-			label: '2つ目の起動でテキストウィンドウが出る'
+			label: '2つ目の起動でテキストウィンドウが出る',
+			// 起動を待つので、lib.mjs の launch と同じ長さにする。ホストが混むと、起動に5秒以上かかる
+			timeout: 30000
 		});
 		// 2つ目は1つ目に頼んで終わる。終わるまでの間は2つ数えることがある
 		await waitFor(mawokPids, (pids) => pids.length === 1, {
 			label: 'mawok.exe が1つに戻る'
 		});
 		assert.equal(await mawokPid(), pid, '1つ目のプロセスのまま');
+		await waitDraftForeground('2つ目の起動で前面になる');
 		await sendGlobalHotkey();
 		await waitDraftHidden('ホットキーで隠れる');
 		// Windows 11 では「非表示のアイコン」を開いて数えるので、フォーカスが外れてテキストウィンドウが隠れる。隠した後に数える
