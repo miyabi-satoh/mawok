@@ -310,7 +310,7 @@ impl Palette {
 }
 
 impl Render for Palette {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.lang;
         let (list_label, search_label, _) = labels(self.kind);
         let status = self.status(cx);
@@ -318,14 +318,15 @@ impl Render for Palette {
         let selected = self.active.min(rows.len().saturating_sub(1));
         let has_icons = rows.iter().any(|row| row.pinned || row.action);
         let theme = cx.theme().clone();
-        // 下は、テキストウィンドウの下の列に重ならないよう空ける
-        let max_height = window.viewport_size().height - px(72.);
         div()
             .absolute()
             .inset_0()
             .flex()
             .justify_center()
             .pt_2()
+            // 下は、テキストウィンドウの下の列に重ならないよう空ける。
+            // ADR: 高さをウィンドウの大きさから決めない。GNOME では、影・枠線・タイトルバーもウィンドウの中に描くため（docs/platform.md）
+            .pb(px(64.))
             // 後ろの薄い幕。押すと一覧を閉じる
             .child(
                 div()
@@ -353,7 +354,6 @@ impl Render for Palette {
                     .flex_col()
                     .w(relative(0.9))
                     .max_w(px(512.))
-                    .max_h(max_height)
                     .overflow_hidden()
                     .rounded_lg()
                     .border_1()

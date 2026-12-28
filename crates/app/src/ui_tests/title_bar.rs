@@ -1,6 +1,6 @@
 use super::{
-    activate, advance, info, lang, lose_focus, on, open_settings, open_text_window, setup,
-    text_window,
+    activate, advance, client_decorations, info, lang, lose_focus, on, open_settings,
+    open_text_window, setup, text_window,
 };
 use crate::info_window::InfoKind;
 use gpui_kit::{
@@ -9,16 +9,6 @@ use gpui_kit::{
 };
 use mawok_core::{messages::Msg, test_support::TempDir};
 use std::time::Duration;
-
-/// タイトルバーをアプリが描く装飾にする
-fn client_decorations(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    cx.simulate_window_decorations_change(
-        handle,
-        Decorations::Client {
-            tiling: Default::default(),
-        },
-    );
-}
 
 /// 題の文字の上（窓の操作のボタンから離れた所）
 fn title_point(window: &mut Window) -> Point<Pixels> {
