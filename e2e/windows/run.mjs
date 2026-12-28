@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ATTEMPT_ENV } from '../lib/failure-record.mjs';
-import { flakyWarnings, runWithRetries } from '../lib/runner.mjs';
-import { OUT_DIR } from '../lib/windows-failure.mjs';
+import { CRASHED_MESSAGE, flakyWarnings, runWithRetries } from '../lib/runner.mjs';
+import { countCrashes, OUT_DIR } from '../lib/windows-failure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 順番に意味がある: 入れたての状態 (entry) から始め、アンインストール (uninstall) で終える
@@ -77,9 +77,11 @@ function runFile(name, attempt) {
 	return result.status ?? 1;
 }
 
-const { failed, flaky } = await runWithRetries(names, runFile, {
-	canRetry: (name) => !NO_RETRY.includes(name)
+const { failed, flaky, crashed } = await runWithRetries(names, runFile, {
+	canRetry: (name) => !NO_RETRY.includes(name),
+	countCrashes
 });
 if (failed.length > 0) print(`落ちたテストファイル: ${failed.join(', ')}\n`);
+if (crashed) print(`${CRASHED_MESSAGE}\n`);
 for (const line of flakyWarnings(flaky)) print(`${line}\n`);
-process.exit(failed.length > 0 ? 1 : 0);
+process.exit(failed.length > 0 || crashed ? 1 : 0);

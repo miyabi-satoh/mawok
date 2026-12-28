@@ -29,6 +29,7 @@ const {
 	FAILURE_CAPTURE_ARGS,
 	FAILURE_DIR,
 	LOG_PATH,
+	countCrashes,
 	holdUserState,
 	preflight,
 	recordBeforeCleanup,
@@ -42,7 +43,7 @@ waitForChildOnInterrupt();
 // 前の実行で落ちた時点の記録と混ざらないよう、回す前に空にする
 await fs.rm(FAILURE_DIR, { recursive: true, force: true });
 
-/** 落ちた回のアプリのログを写す。初めての起動を見るテストは、始めにログのフォルダーごと消す */
+/** 落ちた回のアプリのログを写す */
 async function keepLog(file, attempt) {
 	const name = `${path.basename(file, '.test.mjs')} ${attempt}回目 Mawok.log`;
 	try {
@@ -61,7 +62,7 @@ try {
 		testFiles('linux', options.tests, e2eDir),
 		e2eDir,
 		FAILURE_CAPTURE_ARGS,
-		keepLog
+		{ onFailure: keepLog, countCrashes }
 	);
 } finally {
 	try {

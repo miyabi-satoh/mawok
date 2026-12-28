@@ -45,11 +45,11 @@ lint:
     node scripts/check-long-vowel.mjs
     node scripts/check-screen-descriptions.mjs
 
-[doc('テストを実行する (cargo test + フックのスクリプト)')]
+[doc('テストを実行する (cargo test + フックと VM の確認のスクリプト)')]
 [group('検査')]
 test:
     {{ cargo }} test --workspace
-    node --test scripts/format-staged.test.mjs scripts/cargo-retry.test.mjs
+    node --test scripts/format-staged.test.mjs scripts/cargo-retry.test.mjs e2e/lib/runner.test.mjs
 
 [doc('Rust の型を検査する')]
 [group('検査')]
