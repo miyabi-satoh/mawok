@@ -11,6 +11,7 @@ import {
 	pressKeys,
 	pressTrayItem,
 	quitMawok,
+	trayItem,
 	trayMenu,
 	waitActiveApp,
 	waitDraftVisible,
@@ -30,6 +31,8 @@ test.describe('Linux: トレイ', () => {
 		await ensureSessionEnv();
 		other = await launchOtherWindow();
 		await launchApp();
+		// トレイへの登録は、起動を終えたログより後になることがある
+		await waitFor(trayItem, (item) => item !== null, { label: 'トレイのアイコンの登録' });
 	});
 
 	test.after(async () => {
