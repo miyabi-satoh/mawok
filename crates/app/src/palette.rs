@@ -325,7 +325,7 @@ impl Render for Palette {
             .justify_center()
             .pt_2()
             // 下は、テキストウィンドウの下の列に重ならないよう空ける。
-            // ADR: 高さをウィンドウの大きさから決めない。GNOME では、影・枠線・タイトルバーもウィンドウの中に描くため（docs/platform.md）
+            // ADR: 高さをウィンドウの大きさから決めない。GNOME では、影・枠線・タイトルバーもウィンドウの中に描くため（docs/platform.md「Linux のそのほか」）
             .pb(px(64.))
             // 後ろの薄い幕。押すと一覧を閉じる
             .child(
