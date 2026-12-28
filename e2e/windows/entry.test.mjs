@@ -139,6 +139,7 @@ test.describe('入れた MSIX 版の起動', () => {
 			label: 'mawok.exe が1つに戻る'
 		});
 		assert.equal(await mawokPid(), pid, '1つ目のプロセスのまま');
+		await waitDraftForeground('2つ目の起動で前面になる');
 		await sendGlobalHotkey();
 		await waitDraftHidden('ホットキーで隠れる');
 		// Windows 11 では「非表示のアイコン」を開いて数えるので、フォーカスが外れてテキストウィンドウが隠れる。隠した後に数える
