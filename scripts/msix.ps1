@@ -28,7 +28,7 @@ if (-not $NoBuild) {
     # 第三者のソフトウェアの一覧は、build.rs が実行ファイルに埋め込むので先に作る
     node scripts/generate-rust-licenses.mjs
     if ($LASTEXITCODE -ne 0) { throw 'ライセンスの一覧の作成に失敗しました' }
-    cargo build --release -p mawok-app --locked
+    node scripts/cargo-retry.mjs cargo build --release -p mawok-app --locked
     if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました' }
 }
 if (-not (Test-Path -LiteralPath $exe)) { throw "ありません: $exe (-NoBuild を外してビルドしてください)" }
