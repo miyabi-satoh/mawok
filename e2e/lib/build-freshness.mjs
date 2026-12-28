@@ -15,6 +15,19 @@ function notBuilt(file) {
 	return file.endsWith('.md') && !file.startsWith('docs/manual/');
 }
 
+/** どの OS のビルドにも入るもの。配る形に固めるときに足すものは、呼ぶ側が OS ごとに足す */
+export function isAppSource(file) {
+	return (
+		/^(crates|vendor|docs\/manual|\.cargo)\//.test(file) ||
+		[
+			'Cargo.toml',
+			'Cargo.lock',
+			'scripts/generate-rust-licenses.mjs',
+			'scripts/license-display.mjs'
+		].includes(file)
+	);
+}
+
 /**
  * ビルドの後に変わった、ビルドに入るファイルのうち最も新しいものを返す (無ければ null)。コミットの時刻でなく
  * ファイルの更新時刻で見るのは、checkout や pull で入った変更は、コミットの時刻がビルドより前でも、ファイルの更新時刻が
