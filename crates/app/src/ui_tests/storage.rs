@@ -448,7 +448,17 @@ fn 応えない保存先からは_待つ上限を過ぎたら別の保存先に�
     copy(cx, "替える前");
     let turn = block(cx);
     // 応えない間に変えた設定と、コピーした分
-    configure(cx, |config| config.text_font_size = 21);
+    let result = Rc::new(Cell::new(None));
+    cx.update(|cx| {
+        let result = result.clone();
+        settings::update_then(
+            cx,
+            |config| config.text_font_size = 21,
+            move |written, _| result.set(Some(written.is_ok())),
+        )
+    })
+    .unwrap();
+    cx.run_until_parked();
     copy_and_close(cx, "待つ間");
     let next = dir.join("next");
     let moving = cx.update(|cx| {
@@ -462,6 +472,8 @@ fn 応えない保存先からは_待つ上限を過ぎたら別の保存先に�
     cx.run_until_parked();
     assert_eq!(directory(cx), next);
     assert_eq!(saved(&dir).text_font_size, 21);
+    // 書いた結果を待つ側にも、替えた先に書いた結果が届く
+    assert_eq!(result.get(), Some(true));
     // まだ書いていなかった分は、替えた先に書く
     assert_eq!(saved_history(cx), ["待つ間"]);
     assert_eq!(kept(&dir), 0);
@@ -474,6 +486,33 @@ fn 応えない保存先からは_待つ上限を過ぎたら別の保存先に�
     copy_and_close(cx, "替えた後");
     assert_eq!(saved(&dir).theme, Theme::Dark);
     assert_eq!(saved_history(cx), ["待つ間", "替えた後"]);
+}
+
+#[gpui_kit::test]
+fn 応えない保存先から替えられなければ_途中だった読み直しをやり直す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-stuck-failed");
+    start(cx, &dir);
+    let folder = directory(cx);
+    let turn = block(cx);
+    // 応えない間に、ほかのデバイスの変更が届く
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.toml"), "text_font_size = 23\n").unwrap();
+    send(cx, crate::Command::SettingsChanged);
+    let next = dir.join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    std::fs::write(next.join("settings.toml"), "theme = \n").unwrap();
+    let moving = cx.update(|cx| {
+        crate::settings_window::actions::set_folder(cx, Some(next.clone()), true, None)
+    });
+    cx.run_until_parked();
+    advance(cx, storage::MOVE_LIMIT);
+    assert!(done(cx, moving).is_err());
+    cx.run_until_parked();
+    assert_eq!(directory(cx), folder);
+    assert_eq!(config(cx, |c| c.text_font_size), 23);
+    unblock(cx, turn);
 }
 
 #[gpui_kit::test]

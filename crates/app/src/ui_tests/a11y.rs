@@ -142,6 +142,17 @@ fn どの窓でも部品に名前があり文が読み上げに出る(cx: &mut T
     let manual = info::window(cx, InfoKind::Manual).unwrap();
     let licenses = info::window(cx, InfoKind::Licenses).unwrap();
     check(cx, manual, "使い方");
+    // リンクのある文は、選ぶ部品とリンクを押す部品を重ねて描く。読み上げには1回だけ渡す
+    let mut values: Vec<_> = nodes(cx, manual)
+        .into_iter()
+        .filter_map(|node| node.value)
+        .filter(|value| value.chars().count() > 20)
+        .collect();
+    let count = values.len();
+    assert!(count > 0);
+    values.sort();
+    values.dedup();
+    assert_eq!(values.len(), count, "使い方: 2回読まれる文がある");
     // 同じ条文を持つ2つを開く。ID が重なると、木を作るときに止まる
     for index in 0..2usize {
         click(cx, licenses, ("license-toggle", index));

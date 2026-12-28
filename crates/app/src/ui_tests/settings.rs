@@ -393,6 +393,7 @@ fn osの側で切り替えたログイン時の起動に_設定ウィンドウ�
     // 開いたとき
     let handle = open(cx);
     assert_eq!(config(cx, |c| c.autostart), !before);
+    assert_eq!(saved(&dir).autostart, !before);
     assert_eq!(
         snapshot(cx, handle, "autostart-switch").checked(),
         Some(!before)

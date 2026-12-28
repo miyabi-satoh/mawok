@@ -247,6 +247,14 @@ pub fn write(
             SETTINGS => update_settings(&mut document, os, &in_file, before, entries),
             _ => {
                 for item_name in in_file {
+                    // ファイルはあるのに行が1つもなければ、ほかのデバイスがすべて消したので、空の並びに変えた行だけを書く
+                    if before.is_some()
+                        && before_text.is_some()
+                        && entries.get(item_name).is_some_and(Value::is_array)
+                        && !document.contains_key(item_name)
+                    {
+                        document.insert(item_name, Item::ArrayOfTables(ArrayOfTables::new()));
+                    }
                     set_or_remove(
                         document.as_table_mut(),
                         item_name,
@@ -1331,6 +1339,24 @@ mod tests {
         names.sort();
         assert_eq!(names, ["a", "c", "d", "new"], "{written}");
         assert!(!written.contains("'3'"), "{written}");
+    }
+
+    /// ほかのデバイスがすべての行を消していても、消した行を書き戻さない。ファイルが無いときは、消したとはみない
+    #[test]
+    fn does_not_bring_back_the_rows_another_device_removed() {
+        let dir = TempDir::new("settings-files-other-device-removed-all");
+        let before = snippets(&[("a", "1"), ("b", "2")]);
+        let next = snippets(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+        assert_eq!(snippet_names(dir.path()), ["a", "b", "c"]);
+        for empty in ["", "# mine\n"] {
+            fs::write(dir.join(SNIPPETS), empty).unwrap();
+            write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+            assert_eq!(snippet_names(dir.path()), ["c"]);
+        }
+        assert!(fs::read_to_string(dir.join(SNIPPETS))
+            .unwrap()
+            .contains("# mine"));
     }
 
     /// 同じ中身の行が並んでいても、消した数だけ消す

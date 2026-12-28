@@ -24,7 +24,7 @@ use serde::Deserialize;
 
 use crate::{
     reveal,
-    settings_window::{problem_alert, prose, selectable},
+    settings_window::{problem_alert, prose, selectable, selectable_part},
     windows::close_info,
 };
 
@@ -830,14 +830,12 @@ impl InfoView {
                 highlights.push((range, style));
             }
         }
-        let selectable = selectable(
-            SharedString::from(format!("manual-text-{id}")),
-            text.clone(),
-            highlights.clone(),
-        );
+        let text_id = SharedString::from(format!("manual-text-{id}"));
         if links.is_empty() {
-            return selectable.into_any_element();
+            return selectable(text_id, text, highlights).into_any_element();
         }
+        // 読み上げには、重ねるほうが同じ文を渡す
+        let selectable = selectable_part(text_id, text.clone().into(), highlights.clone());
         // ADR: 選べる文の部品はリンクを押せず、リンクを押せる部品は文を選べない。同じ組みの見えない文を重ね、押すのはそちらで受ける。
         // 字の太さと傾きだけを揃え、色と下線は付けない
         let shapes: Vec<_> = highlights

@@ -2131,8 +2131,8 @@ export async function restoreUserState() {
 	}
 	const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
 	await quitMawok();
-	// ログイン項目の登録を、利用者の状態に戻す。ログイン時の起動の確認は登録を書き換えるので、オフの設定で一度起動して外し、
-	// オンなら設定画面のスイッチで登録し直す。登録するのは、利用者がスイッチをオンにしたときだけのため
+	// ログイン項目の登録を、利用者の状態に戻す。ログイン時の起動の確認は登録を書き換えるので、設定画面のスイッチで戻す。
+	// 登録を変えるのは、利用者がスイッチを押したときだけのため
 	// (設定がオンで登録が無いと、起動しても登録せず、設定をオフにそろえる。crates/core/src/launch.rs の autostart_at_launch)
 	await fs.mkdir(DATA_DIR, { recursive: true });
 	await writeSettings(DATA_DIR, { language: 'ja', autostart: false });
@@ -2141,15 +2141,12 @@ export async function restoreUserState() {
 		'ログイン項目を戻す',
 		async () => {
 			await launchMawok();
-			if (state.autostartOn) {
-				await openAutostartSetting();
-				await toggleAutostart(1);
-			}
+			await setAutostart(state.autostartOn ? 1 : 0);
 		},
 		{ app: PROCESS_NAME }
 	).catch((error) =>
 		console.warn(
-			`[macos-check] ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : ''}`
+			`[macos-check] ログイン項目を戻せませんでした: ${error.message}${state.autostartOn ? '\n設定の「ログイン時に起動」をオンにし直してください' : '\n設定の「ログイン時に起動」をオフにし直してください'}`
 		)
 	);
 	await quitMawok();
@@ -2174,12 +2171,16 @@ async function autostartSwitch() {
 	);
 }
 
-/** 設定を開き、「ログイン時に起動」がオフで出るまで待つ。スイッチは名前で探すので、表示言語は日本語で起動しておく */
-export async function openAutostartSetting() {
+/**
+ * 設定を開き、「ログイン時に起動」を `wanted` (1 か 0) にする。前の確認の登録が残っていれば、オフの設定で起動してもオンで出る。
+ * スイッチは名前で探すので、表示言語は日本語で起動しておく
+ */
+export async function setAutostart(wanted) {
 	await openSettings();
-	await waitFor(autostartSwitch, (value) => value === 0, {
-		label: `「${AUTOSTART_SWITCH}」がオフで出る`
+	const now = await waitFor(autostartSwitch, (value) => value !== null, {
+		label: `「${AUTOSTART_SWITCH}」が出る`
 	});
+	if (now !== wanted) await toggleAutostart(wanted);
 }
 
 /** 開いている設定の「ログイン時に起動」を押して、スイッチが `expected` (1 か 0) になるまで待つ */
@@ -2200,7 +2201,7 @@ async function heldFiles() {
 async function testConfig(extra = {}) {
 	const held = await heldFiles();
 	const device = held[DEVICE_FILE] ? JSON.parse(held[DEVICE_FILE]) : {};
-	// 控えた値のまま起動する。macOS の既定はオフで、オフで起動すると登録を外すが、終わったら restoreUserState が戻す
+	// 控えた値のまま起動する。起動したアプリは、登録に設定を合わせる
 	return { autostart: device.autostart ?? undefined, ...extra };
 }
 

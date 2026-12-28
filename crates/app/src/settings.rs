@@ -124,6 +124,9 @@ struct Saving {
     all: bool,
     /// 次に書いた結果を受ける処理
     then: Vec<Saved>,
+    /// 今書いているものの `all` と `then`
+    writing_all: bool,
+    writing_then: Vec<Saved>,
 }
 
 /// 保存先から読んだもの
@@ -576,6 +579,8 @@ pub(crate) fn moved(
     state.loaded = true;
     state.watch = None;
     state.moving = false;
+    // 替えた先には、もう今の設定が書いてあるか、そちらの設定を使う。すべての項目を書くと、そちらの読めない行まで消す
+    state.saving.all = false;
     state.read_from = read_from;
     watch(cx);
     if let Some(before) = before {
@@ -695,25 +700,38 @@ pub fn update_then(
         return Err(place.code().into());
     }
     // デバイスに書けなかったら、ログイン時の起動だけを元の値に戻し、ほかの設定は反映してから失敗を返す
-    let autostart = (next.autostart != config::DEFAULT_AUTOSTART).then_some(next.autostart);
-    let mut saved = Ok(());
-    if state.device.autostart != autostart {
-        let mut device = state.device.clone();
-        device.autostart = autostart;
-        match device::save(&state.device_path, &device) {
-            Ok(()) => state.device = device,
-            Err(error) => {
-                next.autostart = state.config.autostart;
-                saved = Err(error.to_string());
-            }
-        }
-    }
-    if saved.is_ok() {
+    let saved = save_autostart(state, next.autostart);
+    if saved.is_err() {
+        next.autostart = state.config.autostart;
+    } else {
         state.saving.then.push(Box::new(then));
     }
     apply(cx, next);
     save(cx);
     saved
+}
+
+/// ログイン時の起動を、デバイスの設定に書く
+fn save_autostart(state: &mut Settings, autostart: bool) -> Result<(), String> {
+    let autostart = (autostart != config::DEFAULT_AUTOSTART).then_some(autostart);
+    if state.device.autostart == autostart {
+        return Ok(());
+    }
+    let mut device = state.device.clone();
+    device.autostart = autostart;
+    device::save(&state.device_path, &device).map_err(|error| error.to_string())?;
+    state.device = device;
+    Ok(())
+}
+
+/// OS の側で切り替えられたログイン時の起動に、設定を合わせる。デバイスにも書く。書かないと、Windows でアプリを入れ直したときに、
+/// 前にオンにしていたとみて登録し直す
+pub(crate) fn follow_autostart(cx: &mut App, registered: bool) {
+    let state = cx.global_mut::<Settings>();
+    state.config.autostart = registered;
+    if let Err(error) = save_autostart(state, registered) {
+        log::warn!("couldn't save launch at login: {error}");
+    }
 }
 
 /// まだ書いていない変更を書く処理。`all` なら、すべての項目を書く
@@ -756,15 +774,17 @@ fn save(cx: &mut App) {
     }
     state.saving.running = true;
     let all = std::mem::take(&mut state.saving.all);
-    let then = std::mem::take(&mut state.saving.then);
+    state.saving.writing_all = all;
+    state.saving.writing_then = std::mem::take(&mut state.saving.then);
     let next = state.config.clone();
     let work = write_changes(state, all);
     let writing = storage::run(cx, work);
     cx.spawn(async move |cx| {
         let result = writing.await;
         cx.update(|cx| {
-            let mut then = then;
-            cx.global_mut::<Settings>().saving.running = false;
+            let saving = &mut cx.global_mut::<Settings>().saving;
+            saving.running = false;
+            let mut then = std::mem::take(&mut saving.writing_then);
             match &result {
                 Ok(()) => {
                     // すべての項目を書いたので、ファイルの設定は今の設定と同じ
@@ -846,13 +866,20 @@ pub(crate) fn start_moving(cx: &mut App) {
     state.folder_error = None;
 }
 
-/// 応えない保存先の読み書きを待つのをやめた。その結果はもう届かないので、途中の状態を戻す。
-/// 書いていた変更は `saved` との差に残っていて、`finish_moving` から書き直す
+/// 応えない保存先の読み書きを待つのをやめた。その結果はもう届かないので、途中の状態を始める前に戻す。替えられなければ、
+/// `finish_moving` から書き直し、読み直す（見張りも、読み直したときに始め直す）。書いていた変更は `saved` との差に残っている
 pub(crate) fn storage_abandoned(cx: &mut App) {
     let state = cx.global_mut::<Settings>();
-    state.reading = false;
-    state.saving.running = false;
-    state.starting_watch = 0;
+    let reading = std::mem::take(&mut state.reading);
+    let starting_watch = std::mem::take(&mut state.starting_watch) > 0;
+    state.read_wanted |= reading || starting_watch;
+    let saving = &mut state.saving;
+    if std::mem::take(&mut saving.running) {
+        saving.all |= saving.writing_all;
+        let later = std::mem::take(&mut saving.then);
+        saving.then = std::mem::take(&mut saving.writing_then);
+        saving.then.extend(later);
+    }
 }
 
 /// 保存先を替え終えた（やめた）。その間に変えた設定と、届いた履歴の操作を書く

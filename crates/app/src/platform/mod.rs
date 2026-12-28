@@ -24,9 +24,9 @@ pub use macos::{
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    after_open, bring_to_front, capture_return_target, composition_canceller, hide_before_close,
-    holds_input_focus, install_key_monitor, monospace_font, physical_code, prepare_window,
-    return_focus, set_title_bar_dark, set_topmost, shift_pressed,
+    after_open, bring_to_front, capture_return_target, composition_canceller, display_of,
+    hide_before_close, holds_input_focus, install_key_monitor, monospace_font, physical_code,
+    prepare_window, return_focus, set_title_bar_dark, set_topmost, shift_pressed,
 };
 
 /// OS のキーの番号（`code`）を、キーの位置の名前にする

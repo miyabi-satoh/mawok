@@ -66,7 +66,9 @@ pub(crate) fn remember_bounds(window: &Window, cx: &App) {
     #[cfg(windows)]
     crate::window_state::save(
         &crate::windows::state_file(STATE_FILE, cx),
+        window,
         window.window_bounds().get_bounds(),
+        cx,
     );
     #[cfg(not(windows))]
     let _ = (window, cx);

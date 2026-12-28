@@ -171,7 +171,9 @@ fn remember_bounds(name: &str, window: &Window, cx: &App) {
     #[cfg(windows)]
     crate::window_state::save(
         &state_path(name, cx),
+        window,
         crate::window_state::screen_bounds(window, cx),
+        cx,
     );
     #[cfg(not(windows))]
     let _ = (name, window, cx);

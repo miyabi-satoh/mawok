@@ -271,10 +271,19 @@ pub(crate) fn selectable(
     highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
 ) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
     let value: SharedString = value.into();
+    selectable_part(id, value.clone(), highlights)
+        .role(Role::Label)
+        .aria_value(value)
+}
+
+/// `selectable` の、読み上げに渡さないもの。同じ文を渡す部品を重ねるときに使う
+pub(crate) fn selectable_part(
+    id: impl Into<ElementId>,
+    value: SharedString,
+    highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
     div()
         .id(id)
-        .role(Role::Label)
-        .aria_value(value.clone())
         .child(
             gpui_kit::base::SelectableText::new("selectable", value.clone())
                 .in_paint_order()

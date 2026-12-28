@@ -84,12 +84,12 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
         AutostartAtLaunch::TurnOffSetting => {
             // macOS の確かめ (e2e/lib/macos.mjs の readAutostartOn) が、この行で利用者のログイン項目が効いていないと見分ける
             log::info!("launch at login was turned off outside Mawok; keeping it off");
-            cx.global_mut::<Settings>().config.autostart = false;
+            crate::settings::follow_autostart(cx, false);
             Ok(())
         }
         AutostartAtLaunch::TurnOnSetting => {
             log::info!("launch at login was turned on outside Mawok; keeping it on");
-            cx.global_mut::<Settings>().config.autostart = true;
+            crate::settings::follow_autostart(cx, true);
             Ok(())
         }
         _ => Ok(()),
@@ -120,7 +120,7 @@ pub fn follow_os(cx: &mut App) {
         state.problems.autostart = None;
     } else {
         log::info!("launch at login was changed outside Mawok: {registered}");
-        state.config.autostart = registered;
+        crate::settings::follow_autostart(cx, registered);
     }
     crate::tray::refresh(cx);
     crate::windows::notify_settings(cx);

@@ -78,7 +78,8 @@ pub fn clear_history(cx: &mut App) {
 
 /// バックアップの一覧。新しい順に、戻すと今の設定から変わる所を添える（docs/config.md「バックアップ」）
 pub fn backups(cx: &App) -> Result<Vec<backup_restore::Backup>, String> {
-    let current = cx.global::<Settings>().config.clone();
+    let settings = cx.global::<Settings>();
+    let current = &settings.config;
     let dir = crate::backup::dir(cx);
     let mut backups = Vec::new();
     for name in backup::names(&dir).map_err(|error| error.to_string())? {
@@ -89,9 +90,9 @@ pub fn backups(cx: &App) -> Result<Vec<backup_restore::Backup>, String> {
                 continue;
             }
         };
-        let restored = backup_restore::restore(&current, &backed_up);
+        let restored = backup_restore::restore(current, settings.loaded(), &backed_up);
         backups.push(backup_restore::Backup {
-            changes: backup_restore::differences(&current, &restored),
+            changes: backup_restore::differences(current, &restored),
             created_at: backup::created_ms(&name),
             name,
         });
@@ -162,8 +163,9 @@ fn backup_to_restore(cx: &App, name: &str) -> Result<Option<Config>, String> {
     if knows_settings(cx) {
         back_up_now(cx)?;
     }
-    let current = &cx.global::<Settings>().config;
-    let next = backup_restore::restore(current, &backed_up);
+    let settings = cx.global::<Settings>();
+    let current = &settings.config;
+    let next = backup_restore::restore(current, settings.loaded(), &backed_up);
     Ok((next != *current).then_some(next))
 }
 

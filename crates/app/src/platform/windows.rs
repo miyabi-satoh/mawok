@@ -6,7 +6,9 @@ use ::windows::Win32::{
             DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_USE_IMMERSIVE_DARK_MODE,
             DwmGetWindowAttribute, DwmSetWindowAttribute,
         },
-        Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
+        Gdi::{
+            GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
     },
     System::Threading::GetCurrentThreadId,
     UI::Input::Ime::{
@@ -24,9 +26,12 @@ use ::windows::Win32::{
     },
 };
 use ::windows::core::BOOL;
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, PlatformDisplay, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 static LAST_KEY: AtomicU32 = AtomicU32::new(u32::MAX);
 
@@ -127,6 +132,17 @@ fn raw_hwnd(window: &Window) -> Option<isize> {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
     }
+}
+
+/// 窓を出しているディスプレイ。
+// FIX: GPUI の `Window::display` は、窓が前のディスプレイの座標から出るまで前の値を返す。拡大率の違うディスプレイが並ぶと
+// 座標が重なり、移した後も前のディスプレイのままになることがあるので、OS に聞く
+pub fn display_of(window: &Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    let hwnd = HWND(raw_hwnd(window)? as *mut _);
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    cx.displays()
+        .into_iter()
+        .find(|display| u64::from(display.id()) == monitor.0 as u64)
 }
 
 /// 最大化のボタンのスタイルを外す。枠は、呼ぶ側が SWP_FRAMECHANGED で引き直す
