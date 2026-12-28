@@ -57,6 +57,8 @@ just release-mas  # macOS で、Store 版の pkg を作って上げる（--no-up
 just release-mac  # macOS で、Developer ID の DMG を作って公証する（--no-notarize で作るだけ）
 ```
 
+Windows では、C++ のコンパイルが、ほかのプロセスに `.o` を読まれて C1056 でまれに失敗します。`just` の clippy・テスト・型の検査・ビルドと MSIX の作成は、そのときだけ警告を出して2回までやり直します（`scripts/cargo-retry.mjs`）。
+
 ## 配布
 
 `just mac-credentials` は `scripts/release-mac.sh` で公証とアップロードの認証情報を登録します。
