@@ -54,6 +54,15 @@ pub fn shown_rows<'a, T>(rows: &'a [Row<T>], keys: Option<&HashSet<RowKey>>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rows() -> Vec<Row<&'static str>> {
+        ["確認", "git status"]
+            .into_iter()
+            .zip(0..)
+            .map(|(item, key)| Row { key, item })
+            .collect()
+    }
+
     #[test]
     fn matches_any_text_case_insensitively_for_ascii() {
         assert!(matches_filter("GIT", &["確認", "git status"]));
@@ -73,16 +82,7 @@ mod tests {
 
     #[test]
     fn whitespace_query_shows_all_rows() {
-        let rows = vec![
-            Row {
-                key: 0,
-                item: "確認",
-            },
-            Row {
-                key: 1,
-                item: "git status",
-            },
-        ];
+        let rows = rows();
         let keys = matched_keys(&rows, " ", |text| vec![text.to_string()]);
         assert_eq!(keys, None);
         assert_eq!(
@@ -93,16 +93,7 @@ mod tests {
 
     #[test]
     fn shows_matching_rows_in_order() {
-        let rows = vec![
-            Row {
-                key: 0,
-                item: "確認",
-            },
-            Row {
-                key: 1,
-                item: "git status",
-            },
-        ];
+        let rows = rows();
         let keys = matched_keys(&rows, "git", |text| vec![text.to_string()]);
         assert_eq!(shown_rows(&rows, keys.as_ref()), vec![&rows[1]]);
     }

@@ -331,6 +331,19 @@ pub(crate) fn committed_integer(input: &str, min: u16, max: u16) -> Option<u16> 
     Some(value.round().clamp(f64::from(min), f64::from(max)) as u16)
 }
 
+/// 離れるまで保存しない数の欄で、確定して保存する値。欄に出した値（`shown`）のままか、今の値と同じか、数でなければ None
+fn changed_integer(
+    typed: &str,
+    shown: &str,
+    current: u16,
+    range: std::ops::RangeInclusive<u16>,
+) -> Option<u16> {
+    if typed == shown {
+        return None;
+    }
+    committed_integer(typed, *range.start(), *range.end()).filter(|value| *value != current)
+}
+
 /// 離れるまで保存しない欄に打った値を確定する操作か
 fn is_commit(event: &InputEvent) -> bool {
     matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. })
@@ -659,26 +672,26 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Config),
     ) -> bool {
+        self.try_save(cx, change).is_ok()
+    }
+
+    /// `save` と同じことをし、保存できなければその符号を返す
+    fn try_save(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Config),
+    ) -> Result<(), String> {
         self.error = None;
         self.backup_notice = None;
         let result = crate::settings::update(cx, change);
-        self.after_save(result, cx)
+        self.after_save(&result, cx);
+        result
     }
 
-    pub(crate) fn after_save(
-        &mut self,
-        result: Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub(crate) fn after_save(&mut self, result: &Result<(), String>, cx: &mut Context<Self>) {
         match result {
-            Ok(()) => {
-                cx.notify();
-                true
-            }
-            Err(code) => {
-                self.show_save_error(&code, cx);
-                false
-            }
+            Ok(()) => cx.notify(),
+            Err(code) => self.show_save_error(code, cx),
         }
     }
 
@@ -865,10 +878,12 @@ impl SettingsView {
             cx.notify();
         }
         // 空のまま離れたら、保存せずに今の件数へ戻す。0 は履歴を使わない値なので保存する
-        let size = (typed != self.shown_history_size)
-            .then(|| committed_integer(&typed, 0, config::MAX_DRAFT_HISTORY_SIZE))
-            .flatten()
-            .filter(|size| *size != current);
+        let size = changed_integer(
+            &typed,
+            &self.shown_history_size,
+            current,
+            0..=config::MAX_DRAFT_HISTORY_SIZE,
+        );
         let result = match size {
             Some(size) => {
                 self.error = None;
@@ -895,25 +910,14 @@ impl SettingsView {
     ) -> Result<(), String> {
         let current = cx.global::<Settings>().config.text_font_size;
         let typed = self.font_size.read(cx).value().to_string();
-        let size = (typed != self.shown_font_size)
-            .then(|| {
-                committed_integer(
-                    &typed,
-                    config::MIN_DRAFT_FONT_SIZE,
-                    config::MAX_DRAFT_FONT_SIZE,
-                )
-            })
-            .flatten()
-            .filter(|size| *size != current);
+        let size = changed_integer(
+            &typed,
+            &self.shown_font_size,
+            current,
+            config::MIN_DRAFT_FONT_SIZE..=config::MAX_DRAFT_FONT_SIZE,
+        );
         let result = match size {
-            Some(size) => {
-                self.error = None;
-                self.backup_notice = None;
-                let result =
-                    crate::settings::update(cx, move |config| config.text_font_size = size);
-                self.after_save(result.clone(), cx);
-                result
-            }
+            Some(size) => self.try_save(cx, move |config| config.text_font_size = size),
             None => Ok(()),
         };
         self.show_font_size(window, cx);

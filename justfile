@@ -133,10 +133,9 @@ _linux-cargo +args:
 [doc('.deb を作る')]
 [group('ビルド')]
 [linux]
-deb:
+deb: licenses
     #!/usr/bin/env bash
     set -euo pipefail
-    node scripts/generate-rust-licenses.mjs
     source scripts/version.sh
     version=$(app_version)
     mkdir -p target/deb

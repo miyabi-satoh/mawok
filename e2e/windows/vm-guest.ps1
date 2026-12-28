@@ -69,9 +69,7 @@ foreach ($dir in @("$env:APPDATA\com.amiiby.mawok", "$env:LOCALAPPDATA\com.amiib
     }
 }
 # 配る形で入れる。入れた後の起動は、テストがスタートメニューと同じ形 (shell:AppsFolder) で行う
-# FIX: PowerShell 7 では Windows 10 の Appx のモジュールを読めない (0x80131539) ので、Windows PowerShell で入れる
-& powershell.exe -NoProfile -Command "Add-AppxPackage -Path '$(Join-Path $files 'Mawok.msix')'"
-if ($LASTEXITCODE) { throw "MSIX を入れられません (exit $LASTEXITCODE)" }
+& (Join-Path $files 'e2e/windows/vm-install.ps1') -Msix (Join-Path $files 'Mawok.msix')
 
 $env:MAWOK_CHECK_OUT = $out
 $node = Join-Path $files 'node.exe'

@@ -54,14 +54,15 @@ impl AutostartError {
     }
 }
 
-pub fn settle(cx: &mut App, first_launch: bool) {
-    if cfg!(debug_assertions) {
-        return;
-    }
-    settle_with_hooks(cx, first_launch);
+/// OS のログイン項目に触れてよいか。開発版は変えない。UI テストは OS の代わりを見るので、開発版でも動かす
+pub(crate) fn manages_os(cx: &App) -> bool {
+    !(cfg!(debug_assertions) && cx.global::<Hooks>().0.use_native_window())
 }
 
-pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
+pub fn settle(cx: &mut App, first_launch: bool) {
+    if !manages_os(cx) {
+        return;
+    }
     let configured = cx.global::<Settings>().config.autostart;
     let registered = match cx.global_mut::<Hooks>().0.autostart() {
         Ok(value) => value,
@@ -104,8 +105,7 @@ pub fn settle_with_hooks(cx: &mut App, first_launch: bool) {
 /// 設定ウィンドウを開いたか前面に出したときに、OS の側で切り替えられた分を設定と知らせに反映する。
 /// 登録できなかったと知らせている間は、OS の側で直るまで、設定と知らせを変えない
 pub fn follow_os(cx: &mut App) {
-    // 開発版は OS のログイン項目を変えない（`settle` と同じ）
-    if cfg!(debug_assertions) && cx.global::<Hooks>().0.use_native_window() {
+    if !manages_os(cx) {
         return;
     }
     let Ok(registered) = cx.global_mut::<Hooks>().0.autostart() else {

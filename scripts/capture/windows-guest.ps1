@@ -9,9 +9,7 @@ $files = $env:VM_CHECKS_FILES
 $out = $env:VM_CHECKS_OUT
 
 # 撮影用の状態の画面 (3840x2160・200%) はそのまま使う。e2e/windows/vm-guest.ps1 の画面の大きさの変更はしない
-# FIX: PowerShell 7 では Windows 10 の Appx のモジュールを読めない (0x80131539) ので、Windows PowerShell で入れる
-& powershell.exe -NoProfile -Command "Add-AppxPackage -Path '$(Join-Path $files 'Mawok.msix')'"
-if ($LASTEXITCODE) { throw "MSIX を入れられません (exit $LASTEXITCODE)" }
+& (Join-Path $files 'e2e/windows/vm-install.ps1') -Msix (Join-Path $files 'Mawok.msix')
 
 $env:MAWOK_CHECK_OUT = $out
 $code = 1

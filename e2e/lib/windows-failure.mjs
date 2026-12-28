@@ -95,10 +95,12 @@ function captureFailure(name, { error } = {}) {
 
 export const { recordError, recordBeforeCleanup } = createFailureRecorder(captureFailure);
 
+/** OS が落ちたことをイベントログに書くまでの待ち (ミリ秒) */
+const LOG_DELAY = 3000;
+
 /** `since` (Date) から後に、mawok.exe が落ちたか固まったと OS がイベントログに残した数 */
 export async function countCrashes(since) {
-	// OS は、落ちてから少し後にイベントログへ書く
-	await sleep(3000);
+	await sleep(LOG_DELAY);
 	const stdout = await runPowerShell(
 		`
 try {

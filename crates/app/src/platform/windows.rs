@@ -134,6 +134,15 @@ fn raw_hwnd(window: &Window) -> Option<isize> {
     }
 }
 
+/// 窓の HWND を渡して、GPUI の受け口から戻った後に `run` を行う。
+/// FIX: SetWindowPos などは窓の手続きを同期で呼び、GPUI へ再入する。受け口の中では呼ばない
+fn with_hwnd_later(window: &Window, cx: &App, run: impl FnOnce(HWND) + 'static) {
+    let Some(raw) = raw_hwnd(window) else {
+        return;
+    };
+    cx.spawn(async move |_| run(HWND(raw as *mut _))).detach();
+}
+
 /// 窓を出しているディスプレイ。
 // FIX: GPUI の `Window::display` は、窓が前のディスプレイの座標から出るまで前の値を返す。拡大率の違うディスプレイが並ぶと
 // 座標が重なり、移した後も前のディスプレイのままになることがあるので、OS に聞く
@@ -175,11 +184,7 @@ unsafe fn show_in_front(hwnd: HWND) {
 }
 
 pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
-    let Some(raw) = raw_hwnd(window) else {
-        return;
-    };
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
+    with_hwnd_later(window, cx, move |hwnd| {
         if let Err(error) = unsafe {
             SetWindowPos(
                 hwnd,
@@ -194,19 +199,13 @@ pub fn set_topmost(window: &Window, enabled: bool, cx: &mut App) {
             // 当てる前に窓が閉じたときなど。設定の値は変えず、次に窓を出すときに当てる
             log::warn!("couldn't change window level: {error}");
         }
-    })
-    .detach();
+    });
 }
 
 pub fn bring_to_front(window: &mut Window, cx: &mut App) {
-    let Some(raw) = raw_hwnd(window) else {
-        return;
-    };
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
+    with_hwnd_later(window, cx, move |hwnd| {
         unsafe { show_in_front(hwnd) };
-    })
-    .detach();
+    });
 }
 
 fn rect(value: RECT) -> mawok_core::placement::Rect {
@@ -219,9 +218,6 @@ fn rect(value: RECT) -> mawok_core::placement::Rect {
 }
 
 pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mut App) {
-    let Some(raw) = raw_hwnd(window) else {
-        return;
-    };
     let primary = cx.primary_display().map(|d| d.id());
     let mut monitors = cx.displays();
     monitors.sort_by_key(|d| Some(d.id()) != primary);
@@ -248,8 +244,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
             })
         })
         .collect();
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
+    with_hwnd_later(window, cx, move |hwnd| {
         unsafe {
             // 最大化させない。ツールウィンドウは最大化のボタンを出さないが、
             // スタイルが残るとタイトルのダブルクリックや Win+↑ で最大化する。下の SetWindowPos が枠を引き直す
@@ -314,8 +309,7 @@ pub fn after_open(window: &Window, topmost: bool, pointer_display: bool, cx: &mu
             // FIX: gpui-fast の窓がホットキーから前面に出ないことがある。
             show_in_front(hwnd);
         }
-    })
-    .detach();
+    });
 }
 
 /// OS が描くタイトルバーの明暗を、アプリのテーマに揃える。
@@ -338,19 +332,15 @@ pub fn set_title_bar_dark(window: &Window, dark: bool, cx: &App) {
     }
     // FIX: Windows 10 は、属性を変えただけではタイトルバーを描き直さない。前面かどうかの表示を一度逆にして戻し、描き直させる。
     // 窓の手続きを通さず DefWindowProcW を呼ぶので、GPUI には届かない
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
-        unsafe {
-            if !IsWindowVisible(hwnd).as_bool() {
-                return;
-            }
-            let active = GetActiveWindow() == hwnd;
-            for shown in [!active, active] {
-                DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(usize::from(shown)), LPARAM(0));
-            }
+    with_hwnd_later(window, cx, move |hwnd| unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return;
         }
-    })
-    .detach();
+        let active = GetActiveWindow() == hwnd;
+        for shown in [!active, active] {
+            DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(usize::from(shown)), LPARAM(0));
+        }
+    });
 }
 
 /// 窓を消す前に隠し、GPUI がそれまでの入力と、ポインターや前面が外れた通知を受け終えるまで待つ。窓を消す処理（windows.rs の remove）が、受け口の外から呼ぶ。
@@ -412,24 +402,16 @@ pub fn composition_canceller(window: &Window) -> Option<impl FnOnce() + 'static>
 /// 設定・使い方・第三者のソフトウェアの窓。最大化のボタンを外す。
 /// 位置と大きさは windows.rs が記録から戻す
 pub fn prepare_window(window: &Window, _: &str, cx: &mut App) {
-    let Some(raw) = raw_hwnd(window) else {
-        return;
-    };
-    // FIX: SetWindowPos は窓の手続きを同期で呼び、GPUI へ再入する。受け口から戻ってから呼ぶ
-    cx.spawn(async move |_| {
-        let hwnd = HWND(raw as *mut _);
-        unsafe {
-            remove_maximize_box(hwnd);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-        }
-    })
-    .detach();
+    with_hwnd_later(window, cx, |hwnd| unsafe {
+        remove_maximize_box(hwnd);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    });
 }
