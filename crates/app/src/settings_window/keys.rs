@@ -193,7 +193,12 @@ impl SettingsView {
                         .bg(cx.theme().muted)
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_sm()
-                        .child(text(format!("mawok {}", mawok_core::launch::TOGGLE_ARG))),
+                        // 設定のファイルに貼り付けて使うので、選んでコピーできるようにする
+                        .child(super::selectable(
+                            "hotkey-command-text",
+                            format!("mawok {}", mawok_core::launch::TOGGLE_ARG),
+                            Vec::new(),
+                        )),
                 )
         } else {
             let recording = self.recording == Some(Recording::Hotkey);

@@ -110,7 +110,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | 定型文の一覧を開く | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | 設定を開く | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-`Esc` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。
+`Esc`・`↑`・`↓` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。
 
 ## 設定
 

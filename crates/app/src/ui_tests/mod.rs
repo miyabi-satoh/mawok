@@ -333,6 +333,7 @@ struct Calls {
     taken: std::collections::BTreeSet<String>,
     autostart: bool,
     autostart_current: bool,
+    autostart_reset: bool,
     hotkey_by_desktop: bool,
     desktop_hotkey: Option<DesktopHotkey>,
     configure_desktop_hotkey: usize,
@@ -400,7 +401,11 @@ impl OsHooks for Fake {
             .borrow_mut()
             .effects
             .push(format!("autostart:{enabled}"));
+        self.0.borrow_mut().autostart = enabled;
         Ok(())
+    }
+    fn autostart_was_reset(&mut self) -> bool {
+        self.0.borrow().autostart_reset
     }
     fn autostart_is_current(&mut self) -> bool {
         self.0.borrow().autostart_current
@@ -483,7 +488,10 @@ fn ログイン時の起動は初回と以後でosの状態に合わせる(
     for (configured, registered, first, expected_write, expected_setting) in [
         (true, false, true, Some(true), true),
         (true, false, false, None, false),
-        (false, true, false, Some(false), false),
+        // 初めての起動では、前に使っていたときの登録を外す
+        (false, true, true, Some(false), false),
+        // 2回目からは、OS の側で切り替えた分に設定を合わせる
+        (false, true, false, None, true),
         (true, true, false, Some(true), true),
     ] {
         {
@@ -513,6 +521,27 @@ fn ログイン時の起動は初回と以後でosの状態に合わせる(
             cx.update(|cx| cx.global::<Settings>().config.autostart),
             expected_setting
         );
+    }
+}
+
+/// Windows の MSIX 版は、入れ直すと OS の登録が消える
+#[gpui_kit::test]
+fn 入れ直しで消えたログイン時の起動は_登録し直す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-autostart-reset");
+    let calls = setup(cx, &dir);
+    for reset in [true, false] {
+        {
+            let mut calls = calls.borrow_mut();
+            calls.effects.clear();
+            calls.autostart = false;
+            calls.autostart_reset = reset;
+        }
+        cx.update(|cx| {
+            cx.global_mut::<Settings>().config.autostart = true;
+            crate::autostart::settle_with_hooks(cx, false);
+        });
+        assert_eq!(calls.borrow().autostart, reset);
+        assert_eq!(config(cx, |c| c.autostart), reset);
     }
 }
 
@@ -1214,8 +1243,12 @@ fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppCon
 }
 
 fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
-    let calls = Rc::new(RefCell::new(Calls::default()));
     let settings = Settings::load(&paths(dir));
+    // ログイン時の起動は、設定のとおりに OS に登録してある状態から始める
+    let calls = Rc::new(RefCell::new(Calls {
+        autostart: settings.config.autostart,
+        ..Calls::default()
+    }));
     cx.update(|cx| {
         crate::initialize(cx, settings, Box::new(Fake(calls.clone())), false);
     });

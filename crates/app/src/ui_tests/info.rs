@@ -1,8 +1,10 @@
 //! 使い方と第三者のソフトウェアの窓のテスト。
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, TestAppContext, point, px, test::TestWindowExt};
 use mawok_core::{draft_keys::Platform, i18n::Lang, messages::Msg, test_support::TempDir};
 
-use super::{click, configure, exists, lang, press, primary, setup, snapshot, tab_to, texts};
+use super::{
+    click, configure, exists, lang, on, press, primary, resize, setup, snapshot, tab_to, texts,
+};
 use crate::{
     info_window::{self, Block, InfoKind, LicenseData, Link},
     settings,
@@ -280,4 +282,128 @@ fn ライセンスの行と置き場所はtabで移り_enterで開く(cx: &mut T
             .effects
             .contains(&"url:https://github.com/dropbox/rust-brotli".to_owned())
     );
+}
+
+#[gpui_kit::test]
+fn 本文は上下とページのキーで送れる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-manual-scroll-keys");
+    setup(cx, &dir);
+    let handle = open(cx, InfoKind::Manual);
+    let mut top = |key: &str| {
+        press(cx, handle, key);
+        f32::from(
+            snapshot(cx, handle, ("manual-section", 0usize))
+                .bounds()
+                .top(),
+        )
+    };
+    let start = top("home");
+    let line = top("down");
+    assert!(line < start);
+    let page = top("pagedown");
+    assert!(page < line - (start - line));
+    let end = top("end");
+    assert!(end < page);
+    // 端では動かない
+    assert_eq!(top("pagedown"), end);
+    assert!(top("up") > end);
+    assert_eq!(top("home"), start);
+}
+
+/// 文の端から端までをマウスで選び、コピーのキーを押す
+fn copy_text(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> Option<String> {
+    on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        let bounds = gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .find(|shown| shown.text() == text)
+            .unwrap_or_else(|| panic!("{text}"))
+            .bounds();
+        window.drag(
+            bounds.origin + point(px(1.), px(2.)),
+            bounds.bottom_right() - point(px(1.), px(2.)),
+            cx,
+        );
+        window.press(&primary("c"), cx);
+    });
+    cx.read_from_clipboard().and_then(|item| item.text())
+}
+
+#[gpui_kit::test]
+fn 条文と使い方の文を選んでコピーできる(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-info-copy");
+    setup(cx, &dir);
+    let licenses = open_licenses(cx, LICENSES);
+    click(cx, licenses, ("license-toggle", 0usize));
+    for license in [
+        "Redistribution and use",
+        "Copyright (c) brotli authors\n\nPermission is hereby granted",
+    ] {
+        assert_eq!(copy_text(cx, licenses, license).as_deref(), Some(license));
+    }
+    // 使い方の最初の段落
+    let manual = open(cx, InfoKind::Manual);
+    let paragraph = info_window::manual(lang(cx), Platform::current())
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Paragraph(runs) => Some(info_window::plain(runs)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        copy_text(cx, manual, &paragraph).as_deref(),
+        Some(paragraph.as_str())
+    );
+}
+
+/// 使い方の本文の文字に重ねたリンクを押せる
+#[gpui_kit::test]
+fn 本文のリンクを押すと_その節へ移る(cx: &mut TestAppContext) {
+    let dir = TempDir::new("mawok-manual-link");
+    setup(cx, &dir);
+    configure(cx, |c| c.language = mawok_core::config::Language::Ja);
+    let handle = open(cx, InfoKind::Manual);
+    resize(cx, handle, (900., 1400.));
+    let manual = info_window::manual(Lang::Ja, Platform::current());
+    let section = manual
+        .sections
+        .iter()
+        .position(|title| title == "設定")
+        .unwrap();
+    // リンクのある文を、見える所に出す
+    let from = manual
+        .sections
+        .iter()
+        .position(|title| title == "設定の保存先を変える")
+        .unwrap();
+    click(cx, handle, ("manual-toc-item", from));
+    let bounds = on(cx, handle, |window, cx| {
+        window.render_frame(cx);
+        gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .find(|shown| shown.text().contains("「設定」を参照"))
+            .expect("paragraph with a link")
+            .bounds()
+    });
+    // リンクの位置は組み方で変わるので、文の中を順に押して探す
+    let moved = |cx: &mut TestAppContext| {
+        snapshot(cx, handle, ("manual-toc-item", section)).selected() == Some(true)
+    };
+    assert!(!moved(cx));
+    let mut y = bounds.top() + px(6.);
+    'search: while y < bounds.bottom() {
+        let mut x = bounds.left() + px(4.);
+        while x < bounds.right() {
+            on(cx, handle, |window, cx| {
+                window.drag(point(x, y), point(x, y), cx)
+            });
+            if moved(cx) {
+                break 'search;
+            }
+            x += px(8.);
+        }
+        y += px(12.);
+    }
+    assert!(moved(cx));
 }

@@ -61,6 +61,13 @@ pub fn start(cx: &mut App, model: &Model, commands: Sender<Command>) -> Result<(
     cx.set_global(NativeTray(icon));
     Ok(())
 }
+/// アイコンを外す。外さずに終わると、利用者がポインターを重ねるまで、押せないアイコンが残る
+#[cfg(windows)]
+pub fn remove(cx: &mut App) {
+    if cx.has_global::<NativeTray>() {
+        drop(cx.remove_global::<NativeTray>());
+    }
+}
 pub fn refresh(cx: &mut App, model: &Model) {
     // トレイが無いとき（UI テスト）はメニューを作らない。muda のメニューはメインスレッドでしか作れず、テストのスレッドで落ちる
     let Some(tray) = cx.try_global::<NativeTray>() else {

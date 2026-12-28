@@ -219,6 +219,17 @@ pub fn is_close_window_key(event: &KeyEvent, platform: Platform) -> bool {
     command && !other
 }
 
+/// アプリを終える macOS のキー（Cmd+Q）か。メニューバーのメニューを出していないので、OS からは届かず、窓で受ける。
+/// ADR: 設定・使い方・第三者のソフトウェアで受け、テキストウィンドウでは受けない。テキストウィンドウは Mawok を前面のアプリに
+/// せずに出し、メニューバーには直前のアプリが残るので、そのアプリを終えるつもりで押すと、常駐が止まってホットキーが効かなくなる
+pub fn is_quit_key(event: &KeyEvent, platform: Platform) -> bool {
+    if platform != Platform::MacOs || event.alt || event.shift {
+        return false;
+    }
+    let (command, other) = command_and_other(event, platform);
+    command && !other && event.key.eq_ignore_ascii_case("q")
+}
+
 /// ホットキーの設定の文字列を、画面に並べるキーの表示に分ける。修飾キーはその OS の書き方の順に並べ替える。
 pub fn key_labels(accelerator: &str, platform: Platform) -> Vec<String> {
     let order: &[&str] = if platform == Platform::MacOs {
@@ -296,7 +307,16 @@ fn modifier_code(code: &str) -> bool {
 
 /// キーの記録に使えないキーか（¥・変換・無変換など）。修飾キーは本体のキーを待つので含めない。押しても何も起きないと、ほかのアプリが使っているのと見分けが付かないので、画面は使えないことを出す。
 pub fn is_unsupported_key(event: &KeyEvent) -> bool {
-    !modifier_code(&event.code) && !is_supported_code(&event.code)
+    !is_modifier(event) && !is_supported_code(&event.code)
+}
+
+/// 修飾キーだけを押したか。位置が分からないときは、キーの名前で見る
+fn is_modifier(event: &KeyEvent) -> bool {
+    modifier_code(&event.code)
+        || matches!(
+            event.key.to_ascii_lowercase().as_str(),
+            "shift" | "control" | "alt" | "platform" | "function"
+        )
 }
 
 /// 押したキーの組み合わせを、ホットキーの設定に書く文字列（例: CommandOrControl+Shift+Space）にする。
@@ -1050,6 +1070,33 @@ mod tests {
         for p in [Platform::MacOs, Platform::Windows] {
             assert!(is_close_window_key(&key("Escape"), p));
         }
+    }
+
+    #[test]
+    fn only_command_q_on_mac_quits() {
+        let q = KeyEvent {
+            meta: true,
+            ..key("q")
+        };
+        assert!(is_quit_key(&q, Platform::MacOs));
+        assert!(!is_quit_key(&q, Platform::Windows));
+        assert!(!is_quit_key(&key("q"), Platform::MacOs));
+        assert!(!is_quit_key(
+            &KeyEvent {
+                shift: true,
+                ..q.clone()
+            },
+            Platform::MacOs
+        ));
+        assert!(!is_quit_key(&KeyEvent { ctrl: true, ..q }, Platform::Linux));
+    }
+
+    #[test]
+    fn modifiers_alone_are_not_unsupported_even_without_a_position() {
+        for name in ["shift", "control", "alt", "platform", "function"] {
+            assert!(!is_unsupported_key(&key(name)), "{name}");
+        }
+        assert!(is_unsupported_key(&key("¥")));
     }
 
     #[test]

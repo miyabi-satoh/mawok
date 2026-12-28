@@ -438,3 +438,150 @@ fn 起動のときに設定をまだ読めなければ_読めるまで履歴を�
     toggle(cx);
     assert!(text_window(cx).is_some());
 }
+
+#[gpui_kit::test]
+fn 応えない保存先からは_待つ上限を過ぎたら別の保存先に替えられる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-stuck");
+    start(cx, &dir);
+    copy(cx, "替える前");
+    let turn = block(cx);
+    // 応えない間に変えた設定と、コピーした分
+    let result = Rc::new(Cell::new(None));
+    cx.update(|cx| {
+        let result = result.clone();
+        settings::update_then(
+            cx,
+            |config| config.text_font_size = 21,
+            move |written, _| result.set(Some(written.is_ok())),
+        )
+    })
+    .unwrap();
+    cx.run_until_parked();
+    copy_and_close(cx, "待つ間");
+    let next = dir.join("next");
+    let moving = cx.update(|cx| {
+        crate::settings_window::actions::set_folder(cx, Some(next.clone()), false, None)
+    });
+    cx.run_until_parked();
+    advance(cx, storage::MOVE_LIMIT - Duration::from_millis(1));
+    assert!(!moving.is_ready());
+    advance(cx, Duration::from_millis(1));
+    assert_eq!(done(cx, moving), Ok(()));
+    cx.run_until_parked();
+    assert_eq!(directory(cx), next);
+    assert_eq!(saved(&dir).text_font_size, 21);
+    // 書いた結果を待つ側にも、替えた先に書いた結果が届く
+    assert_eq!(result.get(), Some(true));
+    // まだ書いていなかった分は、替えた先に書く
+    assert_eq!(saved_history(cx), ["待つ間"]);
+    assert_eq!(kept(&dir), 0);
+    // 前の保存先が後から応えても、替えた先の設定と履歴を変えない
+    unblock(cx, turn);
+    assert_eq!(directory(cx), next);
+    assert_eq!(saved_history(cx), ["待つ間"]);
+    // 替えた先には、続けて書ける
+    configure(cx, |config| config.theme = Theme::Dark);
+    copy_and_close(cx, "替えた後");
+    assert_eq!(saved(&dir).theme, Theme::Dark);
+    assert_eq!(saved_history(cx), ["待つ間", "替えた後"]);
+}
+
+#[gpui_kit::test]
+fn 応えない保存先から替えられなければ_途中だった読み直しをやり直す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-stuck-failed");
+    start(cx, &dir);
+    let folder = directory(cx);
+    let turn = block(cx);
+    // 応えない間に、ほかのデバイスの変更が届く
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.toml"), "text_font_size = 23\n").unwrap();
+    send(cx, crate::Command::SettingsChanged);
+    let next = dir.join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    std::fs::write(next.join("settings.toml"), "theme = \n").unwrap();
+    let moving = cx.update(|cx| {
+        crate::settings_window::actions::set_folder(cx, Some(next.clone()), true, None)
+    });
+    cx.run_until_parked();
+    advance(cx, storage::MOVE_LIMIT);
+    assert!(done(cx, moving).is_err());
+    cx.run_until_parked();
+    assert_eq!(directory(cx), folder);
+    assert_eq!(config(cx, |c| c.text_font_size), 23);
+    unblock(cx, turn);
+}
+
+#[gpui_kit::test]
+fn 書き間違いのまま起動したら_直して読めるまで履歴を既定の件数に縮めない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-start-broken");
+    let folder = dir.join("config");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("settings.toml");
+    std::fs::write(&file, "text_history_size = \n").unwrap();
+    start(cx, &dir);
+    let default_size = config(cx, |c| c.text_history_size) as usize;
+    let entries: Vec<String> = (1..=default_size + 5)
+        .map(|at| format!(r#"{{"text":"{at}","at":{at}}}"#))
+        .collect();
+    let path = cx.update(|cx| crate::history_file::path(cx));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            r#"{{"version":1,"entries":[{}],"cleared_at":0}}"#,
+            entries.join(",")
+        ),
+    )
+    .unwrap();
+    copy_and_close(cx, "コピーした");
+    assert_eq!(kept(&dir), 1);
+    assert_eq!(saved_history(cx).len(), default_size + 5);
+    // 既定の設定で動いているので、バックアップにも残さない
+    assert!(cx.update(|cx| crate::settings_window::actions::back_up_now(cx).is_err()));
+    std::fs::write(
+        &file,
+        format!("text_history_size = {}\n", default_size + 1000),
+    )
+    .unwrap();
+    send(cx, crate::Command::SettingsChanged);
+    assert_eq!(kept(&dir), 0);
+    assert_eq!(history(cx).len(), default_size + 6);
+    assert_eq!(history(cx).last().unwrap(), "コピーした");
+    assert!(cx.update(|cx| crate::settings_window::actions::back_up_now(cx).is_ok()));
+}
+
+#[gpui_kit::test]
+fn 今の設定を読めていなければ_替えた先の設定を上書きしない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-storage-move-not-loaded");
+    let folder = dir.join("config");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.toml"), "theme = \n").unwrap();
+    start(cx, &dir);
+    let next = dir.join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    let file = next.join("settings.toml");
+    std::fs::write(&file, "text_font_size = 25\n").unwrap();
+    let mut change = |use_existing| {
+        let moving = cx.update(|cx| {
+            crate::settings_window::actions::set_folder(cx, Some(next.clone()), use_existing, None)
+        });
+        cx.run_until_parked();
+        done(cx, moving)
+    };
+    assert!(change(false).is_err());
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "text_font_size = 25\n"
+    );
+    // 替えた先の設定を使うことはできる
+    assert_eq!(change(true), Ok(()));
+    assert_eq!(config(cx, |c| c.text_font_size), 25);
+}

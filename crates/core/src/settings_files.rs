@@ -242,10 +242,19 @@ pub fn write(
                 }
             },
         };
+        let header = header(&document.to_string()).to_owned();
         match name {
             SETTINGS => update_settings(&mut document, os, &in_file, before, entries),
             _ => {
                 for item_name in in_file {
+                    // ファイルはあるのに行が1つもなければ、ほかのデバイスがすべて消したので、空の並びに変えた行だけを書く
+                    if before.is_some()
+                        && before_text.is_some()
+                        && entries.get(item_name).is_some_and(Value::is_array)
+                        && !document.contains_key(item_name)
+                    {
+                        document.insert(item_name, Item::ArrayOfTables(ArrayOfTables::new()));
+                    }
                     set_or_remove(
                         document.as_table_mut(),
                         item_name,
@@ -255,7 +264,7 @@ pub fn write(
                 }
             }
         }
-        let after = document.to_string();
+        let after = with_header(document.to_string(), &header);
         if before_text.as_deref() == Some(after.as_str())
             || (before_text.is_none() && !broken && after.trim().is_empty())
         {
@@ -273,6 +282,31 @@ pub fn write(
         );
         Err(crate::error_codes::SETTINGS_FILE_UNREADABLE.to_string())
     }
+}
+
+/// ファイルの先頭の、空行で終わるコメント。最初の項目でなく、ファイルに付けたものとみる
+fn header(text: &str) -> &str {
+    let mut end = 0;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let content = line.trim();
+        at += line.len();
+        if content.is_empty() {
+            end = at;
+        } else if !content.starts_with('#') {
+            break;
+        }
+    }
+    &text[..end]
+}
+
+/// 先頭のコメント（`header`）を先頭に戻す。toml_edit は最初の項目の装飾として持つので、その項目を消すと一緒に消え、
+/// 行の位置が変わると一緒に動く
+fn with_header(text: String, header: &str) -> String {
+    if header.trim().is_empty() || text.starts_with(header) {
+        return text;
+    }
+    format!("{header}{}", text.replacen(header, "", 1))
 }
 
 /// 置き場のうち、読めないもの（docs/config.md「保存先」）。現れる・許可されるまで、置き場に何も書かない
@@ -312,7 +346,7 @@ pub fn unreachable_link(dir: &Path) -> Option<Unreachable> {
             Reach::Denied => return folder_access::link_target(&path).map(Unreachable::Denied),
         }
     }
-    // 履歴のフォルダーは、先が無ければ見張りを始めるときに作るので、断られたときだけ見る
+    // 履歴のフォルダーは、先が無くても設定は読み書きできるので、断られたときだけ見る
     let history = dir.join(crate::history_store::DIR_NAME);
     if history.is_symlink() && folder_access::dir_reach(&history) == Reach::Denied {
         return folder_access::link_target(&history).map(Unreachable::Denied);
@@ -460,7 +494,12 @@ fn set_or_remove(
     // コメントや書き方を消さないため
     if let (Some(Item::ArrayOfTables(tables)), Value::Array(rows)) = (table.get_mut(name), value) {
         if rows.iter().all(Value::is_object) && (changed_only || !rows.is_empty()) {
-            update_rows(name, tables, rows, changed_only);
+            let before = changed_only.then(|| {
+                previous
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice)
+            });
+            update_rows(name, tables, rows, before);
             if tables.is_empty() {
                 table.remove(name);
             }
@@ -540,24 +579,54 @@ fn set_or_remove(
 /// 行の並びを書き換える。中身が同じ行は、元の表（前に付けたコメント・書き方・知らない項目）をそのまま使い、
 /// 位置が変わっても書き直さない。同じ位置で中身の変わった行は、元の表の値だけを書き換えて、コメントと知らない項目を残す。
 /// 比べるときは、書いていない項目を既定の値で埋める（`enabled` を省いた手書きの行を、毎回書き直さないため）。
-/// `keep_unreadable` なら、行として読めない行（新しい版が足した型の行・書き間違えた行）を残す。置くのは、元で次にあった
-/// 読めた行の前（その行が無くなっていれば末尾）。位置は読めた行の中で数える（画面の並びには、読めない行が入っていないため）
-fn update_rows(item_name: &str, tables: &mut ArrayOfTables, rows: &[Value], keep_unreadable: bool) {
+/// `before` は、変えた分だけを書くときの前の行（None なら `rows` に置き換える）。そのときは、画面がまだ知らない行を残す。
+/// 行として読めない行（新しい版が足した型の行・書き間違えた行）と、`before` に無い行（ほかのデバイスが足して、まだ
+/// 読み込んでいない行）が当たる。置くのは、元で次にあった知っている行の前（その行が無くなっていれば末尾）。位置は知っている
+/// 行の中で数える（画面の並びには、知らない行が入っていないため）。変えていない行がファイルに無ければ、ほかのデバイスが
+/// 消したか直したので、書き戻さない
+fn update_rows(
+    item_name: &str,
+    tables: &mut ArrayOfTables,
+    rows: &[Value],
+    before: Option<&[Value]>,
+) {
+    let normalize = |row: &Value| crate::config::normalized_row(item_name, row);
     let all: Vec<Table> = tables.iter().cloned().collect();
     let all_normalized: Vec<Option<Value>> = all
         .iter()
-        .map(|table| crate::config::normalized_row(item_name, &table_to_json(table.iter())))
+        .map(|table| normalize(&table_to_json(table.iter())))
         .collect();
-    // 読めない行と、元でその次にあった読めた行（existing の中の位置）
-    let (existing, normalized, unreadable) = if keep_unreadable {
+    // 同じ中身の行が並ぶことがあるので、前の行は1つずつ取り出して数を合わせる
+    let before: Option<Vec<Value>> =
+        before.map(|before| before.iter().filter_map(normalize).collect());
+    let mut unchanged = before.clone().unwrap_or_default();
+    // 変えた後の行（中身と、前から変えていない行か）
+    let rows: Vec<(&Map<String, Value>, Option<Value>, bool)> = rows
+        .iter()
+        .filter_map(|row| {
+            let wanted = normalize(row);
+            let was_there = wanted.as_ref().is_some_and(|row| take(&mut unchanged, row));
+            Some((row.as_object()?, wanted, was_there))
+        })
+        .collect();
+    // 知らない行と、元でその次にあった知っている行（existing の中の位置）
+    let (existing, normalized, unknown) = if let Some(mut before) = before {
+        let mut added: Vec<Value> = rows
+            .iter()
+            .filter(|(_, _, was_there)| !was_there)
+            .filter_map(|(_, wanted, _)| wanted.clone())
+            .collect();
         let mut existing = Vec::new();
         let mut normalized = Vec::new();
         let mut waiting = Vec::new();
-        let mut unreadable: Vec<(Option<usize>, Table)> = Vec::new();
+        let mut unknown: Vec<(Option<usize>, Table)> = Vec::new();
         for (table, row) in all.iter().zip(&all_normalized) {
-            if row.is_some() {
+            let known = row
+                .as_ref()
+                .is_some_and(|row| take(&mut before, row) || take(&mut added, row));
+            if known {
                 for table in waiting.drain(..) {
-                    unreadable.push((Some(existing.len()), table));
+                    unknown.push((Some(existing.len()), table));
                 }
                 existing.push(table.clone());
                 normalized.push(row.clone());
@@ -565,22 +634,24 @@ fn update_rows(item_name: &str, tables: &mut ArrayOfTables, rows: &[Value], keep
                 waiting.push(table.clone());
             }
         }
-        unreadable.extend(waiting.into_iter().map(|table| (None, table)));
-        (existing, normalized, unreadable)
+        unknown.extend(waiting.into_iter().map(|table| (None, table)));
+        (existing, normalized, unknown)
     } else {
         (all.clone(), all_normalized, Vec::new())
     };
+    // 変えていないのにファイルに無い行は、ほかのデバイスが消したか直したもの
+    let mut there = normalized.clone();
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter(|(_, wanted, was_there)| !was_there || take(&mut there, wanted))
+        .collect();
     let mut used = vec![false; existing.len()];
     let mut next: Vec<Table> = Vec::new();
     // next の各行が、existing のどの行から来たか
     let mut sources: Vec<Option<usize>> = Vec::new();
-    for (index, row) in rows.iter().enumerate() {
-        let Some(object) = row.as_object() else {
-            continue;
-        };
-        let wanted = crate::config::normalized_row(item_name, row);
+    for (index, (object, wanted, _)) in rows.iter().enumerate() {
         let same = (0..existing.len())
-            .find(|&at| !used[at] && wanted.is_some() && normalized[at] == wanted);
+            .find(|&at| !used[at] && wanted.is_some() && normalized[at] == *wanted);
         let mut source = same;
         let table = match same {
             Some(at) => {
@@ -590,14 +661,14 @@ fn update_rows(item_name: &str, tables: &mut ArrayOfTables, rows: &[Value], keep
             // 同じ位置の行がほかの行と合っていなければ、その行を直したとみる
             None if index < existing.len()
                 && !used[index]
-                && !rows.iter().any(|other| {
-                    crate::config::normalized_row(item_name, other) == normalized[index]
-                }) =>
+                && !rows
+                    .iter()
+                    .any(|(_, wanted, _)| *wanted == normalized[index]) =>
             {
                 used[index] = true;
                 source = Some(index);
                 let mut table = existing[index].clone();
-                for (name, value) in object {
+                for (name, value) in *object {
                     set_or_remove(&mut table, name, None, Some(value));
                 }
                 table
@@ -607,7 +678,7 @@ fn update_rows(item_name: &str, tables: &mut ArrayOfTables, rows: &[Value], keep
         next.push(table);
         sources.push(source);
     }
-    for (follower, table) in unreadable {
+    for (follower, table) in unknown {
         let at = follower
             .and_then(|follower| sources.iter().position(|source| *source == Some(follower)))
             .unwrap_or(next.len());
@@ -622,6 +693,15 @@ fn update_rows(item_name: &str, tables: &mut ArrayOfTables, rows: &[Value], keep
         written.push(table);
     }
     *tables = written;
+}
+
+/// `rows` に `row` があれば、1つだけ取り除いて true
+fn take<T: PartialEq>(rows: &mut Vec<T>, row: &T) -> bool {
+    let at = rows.iter().position(|other| other == row);
+    if let Some(at) = at {
+        rows.remove(at);
+    }
+    at.is_some()
 }
 
 fn to_json(item: &Item) -> Option<Value> {
@@ -649,7 +729,8 @@ fn table_to_json<'a>(items: impl Iterator<Item = (&'a str, &'a Item)>) -> Value 
 fn value_to_json(value: &toml_edit::Value) -> Option<Value> {
     use toml_edit::Value as V;
     Some(match value {
-        V::String(text) => Value::String(text.value().clone()),
+        // Windows のエディターが CRLF で保存した複数行の文字列は、改行も CRLF になる。ほかのデバイスで `\r` を挿入しない
+        V::String(text) => Value::String(crate::text::lf_line_endings(text.value())),
         V::Integer(number) => Value::Number(Number::from(*number.value())),
         V::Float(number) => Value::Number(Number::from_f64(*number.value())?),
         V::Boolean(flag) => Value::Bool(*flag.value()),
@@ -1219,6 +1300,123 @@ mod tests {
         let snippets = fs::read_to_string(dir.join(SNIPPETS)).unwrap();
         assert!(snippets.contains("from_a_newer_version"), "{snippets}");
         assert!(!snippets.contains("name = 'c'"), "{snippets}");
+    }
+
+    fn snippets(rows: &[(&str, &str)]) -> BTreeMap<String, Value> {
+        let rows: Vec<Value> = rows
+            .iter()
+            .map(|(name, body)| json!({ "name": name, "body": body, "enabled": true }))
+            .collect();
+        entries(&[("snippets", Value::Array(rows))])
+    }
+
+    fn snippet_names(dir: &Path) -> Vec<String> {
+        let read = read(dir, "macos");
+        let rows = read.entries.get("snippets").and_then(Value::as_array);
+        rows.into_iter()
+            .flatten()
+            .map(|row| row["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// 画面がまだ読み込んでいない、ほかのデバイスの行の追加・変更・削除を、画面からの変更で取り消さない
+    #[test]
+    fn keeps_what_another_device_did_to_the_rows_not_read_yet() {
+        let dir = TempDir::new("settings-files-other-device-rows");
+        let before = snippets(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        // ほかのデバイスが、a の本文を変え、b を消し、c の前に new を足した
+        fs::write(
+            dir.join(SNIPPETS),
+            "[[snippets]]\nname = 'a'\nbody = 'changed'\n\n[[snippets]]\nname = 'new'\nbody = 'n'\n\n[[snippets]]\nname = 'c'\nbody = '3'\n",
+        )
+        .unwrap();
+        // 画面では c の本文を変え、末尾に d を足した
+        let next = snippets(&[("a", "1"), ("b", "2"), ("c", "4"), ("d", "5")]);
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+        let written = fs::read_to_string(dir.join(SNIPPETS)).unwrap();
+        assert!(written.contains("body = 'changed'"), "{written}");
+        let mut names = snippet_names(dir.path());
+        names.sort();
+        assert_eq!(names, ["a", "c", "d", "new"], "{written}");
+        assert!(!written.contains("'3'"), "{written}");
+    }
+
+    /// ほかのデバイスがすべての行を消していても、消した行を書き戻さない。ファイルが無いときは、消したとはみない
+    #[test]
+    fn does_not_bring_back_the_rows_another_device_removed() {
+        let dir = TempDir::new("settings-files-other-device-removed-all");
+        let before = snippets(&[("a", "1"), ("b", "2")]);
+        let next = snippets(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+        assert_eq!(snippet_names(dir.path()), ["a", "b", "c"]);
+        for empty in ["", "# mine\n"] {
+            fs::write(dir.join(SNIPPETS), empty).unwrap();
+            write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+            assert_eq!(snippet_names(dir.path()), ["c"]);
+        }
+        assert!(fs::read_to_string(dir.join(SNIPPETS))
+            .unwrap()
+            .contains("# mine"));
+    }
+
+    /// 同じ中身の行が並んでいても、消した数だけ消す
+    #[test]
+    fn removes_only_one_of_the_same_rows() {
+        let dir = TempDir::new("settings-files-same-rows");
+        let before = snippets(&[("a", "1"), ("a", "1"), ("b", "2")]);
+        write(dir.path(), "macos", MANAGED, ALL, &before).unwrap();
+        let next = snippets(&[("a", "1"), ("b", "2")]);
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+        assert_eq!(snippet_names(dir.path()), ["a", "b"]);
+    }
+
+    /// 先頭の、空行で終わるコメントは、最初の項目を消しても、並べ替えても、先頭に1つだけ残す
+    #[test]
+    fn keeps_the_comment_at_the_top_of_a_file() {
+        let dir = TempDir::new("settings-files-header");
+        let header = "# dotfiles で管理しています\n\n";
+        fs::write(
+            dir.join(SETTINGS),
+            format!("{header}# 夜に使う\ntheme = \"dark\"\ntext_font_size = 20\n"),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(SNIPPETS),
+            format!("{header}[[snippets]]\nname = 'a'\nbody = '1'\n\n[[snippets]]\nname = 'b'\nbody = '2'\n"),
+        )
+        .unwrap();
+        let mut before = snippets(&[("a", "1"), ("b", "2")]);
+        before.insert("theme".into(), json!("dark"));
+        before.insert("text_font_size".into(), json!(20));
+        let mut next = snippets(&[("b", "2"), ("a", "1")]);
+        next.insert("text_font_size".into(), json!(20));
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&before), &next).unwrap();
+        let settings = fs::read_to_string(dir.join(SETTINGS)).unwrap();
+        assert_eq!(settings, format!("{header}text_font_size = 20\n"));
+        let written = fs::read_to_string(dir.join(SNIPPETS)).unwrap();
+        assert!(written.starts_with(header), "{written}");
+        assert_eq!(written.matches("dotfiles").count(), 1, "{written}");
+        assert_eq!(snippet_names(dir.path()), ["b", "a"]);
+        // すべての行を消しても残す
+        let mut none = next.clone();
+        none.remove("snippets");
+        write(dir.path(), "macos", MANAGED, Scope::Changed(&next), &none).unwrap();
+        let written = fs::read_to_string(dir.join(SNIPPETS)).unwrap();
+        assert!(written.starts_with("# dotfiles"), "{written}");
+        assert!(!written.contains("name"), "{written}");
+    }
+
+    #[test]
+    fn reads_multiline_text_saved_with_crlf_as_lf() {
+        let dir = TempDir::new("settings-files-crlf");
+        fs::write(
+            dir.join(SNIPPETS),
+            "[[snippets]]\r\nname = 'a'\r\nbody = '''\r\n1\r\n2'''\r\n",
+        )
+        .unwrap();
+        let read = read(dir.path(), "windows");
+        assert!(read.unreadable.is_empty());
+        assert_eq!(read.entries["snippets"][0]["body"], json!("1\n2"));
     }
 
     /// 読めないファイルがあっても、変えた項目がほかのファイルにあれば書けたとして返す

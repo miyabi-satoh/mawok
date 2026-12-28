@@ -21,6 +21,8 @@ pub trait OsHooks {
     fn autostart(&mut self) -> Result<bool, String>;
     fn set_autostart(&mut self, enabled: bool) -> Result<(), crate::autostart::AutostartError>;
     fn autostart_is_current(&mut self) -> bool;
+    /// ログイン項目の登録を、入れ直しなどで OS が戻していたか。利用者が切ったときは false
+    fn autostart_was_reset(&mut self) -> bool;
     /// ホットキーをデスクトップ（XDG の portal）が付けるか。そのときは Mawok からホットキーを変えられない
     fn hotkey_by_desktop(&self) -> bool {
         false
@@ -285,6 +287,9 @@ impl OsHooks for RealOs {
     }
     fn autostart_is_current(&mut self) -> bool {
         crate::autostart::current()
+    }
+    fn autostart_was_reset(&mut self) -> bool {
+        crate::autostart::was_reset()
     }
     fn register_hotkey(&mut self, key: &str) -> Result<(), String> {
         #[cfg(target_os = "linux")]

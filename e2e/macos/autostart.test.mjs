@@ -7,7 +7,7 @@ import {
 	relaunchWithConfig,
 	quitMawok,
 	waitDraftFocused,
-	openAutostartSetting,
+	setAutostart,
 	toggleAutostart
 } from '../lib/macos.mjs';
 
@@ -26,12 +26,11 @@ test.describe('macOS: ログイン時の起動', () => {
 	});
 
 	test('設定の「ログイン時に起動」をオンにするとシステム設定の「ログイン時に開く」に出て、オフにすると消える', async () => {
+		await setAutostart(0);
 		assert.ok(
 			!(await loginItemsAtLogin()).includes(APP_BUNDLE_NAME),
-			'オフの設定で起動した後は、ログイン項目に無い'
+			'オフの間は、ログイン項目に無い'
 		);
-
-		await openAutostartSetting();
 
 		await toggleAutostart(1);
 		assert.ok(

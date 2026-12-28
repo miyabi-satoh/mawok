@@ -10,6 +10,11 @@ use gpui_kit::{
     base::async_util::{Sender, unbounded},
 };
 
+/// 保存先を替えるときに、替える前の保存先の読み書きが終わるのを待つ上限。
+/// ADR: クラウドストレージの保存先でも、設定と履歴を読んで書くのは数秒で済む。応えない保存先を待ち続けると、
+/// 応える保存先に替えて使い続けることもできない
+pub const MOVE_LIMIT: Duration = Duration::from_secs(10);
+
 /// 終えるときに、保存先に書き終えるのを待つ上限。
 /// ADR: 手元のディスクなら待たずに終わり、クラウドストレージの保存先でも、設定のファイルを読んで書くのは数秒で済む。
 /// 応えない保存先を待ち続けると、終了もシャットダウンも進まない。書けなかった履歴は控え（mawok_core::history_sync）に残る
@@ -35,6 +40,8 @@ struct Line(Arc<Mutex<Waiting>>);
 #[derive(Default)]
 struct Waiting {
     taken: bool,
+    /// 保存先が応えないので捨てた列。返ってきても、結果を使わない（`turn_to_move`）
+    abandoned: bool,
     next: VecDeque<Sender<Turn>>,
 }
 
@@ -46,6 +53,11 @@ impl Line {
 
 /// 持っている間、ほかの処理を保存先に触れさせない。手放すと、待っている中でいちばん先に並んだ処理へ渡る
 pub struct Turn(Option<Line>);
+impl Turn {
+    fn abandoned(&self) -> bool {
+        self.0.as_ref().is_some_and(|line| line.lock().abandoned)
+    }
+}
 impl Drop for Turn {
     fn drop(&mut self) {
         let Some(line) = self.0.take() else {
@@ -93,11 +105,50 @@ pub fn turn(cx: &App) -> impl Future<Output = Turn> + Send + 'static + use<> {
     }
 }
 
-/// 保存先に触れる処理を、裏で行う
+/// 保存先に触れる処理を、裏で行う。その間に列が捨てられたら、終わらないままにして、呼んだ側に古い結果を渡さない
 pub fn run<R: Send + 'static>(cx: &App, work: impl FnOnce() -> R + Send + 'static) -> Task<R> {
     let turn = turn(cx);
     cx.background_executor().spawn(async move {
-        let _turn = turn.await;
+        let turn = turn.await;
+        if !turn.abandoned() {
+            let result = work();
+            if !turn.abandoned() {
+                return result;
+            }
+        }
+        drop(turn);
+        std::future::pending().await
+    })
+}
+
+/// 保存先を替える順番を待つ。`MOVE_LIMIT` を過ぎても前の読み書きが終わらなければ、保存先が応えないとみなし、
+/// その列を捨てて新しい列で始める。戻り値の2つめは、前の読み書きが終わったか
+pub async fn turn_to_move(cx: &mut AsyncApp) -> (Turn, bool) {
+    let waiting = cx
+        .update(|cx| turn(cx))
+        .with_timeout(MOVE_LIMIT, cx.background_executor());
+    if let Ok(turn) = waiting.await {
+        return (turn, true);
+    }
+    log::warn!("the settings folder doesn't respond; leaving it to change to another");
+    let turn = cx.update(|cx| {
+        let line = std::mem::take(&mut cx.global_mut::<Storage>().line);
+        line.lock().abandoned = true;
+        crate::settings::storage_abandoned(cx);
+        crate::history_file::storage_abandoned(cx);
+        turn(cx)
+    });
+    (turn.await, false)
+}
+
+/// もう取った順番で、保存先に触れる処理を裏で行う
+pub fn run_in<R: Send + 'static>(
+    turn: Turn,
+    cx: &App,
+    work: impl FnOnce() -> R + Send + 'static,
+) -> Task<R> {
+    cx.background_executor().spawn(async move {
+        let _turn = turn;
         work()
     })
 }

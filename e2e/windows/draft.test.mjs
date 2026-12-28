@@ -3,6 +3,7 @@
 // - コピーのキーで、戻り先のアプリにフォーカスが戻り、貼り付け先に末尾の改行なしで届く
 // - 置き換え辞書とコピーのボタンが、本物の貼り付け先に届く
 // - クリップボードの履歴に残さない印 (ExcludeClipboardContentFromMonitorProcessing) が付き、設定がオフなら付かない
+// - ツールウィンドウのアプリにも、フォーカスが戻る
 // - Esc は書きかけを残して隠す
 // - ほかのアプリをクリックすると隠れる (設定がオフなら隠れない)
 // - 常に最前面 (WS_EX_TOPMOST) が設定に従う
@@ -64,6 +65,23 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		await waitDraftHidden('コピーのキーで隠れる');
 		await expectPasted(target, 'hello world');
 		assert.ok((await getClipboardFormats()).includes(EXCLUDE_FORMAT), '履歴に残さない印が付く');
+	});
+
+	test('ツールウィンドウのアプリの上で出しても、隠すとそのウィンドウへ戻る', async (t) => {
+		const tool = await launchPasteTarget({ toolWindow: true });
+		await withCleanup(
+			t,
+			async () => {
+				assert.equal((await readWindow(tool.hwnd)).toolWindow, true, 'ツールウィンドウで出る');
+				// 戻り先を重なりの順で選ぶと、こちらが選ばれる
+				await target.activate();
+				await tool.activate();
+				await showDraft();
+				await hideDraft();
+				await tool.waitForeground('ツールウィンドウへのフォーカスの戻り');
+			},
+			() => tool.close()
+		);
 	});
 
 	test('「クリップボードの履歴に残さない」がオフなら、印を付けない', async () => {

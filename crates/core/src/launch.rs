@@ -22,15 +22,17 @@ pub enum AutostartAtLaunch {
     Unregister,
     /// OS の側で切られていたので、設定もオフとして扱う
     TurnOffSetting,
+    /// OS の側で入れられていたので、設定もオンとして扱う
+    TurnOnSetting,
     /// 登録が有効なまま残っている。登録先が今の実行ファイルでなければ登録し直す（`autostart_is_current`）
     Refresh,
     Nothing,
 }
 
 /// 起動したときのログイン項目の扱いを、設定（configured）と OS の登録（registered）から決める。
-/// 初めての起動では設定のとおりに登録する。2回目からは、どちらかがオフならオフにそろえる。
-/// タスクマネージャーやシステム設定で切ったのを、起動のたびに有効へ戻さないため（利用者が OS で選んだ状態を尊重する）。
-/// 設定がオフで登録が残っていたら、OS の登録を外す。どちらもオンなら、登録先を今の実行ファイルにそろえる
+/// 初めての起動では設定のとおりに登録し、前に使っていたときの登録が残っていれば外す。2回目からは、設定を OS の状態にそろえる。
+/// タスクマネージャーやシステム設定で切り替えたのを、起動のたびに元へ戻さないため（利用者が OS で選んだ状態を尊重する）。
+/// どちらもオンなら、登録先を今の実行ファイルにそろえる
 pub fn autostart_at_launch(
     configured: bool,
     registered: bool,
@@ -39,7 +41,8 @@ pub fn autostart_at_launch(
     match (configured, registered) {
         (true, false) if first_launch => AutostartAtLaunch::Register,
         (true, false) => AutostartAtLaunch::TurnOffSetting,
-        (false, true) => AutostartAtLaunch::Unregister,
+        (false, true) if first_launch => AutostartAtLaunch::Unregister,
+        (false, true) => AutostartAtLaunch::TurnOnSetting,
         (true, true) => AutostartAtLaunch::Refresh,
         (false, false) => AutostartAtLaunch::Nothing,
     }
@@ -68,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_launch_at_login_off_when_either_side_turned_it_off() {
+    fn follows_the_os_after_the_first_launch() {
         use AutostartAtLaunch::*;
         for (configured, registered, first_launch, expected) in [
             (true, false, true, Register),
@@ -78,8 +81,8 @@ mod tests {
             (false, false, true, Nothing),
             // タスクマネージャーやシステム設定で切った
             (true, false, false, TurnOffSetting),
-            // 設定はオフなのに登録が残っていた
-            (false, true, false, Unregister),
+            // タスクマネージャーやシステム設定で入れた
+            (false, true, false, TurnOnSetting),
             (true, true, false, Refresh),
             (false, false, false, Nothing),
         ] {

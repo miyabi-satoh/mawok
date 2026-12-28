@@ -8,6 +8,8 @@ import {
 	isDraftVisible,
 	isInDock,
 	isSettingsVisible,
+	KEY,
+	keyCode,
 	launchOtherApp,
 	openSettings,
 	pressDockIcon,
@@ -99,5 +101,13 @@ test.describe('macOS: 起動と終了の入口', () => {
 		const log = watchLog();
 		await pressDockMenuItem(['終了', 'Quit']);
 		await waitExited(log, 'Dock の「終了」で終わる');
+	});
+
+	test('設定が前面にあるとき、Cmd+Q で終わる', async () => {
+		await relaunchWithTestConfig({ language: 'ja' });
+		await openSettings();
+		const log = watchLog();
+		await keyCode(KEY.q, ['command down']);
+		await waitExited(log, 'Cmd+Q で終わる');
 	});
 });

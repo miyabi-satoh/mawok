@@ -113,9 +113,14 @@ fn key_name(key: &str) -> String {
 
 /// 押したキー。OS が知らせたキーの位置を使う。
 /// macOS と Windows では、位置は読むと消えるので（platform の `physical_code`）、1回の打鍵に1回だけ呼ぶ
-pub fn pressed(event: &KeyDownEvent, composing: bool) -> KeyEvent {
-    let code = crate::platform::physical_code(&event.keystroke);
-    from_gpui(event, code, composing)
+/// GPUI は、Shift で打つ数字や記号のキーから Shift を外して渡すので、Shift は OS が知らせたものも見る
+pub fn pressed(event: &KeyDownEvent, composing: bool, window: &Window) -> KeyEvent {
+    let shift = event.keystroke.modifiers.shift || crate::platform::shift_pressed(window);
+    let code = crate::platform::physical_code(&event.keystroke, shift);
+    KeyEvent {
+        shift,
+        ..from_gpui(event, code, composing)
+    }
 }
 
 pub fn from_gpui(event: &KeyDownEvent, physical_code: Option<&str>, composing: bool) -> KeyEvent {

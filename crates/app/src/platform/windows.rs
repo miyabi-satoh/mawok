@@ -6,13 +6,15 @@ use ::windows::Win32::{
             DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_USE_IMMERSIVE_DARK_MODE,
             DwmGetWindowAttribute, DwmSetWindowAttribute,
         },
-        Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
+        Gdi::{
+            GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
     },
     System::Threading::GetCurrentThreadId,
     UI::Input::Ime::{
         CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
     },
-    UI::Input::KeyboardAndMouse::GetActiveWindow,
+    UI::Input::KeyboardAndMouse::{GetActiveWindow, GetKeyState, VK_SHIFT},
     UI::WindowsAndMessaging::{
         CallNextHookEx, DefWindowProcW, GW_HWNDNEXT, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
         GetCursorPos, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW, GetWindowRect,
@@ -24,9 +26,12 @@ use ::windows::Win32::{
     },
 };
 use ::windows::core::BOOL;
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Keystroke, PlatformDisplay, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 static LAST_KEY: AtomicU32 = AtomicU32::new(u32::MAX);
 
@@ -44,20 +49,27 @@ pub fn install_key_monitor() {
         log::warn!("couldn't install keyboard hook: {error}");
     }
 }
-pub fn physical_code(_: &Keystroke) -> Option<&'static str> {
+pub fn physical_code(_: &Keystroke, _: bool) -> Option<&'static str> {
     super::code_name(CODES, LAST_KEY.swap(u32::MAX, Ordering::Relaxed))
+}
+
+/// 今受けているキーを、Shift を押しながら打ったか
+pub fn shift_pressed(_: &Window) -> bool {
+    unsafe { GetKeyState(i32::from(VK_SHIFT.0)) < 0 }
+}
+
+/// 等幅の総称（monospace）で使う書体
+pub fn monospace_font() -> &'static str {
+    "Consolas"
 }
 include!("windows_codes.rs");
 
-fn usable(hwnd: HWND) -> bool {
+/// 見えていて、フォーカスを戻せる窓か
+fn shown(hwnd: HWND) -> bool {
     if hwnd.is_invalid()
         || !unsafe { IsWindowVisible(hwnd) }.as_bool()
         || unsafe { IsIconic(hwnd) }.as_bool()
     {
-        return false;
-    }
-    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
-    if style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 {
         return false;
     }
     let mut cloaked = 0u32;
@@ -82,9 +94,16 @@ fn usable(hwnd: HWND) -> bool {
     )
 }
 
+/// 前面の窓が分からないときに、重なりの順から選んでよい窓か。浮かせて出す小さな窓は、使っていた窓とは限らないので選ばない
+fn usable(hwnd: HWND) -> bool {
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    shown(hwnd) && style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
+}
+
 pub fn capture_return_target() -> isize {
+    // 前面にあった窓は、ツールウィンドウでも利用者が使っていたもの
     let foreground = unsafe { GetForegroundWindow() };
-    if usable(foreground) {
+    if shown(foreground) {
         return foreground.0 as isize;
     }
     let mut next = unsafe { GetTopWindow(None) }.ok();
@@ -113,6 +132,17 @@ fn raw_hwnd(window: &Window) -> Option<isize> {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
     }
+}
+
+/// 窓を出しているディスプレイ。
+// FIX: GPUI の `Window::display` は、窓が前のディスプレイの座標から出るまで前の値を返す。拡大率の違うディスプレイが並ぶと
+// 座標が重なり、移した後も前のディスプレイのままになることがあるので、OS に聞く
+pub fn display_of(window: &Window, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+    let hwnd = HWND(raw_hwnd(window)? as *mut _);
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    cx.displays()
+        .into_iter()
+        .find(|display| u64::from(display.id()) == monitor.0 as u64)
 }
 
 /// 最大化のボタンのスタイルを外す。枠は、呼ぶ側が SWP_FRAMECHANGED で引き直す

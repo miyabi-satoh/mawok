@@ -16,7 +16,7 @@ use mawok_core::{
     i18n::Lang,
     messages::Msg,
     ui::{
-        keys::is_close_window_key,
+        keys::{has_no_modifiers, is_close_window_key, is_quit_key},
         manual::{github_slug, is_key_combo, key_combo_keys, select_platform},
     },
 };
@@ -24,7 +24,7 @@ use serde::Deserialize;
 
 use crate::{
     reveal,
-    settings_window::{problem_alert, prose},
+    settings_window::{problem_alert, prose, selectable, selectable_part},
     windows::close_info,
 };
 
@@ -373,6 +373,9 @@ impl Global for LicenseData {}
 
 // --- 窓 ----------------------------------------------------------------------------------------
 
+/// 上下のキーで送る幅。本文の1行と少し
+const KEY_SCROLL_STEP: Pixels = px(40.);
+
 pub struct InfoView {
     kind: InfoKind,
     lang: Lang,
@@ -399,8 +402,7 @@ impl InfoView {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         crate::theme::apply(window, cx);
-        let keys =
-            crate::keys::intercept(window, cx, |view, event, _, cx| view.key_down(event, cx));
+        let keys = crate::keys::intercept(window, cx, Self::key_down);
         let licenses = match kind {
             InfoKind::Manual => None,
             InfoKind::Licenses => {
@@ -428,14 +430,44 @@ impl InfoView {
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let key = crate::keys::pressed(event, false);
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = crate::keys::pressed(event, false, window);
+        if is_quit_key(&key, Platform::current()) {
+            cx.stop_propagation();
+            cx.defer(crate::windows::quit);
+            return;
+        }
+        if has_no_modifiers(&key) && self.scroll_by_key(&key.key, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if is_close_window_key(&key, Platform::current()) {
             cx.stop_propagation();
             // この窓を更新している最中なので、受け口から戻ってから閉じる
             let kind = self.kind;
             cx.defer(move |cx| close_info(kind, cx));
         }
+    }
+
+    /// 本文を送るキーなら、送って true を返す
+    fn scroll_by_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        // 1画面ずつ送るときは、読んでいた行を見失わないよう少し重ねる
+        let page = self.scroll.bounds().size.height * 0.9;
+        let end = self.scroll.max_offset().y;
+        let mut offset = self.scroll.offset();
+        offset.y = match key {
+            "ArrowDown" => offset.y - KEY_SCROLL_STEP,
+            "ArrowUp" => offset.y + KEY_SCROLL_STEP,
+            "PageDown" => offset.y - page,
+            "PageUp" => offset.y + page,
+            "Home" => px(0.),
+            "End" => -end,
+            _ => return false,
+        }
+        .clamp(-end, px(0.));
+        self.scroll.set_offset(offset);
+        cx.notify();
+        true
     }
 
     /// 目次から節へ移る。スクロールするのはページではなく本文の区画なので、見出しまで送る
@@ -753,7 +785,11 @@ impl InfoView {
                 .bg(theme.muted)
                 .font_family(theme.mono_font_family.clone())
                 .text_sm()
-                .child(prose(code.clone()))
+                .child(selectable(
+                    SharedString::from(format!("manual-code-{id}")),
+                    code.clone(),
+                    Vec::new(),
+                ))
                 .into_any_element(),
         }
     }
@@ -794,19 +830,48 @@ impl InfoView {
                 highlights.push((range, style));
             }
         }
-        let styled = StyledText::new(text.clone()).with_highlights(highlights);
+        let text_id = SharedString::from(format!("manual-text-{id}"));
+        if links.is_empty() {
+            return selectable(text_id, text, highlights).into_any_element();
+        }
+        // 読み上げには、重ねるほうが同じ文を渡す
+        let selectable = selectable_part(text_id, text.clone().into(), highlights.clone());
+        // ADR: 選べる文の部品はリンクを押せず、リンクを押せる部品は文を選べない。同じ組みの見えない文を重ね、押すのはそちらで受ける。
+        // 字の太さと傾きだけを揃え、色と下線は付けない
+        let shapes: Vec<_> = highlights
+            .into_iter()
+            .map(|(range, style)| {
+                let shape = HighlightStyle {
+                    font_weight: style.font_weight,
+                    font_style: style.font_style,
+                    ..HighlightStyle::default()
+                };
+                (range, shape)
+            })
+            .filter(|(_, shape)| *shape != HighlightStyle::default())
+            .collect();
+        let styled = StyledText::new(text).with_highlights(shapes);
         let ranges: Vec<Range<usize>> = links.iter().map(|(range, _)| range.clone()).collect();
         let targets: Vec<Link> = links.into_iter().map(|(_, link)| link).collect();
         let view = cx.entity().downgrade();
-        InteractiveText::new(SharedString::from(format!("manual-text-{id}")), styled)
+        let links = InteractiveText::new(SharedString::from(format!("manual-links-{id}")), styled)
             .on_click(ranges, move |index, window, cx| {
                 let target = targets[index].clone();
                 let _ = view.update(cx, |this, cx| match target {
                     Link::Section(section) => this.jump(section, window, cx),
                     Link::Url(url) => this.open_url(&url, cx),
                 });
-            })
-            .test_text(text)
+            });
+        div()
+            .relative()
+            .child(selectable)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .text_color(transparent_black())
+                    .child(links),
+            )
             .into_any_element()
     }
 
@@ -975,6 +1040,8 @@ impl InfoView {
                     );
                 }
                 for &text_index in &package.texts {
+                    // 1つのパッケージに条文がいくつもあるので、選ぶ範囲を分けて持てるよう、条文ごとの ID にする
+                    let text_id = SharedString::from(format!("license-text-{text_index}"));
                     let Some(license) = list.texts.get(text_index) else {
                         continue;
                     };
@@ -998,7 +1065,7 @@ impl InfoView {
                                     .py_2()
                                     .text_xs()
                                     .line_height(relative(1.625))
-                                    .child(prose(license.text.clone())),
+                                    .child(selectable(text_id, license.text.clone(), Vec::new())),
                             ),
                     );
                 }

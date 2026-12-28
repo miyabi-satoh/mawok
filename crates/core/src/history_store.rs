@@ -275,23 +275,19 @@ impl History {
         ));
         let kept = self.pinned_texts();
         let kept_set: HashSet<&str> = kept.iter().map(String::as_str).collect();
-        let mut entries: Vec<Entry> = self
+        // 覚えた順を保つよう、消した時刻から1ミリ秒ずつずらす。同じ時刻にすると、本文の順に並び替わる
+        let entries: Vec<Entry> = self
             .entries
             .iter()
             .filter(|entry| kept_set.contains(entry.text.as_str()))
-            .map(|entry| Entry {
+            .zip(1..)
+            .map(|(entry, after)| Entry {
                 text: entry.text.clone(),
-                at: cleared_at.saturating_add(1),
+                at: cleared_at.saturating_add(after),
             })
             .collect();
-        entries.sort_by(|a, b| (a.at, &a.text).cmp(&(b.at, &b.text)));
-        let pinned = kept
-            .into_iter()
-            .map(|text| Entry {
-                text,
-                at: cleared_at.saturating_add(1),
-            })
-            .collect();
+        let mut pinned = entries.clone();
+        pinned.sort_by(|a, b| a.text.cmp(&b.text));
         Self {
             entries,
             cleared_at,
@@ -353,6 +349,37 @@ pub fn merge(local: &History, remote: &History) -> History {
         unpinned,
     }
     .truncated(MAX_MERGED_ENTRIES)
+}
+
+/// 保存先を替えるときに、替える前の履歴（`history`）を、替えた先にある自分のファイル（`there`）に混ぜる。
+/// `history` で履歴を消した時刻は、自分のファイルの履歴とピン留めにだけ当てて、替えた先には持っていかない。当てないと、
+/// 前に使っていた保存先へ戻したときに、消した履歴が出てくる。持っていくと、
+/// 替えた先を使うほかのデバイスが、それより前に覚えた履歴まで消える。`there` で1件ずつ消した・ピン留めを外した記録は、
+/// 消した時刻より前のものも残す。落とすと、ほかのデバイスのファイルに残る同じ本文とピン留めが戻る
+pub fn merge_moved(history: &History, there: &History) -> History {
+    let newer = |entries: &[Entry]| -> Vec<Entry> {
+        entries
+            .iter()
+            .filter(|entry| entry.at > history.cleared_at)
+            .cloned()
+            .collect()
+    };
+    let mine = History {
+        cleared_at: 0,
+        ..history.clone()
+    };
+    let pinned = newer(&there.pinned);
+    let mut entries = there.entries.clone();
+    // 消した後にピン留めした履歴は、覚えた時刻が消した時刻より前でも残す（`merge` と同じ）
+    entries.retain(|entry| {
+        entry.at > history.cleared_at || pinned.iter().any(|pin| pin.text == entry.text)
+    });
+    let there = History {
+        entries,
+        pinned,
+        ..there.clone()
+    };
+    merge(&mine, &there)
 }
 
 /// 1件ずつ消した記録を合わせる。同じ本文は消した時刻の新しい方を残し、履歴を消した時刻までのものは落とす
@@ -644,6 +671,59 @@ mod tests {
         assert!(!merged.texts().contains(&"P".to_string()));
         let copied = merged.apply(&HistoryOp::Record { text: "P".into() }, 1);
         assert!(copied.pinned_texts().is_empty());
+    }
+
+    #[test]
+    fn clearing_keeps_the_pinned_entries_in_order() {
+        let mut original = history(&[("z", 1), ("a", 2), ("m", 3)], 0);
+        for (text, at) in [("z", 4), ("a", 5), ("m", 6)] {
+            original = original.apply(&HistoryOp::Pin { text: text.into() }, at);
+        }
+        let cleared = original.cleared(10);
+        assert_eq!(cleared.texts(), texts(&["z", "a", "m"]));
+        // 書いて読み直しても、消す前の履歴と混ぜても変わらない
+        assert_eq!(parse(&format(&cleared)), Ok(cleared.clone()));
+        assert_eq!(merge(&cleared, &original).texts(), texts(&["z", "a", "m"]));
+        assert_eq!(merge(&cleared, &original).pinned_texts().len(), 3);
+    }
+
+    /// 替える前の保存先で履歴を消していても、替えた先にある履歴は、どのデバイスの分も消さない
+    #[test]
+    fn moving_does_not_take_the_time_of_clearing_along() {
+        let history_before = history(&[("before", 60)], 50);
+        let own_there = history(&[("own", 5)], 3);
+        let other_there = history(&[("other", 20)], 0);
+        let moved = merge_moved(&history_before, &own_there);
+        assert_eq!(moved.cleared_at, 3);
+        // 自分のファイルにあった履歴は、消した時刻までのものを落とす
+        assert_eq!(moved.texts(), texts(&["before"]));
+        assert!(merge(&moved, &other_there)
+            .texts()
+            .contains(&"other".to_string()));
+    }
+
+    /// 替えた先で1件ずつ消した・ピン留めを外した記録は、替える前の保存先で後から履歴を消していても残す
+    #[test]
+    fn moving_keeps_what_was_deleted_one_by_one_there() {
+        let other_there = history(&[("secret", 30), ("pin", 31)], 0)
+            .apply(&HistoryOp::Pin { text: "pin".into() }, 32);
+        let own_there = merge(&history(&[("own", 5)], 3), &other_there)
+            .without("secret", 40)
+            .apply(&HistoryOp::Unpin { text: "pin".into() }, 41);
+        let moved = merge_moved(&history(&[("before", 60)], 50), &own_there);
+        assert_eq!(moved.texts(), texts(&["before"]));
+        let merged = merge(&moved, &other_there);
+        assert!(!merged.texts().contains(&"secret".to_string()));
+        assert!(merged.pinned_texts().is_empty());
+        // 消した時刻より後にピン留めしたものは残す
+        let own_there = history(&[("kept", 10), ("gone", 11)], 0).apply(
+            &HistoryOp::Pin {
+                text: "kept".into(),
+            },
+            60,
+        );
+        let moved = merge_moved(&history(&[], 50), &own_there);
+        assert_eq!(moved.texts(), texts(&["kept"]));
     }
 
     #[test]

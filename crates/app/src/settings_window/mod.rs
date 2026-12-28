@@ -33,7 +33,7 @@ use mawok_core::{
     ui::{
         color::{DEFAULT_TEXT_COLOR_DARK, DEFAULT_TEXT_COLOR_LIGHT},
         guidance::{draft_guidance, guidance_hotkey},
-        keys::{is_close_window_key, is_ime_key},
+        keys::{is_close_window_key, is_ime_key, is_quit_key},
         list_filter::matched_keys,
         row_list::{RowKey, RowList},
     },
@@ -201,12 +201,19 @@ pub struct SettingsView {
     pub(crate) key_error: Option<(DraftAction, String)>,
     /// 画面の下に留める知らせ
     pub(crate) error: Option<String>,
+    /// `error` が、設定の保存先の問題で保存できなかった知らせか。問題がなくなったら消す
+    error_from_folder: bool,
+    /// 最後に見たときに、設定の保存先に問題があったか
+    folder_had_problem: bool,
     /// 「今すぐバックアップ」の結果。設定が変わると今の設定のことでなくなるので消す
     pub(crate) backup_notice: Option<String>,
     pub(crate) history_size: Entity<InputState>,
     pub(crate) history_size_error: Option<String>,
     pub(crate) font_family: Entity<InputState>,
     pub(crate) font_size: Entity<InputState>,
+    /// 件数と文字の大きさの欄に、設定から最後に写した値。欄がこのままなら、利用者は書き換えていない
+    shown_history_size: String,
+    shown_font_size: String,
     pub(crate) opacity: Entity<SliderState>,
     /// つまみに最後に入れたか、つまみから保存した不透明度
     synced_opacity: u8,
@@ -257,6 +264,34 @@ pub(crate) fn text(
         .test_text(value)
 }
 
+/// マウスで選んで、コピーのキーでコピーできる文。`highlights` は、文の中の飾りの範囲
+pub(crate) fn selectable(
+    id: impl Into<ElementId>,
+    value: impl Into<SharedString>,
+    highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    let value: SharedString = value.into();
+    selectable_part(id, value.clone(), highlights)
+        .role(Role::Label)
+        .aria_value(value)
+}
+
+/// `selectable` の、読み上げに渡さないもの。同じ文を渡す部品を重ねるときに使う
+pub(crate) fn selectable_part(
+    id: impl Into<ElementId>,
+    value: SharedString,
+    highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+) -> gpui_kit::base::ObservedTextElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .child(
+            gpui_kit::base::SelectableText::new("selectable", value.clone())
+                .in_paint_order()
+                .highlights(highlights),
+        )
+        .test_text(value)
+}
+
 /// 行の高さを親に任せる `text`。長い文や等幅の文に使う
 #[track_caller]
 pub(crate) fn prose(
@@ -278,9 +313,18 @@ fn label(value: &SharedString) -> Stateful<Div> {
         .aria_value(value.clone())
 }
 
-/// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。空・数でない値なら None（呼ぶ側が今の値へ戻す）
+/// 数の入力欄で確定した値を、min 以上 max 以下の整数にする。日本語入力のまま打った全角の数字も数として読む。
+/// 空・数でない値なら None（呼ぶ側が今の値へ戻す）
 pub(crate) fn committed_integer(input: &str, min: u16, max: u16) -> Option<u16> {
-    let value: f64 = input.trim().parse().ok()?;
+    let half: String = input
+        .chars()
+        .map(|c| match c {
+            '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+            '．' => '.',
+            _ => c,
+        })
+        .collect();
+    let value: f64 = half.trim().parse().ok()?;
     if !value.is_finite() {
         return None;
     }
@@ -377,7 +421,7 @@ impl SettingsView {
             window,
             |this, _, event: &InputEvent, window, cx| {
                 if is_commit(event) {
-                    this.commit_history_size(window, cx);
+                    let _ = this.commit_history_size(window, cx);
                 }
             },
         ));
@@ -386,7 +430,7 @@ impl SettingsView {
             window,
             |this, _, event: &InputEvent, window, cx| {
                 if is_commit(event) {
-                    this.commit_font_size(window, cx);
+                    let _ = this.commit_font_size(window, cx);
                 }
             },
         ));
@@ -442,6 +486,13 @@ impl SettingsView {
                         return;
                     };
                     let hex = color_hex(*color);
+                    // 文字色は透かせない。色見本の不透明度を動かしても、選んだ色と見本が食い違わないよう、すぐ戻す
+                    if color.a < 1. {
+                        let opaque = Hsla { a: 1., ..*color };
+                        this.colors[index]
+                            .picker
+                            .update(cx, |picker, cx| picker.set_value(opaque, window, cx));
+                    }
                     this.picked_text_color(theme, hex, window, cx);
                 },
             ));
@@ -485,14 +536,19 @@ impl SettingsView {
                     crate::settings::update(cx, move |config| theme.store(config, hex))
             {
                 log::warn!("couldn't save the picked text color: {error}");
+                cx.global_mut::<Settings>().save_error = Some(error);
             }
         }));
         // 記録中にほかのアプリへ移ったら、記録をやめる（押したキーを横取りし続けないため）
         subscriptions.push(cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.recording.is_some() {
+            if window.is_window_active() {
+                // タスクマネージャーやシステム設定でログイン時の起動を切り替えて、戻ってきたときに合わせる
+                cx.defer(crate::autostart::follow_os);
+            } else if this.recording.is_some() {
                 this.stop_recording(cx);
             }
         }));
+        cx.defer(crate::autostart::follow_os);
         let replacements = RowList::new(config.replacements.clone(), is_blank_replacement, |r| {
             r.from.clone()
         });
@@ -508,11 +564,15 @@ impl SettingsView {
             hotkey_error: None,
             key_error: None,
             error: None,
+            error_from_folder: false,
+            folder_had_problem: cx.global::<Settings>().problems.config.is_some(),
             backup_notice: None,
             history_size,
             history_size_error: None,
             font_family,
             font_size,
+            shown_history_size: config.text_history_size.to_string(),
+            shown_font_size: config.text_font_size.to_string(),
             opacity,
             synced_opacity: config.text_window_opacity,
             colors,
@@ -539,7 +599,10 @@ impl SettingsView {
         };
         this.sync_row_inputs(window, cx);
         crate::theme::apply(window, cx);
-        if let Some(code) = cx.global_mut::<Settings>().save_error.take() {
+        let save_error = cx.global_mut::<Settings>().save_error.take();
+        if let Some(code) = save_error
+            && !this.show_history_size_error(&code, cx)
+        {
             this.show_save_error(&code, cx);
         }
         if let Some(code) = cx.global_mut::<Settings>().folder_error.take() {
@@ -586,6 +649,7 @@ impl SettingsView {
 
     pub fn show_error(&mut self, message: String, cx: &mut Context<Self>) {
         self.error = Some(message);
+        self.error_from_folder = false;
         cx.notify();
     }
 
@@ -621,6 +685,8 @@ impl SettingsView {
     fn show_save_error(&mut self, code: &str, cx: &mut Context<Self>) {
         let message = mawok_core::ui::errors::settings_failure(code, lang(cx));
         self.show_error(message, cx);
+        self.error_from_folder =
+            mawok_core::ui::errors::settings_save_problem(code, lang(cx)).is_some();
     }
 
     /// 保存先に書けず、設定を書く前の値に戻した。スイッチ・選択肢・件数は設定に合わせて戻るが、打って直す欄は、
@@ -677,6 +743,14 @@ impl SettingsView {
 
     /// 設定がこの画面の外（テキストウィンドウの文字の大きさのキーなど）で変わった。数で持つ欄を今の値にする。
     pub fn follow_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // 保存先が戻った・設定のファイルを読めたので、保存できないという知らせは当たらない
+        let problem = cx.global::<Settings>().problems.config.is_some();
+        if std::mem::replace(&mut self.folder_had_problem, problem)
+            && !problem
+            && std::mem::take(&mut self.error_from_folder)
+        {
+            self.error = None;
+        }
         self.follow_numbers(window, cx);
         // 既定の案内はホットキー・キー操作・表示言語から作るので、既定のままなら作り直す
         if self.guidance_value.is_none() {
@@ -686,21 +760,34 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// 数で持つ欄を今の値にする。打っている途中の欄は、離れたときに確定するので触らない
+    /// 数で持つ欄を今の値にする。打っている途中の欄は、離れたときに確定するので触らない。
+    /// フォーカスがあっても書き換えていなければ今の値にする。古い値を残すと、離れたときにその値へ戻してしまう
     fn follow_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let config = cx.global::<Settings>().config.clone();
-        for (input, value) in [
-            (self.font_size.clone(), config.text_font_size.to_string()),
-            (
-                self.history_size.clone(),
-                config.text_history_size.to_string(),
-            ),
-        ] {
-            if !input.read(cx).focus_handle(cx).is_focused(window) {
-                self.set_input(&input, value, window, cx);
-            }
+        let typing = |input: &Entity<InputState>, shown: &str, cx: &App| {
+            let input = input.read(cx);
+            input.focus_handle(cx).is_focused(window) && input.value() != shown
+        };
+        let history_size = typing(&self.history_size, &self.shown_history_size, cx);
+        let font_size = typing(&self.font_size, &self.shown_font_size, cx);
+        if !history_size {
+            self.show_history_size(window, cx);
+        }
+        if !font_size {
+            self.show_font_size(window, cx);
         }
         self.follow_opacity(window, cx);
+    }
+
+    fn show_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let size = cx.global::<Settings>().config.text_history_size.to_string();
+        self.shown_history_size.clone_from(&size);
+        self.set_input(&self.history_size.clone(), size, window, cx);
+    }
+
+    fn show_font_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let size = cx.global::<Settings>().config.text_font_size.to_string();
+        self.shown_font_size.clone_from(&size);
+        self.set_input(&self.font_size.clone(), size, window, cx);
     }
 
     /// テキストウィンドウから定型文を足した。並びの末尾に足す（保存はテキストウィンドウの側でする）
@@ -729,10 +816,29 @@ impl SettingsView {
         }
     }
 
-    /// 窓を閉じる前に、離れるまで保存しない欄（履歴の件数・文字の大きさ）に打った値を確定する
+    /// 窓を閉じる前に、離れるまで保存しない欄（履歴の件数・文字の大きさ）に打った値を確定する。
+    /// 確定できなければ、次に設定ウィンドウを開いたときに知らせる
     pub fn commit_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.commit_font_size(window, cx);
-        self.commit_history_size(window, cx);
+        let failed = [
+            self.commit_font_size(window, cx),
+            self.commit_history_size(window, cx),
+        ];
+        if let Some(code) = failed.into_iter().find_map(Result::err) {
+            cx.global_mut::<Settings>().save_error = Some(code);
+        }
+    }
+
+    /// 件数がピン留めより少ないので保存しなかったのなら、件数の行に知らせを出して true を返す
+    fn show_history_size_error(&mut self, code: &str, cx: &mut Context<Self>) -> bool {
+        let Some(count) = code.strip_prefix(mawok_core::error_codes::HISTORY_SIZE_BELOW_PINNED)
+        else {
+            return false;
+        };
+        self.history_size_error = Some(
+            Msg::SettingsHistorySizePinnedError.fmt(lang(cx), &[("count", &count.to_owned())]),
+        );
+        cx.notify();
+        true
     }
 
     /// 背景の不透明度のつまみを、今の設定の値にする。設定のほかの項目が変わっただけのときは、動かしている途中のつまみを戻さない
@@ -746,7 +852,12 @@ impl SettingsView {
         });
     }
 
-    fn commit_history_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 件数の欄に打った値を確定する。保存できなければ、その符号を返す
+    fn commit_history_size(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let current = cx.global::<Settings>().config.text_history_size;
         let typed = self.history_size.read(cx).value().to_string();
         // 前に出した「ピン留めより少なくできない」は、打ち直して離れたら消す
@@ -754,52 +865,59 @@ impl SettingsView {
             cx.notify();
         }
         // 空のまま離れたら、保存せずに今の件数へ戻す。0 は履歴を使わない値なので保存する
-        let Some(size) = committed_integer(&typed, 0, config::MAX_DRAFT_HISTORY_SIZE) else {
-            self.set_input(&self.history_size.clone(), current.to_string(), window, cx);
-            return;
-        };
-        self.set_input(&self.history_size.clone(), size.to_string(), window, cx);
-        if size == current {
-            return;
-        }
-        self.error = None;
-        match actions::set_history_size(cx, size) {
-            Ok(()) => {}
-            Err(code) => {
-                let lang = lang(cx);
-                if let Some(count) =
-                    code.strip_prefix(mawok_core::error_codes::HISTORY_SIZE_BELOW_PINNED)
-                {
-                    self.history_size_error = Some(
-                        Msg::SettingsHistorySizePinnedError
-                            .fmt(lang, &[("count", &count.to_owned())]),
-                    );
-                } else {
-                    self.error = Some(mawok_core::ui::errors::settings_failure(&code, lang));
-                }
-                // 保存できなければ、欄を今の件数に戻す。戻さないと、保存されていない値が欄に残る
-                let current = cx.global::<Settings>().config.text_history_size;
-                self.set_input(&self.history_size.clone(), current.to_string(), window, cx);
+        let size = (typed != self.shown_history_size)
+            .then(|| committed_integer(&typed, 0, config::MAX_DRAFT_HISTORY_SIZE))
+            .flatten()
+            .filter(|size| *size != current);
+        let result = match size {
+            Some(size) => {
+                self.error = None;
+                actions::set_history_size(cx, size)
             }
+            None => Ok(()),
+        };
+        if let Err(code) = &result
+            && !self.show_history_size_error(code, cx)
+        {
+            self.show_save_error(code, cx);
         }
+        // 保存できなければ、欄を今の件数に戻す。戻さないと、保存されていない値が欄に残る
+        self.show_history_size(window, cx);
         cx.notify();
+        result
     }
 
-    fn commit_font_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 文字の大きさの欄に打った値を確定する。保存できなければ、その符号を返す
+    fn commit_font_size(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let current = cx.global::<Settings>().config.text_font_size;
         let typed = self.font_size.read(cx).value().to_string();
-        let Some(size) = committed_integer(
-            &typed,
-            config::MIN_DRAFT_FONT_SIZE,
-            config::MAX_DRAFT_FONT_SIZE,
-        ) else {
-            self.set_input(&self.font_size.clone(), current.to_string(), window, cx);
-            return;
+        let size = (typed != self.shown_font_size)
+            .then(|| {
+                committed_integer(
+                    &typed,
+                    config::MIN_DRAFT_FONT_SIZE,
+                    config::MAX_DRAFT_FONT_SIZE,
+                )
+            })
+            .flatten()
+            .filter(|size| *size != current);
+        let result = match size {
+            Some(size) => {
+                self.error = None;
+                self.backup_notice = None;
+                let result =
+                    crate::settings::update(cx, move |config| config.text_font_size = size);
+                self.after_save(result.clone(), cx);
+                result
+            }
+            None => Ok(()),
         };
-        self.set_input(&self.font_size.clone(), size.to_string(), window, cx);
-        if size != current {
-            self.save(cx, move |config| config.text_font_size = size);
-        }
+        self.show_font_size(window, cx);
+        result
     }
 
     /// 欄の値を、設定から書き換える。書き換えで出る Change を、利用者の入力として保存し直さない
@@ -1030,7 +1148,7 @@ impl SettingsView {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let composing = self.composing(window, cx);
-        let key = crate::keys::pressed(event, composing);
+        let key = crate::keys::pressed(event, composing, window);
         let platform = Platform::current();
         if let Some(target) = self.recording {
             // IME が処理したキー（変換中の Esc など）は、変換の操作なので記録にも中止にも使わない
@@ -1053,6 +1171,11 @@ impl SettingsView {
             }
             cx.stop_propagation();
             self.record_key(target, &key, platform, cx);
+            return;
+        }
+        if is_quit_key(&key, platform) {
+            cx.stop_propagation();
+            cx.defer(crate::windows::quit);
             return;
         }
         // 確かめのダイアログ（保存先を替えるときの確かめ・バックアップから戻す・履歴の削除）や、メニュー（行の「…」・

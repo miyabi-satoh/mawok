@@ -129,15 +129,16 @@ fn focus_on_open(cx: &App) -> bool {
     !(cfg!(target_os = "macos") && cx.global::<crate::hooks::Hooks>().0.use_native_window())
 }
 
-/// どの窓でも同じ、窓を作るときの指定
+/// どの窓でも同じ、窓を作るときの指定。`display_id` が None なら主ディスプレイ
 pub(crate) fn base_options(
     title: &str,
-    bounds: Bounds<Pixels>,
+    (bounds, display_id): (Bounds<Pixels>, Option<DisplayId>),
     min: (f32, f32),
     cx: &App,
 ) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        display_id,
         window_min_size: Some(size(px(min.0), px(min.1))),
         titlebar: Some(TitlebarOptions {
             title: Some(title.to_owned().into()),
@@ -158,9 +159,10 @@ fn options(
     cx: &App,
 ) -> WindowOptions {
     let _ = name;
-    let initial = Bounds::centered(None, size(px(size_value.0), px(size_value.1)), cx);
+    let centered = Bounds::centered(None, size(px(size_value.0), px(size_value.1)), cx);
+    let initial = (centered, None);
     #[cfg(windows)]
-    let initial = crate::window_state::restore(&state_path(name, cx), min).unwrap_or(initial);
+    let initial = crate::window_state::restore(&state_path(name, cx), min, cx).unwrap_or(initial);
     base_options(title, initial, min, cx)
 }
 
@@ -169,7 +171,9 @@ fn remember_bounds(name: &str, window: &Window, cx: &App) {
     #[cfg(windows)]
     crate::window_state::save(
         &state_path(name, cx),
+        window,
         crate::window_state::screen_bounds(window, cx),
+        cx,
     );
     #[cfg(not(windows))]
     let _ = (name, window, cx);
@@ -409,7 +413,10 @@ pub fn quit(cx: &mut App) {
 /// Dock の「終了」・ログアウト・サインアウトなど、OS が終えるとき。`quit` を通った後にも呼ばれる
 pub(crate) fn ended_by_os(cx: &mut App) {
     storage::start_quitting(cx);
+    save_open_windows(cx);
     draft::keep_unfinished(cx);
+    #[cfg(windows)]
+    crate::tray_native::remove(cx);
     storage::finish_now(cx);
 }
 

@@ -59,10 +59,18 @@ pub struct Backup {
     pub changes: Vec<BackupDifference>,
 }
 
-/// バックアップへ戻した後の設定。デバイスごとに決める項目（ログイン時の起動）は今のまま残す
-pub fn restore(current: &Config, backup: &Config) -> Config {
+/// バックアップへ戻した後の設定。デバイスごとに決める項目（ログイン時の起動）は今のまま残す。履歴の件数も、減るときは
+/// 今のまま残す。履歴はバックアップに入っていないので、減らして消えた履歴は、戻す前のバックアップからも戻せない。
+/// `loaded` は、今の設定が保存先から読んだものか。読めていなければ今の件数は既定の値なので、バックアップの件数にする
+pub fn restore(current: &Config, loaded: bool, backup: &Config) -> Config {
+    let size = backup.text_history_size;
     Config {
         autostart: current.autostart,
+        text_history_size: if loaded {
+            size.max(current.text_history_size)
+        } else {
+            size
+        },
         ..backup.clone()
     }
 }
@@ -186,7 +194,7 @@ mod tests {
             replacements: vec![replacement("a", "c"), replacement("くろーど", "Claude")],
             ..Config::default()
         };
-        let restored = restore(&current, &backup);
+        let restored = restore(&current, true, &backup);
         assert!(!restored.autostart);
         let changes = differences(&current, &restored);
         let row = |from, to| BackupValue::Replacement(replacement(from, to));
@@ -207,12 +215,28 @@ mod tests {
         );
     }
 
+    /// 件数を減らして消えた履歴は戻せないので、減るときは今の件数のままにする
+    #[test]
+    fn does_not_reduce_the_history_size() {
+        let with = |text_history_size| Config {
+            text_history_size,
+            ..Config::default()
+        };
+        for (current, backup, expected) in [(100, 0, 100), (100, 20, 100), (20, 100, 100)] {
+            let restored = restore(&with(current), true, &with(backup));
+            assert_eq!(restored.text_history_size, expected, "{current} {backup}");
+        }
+        assert!(differences(&with(100), &restore(&with(100), true, &with(20))).is_empty());
+        // 今の設定を読めていなければ、今の件数は利用者が選んだ値ではない
+        assert_eq!(restore(&with(100), false, &with(0)).text_history_size, 0);
+    }
+
     #[test]
     fn nothing_differs_from_the_same_settings() {
         let config = Config {
             replacements: vec![replacement("a", "b")],
             ..Config::default()
         };
-        assert!(differences(&config, &restore(&config, &config)).is_empty());
+        assert!(differences(&config, &restore(&config, true, &config)).is_empty());
     }
 }
