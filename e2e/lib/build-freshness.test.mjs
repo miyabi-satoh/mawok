@@ -9,7 +9,7 @@ import { isAppSource, staleBuildMessage } from './build-freshness.mjs';
 
 // 手元の git の環境に左右されず、呼び出し元のリポジトリにも触れないようにする
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name];
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+process.env.GIT_CONFIG_GLOBAL = '/dev/null'; // Windows でも git がこの名前を読み替える
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 
 const BUILT_AT = new Date('2026-01-01T00:00:00Z');
