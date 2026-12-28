@@ -710,19 +710,30 @@ fn to_value(value: &Value) -> Option<toml_edit::Value> {
     })
 }
 
-/// 置き場のうち読めないもの（docs/config.md「保存先」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
-/// サンドボックスが読ませない。既定の置き場は、無ければ作ってよい
-pub fn unavailable_place(dir: &Path, chosen: bool) -> Option<Unreachable> {
-    // 既定の置き場が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
-    if chosen || dir.is_symlink() {
-        let target = || folder_access::link_target(dir).unwrap_or_else(|| dir.to_path_buf());
-        match folder_access::dir_reach(dir) {
-            Reach::Readable => {}
-            Reach::Missing => return Some(Unreachable::Missing(target())),
-            Reach::Denied => return Some(Unreachable::Denied(target())),
+/// 設定の保存先
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folder {
+    pub path: PathBuf,
+    /// 利用者が選んだものか。既定の保存先は、無ければ作ってよい
+    pub chosen: bool,
+}
+
+impl Folder {
+    /// 保存先のうち読めないもの（docs/config.md「保存先」）。選んだフォルダーか、設定のファイルの symlink の先が無いか、
+    /// サンドボックスが読ませない。外れたドライブの場所に普通のフォルダーを作らないよう、書く前にも見る
+    pub fn unavailable(&self) -> Option<Unreachable> {
+        let dir = &self.path;
+        // 既定の保存先が、先の無い symlink（stow がフォルダーごと張ったもの）のときも無いとみる
+        if self.chosen || dir.is_symlink() {
+            let target = || folder_access::link_target(dir).unwrap_or_else(|| dir.clone());
+            match folder_access::dir_reach(dir) {
+                Reach::Readable => {}
+                Reach::Missing => return Some(Unreachable::Missing(target())),
+                Reach::Denied => return Some(Unreachable::Denied(target())),
+            }
         }
+        unreachable_link(dir)
     }
-    unreachable_link(dir)
 }
 
 /// 置き場のファイルから読んだ設定（`load_config`）
@@ -1313,7 +1324,11 @@ mod tests {
         let settings_dir = config.join("mawok");
         std::os::unix::fs::symlink("../dotfiles/mawok", &settings_dir).unwrap();
         assert_eq!(
-            unavailable_place(&settings_dir, false),
+            Folder {
+                path: settings_dir,
+                chosen: false
+            }
+            .unavailable(),
             Some(Unreachable::Missing(dir.join("dotfiles/mawok")))
         );
     }

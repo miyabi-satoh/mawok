@@ -266,12 +266,16 @@ fn tray_item(cx: &App, id: &str) -> Option<Item> {
         })
 }
 
+/// 今の設定の保存先
+fn directory(cx: &mut TestAppContext) -> std::path::PathBuf {
+    cx.update(|cx| cx.global::<Settings>().directory.clone())
+}
+
 /// ファイルに保存した履歴
 fn saved_history(cx: &mut TestAppContext) -> Vec<String> {
     let path = cx.update(|cx| crate::history_file::path(cx));
-    mawok_core::history_store::load_merged(&path)
-        .unwrap()
-        .texts()
+    let own = mawok_core::history_store::load(&path).unwrap();
+    mawok_core::history_store::merge_others(own, &path).texts()
 }
 
 /// テキストウィンドウに出す履歴

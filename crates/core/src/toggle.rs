@@ -23,6 +23,25 @@ pub fn single_instance_address(identifier: &str) -> (String, String) {
     (name, path)
 }
 
+/// このプロセスの引数 `args` と作業フォルダーを、動いている Mawok に渡す
+pub fn call_running(
+    connection: &zbus::blocking::Connection,
+    identifier: &str,
+    args: Vec<String>,
+) -> zbus::Result<()> {
+    let (name, path) = single_instance_address(identifier);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    connection
+        .call_method(
+            Some(name.as_str()),
+            path.as_str(),
+            Some("org.SingleInstance.DBus"),
+            "ExecuteCallback",
+            &(args, cwd.to_string_lossy().as_ref()),
+        )
+        .map(|_| ())
+}
+
 /// `--toggle` で起動されたとき、動いている Mawok に知らせる。知らせたら true を返し、呼んだ側はそのまま終わる。
 /// 画面の準備より先に知らせて終わるので、キーを押してから窓が出るまでが遅れない
 pub fn forward_to_running(identifier: &str) -> bool {
@@ -37,7 +56,6 @@ pub fn forward_to_running(identifier: &str) -> bool {
     {
         args.push(format!("{ACTIVATION_TOKEN_ARG}{token}"));
     }
-    let (name, path) = single_instance_address(identifier);
     // 動いている Mawok が固まっていても、キーを押すたびに呼ばれたプロセスが長く残らないよう、すぐに諦める
     let Ok(connection) = zbus::blocking::connection::Builder::session()
         .map(|builder| builder.method_timeout(METHOD_TIMEOUT))
@@ -45,15 +63,8 @@ pub fn forward_to_running(identifier: &str) -> bool {
     else {
         return false;
     };
-    let cwd = std::env::current_dir().unwrap_or_default();
-    match connection.call_method(
-        Some(name.as_str()),
-        path.as_str(),
-        Some("org.SingleInstance.DBus"),
-        "ExecuteCallback",
-        &(args, cwd.to_string_lossy().as_ref()),
-    ) {
-        Ok(_) => true,
+    match call_running(&connection, identifier, args) {
+        Ok(()) => true,
         // 名前を持つプロセスが無い。動いていないので、起動して出す
         Err(zbus::Error::MethodError(error, _, _))
             if matches!(

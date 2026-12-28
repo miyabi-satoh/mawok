@@ -12,7 +12,7 @@ use mawok_core::{
     draft_keys::Platform,
     i18n::Lang,
     launch,
-    settings_files::{self, Unreachable},
+    settings_files::{self, Folder, Unreachable},
     settings_watch::{self, Seen},
 };
 
@@ -148,8 +148,9 @@ impl FolderRead {
 }
 
 /// 保存先を読む。つながらない保存先では返らないことがあるので、画面のスレッドで呼ばない
-fn read_folder(directory: &Path, device: &Device, fallback: &Config) -> FolderRead {
-    let unavailable = settings_files::unavailable_place(directory, device.settings_dir.is_some());
+fn read_folder(folder: &Folder, device: &Device, fallback: &Config) -> FolderRead {
+    let directory = &folder.path;
+    let unavailable = folder.unavailable();
     if unavailable.is_some() {
         return FolderRead {
             unavailable,
@@ -170,11 +171,10 @@ fn read_folder(directory: &Path, device: &Device, fallback: &Config) -> FolderRe
 }
 
 /// 起動のときに保存先を読む。`START_LIMIT` を過ぎたら、待つのをやめて None
-fn read_folder_at_start(directory: &Path, device: &Device) -> Option<FolderRead> {
+fn read_folder_at_start(folder: Folder, device: Device) -> Option<FolderRead> {
     let (send, receive) = mpsc::channel();
-    let (directory, device) = (directory.to_path_buf(), device.clone());
     std::thread::spawn(move || {
-        let _ = send.send(read_folder(&directory, &device, &Config::default()));
+        let _ = send.send(read_folder(&folder, &device, &Config::default()));
     });
     receive.recv_timeout(START_LIMIT).ok()
 }
@@ -199,7 +199,11 @@ impl Settings {
             .settings_dir
             .clone()
             .unwrap_or_else(|| paths.config.clone());
-        let read = read_folder_at_start(&directory, &device);
+        let folder = Folder {
+            path: directory.clone(),
+            chosen: device.settings_dir.is_some(),
+        };
+        let read = read_folder_at_start(folder, device.clone());
         let loaded = read.as_ref().is_some_and(FolderRead::has_settings);
         let (read_from, config, problem) = match read {
             Some(FolderRead {
@@ -253,6 +257,14 @@ impl Settings {
     /// 画面の表示言語。設定で固定していなければ OS の言語に従う
     pub fn lang(&self) -> Lang {
         Lang::resolve(self.config.language, Lang::system())
+    }
+
+    /// 今の保存先
+    pub fn folder(&self) -> Folder {
+        Folder {
+            path: self.directory.clone(),
+            chosen: self.device.settings_dir.is_some(),
+        }
     }
 
     /// 保存先に書いてある設定
@@ -334,29 +346,26 @@ pub fn watch(cx: &mut App) {
     let state = cx.global_mut::<Settings>();
     state.starting_watch += 1;
     let directory = state.directory.clone();
+    let folder = state.folder();
     let read_from = state.read_from.clone();
-    let chosen = state.device.settings_dir.is_some();
-    let started = storage::run(cx, {
-        let directory = directory.clone();
-        move || {
-            // 見張りは履歴のフォルダーを作るので、外れたドライブの場所に作らない
-            if settings_files::unavailable_place(&directory, chosen).is_some() {
-                return None;
-            }
-            Some(settings_watch::start(
-                &directory,
-                &history_dir(&directory),
-                read_from,
-                move |changed| {
-                    if changed.settings {
-                        let _ = sender.send_blocking(crate::Command::SettingsChanged);
-                    }
-                    if changed.history {
-                        let _ = sender.send_blocking(crate::Command::HistoryChanged);
-                    }
-                },
-            ))
+    let started = storage::run(cx, move || {
+        // 見張りは履歴のフォルダーを作るので、外れたドライブの場所に作らない
+        if folder.unavailable().is_some() {
+            return None;
         }
+        Some(settings_watch::start(
+            &folder.path,
+            &history_dir(&folder.path),
+            read_from,
+            move |changed| {
+                if changed.settings {
+                    let _ = sender.send_blocking(crate::Command::SettingsChanged);
+                }
+                if changed.history {
+                    let _ = sender.send_blocking(crate::Command::HistoryChanged);
+                }
+            },
+        ))
     });
     cx.spawn(async move |cx| {
         let result = started.await;
@@ -401,15 +410,16 @@ fn read(cx: &mut App) {
     state.read_wanted = false;
     state.reading = true;
     let directory = state.directory.clone();
+    let folder = state.folder();
     let mut device = state.device.clone();
     let was_unavailable = state.problems.folder_unavailable();
     let current = state.config.clone();
     let reading = storage::run(cx, {
-        let (directory, current) = (directory.clone(), current.clone());
+        let current = current.clone();
         move || {
             // 見回るたびに失敗するので、ログに出さない
             let renewed = was_unavailable && restore_bookmarks(&mut device, |_, _| {});
-            let read = read_folder(&directory, &device, &current);
+            let read = read_folder(&folder, &device, &current);
             (renewed.then_some(device), read)
         }
     });
@@ -707,19 +717,18 @@ pub fn update_then(
 
 /// まだ書いていない変更を書く処理。`all` なら、すべての項目を書く
 fn write_changes(state: &Settings, all: bool) -> impl FnOnce() -> Result<(), String> + use<> {
-    let directory = state.directory.clone();
-    let chosen = state.device.settings_dir.is_some();
+    let folder = state.folder();
     let (before, next) = (state.saved.clone(), state.config.clone());
     move || {
         // 外れたドライブの場所に、普通のフォルダーを作らない
-        if let Some(place) = settings_files::unavailable_place(&directory, chosen) {
+        if let Some(place) = folder.unavailable() {
             return Err(place.code().into());
         }
         if all {
-            return write_all(&directory, &next);
+            return write_all(&folder.path, &next);
         }
         settings_files::write(
-            &directory,
+            &folder.path,
             &os_name(),
             config::key::IN_FILES,
             settings_files::Scope::Changed(&config::file_entries(&before)),

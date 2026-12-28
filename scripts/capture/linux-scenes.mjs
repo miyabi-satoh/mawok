@@ -6,7 +6,7 @@
 // 打てない (us の配列) ので、クリップボードに置いて Ctrl+V で貼る。
 // 窓の操作と入力は、Linux の確認 (e2e/linux) の補助を使い回す。
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import { exposeElements, selectSettingsCategory, windows } from '../../e2e/lib/l
 import {
 	CONFIG_DIR,
 	ensureSessionEnv,
+	feedClipboard,
 	holdUserState,
 	isDraftVisible,
 	KEY,
@@ -76,14 +77,7 @@ async function scrollDown(notches = 40) {
  * テキストウィンドウが開いている間でも置けるよう、Xwayland の側 (xclip) に置く (GNOME が Wayland の側へ渡す)
  */
 async function setClipboard(text) {
-	await new Promise((resolve, reject) => {
-		const child = spawn('xclip', ['-selection', 'clipboard', '-i'], {
-			stdio: ['pipe', 'ignore', 'ignore']
-		});
-		child.once('error', reject);
-		child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`xclip: ${code}`))));
-		child.stdin.end(text);
-	});
+	await feedClipboard('xclip', ['-selection', 'clipboard', '-i'], text);
 	await sleep(300);
 }
 

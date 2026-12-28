@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     atomic_file,
-    history_store::{self, History, HistoryOp, LoadError},
+    history_store::{self, Entry, History, HistoryOp, LoadError},
 };
 
 /// 控えのファイルの名前。device.json と同じフォルダーに置く
@@ -77,37 +77,16 @@ impl Queued {
     fn apply(&self, history: &History) -> History {
         match &self.change {
             // 書けた後に控えを消す前に終わると、次の起動でもう一度当てる。同じ本文を2回にしない
-            Change::Record { text }
-                if self.late
-                    && history
-                        .entries
-                        .iter()
-                        .any(|entry| entry.text == *text && entry.at >= self.at) =>
-            {
-                history.clone()
-            }
+            Change::Record { text } if self.is_done(text, &history.entries) => history.clone(),
             Change::Record { text } => {
                 history.apply(&HistoryOp::Record { text: text.clone() }, self.at)
             }
             // もう消してあるなら、消した後に覚え直した同じ本文まで消さない
-            Change::Delete { key }
-                if self.late
-                    && history
-                        .deleted
-                        .iter()
-                        .any(|entry| entry.text == *key && entry.at >= self.at) =>
-            {
-                history.clone()
-            }
+            Change::Delete { key } if self.is_done(key, &history.deleted) => history.clone(),
             Change::Delete { key } => history.without_key(key, self.at),
             // その後にほかのデバイスが付け外ししていても、書き終えた分で戻さない
             Change::Pin { text } | Change::Unpin { text }
-                if self.late
-                    && history
-                        .pinned
-                        .iter()
-                        .chain(&history.unpinned)
-                        .any(|entry| entry.text == *text && entry.at >= self.at) =>
+                if self.is_done(text, history.pinned.iter().chain(&history.unpinned)) =>
             {
                 history.clone()
             }
@@ -127,6 +106,14 @@ impl Queued {
                 history.cleared(self.at)
             }
         }
+    }
+
+    /// 後から書く操作（`late`）が、もう履歴に入っているか。`entries` に、同じ本文の、受けた時刻から後の記録があるかで見る
+    fn is_done<'a>(&self, text: &str, entries: impl IntoIterator<Item = &'a Entry>) -> bool {
+        self.late
+            && entries
+                .into_iter()
+                .any(|entry| entry.text == text && entry.at >= self.at)
     }
 
     /// 消した時刻を、このデバイスのファイルの履歴とだけ比べて決めるか。受けた後にほかのデバイスが足した履歴まで消さないため
