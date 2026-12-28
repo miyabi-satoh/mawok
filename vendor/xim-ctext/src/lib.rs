@@ -179,6 +179,23 @@ fn push_extended(out: &mut String, segment: &[u8]) {
     }
 }
 
+/// encoding_rs (WHATWG の表) が、Xlib の表 (libX11 の `jisx0208.h`) と違う字にする JIS X 0208 の6字。
+/// 送る側は Xlib の表で符号にするので、その表で戻す。戻さないと、打った「〜」が「～」になる
+fn xlib_symbol(encoding: &'static encoding_rs::Encoding, pair: [u8; 2]) -> Option<char> {
+    if encoding != encoding_rs::EUC_JP {
+        return None;
+    }
+    Some(match pair {
+        [0xA1, 0xC1] => '\u{301C}',
+        [0xA1, 0xC2] => '\u{2016}',
+        [0xA1, 0xDD] => '\u{2212}',
+        [0xA1, 0xF1] => '\u{00A2}',
+        [0xA1, 0xF2] => '\u{00A3}',
+        [0xA2, 0xCC] => '\u{00AC}',
+        _ => return None,
+    })
+}
+
 fn push_decoded(out: &mut String, encoding: &'static encoding_rs::Encoding, bytes: &[u8]) {
     let (text, _) = encoding.decode_without_bom_handling(bytes);
     out.push_str(&text);
@@ -272,7 +289,11 @@ pub fn compound_text_to_utf8(bytes: &[u8]) -> Result<String, DecodeError> {
                         let second = bytes.get(i + 1).copied().filter(|&b| in_half(b));
                         match (charset, second) {
                             (Charset::Double(encoding), Some(second)) => {
-                                push_decoded(&mut out, encoding, &[byte | 0x80, second | 0x80]);
+                                let pair = [byte | 0x80, second | 0x80];
+                                match xlib_symbol(encoding, pair) {
+                                    Some(symbol) => out.push(symbol),
+                                    None => push_decoded(&mut out, encoding, &pair),
+                                }
                                 i += 2;
                             }
                             (_, Some(_)) => {
@@ -371,6 +392,18 @@ mod tests {
     #[test]
     fn greek() {
         assert_eq!(decode(&[27, 45, 70, 217]).unwrap(), "Ω");
+    }
+
+    #[test]
+    fn jis_symbols_follow_the_xlib_table() {
+        let bytes = [
+            27, 36, 40, 66, 0x21, 0x41, 0x21, 0x42, 0x21, 0x5D, 0x21, 0x71, 0x21, 0x72, 0x22, 0x4C,
+            0x21, 0x40,
+        ];
+        assert_eq!(
+            decode(&bytes).unwrap(),
+            "\u{301C}\u{2016}\u{2212}\u{A2}\u{A3}\u{AC}\u{FF3C}"
+        );
     }
 
     #[test]

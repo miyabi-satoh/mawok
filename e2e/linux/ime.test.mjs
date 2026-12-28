@@ -166,6 +166,18 @@ test.describe('Linux: 日本語入力の変換中のキー', { skip: reason ?? f
 		assert.equal(await copyAll(), 'ﾆﾎﾝ');
 	});
 
+	test('日本語入力で打った「〜」が、別の字にならずに入る', async () => {
+		// Xorg の XIM では JIS X 0208 の符号で届く。Xlib の表で戻さないと「～」(U+FF5E) になる (vendor/xim-ctext/README.md)
+		await setClipboard(MARK);
+		await showDraft();
+		await setIme(true);
+		// Mozc は、ひらがなの入力で ~ を 〜 (U+301C) にする
+		await typeText('~');
+		await sleep(300);
+		await press(KEY.enter);
+		assert.equal(await copyAll(), '\u301C');
+	});
+
 	test('変換候補を出している間の ↑ は候補を選ぶだけで、履歴は出ない', async () => {
 		const entry = 'history-entry';
 		await setClipboard(MARK);
