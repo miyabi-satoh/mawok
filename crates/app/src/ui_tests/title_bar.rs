@@ -1,6 +1,6 @@
 use super::{
-    activate, advance, client_decorations, frame, info, lang, lose_focus, on, open_settings,
-    open_text_window, setup, text_window,
+    SHADOW, activate, advance, client_decorations, frame, info, lang, lose_focus, on,
+    open_settings, open_text_window, setup, text_window,
 };
 use crate::info_window::InfoKind;
 use gpui_kit::{
@@ -41,12 +41,13 @@ fn dragging_bar(
     (handle, bar)
 }
 
-/// 窓を前面にして描き、枠線のすぐ内側の右下の角を返す
+/// 窓を前面にして描き、大きさの変更が始まる右下の角を返す。影のある OS では、画面を描く範囲の外（影の側）にする
 fn bottom_right_edge(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Point<Pixels> {
     on(cx, handle, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
-        frame(window).bottom_right() - point(px(1.), px(1.))
+        let offset = px(if SHADOW > 0. { 2. } else { -1. });
+        frame(window).bottom_right() + point(offset, offset)
     })
 }
 

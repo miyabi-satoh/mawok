@@ -33,7 +33,7 @@ pub struct BlurCheck {
     pub file_dialog_open: bool,
     /// アプリが描くタイトルバーか窓の端で、窓を動かしているか大きさを変えている途中か。
     /// デスクトップがその間フォーカスを外すことがある（GNOME の Wayland）
-    pub moving_window: bool,
+    pub dragging_frame: bool,
 }
 
 /// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動や大きさの変更のためではないときだけ
@@ -44,7 +44,7 @@ pub fn should_hide_on_blur(check: BlurCheck) -> bool {
         && !check.focused
         && !check.settings_open
         && !check.file_dialog_open
-        && !check.moving_window
+        && !check.dragging_frame
 }
 
 #[cfg(test)]
@@ -60,7 +60,7 @@ mod tests {
             focused: false,
             settings_open: false,
             file_dialog_open: false,
-            moving_window: false,
+            dragging_frame: false,
         }
     }
 
@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn keeps_draft_while_moving_the_window_by_the_title_bar() {
         assert!(!should_hide_on_blur(BlurCheck {
-            moving_window: true,
+            dragging_frame: true,
             ..blurred()
         }));
     }

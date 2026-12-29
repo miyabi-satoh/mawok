@@ -241,7 +241,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     focused: is_front(window),
                     settings_open,
                     file_dialog_open: state.file_dialog_open,
-                    moving_window: state.dragging_frame,
+                    dragging_frame: state.dragging_frame,
                 };
                 // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
                 // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする
