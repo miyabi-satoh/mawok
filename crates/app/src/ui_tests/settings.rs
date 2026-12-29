@@ -594,6 +594,23 @@ fn 保存先が戻ったら_保存できなかった知らせを消す(cx: &mut 
 }
 
 #[gpui_kit::test]
+fn 確認を開いたまま表示言語が変わると_確認も新しい言語で出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-confirm-language");
+    setup(cx, &dir);
+    configure(cx, |c| c.language = Language::Ja);
+    let handle = open(cx);
+    click(cx, handle, "clear-history");
+    let title = Msg::SettingsDraftHistoryClearTitle;
+    assert!(asks(cx, handle, title.text(Lang::Ja)));
+    // ほかのデバイスで変えた設定が届いたとき
+    configure(cx, |c| c.language = Language::En);
+    assert!(asks(cx, handle, title.text(Lang::En)));
+    assert!(!asks(cx, handle, title.text(Lang::Ja)));
+}
+
+#[gpui_kit::test]
 fn 履歴を削除で確かめてから履歴を消し_キャンセルでは消さない(
     cx: &mut TestAppContext,
 ) {
