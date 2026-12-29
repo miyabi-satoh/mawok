@@ -1,6 +1,6 @@
 use super::{
-    activate, advance, client_decorations, info, lang, lose_focus, on, open_settings,
-    open_text_window, setup, text_window,
+    SHADOW, activate, advance, client_decorations, frame, info, lang, lose_focus, on,
+    open_settings, open_text_window, setup, text_window,
 };
 use crate::info_window::InfoKind;
 use gpui_kit::{
@@ -39,6 +39,16 @@ fn dragging_bar(
         Modifiers::default(),
     );
     (handle, bar)
+}
+
+/// 窓を前面にして描き、大きさの変更が始まる右下の角を返す。影のある OS では、画面を描く範囲の外（影の側）にする
+fn bottom_right_edge(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Point<Pixels> {
+    on(cx, handle, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        let offset = px(if SHADOW > 0. { 2. } else { -1. });
+        frame(window).bottom_right() + point(offset, offset)
+    })
 }
 
 #[gpui_kit::test]
@@ -130,5 +140,62 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
     visual.simulate_mouse_move(bar, None, Modifiers::default());
     visual.deactivate_window();
     advance(cx, Duration::from_millis(150));
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 端で大きさを変えている間はフォーカスが外れても隠さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("frame-resize");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    client_decorations(cx, handle);
+    let edge = bottom_right_edge(cx, handle);
+    VisualTestContext::from_window(handle, cx).simulate_mouse_down(
+        edge,
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_some());
+
+    // 変え終えてフォーカスが戻った後に、ほかへ移ったら隠す
+    activate(cx, handle);
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 端を押して離した後は_フォーカスが外れたら隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("frame-release");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    client_decorations(cx, handle);
+    let edge = bottom_right_edge(cx, handle);
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    visual.simulate_mouse_down(edge, MouseButton::Left, Modifiers::default());
+    visual.simulate_mouse_up(edge, MouseButton::Left, Modifiers::default());
+    lose_focus(cx, handle);
+    assert!(text_window(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn 端でない所を押した後は_フォーカスが外れたら隠す(cx: &mut TestAppContext) {
+    let dir = TempDir::new("frame-content");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    client_decorations(cx, handle);
+    let middle = on(cx, handle, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        frame(window).center()
+    });
+    VisualTestContext::from_window(handle, cx).simulate_mouse_down(
+        middle,
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
 }

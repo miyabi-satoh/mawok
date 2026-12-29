@@ -301,11 +301,12 @@ impl SettingsView {
     /// バックアップから戻す（docs/config.md「バックアップ」）。新しい順に並べ、戻すと今の設定から変わる所を添える。
     /// 一覧が長くても窓に収まるよう、題名とボタンを残して中身だけを送る
     pub(crate) fn open_backups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = lang(cx);
         let state = Rc::new(RefCell::new(BackupDialog::default()));
         state.borrow_mut().load(None, cx);
         let scroll = ScrollHandle::new();
         window.open_dialog(cx, move |dialog, window, cx| {
+            // 戻した設定で表示言語が変わることがあるので、描くたびに読む
+            let lang = crate::settings::lang(cx);
             let theme = cx.theme().clone();
             let current = state.borrow();
             let selected = current.selected.clone();

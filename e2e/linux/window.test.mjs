@@ -195,6 +195,32 @@ test.describe('Linux: テキストウィンドウ', () => {
 		await copyAndHide('moved');
 	});
 
+	test('GNOME Wayland でテキストウィンドウの端を引いて大きさを変えても隠れず、続けて書ける', async (t) => {
+		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
+			t.skip('GNOME Wayland のクライアント装飾を確認する');
+			return;
+		}
+		await launchApp();
+		launchDirect(['--toggle']);
+		await waitDraftVisible(true);
+		const before = await placedWindow(DRAFT_TITLE, 'テキストウィンドウ');
+		const [x, y, width, height] = before.frame;
+		await dragPosition(x + width + 1, y + height + 1, 60, 40);
+		await waitFor(
+			() => mawokWindows(DRAFT_TITLE),
+			(w) => w.length === 1 && w[0].frame[2] > width && w[0].frame[3] > height,
+			{ label: '窓が大きくなる' }
+		);
+		await expectStays(isDraftVisible, true, {
+			label: '大きさを変えた後も出ている',
+			duration: 1500
+		});
+		await waitActiveApp('mawok', '大きさを変えた後のフォーカス');
+		await pressKeys(KEY.ctrl, KEY.a);
+		await typeText('resized');
+		await copyAndHide('resized');
+	});
+
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {
 		if (process.env.XDG_SESSION_TYPE !== 'x11') {
 			t.skip('Wayland には窓を最前面に保つ口が無い');
