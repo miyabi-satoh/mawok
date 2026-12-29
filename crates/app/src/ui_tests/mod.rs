@@ -3,7 +3,7 @@ use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, Decorations, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, Pixels, Point, TestAppContext, VisualTestContext, Window,
+    EntityInputHandler, Global, Pixels, Point, TestAppContext, VisualTestContext, Window,
     base::test_support::ElementSnapshot,
     px,
     test::{TestInput, TestWindowExt},
@@ -1265,7 +1265,36 @@ fn 前面の窓をもう一度呼ぶとコピーして隠す(cx: &mut TestAppCon
     assert_eq!(calls.borrow().returns, 1);
 }
 
+/// アプリが使う一時フォルダー
+#[derive(Default)]
+struct UsedDirs(Vec<TempDir>);
+impl Global for UsedDirs {}
+
+/// 一時フォルダーを、アプリを手放すまで残す。
+/// GPUI は、テストの関数が終わった後に、残っていた処理を実行してからアプリを手放す。関数の終わりにフォルダーを消すと、
+/// その処理が履歴のフォルダーやバックアップを書いて、フォルダーを作り直すため
+fn keep_until_app_ends(cx: &mut TestAppContext, dir: &TempDir) {
+    cx.update(|cx| cx.default_global::<UsedDirs>().0.push(dir.clone()));
+}
+
+/// 関数の終わりに処理が残っているテストの、GPUI の後始末と同じ順に進める
+#[test]
+fn 終わりに処理が残っていても一時フォルダーを残さない() {
+    let mut cx = TestAppContext::single();
+    let dir = TempDir::new("mawok-temp-dir-removed");
+    let path = dir.path().to_owned();
+    setup(&mut cx, &dir);
+    drop(dir);
+    cx.run_until_parked();
+    assert!(path.exists());
+    cx.update(|cx| cx.quit());
+    cx.run_until_parked();
+    drop(cx);
+    assert!(!path.exists());
+}
+
 fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
+    keep_until_app_ends(cx, dir);
     let settings = Settings::load(&paths(dir));
     // ログイン時の起動は、設定のとおりに OS に登録してある状態から始める
     let calls = Rc::new(RefCell::new(Calls {
@@ -1281,6 +1310,7 @@ fn setup(cx: &mut TestAppContext, dir: &TempDir) -> Rc<RefCell<Calls>> {
 #[gpui_kit::test]
 fn 起動時は初回だけ窓を表示する(cx: &mut TestAppContext) {
     let dir = TempDir::new("mawok-launch-ui");
+    keep_until_app_ends(cx, &dir);
     let paths = paths(&dir);
     let calls = Rc::new(RefCell::new(Calls::default()));
     let settings = Settings::load(&paths);

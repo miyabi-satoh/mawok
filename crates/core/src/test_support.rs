@@ -3,12 +3,16 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crate::text::Replacement;
 
-/// テストごとの一時フォルダー。落ちたテストでも残さないよう、手放すときにフォルダーごと消す
-pub struct TempDir(PathBuf);
+/// テストごとの一時フォルダー。落ちたテストでも残さないよう、複製も含めてすべて手放したときにフォルダーごと消す
+#[derive(Clone)]
+pub struct TempDir(Arc<Folder>);
+
+struct Folder(PathBuf);
 
 impl TempDir {
     /// `name` は、並んで走るほかのテストと重ならないものにする
@@ -16,27 +20,27 @@ impl TempDir {
         let dir = std::env::temp_dir().join(format!("mawok-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("the temporary folder can be made");
-        Self(dir)
+        Self(Arc::new(Folder(dir)))
     }
 
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.0 .0
     }
 
     pub fn join(&self, name: impl AsRef<Path>) -> PathBuf {
-        self.0.join(name)
+        self.path().join(name)
     }
 
     /// 名前が `prefix` で始まるファイルがあるか
     pub fn has_file_starting_with(&self, prefix: &str) -> bool {
-        fs::read_dir(&self.0)
+        fs::read_dir(self.path())
             .expect("the temporary folder can be listed")
             .filter_map(Result::ok)
             .any(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
     }
 }
 
-impl Drop for TempDir {
+impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
