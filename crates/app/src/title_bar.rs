@@ -1,8 +1,12 @@
 //! Linux で、デスクトップが窓を装飾しないとき（クライアント側の装飾）に出すタイトルバー（docs/platform.md）。
 use gpui_kit::{base::TestTextExt as _, component::TitleBar, prelude::FluentBuilder as _, *};
 
-/// `pressed` は、タイトルバーで左ボタンを押した（`true`）・離した（`false`）ときに呼ぶ。
-/// TitleBar は押した後の最初の動きで窓の移動（`start_window_move`）を始めるので、その前に知らせる
+/// 窓の端から内側へ、押すと大きさの変更が始まる幅。gpui-component の WindowBorder の帯（枠線の内と外へ 4 px ずつ）を覆う
+const RESIZE_BAND: Pixels = px(4.);
+
+/// `pressed` は、タイトルバーか窓の端で左ボタンを押した（`true`）・離した（`false`）ときに呼ぶ。
+/// TitleBar は押した後の最初の動きで窓の移動（`start_window_move`）を、WindowBorder は端を押すと大きさの変更
+/// （`start_window_resize`）を始めるので、その前に知らせる
 pub fn wrap(
     content: AnyElement,
     title: &'static str,
@@ -20,13 +24,8 @@ pub fn wrap(
         .size_full()
         .flex()
         .flex_col()
-        // 窓を動かしている間は、デスクトップがポインターを掴む。ボタンを押していない動きが届いたら、動かし終えている
         .when_some(pressed, |this, pressed| {
-            this.on_mouse_move(move |event, _, cx| {
-                if event.pressed_button.is_none() {
-                    pressed(false, cx);
-                }
-            })
+            this.relative().child(watch_frame(pressed))
         })
         .child(
             div()
@@ -36,11 +35,6 @@ pub fn wrap(
                     this.capture_any_mouse_down(move |event, _, cx| {
                         if event.button == MouseButton::Left {
                             pressed(true, cx);
-                        }
-                    })
-                    .capture_any_mouse_up(move |event, _, cx| {
-                        if event.button == MouseButton::Left {
-                            pressed(false, cx);
                         }
                     })
                 })
@@ -58,4 +52,36 @@ pub fn wrap(
         )
         .child(div().flex_1().min_h_0().child(content))
         .into_any_element()
+}
+
+/// 窓の端を押したことと、ボタンを離したことを知らせる。影と枠線は `wrap` の要素の外にあるので、窓に届く操作をそのまま見る
+fn watch_frame(pressed: fn(bool, &mut App)) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let inside = bounds.inset(RESIZE_BAND);
+            // capture の段で拾い、WindowBorder が大きさの変更を始める前に知らせる
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture
+                    && event.button == MouseButton::Left
+                    && !inside.contains(&event.position)
+                {
+                    pressed(true, cx);
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                    pressed(false, cx);
+                }
+            });
+            // ドラッグの間は、デスクトップがポインターを掴む。ボタンを押していない動きが届いたら、終えている
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && event.pressed_button.is_none() {
+                    pressed(false, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }

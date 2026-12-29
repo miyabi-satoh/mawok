@@ -1435,7 +1435,7 @@ impl Render for DraftView {
             "Mawok",
             window,
             crate::draft::close_requested,
-            Some(crate::draft::title_bar_pressed),
+            Some(crate::draft::frame_pressed),
         )
     }
 }

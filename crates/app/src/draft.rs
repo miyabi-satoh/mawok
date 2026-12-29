@@ -48,10 +48,11 @@ pub struct DraftState {
     /// コピーして隠したか。入力欄は、次に出すときに空にする
     clear_on_show: bool,
     focused_once: bool,
-    /// アプリのタイトルバーで左ボタンを押してから、動かす間に外れたフォーカスが戻るか、ボタンを離すまで。窓を動かしている途中とみる
-    moving_by_title_bar: bool,
-    /// 動かしている途中に、窓からフォーカスが外れたか
-    blurred_while_moving: bool,
+    /// アプリが描くタイトルバーか窓の端で左ボタンを押してから、ドラッグの間に外れたフォーカスが戻るか、ボタンを離すまで。
+    /// 窓を動かしているか、大きさを変えている途中とみる
+    dragging_frame: bool,
+    /// ドラッグの途中に、窓からフォーカスが外れたか
+    blurred_while_dragging: bool,
     #[cfg(target_os = "linux")]
     last_size: Option<Size<Pixels>>,
 }
@@ -240,7 +241,7 @@ pub(crate) fn schedule_blur(cx: &mut App) {
                     focused: is_front(window),
                     settings_open,
                     file_dialog_open: state.file_dialog_open,
-                    moving_window: state.moving_by_title_bar,
+                    moving_window: state.dragging_frame,
                 };
                 // FIX: macOS は、設定や使い方を閉じて常駐のアプリに戻す操作の非アクティブの知らせを、テキストウィンドウを前面にした後で
                 // 届けることがある。ほかのアプリへ移ったのではないので、隠さずにもう一度前面にする
@@ -412,22 +413,26 @@ fn is_front(window: &Window) -> bool {
     window.is_window_active() || crate::platform::holds_input_focus(window)
 }
 
-/// アプリのタイトルバーで左ボタンを押した（`true`）・離した（`false`）。
-/// ADR: デスクトップが窓を動かす間（GNOME の Wayland の interactive move）はフォーカスが外れるので、その間は隠さない。
+/// アプリが描くタイトルバーか窓の端で左ボタンを押した（`true`）・離した（`false`）。
+/// ADR: デスクトップが窓を動かす間と大きさを変える間（GNOME の Wayland の interactive move・resize）はフォーカスが外れるので、
+/// その間は隠さない。
 /// 動かし始めるとデスクトップがポインターを掴み、離した知らせは届かないので、印は動かす間に外れたフォーカスが戻ったときにも下ろす。
 /// 前面でない窓のタイトルバーを押したときは、押したことで前面になる知らせが動かす前に届くので、それでは下ろさない
 /// 動かす間にフォーカスを外さないデスクトップでは、どちらも届かないので、動かし終えて届く、ボタンを押していないポインターの動きでも下ろす（title_bar.rs）
-pub(crate) fn title_bar_pressed(pressed: bool, cx: &mut App) {
+pub(crate) fn frame_pressed(pressed: bool, cx: &mut App) {
     // ボタンを押さないポインターの動きのたびに呼ばれるので、変わらないときは状態に触れない
-    if !pressed && !cx.global::<DraftState>().moving_by_title_bar {
+    if !pressed && !cx.global::<DraftState>().dragging_frame {
         return;
     }
     let state = cx.global_mut::<DraftState>();
-    if state.moving_by_title_bar != pressed {
-        log::info!("title bar {}", if pressed { "pressed" } else { "released" });
+    if state.dragging_frame != pressed {
+        log::info!(
+            "window frame {}",
+            if pressed { "pressed" } else { "released" }
+        );
     }
-    state.moving_by_title_bar = pressed;
-    state.blurred_while_moving = false;
+    state.dragging_frame = pressed;
+    state.blurred_while_dragging = false;
 }
 
 /// 窓が前面に出た・外れたときの扱い。閉じている途中の前の窓の通知は無視する
@@ -439,11 +444,11 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     if window.is_window_active() {
         state.focused_once = true;
         // 動かし終えて、デスクトップがフォーカスを戻した
-        if std::mem::take(&mut state.blurred_while_moving) {
-            state.moving_by_title_bar = false;
+        if std::mem::take(&mut state.blurred_while_dragging) {
+            state.dragging_frame = false;
         }
     } else {
-        state.blurred_while_moving = state.moving_by_title_bar;
+        state.blurred_while_dragging = state.dragging_frame;
         schedule_blur(cx);
     }
 }
@@ -521,8 +526,8 @@ fn open(cx: &mut App) {
     cx.global_mut::<Hooks>().0.capture_return_target();
     let state = cx.global_mut::<DraftState>();
     state.focused_once = false;
-    state.moving_by_title_bar = false;
-    state.blurred_while_moving = false;
+    state.dragging_frame = false;
+    state.blurred_while_dragging = false;
     #[cfg(target_os = "linux")]
     let initial_size = cx
         .global::<DraftState>()

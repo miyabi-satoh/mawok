@@ -4,8 +4,9 @@ use gpui_kit::{
     point, px, test::TestWindowExt,
 };
 use mawok_core::{
-    config::Config,
+    config::{Config, Language},
     draft_keys::DraftAction,
+    i18n::Lang,
     messages::Msg,
     test_support::TempDir,
     text::{PunctuationStyle, WidthStyle},
@@ -1743,6 +1744,38 @@ fn バックアップの一覧の_enter_は_選んでいれば戻し_選んで�
     press(cx, handle, "enter");
     assert_eq!(saved(&dir).replacements[0].from, "old");
     assert!(shows(cx, handle, Msg::BackupRestored.text(lang)));
+}
+
+#[gpui_kit::test]
+fn 表示言語の違うバックアップに戻すと_開いたままの窓も戻した言語で出す(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-restore-language");
+    let calls = setup(cx, &dir);
+    calls.borrow_mut().now = 1_800_000_000_000;
+    configure(cx, |c| c.language = Language::En);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    calls.borrow_mut().now += 60_000;
+    configure(cx, |c| c.language = Language::Ja);
+    cx.update(|cx| crate::settings_window::actions::back_up_now(cx).unwrap());
+    let handle = open(cx);
+    click(cx, handle, "about");
+    click(cx, handle, "backup-restore-open");
+    assert!(asks(cx, handle, Msg::BackupRestoreTitle.text(Lang::Ja)));
+    click(cx, handle, ("backup", 1usize));
+    click(cx, handle, "backup-restore");
+    assert!(shows(cx, handle, Msg::BackupRestored.text(Lang::En)));
+    assert!(asks(cx, handle, Msg::BackupRestoreTitle.text(Lang::En)));
+    assert!(shows(
+        cx,
+        handle,
+        Msg::BackupRestoreDescription.text(Lang::En)
+    ));
+    assert!(!shows(
+        cx,
+        handle,
+        Msg::BackupRestoreDescription.text(Lang::Ja)
+    ));
 }
 
 #[gpui_kit::test]

@@ -31,11 +31,12 @@ pub struct BlurCheck {
     pub settings_open: bool,
     /// 「開く」「保存」のファイルの窓を出しているか
     pub file_dialog_open: bool,
-    /// アプリのタイトルバーで窓を動かしている途中か。デスクトップが窓を動かす間はフォーカスを外すことがある（GNOME の Wayland）
+    /// アプリが描くタイトルバーか窓の端で、窓を動かしているか大きさを変えている途中か。
+    /// デスクトップがその間フォーカスを外すことがある（GNOME の Wayland）
     pub moving_window: bool,
 }
 
-/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動のためではないときだけ
+/// 隠すのは、出ていて、一度フォーカスが入った後に外れたままで、それが設定ウィンドウやファイルの窓、窓の移動や大きさの変更のためではないときだけ
 pub fn should_hide_on_blur(check: BlurCheck) -> bool {
     check.enabled
         && check.visible
