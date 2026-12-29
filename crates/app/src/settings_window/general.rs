@@ -395,9 +395,10 @@ impl SettingsView {
 
     /// 「履歴を削除...」の確かめ。取り返しの付かない操作なので、題で問い、本文で何が消えるかを書く
     fn confirm_clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = lang(cx);
         let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            // 開いている間に、同期した設定で表示言語が変わることがあるので、描くたびに読む
+            let lang = crate::settings::lang(cx);
             let view = view.clone();
             alert
                 .title(Msg::SettingsDraftHistoryClearTitle.text(lang))
@@ -697,13 +698,13 @@ impl SettingsView {
             self.move_folder(pending, false, cx);
             return;
         }
-        let lang = lang(cx);
         self.pending_folder = Some(pending.clone());
         let view = cx.entity().downgrade();
         let shown = pending.picked.shown.clone();
         // 今の設定を読めていない間は、既定の設定で上書きすることになるので、上書きを選ばせない
         let can_overwrite = cx.global::<Settings>().loaded();
         window.open_dialog(cx, move |dialog, _, cx| {
+            let lang = crate::settings::lang(cx);
             let (overwrite, use_existing) = (view.clone(), view.clone());
             let mono = cx.theme().mono_font_family.clone();
             let muted = cx.theme().muted_foreground;
