@@ -2,6 +2,7 @@
 # GNOME の Wayland で、窓の中の要素を、アクセシビリティ (AT-SPI) から読んで押す (linux-gnome.mjs が使う)。
 #   atspi.py press <ボタンの名前>     見えている窓のうち、その名前のボタンを1つ押す。押せたら 0、無ければ 1 で終わる
 #   atspi.py elements <アプリ>        そのアプリの窓の中の、名前のある要素 (役割・名前・選ばれているか) を JSON で出す
+#   atspi.py windows <アプリ>         そのアプリの窓 (名前・フォーカスがあるか・見えているか) を JSON で出す
 #   atspi.py press-in <アプリ> <役割> <名前>   そのアプリの窓の中の要素を1つ押す。押せたら 0、無ければ 1 で終わる
 import json
 import sys
@@ -83,6 +84,24 @@ if sys.argv[1] == "elements":
             selected = node.get_state_set().contains(Atspi.StateType.SELECTED)
             found.append({"role": role_name(node), "name": node.get_name(), "selected": selected})
         except Exception:
+            continue
+    print(json.dumps(found, ensure_ascii=False))
+elif sys.argv[1] == "windows":
+    found = []
+    for win in top_windows():
+        try:
+            if win.get_application().get_name() != sys.argv[2]:
+                continue
+            states = win.get_state_set()
+            found.append(
+                {
+                    "name": win.get_name(),
+                    "active": states.contains(Atspi.StateType.ACTIVE),
+                    "showing": states.contains(Atspi.StateType.SHOWING),
+                }
+            )
+        except Exception:
+            # 読んでいる間に閉じた窓は飛ばす
             continue
     print(json.dumps(found, ensure_ascii=False))
 elif sys.argv[1] == "press-in":
