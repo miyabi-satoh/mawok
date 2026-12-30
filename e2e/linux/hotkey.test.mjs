@@ -14,7 +14,7 @@ import {
 	waitActiveApp,
 	waitDraftVisible,
 	waitLog,
-	waitDraftFocused
+	waitDraftShown
 } from '../lib/linux.mjs';
 
 // Wayland ではアプリがキーを奪えないので、ホットキーは portal に登録するか (portal_hotkey.rs)、デスクトップのキー設定から
@@ -43,9 +43,10 @@ test.describe('Linux: ホットキー', () => {
 		await other.focus();
 		await waitActiveApp(other.app, 'ほかの窓にフォーカス');
 		await pressHotkey();
-		await waitDraftVisible(true, `${label}で下書きの窓が出る`);
-		await waitActiveApp('mawok', `${label}で出した下書きの窓にフォーカスが移る`);
-		await waitDraftFocused(`${label}で出した下書きの入力欄にフォーカスが入る`);
+		await waitDraftShown(
+			`${label}で下書きの窓が出る`,
+			`${label}で出した下書きの入力欄にフォーカスが入る`
+		);
 		await pressHotkey();
 		await waitDraftVisible(false, `${label}をもう一度押して下書きの窓が隠れる`);
 		await waitActiveApp(other.app, `${label}で隠した後、前の窓にフォーカスが戻る`);

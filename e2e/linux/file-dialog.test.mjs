@@ -18,7 +18,6 @@ import {
 	setClipboard,
 	typeText,
 	unbindHotkey,
-	waitActiveApp,
 	waitDraftVisible,
 	waitLog,
 	isDraftWindow,
@@ -61,7 +60,7 @@ test.describe('Linux: ファイルを開く・保存', () => {
 			await pressHotkey();
 			await waitDraftVisible(true);
 		}
-		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
+		await waitDraftFocused('テキストウィンドウにフォーカス');
 		await pressKeys(KEY.ctrl, KEY.a);
 		await typeText(text);
 	}

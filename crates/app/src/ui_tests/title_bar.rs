@@ -16,39 +16,36 @@ fn title_point(window: &mut Window) -> Point<Pixels> {
     point(bounds.origin.x + px(60.), bounds.center().y)
 }
 
-/// テキストウィンドウを出し、タイトルバーで左ボタンを押したところまで進める。`front` なら、押す前から前面にしておく。
-/// 返すのは、窓と押した位置
-fn dragging_bar(
+/// 大きさの変更が始まる右下の角。影のある OS では、画面を描く範囲の外（影の側）にする
+fn bottom_right_edge(window: &mut Window) -> Point<Pixels> {
+    let offset = px(if SHADOW > 0. { 2. } else { -1. });
+    frame(window).bottom_right() + point(offset, offset)
+}
+
+/// 装飾をアプリが描くテキストウィンドウを出し、`at` の位置で左ボタンを押したところまで進める。`front` なら、押す前から前面に
+/// しておく。返すのは、窓と押した位置
+fn press_on(
     cx: &mut TestAppContext,
     dir: &TempDir,
     front: bool,
+    at: fn(&mut Window) -> Point<Pixels>,
 ) -> (AnyWindowHandle, Point<Pixels>) {
     setup(cx, dir);
     let handle = open_text_window(cx);
     client_decorations(cx, handle);
-    let bar = on(cx, handle, |window, cx| {
+    let position = on(cx, handle, |window, cx| {
         if front {
             window.activate_window();
         }
         window.render_frame(cx);
-        title_point(window)
+        at(window)
     });
     VisualTestContext::from_window(handle, cx).simulate_mouse_down(
-        bar,
+        position,
         MouseButton::Left,
         Modifiers::default(),
     );
-    (handle, bar)
-}
-
-/// 窓を前面にして描き、大きさの変更が始まる右下の角を返す。影のある OS では、画面を描く範囲の外（影の側）にする
-fn bottom_right_edge(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Point<Pixels> {
-    on(cx, handle, |window, cx| {
-        window.activate_window();
-        window.render_frame(cx);
-        let offset = px(if SHADOW > 0. { 2. } else { -1. });
-        frame(window).bottom_right() + point(offset, offset)
-    })
+    (handle, position)
 }
 
 #[gpui_kit::test]
@@ -118,7 +115,7 @@ fn タイトルバーで動かしている間はフォーカスが外れても�
     // 押して動かすと、TitleBar がデスクトップに窓の移動を頼み、動かす間、デスクトップはボタンを離した知らせを届けない。
     // テストの窓は移動を頼まれると止まるので、押したところまでを見る。前面でない窓（GNOME 46 が出した窓にフォーカスを
     // 渡さなかったとき）を押すと、押したことで前面になってから、動かす間にフォーカスが外れる
-    let (handle, _) = dragging_bar(cx, &dir, false);
+    let (handle, _) = press_on(cx, &dir, false, title_point);
     activate(cx, handle);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_some());
@@ -135,7 +132,7 @@ fn 動かし終えた後のポインターの動きで動かしている途中�
 ) {
     let dir = TempDir::new("title-bar-move-end");
     // 動かす間にフォーカスを外さないデスクトップでは、離した知らせも、フォーカスが戻る知らせも届かない
-    let (handle, bar) = dragging_bar(cx, &dir, true);
+    let (handle, bar) = press_on(cx, &dir, true, title_point);
     let mut visual = VisualTestContext::from_window(handle, cx);
     visual.simulate_mouse_move(bar, None, Modifiers::default());
     visual.deactivate_window();
@@ -148,15 +145,7 @@ fn 端で大きさを変えている間はフォーカスが外れても隠さ�
     cx: &mut TestAppContext,
 ) {
     let dir = TempDir::new("frame-resize");
-    setup(cx, &dir);
-    let handle = open_text_window(cx);
-    client_decorations(cx, handle);
-    let edge = bottom_right_edge(cx, handle);
-    VisualTestContext::from_window(handle, cx).simulate_mouse_down(
-        edge,
-        MouseButton::Left,
-        Modifiers::default(),
-    );
+    let (handle, _) = press_on(cx, &dir, true, bottom_right_edge);
     lose_focus(cx, handle);
     assert!(text_window(cx).is_some());
 
@@ -169,13 +158,12 @@ fn 端で大きさを変えている間はフォーカスが外れても隠さ�
 #[gpui_kit::test]
 fn 端を押して離した後は_フォーカスが外れたら隠す(cx: &mut TestAppContext) {
     let dir = TempDir::new("frame-release");
-    setup(cx, &dir);
-    let handle = open_text_window(cx);
-    client_decorations(cx, handle);
-    let edge = bottom_right_edge(cx, handle);
-    let mut visual = VisualTestContext::from_window(handle, cx);
-    visual.simulate_mouse_down(edge, MouseButton::Left, Modifiers::default());
-    visual.simulate_mouse_up(edge, MouseButton::Left, Modifiers::default());
+    let (handle, edge) = press_on(cx, &dir, true, bottom_right_edge);
+    VisualTestContext::from_window(handle, cx).simulate_mouse_up(
+        edge,
+        MouseButton::Left,
+        Modifiers::default(),
+    );
     lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
 }
@@ -183,19 +171,7 @@ fn 端を押して離した後は_フォーカスが外れたら隠す(cx: &mut 
 #[gpui_kit::test]
 fn 端でない所を押した後は_フォーカスが外れたら隠す(cx: &mut TestAppContext) {
     let dir = TempDir::new("frame-content");
-    setup(cx, &dir);
-    let handle = open_text_window(cx);
-    client_decorations(cx, handle);
-    let middle = on(cx, handle, |window, cx| {
-        window.activate_window();
-        window.render_frame(cx);
-        frame(window).center()
-    });
-    VisualTestContext::from_window(handle, cx).simulate_mouse_down(
-        middle,
-        MouseButton::Left,
-        Modifiers::default(),
-    );
+    let (handle, _) = press_on(cx, &dir, true, |window| frame(window).center());
     lose_focus(cx, handle);
     assert!(text_window(cx).is_none());
 }

@@ -95,8 +95,13 @@ pub fn settle(cx: &mut App, first_launch: bool) {
         }
         _ => Ok(()),
     };
+    report(result, "couldn't change autostart", cx);
+}
+
+/// ログイン項目を変えた結果を、設定の行とトレイの知らせに反映する。失敗は、`failure` を頭に付けてログに残す
+pub(crate) fn report(result: Result<(), AutostartError>, failure: &str, cx: &mut App) {
     if let Err(error) = &result {
-        log::warn!("couldn't change autostart: {error}");
+        log::warn!("{failure}: {error}");
     }
     cx.global_mut::<Settings>().problems.autostart = result.err();
     crate::tray::refresh(cx);

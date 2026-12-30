@@ -1402,15 +1402,27 @@ pub(crate) fn add_button(id: &'static str, label: &'static str) -> Button {
         .child(text(label))
 }
 
-/// 絞り込みに当たる行がないときに、一覧の代わりに出す文
-pub(crate) fn no_match(id: &'static str, cx: &App) -> ObservedElement<Stateful<Div>> {
-    div()
-        .id(id)
-        .test_support()
-        .px_1()
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .child(text(Msg::SettingsFilterNoMatch.text(lang(cx))))
+/// 絞り込める一覧。絞り込みに当たる行がなければ、代わりに `no_match_id` の文を出す。1件も登録がなければ何も出さない
+pub(crate) fn filtered_list(
+    list: impl IntoElement,
+    empty: bool,
+    filtering: bool,
+    no_match_id: &'static str,
+    cx: &App,
+) -> Option<AnyElement> {
+    if !empty {
+        return Some(list.into_any_element());
+    }
+    filtering.then(|| {
+        div()
+            .id(no_match_id)
+            .test_support()
+            .px_1()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(text(Msg::SettingsFilterNoMatch.text(lang(cx))))
+            .into_any_element()
+    })
 }
 
 /// 行の題と、右に寄せた操作

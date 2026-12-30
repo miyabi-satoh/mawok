@@ -23,6 +23,7 @@ import {
 	imeOff,
 	launch,
 	preparePackage,
+	copyDraft,
 	pressCopy,
 	replacementsFile,
 	requirePackage,
@@ -64,8 +65,7 @@ const MARK = '-';
 async function copyAll() {
 	await imeOff();
 	await setClipboard(MARK);
-	await pressCopy();
-	await waitDraftHidden('コピーのキーで隠れる');
+	await copyDraft();
 	return waitFor(getClipboard, (text) => text !== MARK, { label: 'コピーした中身' });
 }
 

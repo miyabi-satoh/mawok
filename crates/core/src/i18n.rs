@@ -1,4 +1,4 @@
-//! トレイメニューとエラーメッセージの言語と文言。画面の文言は messages.rs。
+//! トレイと macOS のアプリのメニュー・エラーメッセージの言語と文言。画面の文言は messages.rs。
 
 use crate::config::Language;
 

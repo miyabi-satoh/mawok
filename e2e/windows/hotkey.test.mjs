@@ -1,8 +1,8 @@
 // 設定画面で記録したホットキーと、テキストウィンドウのキー (e2e/README.md「Windows の確認」)。
 import test from 'node:test';
 import { sendKeySequence, VK } from '../lib/input.mjs';
-import { getClipboard, setClipboard } from '../lib/os.mjs';
-import { expectStays, waitFor } from '../lib/wait.mjs';
+import { setClipboard } from '../lib/os.mjs';
+import { expectStays } from '../lib/wait.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,
@@ -20,6 +20,7 @@ import {
 	showSettingsCategory,
 	stopMawok,
 	typeText,
+	waitClipboard,
 	waitDraftForeground,
 	waitDraftHidden,
 	waitUiaElements,
@@ -113,7 +114,7 @@ test.describe('ホットキーの変更', () => {
 				await typeText('shifted');
 				await sendKeySequence([SHIFT_DIGIT]);
 				await waitDraftHidden('Shift と数字のキーでコピーして閉じる');
-				await waitFor(getClipboard, (text) => text === 'shifted', { label: 'コピーした中身' });
+				await waitClipboard('shifted');
 			},
 			resetSettings
 		);

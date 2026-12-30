@@ -402,7 +402,7 @@ impl SettingsView {
         let view = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, cx| {
             // 開いている間に、同期した設定で表示言語が変わることがあるので、描くたびに読む
-            let lang = crate::settings::lang(cx);
+            let lang = lang(cx);
             let view = view.clone();
             alert
                 .title(Msg::SettingsDraftHistoryClearTitle.text(lang))
@@ -437,11 +437,7 @@ impl SettingsView {
             Err(error) => Err(error.into()),
         };
         // 設定は保存できているので、OS への登録に失敗したことはトレイの ⚠ と行の知らせに出す
-        if let Err(error) = &result {
-            log::warn!("couldn't configure launch at login: {error}");
-        }
-        cx.global_mut::<Settings>().problems.autostart = result.err();
-        crate::tray::refresh(cx);
+        crate::autostart::report(result, "couldn't configure launch at login", cx);
         cx.notify();
     }
 
@@ -708,7 +704,7 @@ impl SettingsView {
         // 今の設定を読めていない間は、既定の設定で上書きすることになるので、上書きを選ばせない
         let can_overwrite = cx.global::<Settings>().loaded();
         window.open_dialog(cx, move |dialog, _, cx| {
-            let lang = crate::settings::lang(cx);
+            let lang = lang(cx);
             let (overwrite, use_existing) = (view.clone(), view.clone());
             let mono = cx.theme().mono_font_family.clone();
             let muted = cx.theme().muted_foreground;

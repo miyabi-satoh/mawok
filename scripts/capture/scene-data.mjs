@@ -5,6 +5,17 @@
 export const replacementRows = (rows) => rows.map(([from, to]) => ({ enabled: true, from, to }));
 export const snippetRows = (rows) => rows.map(([name, body]) => ({ body, enabled: true, name }));
 
+/** 引数で選んだ場面の名前 (intro・store)。省くと両方 */
+export function requestedScenes() {
+	const known = ['intro', 'store'];
+	const requested = process.argv.slice(2);
+	for (const scene of requested) {
+		if (!known.includes(scene))
+			throw new Error(`場面がありません: ${scene} (あるもの: ${known.join('・')})`);
+	}
+	return requested.length > 0 ? requested : known;
+}
+
 /** ストアの画面写真で使う設定 */
 export const storeSettings = (lang) => ({
 	language: lang,

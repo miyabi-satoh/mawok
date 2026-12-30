@@ -80,7 +80,7 @@ fn restore_selected(state: &Rc<RefCell<BackupDialog>>, window: &mut Window, cx: 
     let state = state.clone();
     let handle = window.window_handle();
     actions::restore_backup(cx, &name, move |result, cx| {
-        let lang = crate::settings::lang(cx);
+        let lang = lang(cx);
         let mut state = state.borrow_mut();
         match result {
             // 閉じずに一覧を読み直し、戻せたことと、戻す前の設定がいちばん上に増えたことを見せる
@@ -107,7 +107,7 @@ impl BackupDialog {
             Err(error) => {
                 log::warn!("couldn't list settings backups: {error}");
                 self.backups = Vec::new();
-                self.notice = Some(settings_failure(&error, crate::settings::lang(cx)));
+                self.notice = Some(settings_failure(&error, lang(cx)));
             }
         }
     }
@@ -151,7 +151,7 @@ fn link(
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Err(error) = cx.global_mut::<crate::hooks::Hooks>().0.open_url(url) {
                 log::warn!("couldn't open {url}: {error}");
-                this.show_error(Msg::LicensesOpenFailed.text(super::lang(cx)).into(), cx);
+                this.show_error(Msg::LicensesOpenFailed.text(lang(cx)).into(), cx);
             }
         }))
 }
@@ -306,7 +306,7 @@ impl SettingsView {
         let scroll = ScrollHandle::new();
         window.open_dialog(cx, move |dialog, window, cx| {
             // 戻した設定で表示言語が変わることがあるので、描くたびに読む
-            let lang = crate::settings::lang(cx);
+            let lang = lang(cx);
             let theme = cx.theme().clone();
             let current = state.borrow();
             let selected = current.selected.clone();

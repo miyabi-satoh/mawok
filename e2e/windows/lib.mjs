@@ -19,6 +19,7 @@ import {
 import { clickScreenPoint, sendKeySequence, VK, wheelScreenPoint } from '../lib/input.mjs';
 import { APP_IDENTIFIER, SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import {
+	getClipboard,
 	getDraftWindowHandle,
 	getForegroundWindowHandle,
 	findVisibleMawokWindow,
@@ -278,6 +279,17 @@ export async function typeInDraft(draft, text) {
 /** コピーのキー (既定の Ctrl+Enter) */
 export async function pressCopy() {
 	await sendKeySequence([[VK.CONTROL, VK.ENTER]]);
+}
+
+/** テキストウィンドウをコピーのキーで隠し、隠れるまで待つ */
+export async function copyDraft() {
+	await pressCopy();
+	await waitDraftHidden('コピーのキーで隠れる');
+}
+
+/** クリップボードが `expected` になるまで待つ */
+export function waitClipboard(expected, label = 'コピーした中身') {
+	return waitFor(getClipboard, (text) => text === expected, { label });
 }
 
 /** IME をオフにする。日本語の IME がオンのままだと、打った文字が変換中の文字になる */

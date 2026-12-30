@@ -23,12 +23,11 @@ import {
 	imeOff,
 	launch,
 	preparePackage,
-	pressCopy,
+	copyDraft,
 	screenshot,
 	showDraft,
 	stopMawok,
-	typeText,
-	waitDraftHidden
+	typeText
 } from './lib.mjs';
 
 test.describe('開く・保存のファイルの窓', () => {
@@ -87,8 +86,7 @@ test.describe('開く・保存のファイルの窓', () => {
 		await waitFileDialogClosed('Esc で開く窓を閉じる');
 		await waitForegroundWindow(draft, 'テキストウィンドウにフォーカスが戻る');
 		await typeText(' more');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
+		await copyDraft();
 		const copied = (await getClipboard()).replace(/\r\n/g, '\n');
 		assert.equal(copied, 'line one\nline two more');
 	});

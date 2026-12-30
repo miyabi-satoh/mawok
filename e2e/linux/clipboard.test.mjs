@@ -9,8 +9,7 @@ import {
 	quitMawok,
 	typeText,
 	unbindHotkey,
-	waitActiveApp,
-	waitDraftVisible,
+	waitDraftShown,
 	copyAndHide
 } from '../lib/linux.mjs';
 
@@ -33,8 +32,7 @@ test.describe('Linux: クリップボード', () => {
 
 	async function copyTyped(text) {
 		await pressHotkey();
-		await waitDraftVisible(true);
-		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
+		await waitDraftShown();
 		await typeText(`${text}  `);
 		// 末尾の空白を落としてコピーする (「末尾の空白を取り除く」の既定)
 		await copyAndHide(text, '打った文字がコピーされる', 'Ctrl+Enter でコピーして隠れる');

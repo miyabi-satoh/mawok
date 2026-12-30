@@ -14,8 +14,8 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, add_button, description, general::choices, general::modified, icon_button, lang,
-    no_match, row, saver, section, text,
+    SettingsView, add_button, description, filtered_list, general::choices, general::modified,
+    icon_button, lang, row, saver, section, text,
 };
 use crate::settings::Settings;
 
@@ -288,15 +288,13 @@ impl SettingsView {
                     Msg::SettingsReplacementsFilter.text(lang),
                 ))
             })
-            .map(|this| {
-                if matched.is_some() && shown.is_empty() {
-                    this.child(no_match("replacements-no-match", cx))
-                } else if !shown.is_empty() {
-                    this.child(rows)
-                } else {
-                    this
-                }
-            })
+            .children(filtered_list(
+                rows,
+                shown.is_empty(),
+                matched.is_some(),
+                "replacements-no-match",
+                cx,
+            ))
             .child(
                 div().child(crate::reveal::target(
                     "reveal-replacements-add",
