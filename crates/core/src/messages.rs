@@ -295,6 +295,7 @@ messages! {
     DraftSnippetRegistered = "draft_snippet_registered" => "定型文に登録しました。", "Saved as a snippet.";
     DraftSnippetAlreadyRegistered = "draft_snippet_already_registered" => "同じ本文の定型文がすでにあります。", "A snippet with the same text already exists.";
     DraftSnippetRegisterFailed = "draft_snippet_register_failed" => "定型文を登録できませんでした", "Couldn't save the snippet";
+    DraftSaveUntitled = "draft_save_untitled" => "無題", "Untitled";
     DraftSaved = "draft_saved" => "「{name}」に保存しました。", "Saved to “{name}”.";
     DraftOpenFailed = "draft_open_failed" => "ファイルを開けませんでした", "Couldn't open the file";
     DraftSaveFailed = "draft_save_failed" => "ファイルを保存できませんでした", "Couldn't save the file";

@@ -358,6 +358,8 @@ struct Calls {
     autostart_current: bool,
     autostart_reset: bool,
     hotkey_by_desktop: bool,
+    /// 窓を最前面に保てない環境（Wayland）か
+    never_on_top: bool,
     desktop_hotkey: Option<DesktopHotkey>,
     configure_desktop_hotkey: usize,
     /// 常駐のアプリに戻した後に、利用者がほかのアプリへ移る操作をしたか
@@ -367,6 +369,9 @@ struct Fake(Rc<RefCell<Calls>>);
 impl OsHooks for Fake {
     fn hotkey_by_desktop(&self) -> bool {
         self.0.borrow().hotkey_by_desktop
+    }
+    fn can_stay_on_top(&self) -> bool {
+        !self.0.borrow().never_on_top
     }
     fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
         self.0.borrow().desktop_hotkey.clone()

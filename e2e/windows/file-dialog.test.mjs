@@ -12,7 +12,8 @@ import {
 	closeFileDialogIfAny,
 	enterFileName,
 	waitFileDialog,
-	waitFileDialogClosed
+	waitFileDialogClosed,
+	waitFileName
 } from '../lib/file-dialog.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { getClipboard, waitForegroundWindow } from '../lib/os.mjs';
@@ -58,6 +59,7 @@ test.describe('開く・保存のファイルの窓', () => {
 		const dialog = await waitFileDialog('Ctrl+S で保存の窓が出る');
 		assert.equal(dialog.owner, draft, '保存の窓がテキストウィンドウに結び付く');
 		await waitForegroundWindow(dialog.hwnd, '保存の窓が前面になる');
+		await waitFileName(dialog.hwnd, 'line one.txt', '最初の行から作った名前が入っている');
 		await screenshot('file-dialog-save');
 		await expectDraftStays('保存の窓を出している間', 1000);
 		await enterFileName(dialog.hwnd, saved);

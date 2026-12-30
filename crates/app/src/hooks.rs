@@ -30,6 +30,10 @@ pub trait OsHooks {
     fn desktop_hotkey(&self) -> Option<DesktopHotkey> {
         None
     }
+    /// 窓を最前面に保てるか。Wayland には、アプリが窓を最前面に保つ口が無い（docs/platform.md「Linux のそのほか」）
+    fn can_stay_on_top(&self) -> bool {
+        true
+    }
     fn configure_desktop_hotkey(&mut self) {}
     fn update_tray(&mut self) {}
     /// アプリを終える処理に入った。UI テストが、終える操作が届いたことを読む（テストの窓は、終えても残る）
@@ -258,6 +262,10 @@ impl OsHooks for RealOs {
         return crate::hotkey::uses_portal();
         #[cfg(not(target_os = "linux"))]
         false
+    }
+    #[cfg(target_os = "linux")]
+    fn can_stay_on_top(&self) -> bool {
+        !crate::hotkey::uses_portal()
     }
     fn open_url(&mut self, url: &str) -> Result<(), String> {
         #[cfg(target_os = "linux")]

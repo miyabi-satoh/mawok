@@ -19,23 +19,40 @@ public static class E2EFileDialog {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr ReadMessage(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
+
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO {
         public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret;
     }
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint threadId, ref GUITHREADINFO info);
 
-    // 窓の中でフォーカスのある入力欄に text を入れる。窓は出たときに「ファイル名」の欄にフォーカスを置く。
-    // 入力欄にフォーカスが無ければ (窓の中身がまだできていなければ) 空を返し、あればその欄のクラス名を返す
-    public static string SetFocusedText(IntPtr dialog, string text) {
+    // 窓の中でフォーカスのある入力欄。窓は出たときに「ファイル名」の欄にフォーカスを置く。
+    // 入力欄にフォーカスが無ければ (窓の中身がまだできていなければ) 0 を返す
+    static IntPtr FocusedEdit(IntPtr dialog) {
         uint pid;
         var info = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
-        if (!GetGUIThreadInfo(GetWindowThreadProcessId(dialog, out pid), ref info) || info.hwndFocus == IntPtr.Zero) return "";
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(dialog, out pid), ref info) || info.hwndFocus == IntPtr.Zero) return IntPtr.Zero;
         var cls = new StringBuilder(32);
         GetClassName(info.hwndFocus, cls, 32);
-        if (cls.ToString() != "Edit") return "";
-        SendMessage(info.hwndFocus, 0x000C, IntPtr.Zero, text); // WM_SETTEXT
-        return cls.ToString();
+        return cls.ToString() == "Edit" ? info.hwndFocus : IntPtr.Zero;
+    }
+
+    // フォーカスのある入力欄に text を入れる。欄がまだ無ければ false
+    public static bool SetFocusedText(IntPtr dialog, string text) {
+        var edit = FocusedEdit(dialog);
+        if (edit == IntPtr.Zero) return false;
+        SendMessage(edit, 0x000C, IntPtr.Zero, text); // WM_SETTEXT
+        return true;
+    }
+
+    // フォーカスのある入力欄の中身。欄がまだ無ければ空
+    public static string FocusedText(IntPtr dialog) {
+        var edit = FocusedEdit(dialog);
+        if (edit == IntPtr.Zero) return "";
+        var text = new StringBuilder(512);
+        ReadMessage(edit, 0x000D, (IntPtr)text.Capacity, text); // WM_GETTEXT
+        return text.ToString();
     }
 
     // processIds のプロセスが持つ、表示中のダイアログ (#32770) を「ハンドル,オーナーのハンドル」で返す。なければ空
@@ -97,6 +114,21 @@ for ($i = 0; $i -lt 50; $i++) {
 throw 'ファイルの窓で、フォーカスのある入力欄が見つかりません'
 `,
 		[handleArg(hwnd), filePath]
+	);
+}
+
+/** ファイルの窓の「ファイル名」の欄に `expected` が入るまで待つ */
+export async function waitFileName(hwnd, expected, label) {
+	await waitFor(
+		async () =>
+			(
+				await runPowerShell(
+					`${FILE_DIALOG_TYPE}\n[E2EFileDialog]::FocusedText([IntPtr][long]$args[0])`,
+					[handleArg(hwnd)]
+				)
+			).trim(),
+		(name) => name === expected,
+		{ label, timeout: 10000 }
 	);
 }
 

@@ -106,7 +106,10 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
 		const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
-		await waitFileDialogState(inNameField, '名前の欄にフォーカスがある');
+		await waitFileDialogState(
+			(state) => inNameField(state) && state.focused.value === 'to-save.txt',
+			'名前の欄にフォーカスがあり、最初の行から作った名前が入っている'
+		);
 		await keystroke('a', ['command down']);
 		await keystroke('saved.txt');
 		await waitFileDialogState(

@@ -167,6 +167,19 @@ test.describe('Linux: ファイルを開く・保存', () => {
 		await expectTextAfterTyping('to-saveZ');
 	});
 
+	test('保存の窓には最初の行から作った名前が入っていて、Enter だけで保存できる', async () => {
+		const name = `mawok-e2e-suggested-${process.pid}`;
+		const file = path.join(await saveFolder(), `${name}.txt`);
+		await fs.rm(file, { force: true });
+		cleanup.push(file);
+		await showDraftWith(name);
+		await pressKeys(KEY.ctrl, KEY.s);
+		await expectDialogInFront();
+		await pressKeys(KEY.enter);
+		await expectDialogClosed();
+		await waitFileText(file, name, '入っていた名前で保存したファイルの中身');
+	});
+
 	test('保存の窓を取り消すと、テキストウィンドウが残り、続けて打てる', async () => {
 		await showDraftWith('keep-save');
 		await pressKeys(KEY.ctrl, KEY.s);
