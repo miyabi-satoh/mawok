@@ -40,7 +40,7 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 
 ## GitHub Actions の部品
 
-ワークフローが使う部品（`uses:` のアクション）は、GitHub 公式の拡張 [gh-actions-lock](https://github.com/github/gh-actions-lock) で `.github/workflows/actions.lock` に固定する。実行のときは、ここに記録したコミットのコードだけが動く。
+ワークフローが使う部品（`uses:` のアクション）は、GitHub 公式の拡張 [gh-actions-lock](https://github.com/github/gh-actions-lock) で `.github/workflows/actions.lock` に固定する。部品のコードは、タグが差し替えられても、ここに記録したコミットのものが動く。部品が実行中にダウンロードするツールは固定されない。
 
 - 拡張は、`ci.yml` の `github/gh-actions-lock@verify/v<バージョン>` と同じバージョンを入れる（`gh extension install github/gh-actions-lock --pin v<バージョン>`）。
 - 部品を足す・変える・外すときは、`uses:` を直してから `gh actions-lock` を実行し、ワークフローと `actions.lock` を一緒にコミットする。`actions.lock` は手で直さない。忘れると、PR の CI の `gh actions-lock --verify` が失敗する。
