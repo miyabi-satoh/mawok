@@ -42,11 +42,12 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 
 ワークフローが使う部品（`uses:` のアクション）は、GitHub 公式の拡張 [gh-actions-lock](https://github.com/github/gh-actions-lock) で `.github/workflows/actions.lock` に固定する。実行のときは、ここに記録したコミットのコードだけが動く。
 
-- 拡張は、`ci.yml` の `github/gh-actions-lock@verify/v<バージョン>` と同じバージョンを入れる（`gh extension install github/gh-actions-lock --pin v0.5.1`）。
+- 拡張は、`ci.yml` の `github/gh-actions-lock@verify/v<バージョン>` と同じバージョンを入れる（`gh extension install github/gh-actions-lock --pin v<バージョン>`）。
 - 部品を足す・変える・外すときは、`uses:` を直してから `gh actions-lock` を実行し、ワークフローと `actions.lock` を一緒にコミットする。`actions.lock` は手で直さない。忘れると、PR の CI の `gh actions-lock --verify` が失敗する。
 - このリポジトリの中の部品は、`./` でなく `$/.github/actions/<名前>` と書く。ワークフローと同じコミットの内容が動き、その部品が使う部品も固定できる。
 - バージョンのタグで指した部品は、Dependabot の PR が `actions.lock` も一緒に更新する。その PR で `--verify` が失敗したら、そのブランチで `gh actions-lock` を実行してコミットする。
-- `dtolnay/rust-toolchain@stable` はブランチなので、Dependabot は更新しない（入る Rust のバージョンは固定されず、最新の stable のまま）。更新するときは、上流の変更を見てから `gh actions-lock --relock` を実行する。
+- `dtolnay/rust-toolchain` は `@master` で指し、`toolchain: stable` を渡す。`@stable` のブランチは Rust のリリースのたびに作り直され、固定したコミットがブランチの履歴から外れて、ワークフローが落ちるため。
+- ブランチで指した部品は、Dependabot が更新しない（入る Rust は、固定したままでも最新の stable）。更新するときは `gh actions-lock --relock` を実行する。ほかの部品の固定先も動きうるので、`actions.lock` の差分と上流の変更を見てからコミットする。
 - ジョブのコンテナのイメージ（`release-linux.yml` の `archlinux:base-devel`）は固定されない。
 
 ## ビルド

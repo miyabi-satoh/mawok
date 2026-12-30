@@ -82,7 +82,9 @@ jobs:
       - name: Install Linux build dependencies
         uses: $/.github/actions/linux-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
 
       - uses: taiki-e/install-action@v2.91.12
         with:
