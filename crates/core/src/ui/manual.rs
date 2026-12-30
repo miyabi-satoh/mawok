@@ -139,7 +139,7 @@ pub fn github_slug(text: &str) -> String {
         .collect()
 }
 
-/// 原典のコードが `Cmd+Enter`・`Option+Cmd+↑ / Option+Cmd+↓` のようにキーだけを書いたものか。
+/// 原典のコードが `Cmd+Enter`・`Ctrl++ / Ctrl+-` のようにキーだけを書いたものか。
 pub fn is_key_combo(code: &str) -> bool {
     !code.is_empty()
         && code.split(" / ").all(|combo| {
