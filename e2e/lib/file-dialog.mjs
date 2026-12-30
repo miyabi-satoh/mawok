@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { handleArg, runPowerShell } from './os.mjs';
 import { waitFor } from './wait.mjs';
 import { closeWindow } from './window.mjs';
@@ -17,9 +18,7 @@ public static class E2EFileDialog {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr ReadMessage(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO {
@@ -38,20 +37,12 @@ public static class E2EFileDialog {
         return cls.ToString() == "Edit" ? info.hwndFocus : IntPtr.Zero;
     }
 
-    // フォーカスのある入力欄に text を入れる。欄がまだ無ければ false
-    public static bool SetFocusedText(IntPtr dialog, string text) {
-        var edit = FocusedEdit(dialog);
-        if (edit == IntPtr.Zero) return false;
-        SendMessage(edit, 0x000C, IntPtr.Zero, text); // WM_SETTEXT
-        return true;
-    }
-
     // フォーカスのある入力欄の中身。欄がまだ無ければ空
     public static string FocusedText(IntPtr dialog) {
         var edit = FocusedEdit(dialog);
         if (edit == IntPtr.Zero) return "";
         var text = new StringBuilder(512);
-        ReadMessage(edit, 0x000D, (IntPtr)text.Capacity, text); // WM_GETTEXT
+        SendMessage(edit, 0x000D, (IntPtr)text.Capacity, text); // WM_GETTEXT
         return text.ToString();
     }
 
@@ -99,26 +90,14 @@ export async function waitFileDialogClosed(label) {
 }
 
 /**
- * ファイルの窓の、フォーカスがある「ファイル名」の欄に `filePath` を入れる。押す「開く」「保存」は、呼んだ側が本物の Enter で押す。
- * 窓は出たときに「ファイル名」の欄にフォーカスを置く。置かれるまで待ってから入れる
+ * ファイルの窓の「ファイル名」の欄に `expected` が入るまで待つ。
+ * Windows の既定（登録されている拡張子は表示しない）では、欄にも拡張子が出ないので、拡張子を除いた名前でもよい。
+ * 拡張子が付くことは、保存したファイルの名前で見る。
+ * 名前の入っている欄に WM_SETTEXT で別の名前を入れても、窓は元の名前で保存するので、名前を替えるなら本物のキーで打つ
  */
-export async function enterFileName(hwnd, filePath) {
-	// UI Automation からは「ファイル名」の欄が見えず (一覧の列の見出しと検索ボックスしか出ない)、子ウィンドウの ID も開くと保存の窓で
-	// 並びが違ったので、窓のスレッドでフォーカスのある入力欄 (GetGUIThreadInfo) に入れる。窓が出た直後は中身がまだ無いことがあるので待つ
-	await runPowerShell(
-		`${FILE_DIALOG_TYPE}
-for ($i = 0; $i -lt 50; $i++) {
-    if ([E2EFileDialog]::SetFocusedText([IntPtr][long]$args[0], $args[1])) { return }
-    Start-Sleep -Milliseconds 100
-}
-throw 'ファイルの窓で、フォーカスのある入力欄が見つかりません'
-`,
-		[handleArg(hwnd), filePath]
-	);
-}
-
-/** ファイルの窓の「ファイル名」の欄に `expected` が入るまで待つ */
 export async function waitFileName(hwnd, expected, label) {
+	// UI Automation からは「ファイル名」の欄が見えず (一覧の列の見出しと検索ボックスしか出ない)、子ウィンドウの ID も開くと保存の窓で
+	// 並びが違ったので、窓のスレッドでフォーカスのある入力欄 (GetGUIThreadInfo) を読む。窓が出た直後は中身がまだ無いことがあるので待つ
 	await waitFor(
 		async () =>
 			(
@@ -127,7 +106,7 @@ export async function waitFileName(hwnd, expected, label) {
 					[handleArg(hwnd)]
 				)
 			).trim(),
-		(name) => name === expected,
+		(name) => name === expected || name === path.parse(expected).name,
 		{ label, timeout: 10000 }
 	);
 }
