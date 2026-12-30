@@ -74,10 +74,30 @@ async function trayAvailable() {
 	return JSON.parse(stdout).data[0];
 }
 
+/**
+ * `gnome-extensions` を呼ぶ。相手の D-Bus のサービス (org.gnome.Shell.Extensions) は使われないと約2秒で終わり、終わる途中に
+ * 呼ぶとつながらない (GNOME 50 で起きた)。次は新しく起動するので、呼び直す
+ */
+async function gnomeExtensions(...args) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return (await execFileAsync('gnome-extensions', args)).stdout;
+		} catch (error) {
+			if (attempt === 3 || !/Failed to connect to GNOME Shell/.test(error.stderr)) throw error;
+			await sleep(500);
+		}
+	}
+}
+
 /** デスクトップのアイコンを出す拡張 (DING) のウィンドウ (`{ name, active, showing }`)。拡張が動いていなければ空、読めなければ null */
 async function desktopIconWindows() {
 	// ほかのアプリが終わりかけていると、読みに失敗することがある。待つ側が読み直す
-	const out = await atspi('windows', 'gjs').catch(() => null);
+	const out = await atspi('windows', 'gjs').catch((error) => {
+		console.error(
+			`デスクトップのアイコンを読めませんでした: ${error.stderr?.trim() || error.message}`
+		);
+		return null;
+	});
 	return out && JSON.parse(out).filter((w) => w.name.startsWith('Desktop Icons'));
 }
 
@@ -88,13 +108,12 @@ async function desktopIconWindows() {
  * 後になり、テキストウィンドウが隠れる。素の GNOME には DING も無い
  */
 export async function disableTray() {
-	const { stdout } = await execFileAsync('gnome-extensions', ['list', '--enabled']);
-	const enabled = stdout.split('\n');
+	const enabled = (await gnomeExtensions('list', '--enabled')).split('\n');
 	const tray = enabled.filter((id) => /appindicator/i.test(id));
 	if (tray.length === 0) throw new Error('トレイを出す拡張が入っていません');
 	const icons = enabled.filter((id) => id.startsWith('ding@'));
 	const enable = async () => {
-		for (const id of [...icons, ...tray]) await execFileAsync('gnome-extensions', ['enable', id]);
+		for (const id of [...tray, ...icons]) await gnomeExtensions('enable', id);
 		await waitFor(trayAvailable, Boolean, { timeout: 15_000, label: 'トレイが戻る' });
 		if (icons.length === 0) return;
 		// 出たウィンドウがフォーカスを取り終えるまで待ち、次のテストのウィンドウから奪わせない。Xorg では、出ただけではフォーカスを取らない
@@ -106,14 +125,14 @@ export async function disableTray() {
 		});
 	};
 	try {
-		for (const id of icons) await execFileAsync('gnome-extensions', ['disable', id]);
+		for (const id of icons) await gnomeExtensions('disable', id);
 		// 切り終える前にトレイの拡張を切ると、起動し直されるかもしれない
 		await waitFor(desktopIconWindows, (all) => all?.length === 0, {
 			timeout: 15_000,
 			interval: 300,
 			label: 'デスクトップのアイコンが無くなる'
 		});
-		for (const id of tray) await execFileAsync('gnome-extensions', ['disable', id]);
+		for (const id of tray) await gnomeExtensions('disable', id);
 		await waitFor(trayAvailable, (available) => !available, {
 			timeout: 15_000,
 			label: 'トレイが無くなる'
