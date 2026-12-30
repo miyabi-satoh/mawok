@@ -19,6 +19,7 @@ import {
 	quitMawok,
 	showDraft,
 	showDraftWith,
+	startSharedCase,
 	watchLog,
 	ensureLaunched,
 	hideLeftoverDraft,
@@ -104,7 +105,7 @@ test.describe('macOS: 起動と終了の入口', () => {
 	});
 
 	test('テキストウィンドウでは、Cmd+Q を押しても終わらず、隠れない', async () => {
-		await ensureLaunched({ language: 'ja' });
+		await startSharedCase({ language: 'ja' });
 		await showDraft();
 		await keyCode(KEY.q, ['command down']);
 		await expectStays(isDraftVisible, true, { label: 'Cmd+Q を押した後', duration: 1500 });

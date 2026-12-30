@@ -967,7 +967,7 @@ function fileDialogState() {
 }
 
 /** 忙しい窓が次の様子になるまでの上限。混んだ VM では、1つの段に 10 秒近くかかることがある */
-const FILE_DIALOG_STEP = 20_000;
+export const FILE_DIALOG_STEP = 20_000;
 
 /** 「開く」「保存」の窓の様子が `ready` を満たすまで待つ。過ぎたら、最後に読めた様子を添えて落とす */
 export function waitFileDialogState(ready, label) {
@@ -1156,8 +1156,8 @@ export async function hideDraft(label) {
 }
 
 /** クリップボードが `expected` になるまで待つ */
-export function waitClipboard(expected, label = 'クリップボード') {
-	return waitFor(getClipboard, (text) => text === expected, { label });
+export function waitClipboard(expected, label = 'クリップボード', { timeout } = {}) {
+	return waitFor(getClipboard, (text) => text === expected, { label, timeout });
 }
 
 /** 下書きを Cmd+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */

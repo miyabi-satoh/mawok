@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DRAFT_TITLE } from '../lib/app-conf.mjs';
 import { waitFileText } from '../lib/files.mjs';
 import {
+	FILE_DIALOG_STEP,
 	KEY,
 	confirmFileDialog,
 	draftState,
@@ -13,7 +14,6 @@ import {
 	fileDialogAboveDraft,
 	goToInFileDialog,
 	resetTestState,
-	getClipboard,
 	isDraftVisible,
 	isFileDialogOpen,
 	keyCode,
@@ -154,11 +154,13 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await setClipboard('before-copy');
 		await keyCode(KEY.a, ['command down']);
 		await keyCode(KEY.c, ['command down']);
-		await waitClipboard('renamed', 'Cmd+C で名前がコピーされる');
+		await waitClipboard('renamed', 'Cmd+C で名前がコピーされる', { timeout: FILE_DIALOG_STEP });
 		await setClipboard('before-cut');
 		await keyCode(KEY.x, ['command down']);
 		await waitName('', 'Cmd+X で名前が消える');
-		assert.equal(await getClipboard(), 'renamed', 'Cmd+X で名前がクリップボードに入る');
+		await waitClipboard('renamed', 'Cmd+X で名前がクリップボードに入る', {
+			timeout: FILE_DIALOG_STEP
+		});
 		await setClipboard('pasted');
 		await keyCode(KEY.v, ['command down']);
 		await waitName('pasted', 'Cmd+V で貼り付く');
