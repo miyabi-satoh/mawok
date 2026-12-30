@@ -8,7 +8,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INTRO as INTRO_DATA, STORE as STORE_DATA, storeSettings } from './scene-data.mjs';
+import {
+	INTRO as INTRO_DATA,
+	requestedScenes,
+	STORE as STORE_DATA,
+	storeSettings
+} from './scene-data.mjs';
 import { SETTINGS_TITLES } from '../../e2e/lib/app-conf.mjs';
 import { DEVICE_FILE, HISTORY_DIR, SETTINGS_FILE } from '../../e2e/lib/files.mjs';
 import { clickClientPoint, sendKeySequence, VK } from '../../e2e/lib/input.mjs';
@@ -26,6 +31,7 @@ import {
 	invokeUia,
 	launch,
 	makeDataDirs,
+	copyDraft,
 	pressCopy,
 	requirePackage,
 	showDraft,
@@ -493,8 +499,7 @@ async function store(pkg) {
 		for (const text of d.history) {
 			await freshDraft('履歴を作る');
 			await typeText(text);
-			await pressCopy();
-			await waitDraftHidden('コピーで隠れる');
+			await copyDraft();
 		}
 
 		// 1: テキストウィンドウ (置き換え辞書のハイライト)
@@ -537,8 +542,7 @@ async function store(pkg) {
 	}
 }
 
-const requested = process.argv.slice(2);
-const scenes = requested.length > 0 ? requested : ['intro', 'store'];
+const scenes = requestedScenes();
 const pkg = await requirePackage();
 try {
 	if (scenes.includes('intro')) await intro(pkg);

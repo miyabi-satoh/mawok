@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
-import { INTRO, STORE, storeSettings } from './scene-data.mjs';
+import { INTRO, requestedScenes, STORE, storeSettings } from './scene-data.mjs';
 import { writeSceneSettings } from './scene-settings.mjs';
 import { markLog } from '../../e2e/lib/files.mjs';
 import { exposeElements, selectSettingsCategory, windows } from '../../e2e/lib/linux-gnome.mjs';
@@ -245,12 +245,7 @@ async function store() {
 	}
 }
 
-const requested = process.argv.slice(2);
-const scenes = requested.length > 0 ? requested : ['intro', 'store'];
-for (const scene of scenes) {
-	if (!['intro', 'store'].includes(scene))
-		throw new Error(`場面がありません: ${scene} (あるもの: intro・store)`);
-}
+const scenes = requestedScenes();
 try {
 	await prepareDesktop();
 	if (scenes.includes('intro')) await intro();

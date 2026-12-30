@@ -12,8 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clickWindow, sendKeySequence, VK } from '../lib/input.mjs';
-import { getClipboard, getClipboardFormats, setClipboard } from '../lib/os.mjs';
-import { waitFor } from '../lib/wait.mjs';
+import { getClipboardFormats, setClipboard } from '../lib/os.mjs';
 import { expectPasted, launchPasteTarget } from '../lib/paste-target.mjs';
 import { readWindow } from '../lib/window.mjs';
 import {
@@ -29,11 +28,12 @@ import {
 	hideDraft,
 	imeOff,
 	launch,
-	pressCopy,
+	copyDraft,
 	screenshotWindow,
 	showDraft,
 	stopMawok,
 	typeText,
+	waitClipboard,
 	waitDraftHidden
 } from './lib.mjs';
 
@@ -62,8 +62,7 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		await showDraft();
 		await imeOff();
 		await typeText('hello world');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
+		await copyDraft();
 		await expectPasted(target, 'hello world');
 		assert.ok((await getClipboardFormats()).includes(EXCLUDE_FORMAT), '履歴に残さない印が付く');
 	});
@@ -92,10 +91,9 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		await target.activate();
 		await showDraft();
 		await typeText('plain');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
+		await copyDraft();
 		await target.waitForeground();
-		await waitFor(getClipboard, (text) => text === 'plain', { label: 'コピーした中身' });
+		await waitClipboard('plain');
 		assert.ok(!(await getClipboardFormats()).includes(EXCLUDE_FORMAT), '印を付けない');
 		await changeSettings(pkg, BASE_SETTINGS);
 	});
@@ -108,20 +106,16 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		await target.waitForeground('Esc の後の戻り先');
 		await showDraft('出し直す');
 		await typeText(' me');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
+		await copyDraft();
 		await target.waitForeground();
-		await waitFor(getClipboard, (text) => text === 'keep me', {
-			label: '残した書きかけに続けて打った中身'
-		});
+		await waitClipboard('keep me', '残した書きかけに続けて打った中身');
 	});
 
 	test('既定の Ctrl+PageUp・Ctrl+PageDown で履歴を移る', async () => {
 		for (const text of ['older', 'newer']) {
 			await showDraft();
 			await typeText(text);
-			await pressCopy();
-			await waitDraftHidden('コピーのキーで隠れる');
+			await copyDraft();
 		}
 		await showDraft();
 		await sendKeySequence([
@@ -131,11 +125,8 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		]);
 		// 新しい方へ戻るとカーソルは末尾に置かれるので、打った文字は後ろに付く
 		await typeText('z');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
-		await waitFor(getClipboard, (text) => text === 'newerz', {
-			label: '2つ前へ移ってから1つ戻った履歴'
-		});
+		await copyDraft();
+		await waitClipboard('newerz', '2つ前へ移ってから1つ戻った履歴');
 	});
 
 	test('ほかのアプリをクリックすると隠れ、設定がオフなら隠れない', async () => {
@@ -183,8 +174,7 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 				await showDraft();
 				await imeOff();
 				await typeText('mae desu');
-				await pressCopy();
-				await waitDraftHidden('コピーで隠れる');
+				await copyDraft();
 				await expectPasted(target, 'あと desu');
 			},
 			async () => {

@@ -24,8 +24,8 @@ use mawok_core::{
 };
 
 use super::{
-    SettingsView, add_button, copy::list_filter, field_label, icon_button, lang, menu_trigger,
-    no_match, row, section, text,
+    SettingsView, add_button, copy::list_filter, field_label, filtered_list, icon_button, lang,
+    menu_trigger, row, section, text,
 };
 
 /// ドラッグしている定型文の行
@@ -52,6 +52,20 @@ impl Render for DragPreview {
             .shadow_md()
             .child(self.0.clone())
     }
+}
+
+/// 上に名前を置いた入力欄。読み上げの名前も同じにする
+fn labeled<E: IntoElement>(
+    label: &'static str,
+    input: impl FnOnce(&'static str) -> E,
+    cx: &App,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(field_label(label, cx))
+        .child(input(label))
 }
 
 impl SettingsView {
@@ -238,30 +252,20 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1p5()
-                                .child(field_label(Msg::SettingsSnippetsName.text(lang), cx))
-                                .child(
-                                    Input::new(&inputs.name)
-                                        .aria_label(Msg::SettingsSnippetsName.text(lang)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1p5()
-                                .child(field_label(Msg::SettingsSnippetsBody.text(lang), cx))
-                                .child(
-                                    div().h(px(96.)).child(
-                                        Textarea::new(&inputs.body)
-                                            .aria_label(Msg::SettingsSnippetsBody.text(lang)),
-                                    ),
-                                ),
-                        ),
+                        .child(labeled(
+                            Msg::SettingsSnippetsName.text(lang),
+                            |label| Input::new(&inputs.name).aria_label(label),
+                            cx,
+                        ))
+                        .child(labeled(
+                            Msg::SettingsSnippetsBody.text(lang),
+                            |label| {
+                                div()
+                                    .h(px(96.))
+                                    .child(Textarea::new(&inputs.body).aria_label(label))
+                            },
+                            cx,
+                        )),
                 );
             }
             list = list.child(item);
@@ -274,15 +278,13 @@ impl SettingsView {
                     Msg::SettingsSnippetsFilter.text(lang),
                 ))
             })
-            .map(|this| {
-                if matched.is_some() && shown.is_empty() {
-                    this.child(no_match("snippets-no-match", cx))
-                } else if !shown.is_empty() {
-                    this.child(list)
-                } else {
-                    this
-                }
-            })
+            .children(filtered_list(
+                list,
+                shown.is_empty(),
+                matched.is_some(),
+                "snippets-no-match",
+                cx,
+            ))
             .child(
                 div().child(crate::reveal::target(
                     "reveal-snippets-add",

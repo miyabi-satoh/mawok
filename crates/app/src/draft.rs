@@ -443,7 +443,7 @@ pub(crate) fn activation_changed(window: &Window, cx: &mut App) {
     let state = cx.global_mut::<DraftState>();
     if window.is_window_active() {
         state.focused_once = true;
-        // 動かし終えて、デスクトップがフォーカスを戻した
+        // ドラッグを終えて、デスクトップがフォーカスを戻した
         if std::mem::take(&mut state.blurred_while_dragging) {
             state.dragging_frame = false;
         }

@@ -20,7 +20,7 @@ import {
 	typeText,
 	unbindHotkey,
 	waitActiveApp,
-	waitDraftFocused,
+	waitDraftShown,
 	waitDraftVisible,
 	waitStarted,
 	writeTestSettings,
@@ -92,9 +92,11 @@ test.describe('Linux: 起動と終了の入口', () => {
 
 		await other.focus();
 		await pressHotkey();
-		await waitDraftVisible(true, 'mawok --toggle で下書きの窓が出る');
-		// 前面になる前にもう一度呼ぶと、隠さずに出し直す
-		await waitDraftFocused('mawok --toggle で出した窓にフォーカスが入る');
+		// 前面になる前にもう一度呼ぶと、隠さずに出し直すので、フォーカスが入るまで待つ
+		await waitDraftShown(
+			'mawok --toggle で下書きの窓が出る',
+			'mawok --toggle で出した窓にフォーカスが入る'
+		);
 		await pressHotkey();
 		await waitDraftVisible(false, 'もう一度の mawok --toggle で下書きの窓が隠れる');
 	});
@@ -114,8 +116,7 @@ test.describe('Linux: 起動と終了の入口', () => {
 		const mark = markLog(LOG_PATH);
 		await pressHotkey();
 		await waitStarted(mark);
-		await waitDraftVisible(true, '起動して下書きの窓が出る');
-		await waitActiveApp('mawok', '起動して出した下書きの窓にフォーカスが移る');
+		await waitDraftShown('起動して下書きの窓が出る', '起動して出した下書きの窓にフォーカスが移る');
 		await onlyPid();
 		// 入力欄にフォーカスがあることを、打った文字がコピーされることで見る
 		await typeText('cold toggle');
@@ -126,8 +127,7 @@ test.describe('Linux: 起動と終了の入口', () => {
 		// 前のテストで、デスクトップのキー設定から起動した (scope はデスクトップしだいなので、同じ SIGTERM を直に送る)
 		const pid = await onlyPid();
 		await pressHotkey();
-		await waitDraftVisible(true, '下書きの窓が出る');
-		await waitActiveApp('mawok', '下書きの窓にフォーカス');
+		await waitDraftShown('下書きの窓が出る', '下書きの窓にフォーカス');
 		await typeText('unsent draft');
 		const mark = markLog(LOG_PATH);
 		process.kill(pid, 'SIGTERM');

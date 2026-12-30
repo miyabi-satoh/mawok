@@ -24,9 +24,10 @@ import {
 	pressTrayItem,
 	quitMawok,
 	setClipboard,
+	showDraft,
 	trayItem,
 	typeText,
-	waitActiveApp,
+	waitDraftFocused,
 	waitDraftVisible,
 	waitStarted,
 	copyAndHide
@@ -91,6 +92,29 @@ async function placedWindow(title, label) {
 	return win;
 }
 
+/** アプリがタイトルバーと枠を描くのは GNOME の Wayland だけなので、ほかでは飛ばして true を返す */
+function skippedWithoutTitleBar(t) {
+	if (desktopName() === 'gnome' && process.env.XDG_SESSION_TYPE === 'wayland') return false;
+	t.skip('GNOME Wayland のクライアント装飾を確認する');
+	return true;
+}
+
+/** テキストウィンドウを出し、置き終えた枠を返す。GNOME 46 は出た窓にフォーカスを渡さないことがあるので、フォーカスは待たない */
+async function placedDraftFrame() {
+	launchDirect(['--toggle']);
+	await waitDraftVisible(true);
+	return (await placedWindow(DRAFT_TITLE, 'テキストウィンドウ')).frame;
+}
+
+/** 窓をドラッグした後も出たままで、続けて書いてコピーできるのを確かめる */
+async function expectStillWritable(label, text) {
+	await expectStays(isDraftVisible, true, { label: `${label}も出ている`, duration: 1500 });
+	await waitDraftFocused(`${label}のフォーカス`);
+	await pressKeys(KEY.ctrl, KEY.a);
+	await typeText(text);
+	await copyAndHide(text);
+}
+
 test.describe('Linux: テキストウィンドウ', () => {
 	test.before(async () => {
 		await ensureSessionEnv();
@@ -113,9 +137,7 @@ test.describe('Linux: テキストウィンドウ', () => {
 	test('Esc で隠すとクリップボードを変えず、書きかけは次に出したときに残っている', async () => {
 		await launchApp();
 		await setClipboard('before');
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true, 'mawok --toggle で出る');
-		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
+		await showDraft('mawok --toggle で出る');
 		await typeText('keep me');
 		await pressKeys(KEY.esc);
 		await waitDraftVisible(false, 'Esc で隠れる');
@@ -123,13 +145,8 @@ test.describe('Linux: テキストウィンドウ', () => {
 			label: 'Esc ではクリップボードを変えない',
 			duration: 1000
 		});
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true, 'もう一度出す');
-		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
-		await pressKeys(KEY.ctrl, KEY.enter);
-		await waitFor(clipboardText, (t) => t === 'keep me', {
-			label: '残っていた書きかけをコピーする'
-		});
+		await showDraft('もう一度出す');
+		await copyAndHide('keep me', '残っていた書きかけをコピーする');
 	});
 
 	test('動いているときにもう一度起動すると、2つ目は起動せず、テキストウィンドウを出す', async () => {
@@ -148,16 +165,12 @@ test.describe('Linux: テキストウィンドウ', () => {
 	test('既定の Ctrl+PageUp・Ctrl+PageDown が、デスクトップに取られずに届き、履歴を移る', async () => {
 		await launchApp();
 		for (const text of ['older', 'newer']) {
-			launchDirect(['--toggle']);
-			await waitDraftVisible(true);
-			await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
+			await showDraft();
 			await pressKeys(KEY.ctrl, KEY.a);
 			await typeText(text);
 			await copyAndHide(text);
 		}
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true);
-		await waitActiveApp('mawok', 'テキストウィンドウにフォーカス');
+		await showDraft();
 		await pressKeys(KEY.ctrl, KEY.pageUp);
 		await pressKeys(KEY.ctrl, KEY.pageUp);
 		await pressKeys(KEY.ctrl, KEY.pageDown);
@@ -167,40 +180,28 @@ test.describe('Linux: テキストウィンドウ', () => {
 	});
 
 	test('GNOME Wayland のタイトルバーで設定とテキストウィンドウを閉じる', async (t) => {
-		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
-			t.skip('GNOME Wayland のクライアント装飾を確認する');
-			return;
-		}
+		if (skippedWithoutTitleBar(t)) return;
 		await launchApp();
 		await pressTrayItem(TRAY_MENU_JA.settings);
 		const settings = await placedWindow(SETTINGS_TITLE, '設定の窓');
 		// GNOME の frame はクライアント側の影を除いた矩形。Ubuntu の閉じるボタンは右端の幅 34px。
-		const close = async (w) => {
-			const [x, y, width] = w.frame;
+		const close = async ([x, y, width]) => {
 			await clickPosition(x + width - 17, y + 17);
 		};
-		await close(settings);
+		await close(settings.frame);
 		await waitFor(
 			() => mawokWindows(SETTINGS_TITLE),
 			(w) => w.length === 0,
 			{ label: '設定が閉じる' }
 		);
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true);
-		await close(await placedWindow(DRAFT_TITLE, 'テキストウィンドウ'));
+		await close(await placedDraftFrame());
 		await waitDraftVisible(false, 'タイトルバーで隠れる');
 	});
 
 	test('GNOME Wayland でテキストウィンドウをタイトルバーで動かしても隠れず、続けて書ける', async (t) => {
-		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
-			t.skip('GNOME Wayland のクライアント装飾を確認する');
-			return;
-		}
+		if (skippedWithoutTitleBar(t)) return;
 		await launchApp();
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true);
-		const before = await placedWindow(DRAFT_TITLE, 'テキストウィンドウ');
-		const [x, y] = before.frame;
+		const [x, y] = await placedDraftFrame();
 		// 題の文字の上を押して、右下へ動かす (右端は窓の操作のボタン。GNOME 46 は窓を左上の隅に出すので、左と上へは動かない)。
 		// GNOME 46 は直前のクリックの後に出た窓にフォーカスを渡さないことがあり、そのときは押したことで前面になってから動く
 		await dragPosition(x + 80, y + 17, 120, 60);
@@ -209,37 +210,20 @@ test.describe('Linux: テキストウィンドウ', () => {
 			(w) => w.length === 1 && (w[0].frame[0] !== x || w[0].frame[1] !== y),
 			{ label: '窓が動く' }
 		);
-		await expectStays(isDraftVisible, true, { label: '動かした後も出ている', duration: 1500 });
-		await waitActiveApp('mawok', '動かした後のフォーカス');
-		await pressKeys(KEY.ctrl, KEY.a);
-		await typeText('moved');
-		await copyAndHide('moved');
+		await expectStillWritable('動かした後', 'moved');
 	});
 
 	test('GNOME Wayland でテキストウィンドウの端を引いて大きさを変えても隠れず、続けて書ける', async (t) => {
-		if (desktopName() !== 'gnome' || process.env.XDG_SESSION_TYPE !== 'wayland') {
-			t.skip('GNOME Wayland のクライアント装飾を確認する');
-			return;
-		}
+		if (skippedWithoutTitleBar(t)) return;
 		await launchApp();
-		launchDirect(['--toggle']);
-		await waitDraftVisible(true);
-		const before = await placedWindow(DRAFT_TITLE, 'テキストウィンドウ');
-		const [x, y, width, height] = before.frame;
+		const [x, y, width, height] = await placedDraftFrame();
 		await dragPosition(x + width + 1, y + height + 1, 60, 40);
 		await waitFor(
 			() => mawokWindows(DRAFT_TITLE),
 			(w) => w.length === 1 && w[0].frame[2] > width && w[0].frame[3] > height,
 			{ label: '窓が大きくなる' }
 		);
-		await expectStays(isDraftVisible, true, {
-			label: '大きさを変えた後も出ている',
-			duration: 1500
-		});
-		await waitActiveApp('mawok', '大きさを変えた後のフォーカス');
-		await pressKeys(KEY.ctrl, KEY.a);
-		await typeText('resized');
-		await copyAndHide('resized');
+		await expectStillWritable('大きさを変えた後', 'resized');
 	});
 
 	test('X11 では「常に最前面に表示」で窓を最前面に保ち、オフにすると外す', async (t) => {

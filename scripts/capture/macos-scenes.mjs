@@ -22,7 +22,7 @@ import {
 	pressWindowElement,
 	windowNames
 } from '../../e2e/lib/macos.mjs';
-import { INTRO, STORE, storeSettings } from './scene-data.mjs';
+import { INTRO, requestedScenes, STORE, storeSettings } from './scene-data.mjs';
 import { writeSceneSettings } from './scene-settings.mjs';
 
 const shots = path.join(os.homedir(), 'mawok', 'shots');
@@ -130,12 +130,11 @@ async function store() {
 		await shot(`store-${lang}-4-copy`, title);
 	}
 }
-const scenes = process.argv.slice(2);
-if (scenes.some((s) => !['intro', 'store'].includes(s))) throw new Error('場面がありません');
+const scenes = requestedScenes();
 await fs.mkdir(shots, { recursive: true });
 try {
-	if (!scenes.length || scenes.includes('intro')) await intro();
-	if (!scenes.length || scenes.includes('store')) await store();
+	if (scenes.includes('intro')) await intro();
+	if (scenes.includes('store')) await store();
 } finally {
 	await quitMawok().catch(() => {});
 }

@@ -784,14 +784,19 @@ export function waitDraftVisible(visible, label) {
 	});
 }
 
-/** `mawok --toggle` でテキストウィンドウを出し、フォーカスが入るまで待つ。ラベルは、出るのと、フォーカスが入るのを待つときのもの */
-export async function showDraft(
+/** 出す操作をした後、テキストウィンドウが出て、フォーカスが入るまで待つ。ラベルは、出るのと、フォーカスが入るのを待つときのもの */
+export async function waitDraftShown(
 	label = 'テキストウィンドウを出す',
 	focusLabel = `${label}とフォーカスが入る`
 ) {
-	launchDirect(['--toggle']);
 	await waitDraftVisible(true, label);
 	await waitDraftFocused(focusLabel);
+}
+
+/** `mawok --toggle` でテキストウィンドウを出し、フォーカスが入るまで待つ。ラベルは `waitDraftShown` と同じ */
+export async function showDraft(label, focusLabel) {
+	launchDirect(['--toggle']);
+	await waitDraftShown(label, focusLabel);
 }
 
 const TRACE_MS = 3000;

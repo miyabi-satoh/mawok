@@ -31,7 +31,7 @@ import {
 	logFile,
 	OUT_DIR,
 	preparePackage,
-	pressCopy,
+	copyDraft,
 	pressTrayMenuItem,
 	readMawokParentName,
 	screenshotWindow,
@@ -107,8 +107,7 @@ test.describe('入れた MSIX 版の起動', () => {
 		// 打てる (入力欄にフォーカスがある) ことを、コピーの中身で見る
 		await imeOff();
 		await typeText('first');
-		await pressCopy();
-		await waitDraftHidden('コピーのキーで隠れる');
+		await copyDraft();
 		assert.equal(await getClipboard(), 'first');
 	});
 

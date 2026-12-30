@@ -67,7 +67,13 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await waitFileDialogFocused();
 	}
 
-	const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
+	/** 保存の窓の、フォーカスのある名前の欄が `name` になるまで待つ */
+	const waitName = (name, label) =>
+		waitFileDialogState(
+			(state) =>
+				state.focused?.id === 'saveAsNameTextField' && (state.focused.value ?? '') === name,
+			label
+		);
 
 	/** ファイルの窓が閉じ、テキストウィンドウが出たまま入力欄にフォーカスが戻るのを確かめる */
 	async function expectDialogClosed() {
@@ -110,16 +116,10 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await showDraftWith('to-save');
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
-		await waitFileDialogState(
-			(state) => inNameField(state) && state.focused.value === 'to-save.txt',
-			'名前の欄にフォーカスがあり、最初の行から作った名前が入っている'
-		);
+		await waitName('to-save.txt', '名前の欄にフォーカスがあり、最初の行から作った名前が入っている');
 		// 出たときに拡張子の前までが選ばれているので、打つとそこだけが替わる
 		await keystroke('saved');
-		await waitFileDialogState(
-			(state) => inNameField(state) && state.focused.value === 'saved.txt',
-			'名前の欄に、打った名前が拡張子の前に入る'
-		);
+		await waitName('saved.txt', '名前の欄に、打った名前が拡張子の前に入る');
 		await goToInFileDialog(dir, (state) => state.place === path.basename(dir));
 		// 知らせは3秒で消えるので、決める前から待ち、ほかの確認は後にする
 		const notice = waitFor(draftTexts, (texts) => texts.includes('「saved.txt」に保存しました。'), {
@@ -140,11 +140,6 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await showDraftWith('edit-keys');
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
-		const waitName = (name, label) =>
-			waitFileDialogState(
-				(state) => inNameField(state) && (state.focused.value ?? '') === name,
-				label
-			);
 		await waitName('edit-keys.txt', '最初の行から作った名前が入っている');
 
 		await keyCode(KEY.a, ['command down']);

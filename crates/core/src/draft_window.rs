@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_draft_while_moving_the_window_by_the_title_bar() {
+    fn keeps_draft_while_dragging_the_window_frame() {
         assert!(!should_hide_on_blur(BlurCheck {
             dragging_frame: true,
             ..blurred()
