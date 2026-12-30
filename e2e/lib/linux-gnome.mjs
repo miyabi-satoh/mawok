@@ -79,9 +79,11 @@ async function trayAvailable() {
  * 呼ぶとつながらない (GNOME 50 で起きた)。次は新しく起動するので、呼び直す
  */
 async function gnomeExtensions(...args) {
+	// エラーの文で見分けるので、どの言語のデスクトップでも英語で出させる
+	const env = { ...process.env, LC_ALL: 'C' };
 	for (let attempt = 1; ; attempt++) {
 		try {
-			return (await execFileAsync('gnome-extensions', args)).stdout;
+			return (await execFileAsync('gnome-extensions', args, { env })).stdout;
 		} catch (error) {
 			if (attempt === 3 || !/Failed to connect to GNOME Shell/.test(error.stderr)) throw error;
 			await sleep(500);
@@ -138,7 +140,7 @@ export async function disableTray() {
 			label: 'トレイが無くなる'
 		});
 	} catch (error) {
-		await enable().catch(() => {});
+		await enable().catch((failure) => console.error(`拡張を戻せませんでした: ${failure.message}`));
 		throw error;
 	}
 	return enable;
