@@ -64,17 +64,21 @@ fn send_undo_to_file_dialogs() {
     let Some(main) = objc2::MainThreadMarker::new() else {
         return;
     };
-    let Some(edit) = objc2_app_kit::NSApplication::sharedApplication(main)
-        .mainMenu()
+    let app = objc2_app_kit::NSApplication::sharedApplication(main);
+    let menu = app.mainMenu();
+    let Some(edit) = menu
+        .as_ref()
         .and_then(|menu| menu.itemAtIndex(1))
         .and_then(|item| item.submenu())
     else {
         log::warn!("the Edit menu is missing");
         return;
     };
+    // FIX: アプリに付いているメニューに、ほかの項目と同じキーの項目を足すと、AppKit が足した項目のキーを消す。外してから足す
+    app.setMainMenu(None);
     for (shown_at, action) in [(0, sel!(undo:)), (2, sel!(redo:))] {
         let Some(shown) = edit.itemAtIndex(shown_at) else {
-            return;
+            break;
         };
         // SAFETY: `undo:`・`redo:` は、送り手を1つ受け取る AppKit の操作。
         let hidden = unsafe {
@@ -92,4 +96,5 @@ fn send_undo_to_file_dialogs() {
         hidden.setAllowsKeyEquivalentWhenHidden(true);
         edit.insertItem_atIndex(&hidden, shown_at);
     }
+    app.setMainMenu(menu.as_deref());
 }
