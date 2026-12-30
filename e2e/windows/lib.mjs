@@ -813,9 +813,19 @@ async function locateTrayIcons10(pid) {
 		});
 }
 
-/** 通知領域に出ている Mawok のアイコンの数 (Windows 11 は e2e/lib/tray.mjs の UI Automation、Windows 10 は位置で数える) */
+/**
+ * 通知領域に出ている Mawok のアイコンの数 (Windows 11 は e2e/lib/tray.mjs の UI Automation、Windows 10 は位置で数える)。
+ * Windows 11 では、タスクバーが一時的に読めずに 0 になることがある (e2e/lib/tray.mjs の setTrayOverflowOpen の FIX) ので、
+ * 0 の間だけ読み直す。出ないままなら落とす
+ */
 export async function countMawokTrayIcons() {
-	if (LOCAL_REDIRECTED) return trayLib.countTrayIcons();
+	if (LOCAL_REDIRECTED) {
+		// 数えるときの開閉だけで 20 秒近くかかることがあるので、その後でも読み直せる長さにする
+		return waitFor(trayLib.countTrayIcons, (count) => count > 0, {
+			label: 'トレイのアイコンが読める',
+			timeout: 40_000
+		});
+	}
 	return (await locateTrayIcons10(await mawokPid())).length;
 }
 
