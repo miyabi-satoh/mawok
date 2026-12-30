@@ -38,6 +38,18 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 - macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスの版（この Mac の CPU の分だけ）を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばし、先に `just bundle` で作った版を使えます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
 - Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win11-26h2`・`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・タイトルバーの明暗・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばし、先に `just msix` で作った実行ファイルを使えます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
 
+## GitHub Actions の部品
+
+ワークフローが使う部品（`uses:` のアクション）は、GitHub 公式の拡張 [gh-actions-lock](https://github.com/github/gh-actions-lock) で `.github/workflows/actions.lock` に固定する。部品のコードは、タグが差し替えられても、ここに記録したコミットのものが動く。部品が実行中にダウンロードするツールは固定されない。
+
+- 拡張は、`ci.yml` の `github/gh-actions-lock@verify/v<バージョン>` と同じバージョンを入れる（`gh extension install github/gh-actions-lock --pin v<バージョン>`）。
+- 部品を足す・変える・外すときは、`uses:` を直してから `gh actions-lock` を実行し、ワークフローと `actions.lock` を一緒にコミットする。`actions.lock` は手で直さない。忘れると、PR の CI の `gh actions-lock --verify` が失敗する。
+- このリポジトリの中の部品は、`./` でなく `$/.github/actions/<名前>` と書く。ワークフローと同じコミットの内容が動き、その部品が使う部品も固定できる。
+- バージョンのタグで指した部品は、Dependabot の PR が `actions.lock` も一緒に更新する。その PR で `--verify` が失敗したら、そのブランチで `gh actions-lock` を実行してコミットする。
+- `dtolnay/rust-toolchain` は `@master` で指し、`toolchain: stable` を渡す。`@stable` のブランチは Rust のリリースのたびに作り直され、固定したコミットがブランチの履歴から外れて、ワークフローが落ちるため。
+- ブランチで指した部品は、Dependabot が更新しない（入る Rust は、固定したままでも最新の stable）。更新するときは `gh actions-lock --relock` を実行する。ほかの部品の固定先も動きうるので、`actions.lock` の差分と上流の変更を見てからコミットする。
+- ジョブのコンテナのイメージ（`release-linux.yml` の `archlinux:base-devel`）は固定されない。
+
 ## ビルド
 
 `just` でコマンドの一覧を表示する。

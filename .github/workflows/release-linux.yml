@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release-linux.yml
+      - .github/workflows/actions.lock
       - .github/actions/linux-deps/**
       - packaging/**
       - vendor/**
@@ -39,7 +40,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.publish.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Read the version
         id: version
@@ -79,15 +80,17 @@ jobs:
           fi
 
       - name: Install Linux build dependencies
-        uses: ./.github/actions/linux-deps
+        uses: $/.github/actions/linux-deps
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@v2.91.12
         with:
           tool: cargo-about@0.9.3,cargo-deb@3.8.0,just
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
 
@@ -100,7 +103,7 @@ jobs:
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: deb
           path: ${{ steps.version.outputs.deb }}
@@ -113,7 +116,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: deb
           path: dist
@@ -147,9 +150,9 @@ jobs:
     env:
       PUBLISH: ${{ needs.deb.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: deb
           path: dist
@@ -185,7 +188,7 @@ jobs:
             ldconfig -p | grep "$lib" >/dev/null || { echo "::error::$lib is not installed by the depends"; exit 1; }
           done
 
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@v5.0.1
         if: env.PUBLISH == 'true'
         with:
           path: site
@@ -202,7 +205,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@v5.0.1
 
   aur:
     needs: [deb, release]
@@ -213,9 +216,9 @@ jobs:
     env:
       PUBLISH: ${{ needs.deb.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: deb
           path: dist
