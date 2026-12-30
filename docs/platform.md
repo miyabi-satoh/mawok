@@ -138,6 +138,15 @@ Mac 版はサンドボックスで動く。権限は `packaging/macos/Mawok.enti
   - テキストウィンドウの入力欄の案内は自前で描くので、`AXPlaceholderValue` でなく文（`AXStaticText`）で出す。
   - スクロールで見えていない要素は、`AXPress` を受けない。フォーカスを移すと見える所へスクロールし（`crates/app/src/reveal.rs`）、押せるようになる。
 
+### macOS のアプリのメニュー
+
+「Mawok」と「編集」のメニューを置く（`crates/app/src/menu.rs`）。メニューバーに出るのは、設定か使い方を開いている間だけ。
+
+- ファイルの窓（開く・保存・フォルダーの選択）の入力欄は、⌘A・⌘C・⌘X・⌘V・⌘Z を「編集」のメニューの項目から受ける。メニューがないと、どれも効かない。メニューバーに出ていない間も、メニューがあれば届く。
+- GPUI は、「取り消す」「やり直す」の項目に、GPUI の窓だけが受ける操作を付ける。ファイルの窓にも届くよう、AppKit の操作（`undo:`・`redo:`）を付けた見えない項目を足す。
+- Mawok の窓では、キーをメニューより先に窓が受けるので、変えたキー操作とぶつからない。
+- 「Mawok を終了」には ⌘Q を付けない。付けると、⌘Q を受けないテキストウィンドウでも終わる。設定などの窓は、⌘Q を窓で受ける。
+
 ## Mac 版の配布
 
 `scripts/release-mac.sh` は Mac App Store 向けの pkg の署名とアップロード、Developer ID で署名した DMG の公証を扱う。Store 版は Apple Distribution と Mac Installer Distribution の証明書、および `APPLE_PROVISIONING_PROFILE` で指定するプロビジョニングプロファイルを使う。Store 版にはプロファイルと結ぶ権限を追加する。Store 外の版は Developer ID Application の証明書を使う。認証情報は `just mac-credentials` で登録する。出力先は `target/release-mas/` と `target/release-mac/`。

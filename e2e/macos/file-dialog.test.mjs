@@ -13,6 +13,7 @@ import {
 	fileDialogAboveDraft,
 	goToInFileDialog,
 	resetTestState,
+	getClipboard,
 	isDraftVisible,
 	isFileDialogOpen,
 	keyCode,
@@ -20,7 +21,9 @@ import {
 	pressWindowElement,
 	relaunchWithTestConfig,
 	quitMawok,
+	setClipboard,
 	showDraftWith,
+	waitClipboard,
 	waitDraftFocused,
 	waitDraftValue,
 	waitFileDialogClosed,
@@ -64,6 +67,8 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await waitFileDialogFocused();
 	}
 
+	const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
+
 	/** ファイルの窓が閉じ、テキストウィンドウが出たまま入力欄にフォーカスが戻るのを確かめる */
 	async function expectDialogClosed() {
 		await waitFileDialogClosed();
@@ -105,12 +110,11 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await showDraftWith('to-save');
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
-		const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
 		await waitFileDialogState(
 			(state) => inNameField(state) && state.focused.value === 'to-save.txt',
 			'名前の欄にフォーカスがあり、最初の行から作った名前が入っている'
 		);
-		// 出たときに拡張子の前までが選ばれているので、打つとそこだけが替わる。Mawok には「編集」のメニューが無く、この窓では Cmd+A が効かない
+		// 出たときに拡張子の前までが選ばれているので、打つとそこだけが替わる
 		await keystroke('saved');
 		await waitFileDialogState(
 			(state) => inNameField(state) && state.focused.value === 'saved.txt',
@@ -130,6 +134,44 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await expectDialogClosed();
 		await waitFileText(file, 'to-save', '保存したファイルの中身');
 		await expectCanType('to-save');
+	});
+
+	test('保存の窓の名前の欄で、すべて選択・コピー・カット・ペースト・取り消し・やり直しのキーが効き、テキストは変わらない', async () => {
+		await showDraftWith('edit-keys');
+		await keyCode(KEY.s, ['command down']);
+		await expectDialogShown();
+		const waitName = (name, label) =>
+			waitFileDialogState(
+				(state) => inNameField(state) && (state.focused.value ?? '') === name,
+				label
+			);
+		await waitName('edit-keys.txt', '最初の行から作った名前が入っている');
+
+		await keyCode(KEY.a, ['command down']);
+		await keystroke('renamed');
+		await waitName('renamed', 'Cmd+A の後に打つと、拡張子も含めてすべて替わる');
+
+		await setClipboard('before-copy');
+		await keyCode(KEY.a, ['command down']);
+		await keyCode(KEY.c, ['command down']);
+		await waitClipboard('renamed', 'Cmd+C で名前がコピーされる');
+		await setClipboard('before-cut');
+		await keyCode(KEY.x, ['command down']);
+		await waitName('', 'Cmd+X で名前が消える');
+		assert.equal(await getClipboard(), 'renamed', 'Cmd+X で名前がクリップボードに入る');
+		await setClipboard('pasted');
+		await keyCode(KEY.v, ['command down']);
+		await waitName('pasted', 'Cmd+V で貼り付く');
+
+		await keyCode(KEY.z, ['command down']);
+		await waitName('', 'Cmd+Z で貼り付けを取り消す');
+		await keyCode(KEY.z, ['command down', 'shift down']);
+		await waitName('pasted', 'Shift+Cmd+Z でやり直す');
+
+		await keyCode(KEY.escape);
+		await expectDialogClosed();
+		assert.equal((await draftState()).value, 'edit-keys', '後ろのテキストは変わらない');
+		await expectCanType('edit-keys');
 	});
 
 	test('「保存...」のボタンで保存の窓が出て、取り消すとテキストウィンドウが残り、続けて打てる', async () => {

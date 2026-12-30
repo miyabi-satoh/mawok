@@ -78,6 +78,63 @@ impl Lang {
         }
     }
 
+    /// macOS のアプリのメニューの項目。ここから `menu_select_all` までは、OS のメニューの表記に揃える
+    pub fn menu_quit(self) -> &'static str {
+        match self {
+            Lang::En => "Quit Mawok",
+            Lang::Ja => "Mawok を終了",
+        }
+    }
+
+    pub fn menu_edit(self) -> &'static str {
+        match self {
+            Lang::En => "Edit",
+            Lang::Ja => "編集",
+        }
+    }
+
+    pub fn menu_undo(self) -> &'static str {
+        match self {
+            Lang::En => "Undo",
+            Lang::Ja => "取り消す",
+        }
+    }
+
+    pub fn menu_redo(self) -> &'static str {
+        match self {
+            Lang::En => "Redo",
+            Lang::Ja => "やり直す",
+        }
+    }
+
+    pub fn menu_cut(self) -> &'static str {
+        match self {
+            Lang::En => "Cut",
+            Lang::Ja => "カット",
+        }
+    }
+
+    pub fn menu_copy(self) -> &'static str {
+        match self {
+            Lang::En => "Copy",
+            Lang::Ja => "コピー",
+        }
+    }
+
+    pub fn menu_paste(self) -> &'static str {
+        match self {
+            Lang::En => "Paste",
+            Lang::Ja => "ペースト",
+        }
+    }
+
+    pub fn menu_select_all(self) -> &'static str {
+        match self {
+            Lang::En => "Select All",
+            Lang::Ja => "すべてを選択",
+        }
+    }
+
     /// 設定の置き場にするフォルダーを選ぶ、OS のフォルダーの窓の題
     pub fn pick_settings_folder(self) -> &'static str {
         match self {

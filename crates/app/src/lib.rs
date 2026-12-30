@@ -17,6 +17,8 @@ mod key_log;
 pub mod keys;
 mod logging;
 #[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
 mod menu_tracking;
 mod palette;
 pub mod paths;
@@ -253,6 +255,8 @@ fn initialize_with_channel(
     cx.set_global(storage::Storage::default());
     cx.set_global(draft::DraftState::default());
     cx.set_global(hooks::Hooks(os));
+    #[cfg(target_os = "macos")]
+    menu::init(cx);
     settings::apply_language(cx);
     cx.set_global(theme::SystemAppearance::default());
     hotkey::initialize(cx);
