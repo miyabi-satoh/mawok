@@ -28,7 +28,7 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -36,19 +36,19 @@ jobs:
 
       # shared-key は ci.yml と揃える
       - id: rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci
           lookup-only: true
           save-if: false
 
       - if: steps.rust.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci
 
       - if: steps.rust.outputs.cache-hit != 'true' && runner.os == 'Linux'
-        uses: ./.github/actions/linux-deps
+        uses: $/.github/actions/linux-deps
 
       # `just ci` と同じ2通り (clippy・テスト) で依存をビルドする。Windows の既定の pwsh は途中のコマンドが落ちても止まらないので、bash で流す
       - if: steps.rust.outputs.cache-hit != 'true'
