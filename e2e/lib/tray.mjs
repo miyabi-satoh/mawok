@@ -514,6 +514,8 @@ async function setTrayOverflowOpen(wanted) {
 				`[e2e] 「非表示のアイコン」が${wanted ? '開かない' : '閉じない'}ので、${presses + 1} 回目を押します`
 			);
 		}
+		// 押す側が例外で落ちたときに、前の周の値を失敗の文に載せない
+		missing = null;
 		missing = await pressTrayOverflowChevron();
 		if (missing === null) presses += 1;
 		else {
