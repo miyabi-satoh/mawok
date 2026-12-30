@@ -38,7 +38,7 @@ fn file_stem(line: &str) -> String {
     let usable: String = line
         .chars()
         .map(|c| if c == '\t' { ' ' } else { c })
-        .filter(|c| !c.is_control() && !r#"/\:*?"<>|"#.contains(*c))
+        .filter(|c| !c.is_control() && !is_invisible(*c) && !r#"/\:*?"<>|"#.contains(*c))
         .collect();
     let mut stem = String::new();
     for grapheme in usable
@@ -56,6 +56,12 @@ fn file_stem(line: &str) -> String {
         stem.insert(0, '_');
     }
     stem
+}
+
+/// 幅のない空白と、文字の向きを変える制御の文字か。Web から貼った文に混ざり、残すと名前が空に見えたり、並びが入れ替わったりする。
+/// 絵文字をつなぐ U+200D は除かない
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
 /// Windows がデバイスの名前として扱い、拡張子を付けてもファイル名に使えない名前か
@@ -83,6 +89,8 @@ mod tests {
             ("...env. ", "env.txt"),
             // 使える文字の残らない行は飛ばす
             ("???\n次の行", "次の行.txt"),
+            // 見えない文字だけの行も飛ばす
+            ("\u{200b}\n\u{202e}本\u{feff}文", "本文.txt"),
             ("con", "_con.txt"),
             ("LPT1.log", "_LPT1.log.txt"),
             ("COM10", "COM10.txt"),
