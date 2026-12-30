@@ -1,6 +1,6 @@
 // テキストウィンドウの開く・保存のファイルの窓 (e2e/README.md「Windows の確認」)。
 // - Ctrl+S・Ctrl+O の窓がテキストウィンドウに結び付いて前に出る
-// - 保存したファイルの行末が Windows の CRLF になる
+// - 入っている名前のまま保存すると、最初の行に .txt の付いたファイルになり、行末が Windows の CRLF になる
 // - 取り消すとテキストも残り、そのまま続けて打てる。窓を出している間はテキストウィンドウが隠れない
 
 import assert from 'node:assert/strict';
@@ -10,9 +10,9 @@ import path from 'node:path';
 import test from 'node:test';
 import {
 	closeFileDialogIfAny,
-	enterFileName,
 	waitFileDialog,
-	waitFileDialogClosed
+	waitFileDialogClosed,
+	waitFileName
 } from '../lib/file-dialog.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { getClipboard, waitForegroundWindow } from '../lib/os.mjs';
@@ -35,20 +35,26 @@ test.describe('開く・保存のファイルの窓', () => {
 	let pkg;
 	let mark;
 	let draft;
-	const saved = path.join(os.tmpdir(), 'mawok-save.txt');
+	// 保存の窓はドキュメントを開く
+	const saved = path.join(os.homedir(), 'Documents', 'line one.txt');
+	/** 拡張子の付かなかったファイルも消す。残ると、実行し直したときに上書きの確認が出る */
+	const removeSaved = () => {
+		for (const file of [saved, saved.replace(/\.txt$/, '')]) fs.rmSync(file, { force: true });
+	};
 
 	test.before(async () => {
 		pkg = await preparePackage();
 		mark = await launch(pkg);
-		fs.rmSync(saved, { force: true });
+		removeSaved();
 	});
 
 	test.after(async () => {
 		await closeFileDialogIfAny().catch(() => {});
 		await stopMawok();
+		removeSaved();
 	});
 
-	test('Ctrl+S の窓が前に出て、保存したファイルの行末が CRLF になる', async () => {
+	test('Ctrl+S の窓に入っている名前のまま保存すると、最初の行に .txt の付いた、行末が CRLF のファイルになる', async () => {
 		draft = await showDraft();
 		await imeOff();
 		await typeText('line one');
@@ -58,9 +64,9 @@ test.describe('開く・保存のファイルの窓', () => {
 		const dialog = await waitFileDialog('Ctrl+S で保存の窓が出る');
 		assert.equal(dialog.owner, draft, '保存の窓がテキストウィンドウに結び付く');
 		await waitForegroundWindow(dialog.hwnd, '保存の窓が前面になる');
+		await waitFileName(dialog.hwnd, 'line one.txt', '最初の行から作った名前が入っている');
 		await screenshot('file-dialog-save');
 		await expectDraftStays('保存の窓を出している間', 1000);
-		await enterFileName(dialog.hwnd, saved);
 		await sendKeySequence([[VK.ENTER]]);
 		await waitFileDialogClosed('保存すると窓が閉じる');
 		const bytes = await waitFor(
@@ -69,6 +75,7 @@ test.describe('開く・保存のファイルの窓', () => {
 			{ label: '保存したファイル' }
 		);
 		assert.equal(bytes, 'line one\r\nline two');
+		await waitForegroundWindow(draft, 'テキストウィンドウにフォーカスが戻る');
 	});
 
 	test('Ctrl+O の窓を取り消すと、テキストもフォーカスも残って続けて打てる', async () => {

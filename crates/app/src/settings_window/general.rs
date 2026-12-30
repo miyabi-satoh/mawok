@@ -191,15 +191,19 @@ impl SettingsView {
         })
         .into_any_element();
 
-        let mut window_rows = vec![
-            self.switch_row(
+        let mut window_rows = Vec::new();
+        // Wayland では切り替えても何も変わらないので、出さない
+        if cx.global::<crate::hooks::Hooks>().0.can_stay_on_top() {
+            window_rows.push(self.switch_row(
                 "draft-always-on-top",
                 "text_window_always_on_top",
                 Msg::SettingsDraftAlwaysOnTop,
                 config.text_window_always_on_top,
                 |config, value| config.text_window_always_on_top = value,
                 cx,
-            ),
+            ));
+        }
+        window_rows.extend([
             self.switch_row(
                 "hide-draft-on-blur",
                 "hide_text_window_on_blur",
@@ -216,7 +220,7 @@ impl SettingsView {
                 |config, value| config.show_text_window_buttons = value,
                 cx,
             ),
-        ];
+        ]);
         window_rows.push(self.render_opacity_row(&config, cx));
         // Linux では窓の位置をアプリが決められない（Wayland）ので、出すディスプレイは選べない
         if !cfg!(target_os = "linux") {

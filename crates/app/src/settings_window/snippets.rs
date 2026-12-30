@@ -239,8 +239,15 @@ impl SettingsView {
                         .flex_col()
                         .gap_2()
                         .child(
-                            Input::new(&inputs.name)
-                                .aria_label(Msg::SettingsSnippetsName.text(lang)),
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1p5()
+                                .child(field_label(Msg::SettingsSnippetsName.text(lang), cx))
+                                .child(
+                                    Input::new(&inputs.name)
+                                        .aria_label(Msg::SettingsSnippetsName.text(lang)),
+                                ),
                         )
                         .child(
                             div()

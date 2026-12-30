@@ -106,12 +106,15 @@ test.describe('macOS: ファイルを開く・保存', () => {
 		await keyCode(KEY.s, ['command down']);
 		await expectDialogShown();
 		const inNameField = (state) => state.focused?.id === 'saveAsNameTextField';
-		await waitFileDialogState(inNameField, '名前の欄にフォーカスがある');
-		await keystroke('a', ['command down']);
-		await keystroke('saved.txt');
+		await waitFileDialogState(
+			(state) => inNameField(state) && state.focused.value === 'to-save.txt',
+			'名前の欄にフォーカスがあり、最初の行から作った名前が入っている'
+		);
+		// 出たときに拡張子の前までが選ばれているので、打つとそこだけが替わる。Mawok には「編集」のメニューが無く、この窓では Cmd+A が効かない
+		await keystroke('saved');
 		await waitFileDialogState(
 			(state) => inNameField(state) && state.focused.value === 'saved.txt',
-			'名前の欄に、打った名前が入る'
+			'名前の欄に、打った名前が拡張子の前に入る'
 		);
 		await goToInFileDialog(dir, (state) => state.place === path.basename(dir));
 		// 知らせは3秒で消えるので、決める前から待ち、ほかの確認は後にする

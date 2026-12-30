@@ -119,6 +119,8 @@ export const KEY = {
 	right: 124,
 	down: 125,
 	up: 126,
+	pageUp: 116,
+	pageDown: 121,
 	eisu: 102,
 	kana: 104
 };

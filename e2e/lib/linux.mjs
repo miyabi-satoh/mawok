@@ -87,7 +87,9 @@ export const KEY = {
 	digit0: 11,
 	f8: 66,
 	up: 103,
-	end: 107
+	pageUp: 104,
+	end: 107,
+	pageDown: 109
 };
 
 // ── 環境 ──

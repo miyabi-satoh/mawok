@@ -370,7 +370,7 @@ fn 今は使えない操作のキーでは何もしない(cx: &mut TestAppContex
     setup(cx, &dir);
     let handle = open_text_window(cx);
     type_in(cx, handle, "draft");
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     // 履歴が空なら検索の一覧も開かない
     press(cx, handle, &primary("r"));
     assert_eq!(text(cx), "draft");
@@ -474,7 +474,7 @@ fn 長いテキストの折り返した段落の途中では_上下キーで端�
     insert(cx, &last);
     press(cx, handle, &primary("enter"));
     let handle = open_text_window(cx);
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     assert_eq!(text(cx), last);
     let at = lines.len() + 1 + 2;
     set_selection(cx, at..at);
@@ -519,10 +519,10 @@ fn 前と次は_カーソルの行にかかわらず移り_入力欄にフォー
     assert!(input_focused(cx, handle));
     assert!(!disabled(cx, handle, "draft-newer"));
     // 前の履歴のキーも、行にかかわらず移る
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     assert_eq!(text(cx), "first");
     assert!(disabled(cx, handle, "draft-older"));
-    press(cx, handle, &primary("alt-down"));
+    press(cx, handle, &primary("pagedown"));
     click(cx, handle, "draft-newer");
     assert_eq!(text(cx), "a\nb");
     assert!(disabled(cx, handle, "draft-newer"));
@@ -534,7 +534,7 @@ fn 出した履歴を書き換えると_たどるのをやめる(cx: &mut TestAp
     setup(cx, &dir);
     let handle = copy(cx, "old");
     type_in(cx, handle, "draft");
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     press(cx, handle, "end");
     type_in(cx, handle, "er");
     press(cx, handle, "down");
@@ -568,7 +568,7 @@ fn 履歴から削除で_その履歴を消して保存し_打っていた内容
     let handle = copy(cx, "remove");
     assert!(disabled(cx, handle, "draft-delete"));
     type_in(cx, handle, "draft");
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     click(cx, handle, "draft-delete");
     assert_eq!(text(cx), "draft");
     assert_eq!(history(cx), vec!["keep".to_string()]);
@@ -584,7 +584,7 @@ fn ピン留めを切り替えて保存し_印を出す(cx: &mut TestAppContext)
     copy(cx, "one");
     let handle = copy(cx, "two");
     assert!(disabled(cx, handle, "draft-pin"));
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     click(cx, handle, "draft-pin");
     assert!(cx.update(|cx| cx.global::<DraftState>().history.current_pinned()));
     assert_eq!(
@@ -966,7 +966,7 @@ fn 差し込むと履歴をたどるのをやめる(cx: &mut TestAppContext) {
     configure(cx, |c| c.snippets = vec![snippet("a", "AAA")]);
     let handle = copy(cx, "old");
     type_in(cx, handle, "draft");
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     press(cx, handle, "end");
     press(cx, handle, &primary("k"));
     press(cx, handle, "enter");

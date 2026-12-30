@@ -218,6 +218,8 @@ export const VK = Object.freeze({
 	IME_OFF: 0x1a,
 	ESCAPE: 0x1b,
 	SPACE: 0x20,
+	PAGE_UP: 0x21,
+	PAGE_DOWN: 0x22,
 	DELETE: 0x2e,
 	A: 0x41,
 	J: 0x4a,

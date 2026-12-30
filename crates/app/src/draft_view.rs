@@ -165,7 +165,9 @@ impl DraftView {
             platform,
         );
         if let Some(palette) = &self.palette {
-            // 一覧を開いたキーで閉じる。ほかのテキストウィンドウのキーは何もしない（一覧の中のキーは一覧が受ける）
+            // 一覧を開いたキーで閉じる。設定のキーは、定型文がないときの案内に出すので、一覧を閉じてから効かせる
+            // （設定で足した定型文は、開いたままの一覧には出ないため）。
+            // ほかのテキストウィンドウのキーは何もしない（一覧の中のキーは一覧が受ける）
             let toggle = match palette.read(cx).kind() {
                 PaletteKind::Snippets => DraftAction::Snippets,
                 PaletteKind::History => DraftAction::HistorySearch,
@@ -173,6 +175,10 @@ impl DraftView {
             if action == Some(toggle) {
                 cx.stop_propagation();
                 self.close_palette(window, cx);
+            } else if action == Some(DraftAction::Settings) {
+                cx.stop_propagation();
+                self.close_palette(window, cx);
+                self.run_action(DraftAction::Settings, window, cx);
             } else if action.is_some() {
                 cx.stop_propagation();
             } else {
@@ -615,7 +621,8 @@ impl DraftView {
         let directory = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&directory, None);
+        let name = draft_file::suggested_name(&text, Msg::DraftSaveUntitled.text(lang(cx)));
+        let picked = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             let mut failed = false;
             let path = match picked.await {

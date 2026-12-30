@@ -59,15 +59,16 @@ impl DraftAction {
         }
     }
 
-    /// 既定のキー。記号のキーは配列で位置が変わり、表示と押す位置が食い違うので、英字・数字・Enter・矢印などで決める
+    /// 既定のキー。記号のキーは配列で位置が変わり、表示と押す位置が食い違うので、英字・数字・Enter・PageUp などで決める
     fn default_key(self) -> &'static str {
         match self {
             DraftAction::Copy => "CommandOrControl+Enter",
             // Comma は JIS 配列でも US 配列でも同じ位置にある
             DraftAction::Settings => "CommandOrControl+Comma",
             DraftAction::Snippets => "CommandOrControl+KeyK",
-            DraftAction::HistoryOlder => "CommandOrControl+Alt+ArrowUp",
-            DraftAction::HistoryNewer => "CommandOrControl+Alt+ArrowDown",
+            // Ctrl+Alt と矢印は、GNOME がワークスペースの切り替えに使う
+            DraftAction::HistoryOlder => "CommandOrControl+PageUp",
+            DraftAction::HistoryNewer => "CommandOrControl+PageDown",
             // シェルや Claude Code の履歴の検索（Ctrl+R）と同じ英字にする。Mac はほかの既定と同じく ⌘ を軸にする
             DraftAction::HistorySearch => "CommandOrControl+KeyR",
             // メモアプリやエディターの新規作成と同じ英字
@@ -849,7 +850,7 @@ mod tests {
             Ok("")
         );
         assert_eq!(
-            check_hotkey(&keys, "CommandOrControl+Alt+ArrowDown", MAC),
+            check_hotkey(&keys, "CommandOrControl+PageDown", MAC),
             Err(Rejection::Action(DraftAction::HistoryNewer))
         );
         assert_eq!(
@@ -988,7 +989,7 @@ mod tests {
         // ホットキーが、新しい版で足された操作の既定のキーと同じ人には、外すだけで知らせない
         let mut keys = DraftKeys::default();
         assert_eq!(
-            resolve_conflicts(&mut keys, "CommandOrControl+Alt+ArrowDown", MAC, &[]),
+            resolve_conflicts(&mut keys, "CommandOrControl+PageDown", MAC, &[]),
             Resolved {
                 removed: Vec::new(),
                 yielded: vec![DraftAction::HistoryNewer],
@@ -1023,7 +1024,10 @@ mod tests {
 
     #[test]
     fn compares_hotkeys_written_in_another_order() {
-        let mut keys = DraftKeys::default();
+        let mut keys = DraftKeys {
+            history_older: "CommandOrControl+Alt+ArrowUp".into(),
+            ..DraftKeys::default()
+        };
         assert_eq!(
             resolve_conflicts(
                 &mut keys,

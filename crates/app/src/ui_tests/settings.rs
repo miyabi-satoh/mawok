@@ -13,8 +13,8 @@ use mawok_core::{
 };
 
 use super::{
-    activate, choose_menu_item, click, config, configure, desktop_hotkey, directory, exists, lang,
-    menu_item, on, open_settings, painted_alpha, press, primary, replacement, resize, saved,
+    activate, choose_menu_item, click, config, configure, copy, desktop_hotkey, directory, exists,
+    lang, menu_item, on, open_settings, painted_alpha, press, primary, replacement, resize, saved,
     settings_shown, setup, snapshot, snippet, tab_to, text, text_window, texts, toggle,
 };
 use crate::{
@@ -40,6 +40,15 @@ fn view(cx: &mut TestAppContext) -> Entity<SettingsView> {
 
 fn shows(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> bool {
     texts(cx, handle).iter().any(|shown| shown == text)
+}
+
+/// テキストウィンドウで、定型文か履歴の一覧を開いているか
+fn palette_open(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| {
+        let view = cx.global::<DraftState>().view.clone();
+        let view = view.and_then(|view| view.upgrade());
+        view.is_some_and(|view| view.read(cx).palette_kind(cx).is_some())
+    })
 }
 
 /// 確認のダイアログの題。gpui-kit が題を描くので、読み上げの名前で見る
@@ -262,6 +271,18 @@ fn 変更した行にだけ印を出す(cx: &mut TestAppContext) {
 }
 
 // --- 一般 ---
+
+#[gpui_kit::test]
+fn 最前面に保てない環境では_常に最前面に表示の行を出さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-never-on-top");
+    let calls = setup(cx, &dir);
+    calls.borrow_mut().never_on_top = true;
+    let handle = open(cx);
+    assert!(!exists(cx, handle, "draft-always-on-top-switch"));
+    assert!(exists(cx, handle, "hide-draft-on-blur-switch"));
+}
 
 #[gpui_kit::test]
 fn スイッチを切り替えると_その値を保存する(cx: &mut TestAppContext) {
@@ -1135,6 +1156,8 @@ fn 定型文を追加すると空の1件のまま保存し_名前の欄にフォ
     assert_eq!(saved(&dir).snippets.len(), 2);
     let key = snippet_key(cx, 1);
     assert!(exists(cx, handle, ("snippet-fields", key)));
+    let lang = lang(cx);
+    assert!(shows(cx, handle, Msg::SettingsSnippetsName.text(lang)));
     on(cx, handle, |window, cx| window.input("署名", cx));
     assert_eq!(saved(&dir).snippets[1].name, "署名");
     type_into(
@@ -1953,6 +1976,32 @@ fn 書きかけのテキストウィンドウで設定のキーを押すと_テ�
     assert_eq!(text_window(cx), Some(draft_window));
     assert!(calls.borrow().copies.is_empty());
     press(cx, settings_window, "escape");
+    assert_eq!(text_window(cx), Some(draft_window));
+    assert_eq!(text(cx), "書きかけ");
+}
+
+#[gpui_kit::test]
+fn 一覧を開いている間も設定のキーで_一覧を閉じて設定を開閉する(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-settings-from-palette");
+    setup(cx, &dir);
+    copy(cx, "履歴");
+    let draft_window = text_window(cx).unwrap();
+    on(cx, draft_window, |window, cx| window.input("書きかけ", cx));
+    for key in ["k", "r"] {
+        press(cx, draft_window, &primary(key));
+        assert!(palette_open(cx), "{key}");
+        press(cx, draft_window, &primary(","));
+        assert!(!palette_open(cx), "{key}");
+        assert!(cx.update(|cx| windows::settings_window(cx)).is_some());
+        // 設定を開いている間に一覧を開いても、同じキーで設定を閉じる
+        press(cx, draft_window, &primary(key));
+        assert!(palette_open(cx), "{key}");
+        press(cx, draft_window, &primary(","));
+        assert!(!palette_open(cx), "{key}");
+        assert!(cx.update(|cx| windows::settings_window(cx)).is_none());
+    }
     assert_eq!(text_window(cx), Some(draft_window));
     assert_eq!(text(cx), "書きかけ");
 }

@@ -5,6 +5,7 @@
 // - クリップボードの履歴に残さない印 (ExcludeClipboardContentFromMonitorProcessing) が付き、設定がオフなら付かない
 // - ツールウィンドウのアプリにも、フォーカスが戻る
 // - Esc は書きかけを残して隠す
+// - 既定のキー (Ctrl+PageUp・Ctrl+PageDown) で履歴を移る
 // - ほかのアプリをクリックすると隠れる (設定がオフなら隠れない)
 // - 常に最前面 (WS_EX_TOPMOST) が設定に従う
 
@@ -112,6 +113,28 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		await target.waitForeground();
 		await waitFor(getClipboard, (text) => text === 'keep me', {
 			label: '残した書きかけに続けて打った中身'
+		});
+	});
+
+	test('既定の Ctrl+PageUp・Ctrl+PageDown で履歴を移る', async () => {
+		for (const text of ['older', 'newer']) {
+			await showDraft();
+			await typeText(text);
+			await pressCopy();
+			await waitDraftHidden('コピーのキーで隠れる');
+		}
+		await showDraft();
+		await sendKeySequence([
+			[VK.CONTROL, VK.PAGE_UP],
+			[VK.CONTROL, VK.PAGE_UP],
+			[VK.CONTROL, VK.PAGE_DOWN]
+		]);
+		// 新しい方へ戻るとカーソルは末尾に置かれるので、打った文字は後ろに付く
+		await typeText('z');
+		await pressCopy();
+		await waitDraftHidden('コピーのキーで隠れる');
+		await waitFor(getClipboard, (text) => text === 'newerz', {
+			label: '2つ前へ移ってから1つ戻った履歴'
 		});
 	});
 

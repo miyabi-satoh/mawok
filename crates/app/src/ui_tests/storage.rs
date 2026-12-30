@@ -141,11 +141,11 @@ fn 保存先が応えない間の_ピン留めと削除と全消去を_応えて
     }
     let turn = block(cx);
     let handle = text_window(cx).unwrap();
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     click(cx, handle, "draft-delete");
-    press(cx, handle, &primary("alt-up"));
+    press(cx, handle, &primary("pageup"));
     click(cx, handle, "draft-pin");
-    press(cx, handle, &primary("alt-down"));
+    press(cx, handle, &primary("pagedown"));
     assert_eq!(history(cx), ["残す"]);
     copy(cx, "全消去の前");
     cx.update(crate::history_file::clear);
