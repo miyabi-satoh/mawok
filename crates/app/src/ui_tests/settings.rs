@@ -2224,3 +2224,18 @@ fn 設定のメニューは_enter_でも_space_でも開いたままになる(
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn 表示言語を変えると_アプリのメニューもその言語に替わる(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-app-menu-language");
+    setup(cx, &dir);
+    for (language, edit) in [(Language::Ja, "編集"), (Language::En, "Edit")] {
+        cx.update(|cx| settings::update(cx, |c| c.language = language).unwrap());
+        let menus = cx.update(|cx| cx.get_menus()).unwrap();
+        let names: Vec<_> = menus.iter().map(|menu| menu.name.to_string()).collect();
+        assert_eq!(names, ["Mawok", edit]);
+    }
+}

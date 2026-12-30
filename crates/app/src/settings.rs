@@ -659,6 +659,8 @@ pub fn apply_language(cx: &mut App) {
     cx.global_mut::<crate::hooks::Hooks>()
         .0
         .set_component_language(lang);
+    #[cfg(target_os = "macos")]
+    crate::menu::update(cx);
 }
 
 /// 今の OS の名前。設定のファイルの、OS ごとに分ける欄に使う

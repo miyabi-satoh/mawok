@@ -11,6 +11,7 @@ import {
 	closeSettings,
 	keyCode,
 	openSettings,
+	pressAppMenuItem,
 	pressInSettings,
 	pressTrayMenuItem,
 	relaunchWithTestConfig,
@@ -71,6 +72,14 @@ test.describe('macOS: 使い方', () => {
 
 		await closeManual();
 		await waitActivationPolicy(ACTIVATION_POLICY.accessory, '閉じると Dock から外れる');
+	});
+
+	test('設定を開いている間に出るアプリのメニューの「使い方」で、窓が出る', async () => {
+		await openSettings();
+		await pressAppMenuItem('Mawok', '使い方');
+		await waitManualShown('アプリのメニューから開く');
+		await closeManual();
+		await closeSettings();
 	});
 
 	test('使い方を開いたまま、ほかのアプリからテキストウィンドウを出して Esc で閉じると、使い方は残り、前のアプリへ戻る', async () => {

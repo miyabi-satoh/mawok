@@ -777,6 +777,7 @@ export async function isDraftVisible() {
 }
 
 export function waitDraftVisible(visible, label) {
+	if (visible) traceDesktop();
 	return waitFor(isDraftVisible, (v) => v === visible, {
 		timeout: 5_000,
 		label: label ?? (visible ? '下書きの窓が出る' : '下書きの窓が隠れる')
@@ -791,6 +792,31 @@ export async function showDraft(
 	launchDirect(['--toggle']);
 	await waitDraftVisible(true, label);
 	await waitDraftFocused(focusLabel);
+}
+
+const TRACE_MS = 3000;
+
+/** 最後にテキストウィンドウが出るのを待ち始めてから `TRACE_MS` の間の、窓とフォーカスの移り変わり (変わった時刻と状態) */
+let desktopTrace = [];
+
+/**
+ * 窓とフォーカスの状態を、`TRACE_MS` の間、変わるたびに `desktopTrace` に残す (待たずに返る)。
+ * 出した直後にフォーカスが外れると、窓は自分で隠れ、落ちた時点の一覧からは、フォーカスの行き先が分からない
+ */
+function traceDesktop() {
+	const trace = [];
+	desktopTrace = trace;
+	const deadline = Date.now() + TRACE_MS;
+	let last;
+	const read = async () => {
+		const state = await desktop.state().catch((failure) => ({ stateError: failure.message }));
+		const text = JSON.stringify(state);
+		if (text !== last) trace.push({ at: new Date().toISOString(), ...state });
+		last = text;
+		// 次に出すのを待ち始めたら、そちらに任せる。待ちの時間の集計 (wait.mjs の sleep) に入れず、終わりも引き止めない
+		if (desktopTrace === trace && Date.now() < deadline) setTimeout(read, 100).unref();
+	};
+	void read();
 }
 
 /** 前面のテキストウィンドウを Ctrl+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */
@@ -831,6 +857,7 @@ function captureFailure(name, { error } = {}) {
 				(log) => log.trimEnd().split('\n').slice(-60),
 				(failure) => [failure.message]
 			),
+			desktopTrace,
 			...(await desktop.state().catch((failure) => ({ stateError: failure.message })))
 		})
 	});

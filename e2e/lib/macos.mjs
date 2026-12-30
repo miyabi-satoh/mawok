@@ -101,6 +101,11 @@ const BACKUP_DIR = recordPath('.macos-backup');
 
 // key code (Carbon の kVK_*)
 export const KEY = {
+	a: 0,
+	c: 8,
+	v: 9,
+	x: 7,
+	z: 6,
 	return: 36,
 	escape: 53,
 	tab: 48,
@@ -210,11 +215,9 @@ function run(argv) {
 	// 名前は1回の問い合わせでまとめて読む。窓ごとに読むと、読んでいる間に閉じた窓で投げる (-1728・-1719)
 	const findWindow = (p, title) => (p.windows.name().includes(title) ? p.windows.byName(title) : undefined);
 	const win = (title) => findWindow(mawok(), title);
-	// アプリのメニューを持たないので、メニューバーのアイコンは1本目にある
-	const trayIcon = () => {
-		const bar = mawok().menuBars()[0];
-		return bar === undefined ? undefined : bar.menuBarItems()[0];
-	};
+	// アプリのメニューも別の1本として並ぶので、メニューバーのアイコンは種類で見分ける
+	const trayIcon = () =>
+		mawok().menuBars().flatMap((bar) => bar.menuBarItems()).find((item) => item.subrole() === 'AXMenuExtra');
 	const pressClose = (w) => w.buttons().find((b) => b.subrole() === 'AXCloseButton').actions.byName('AXPress').perform();
 	const result = (() => { ${body} })();
 	return JSON.stringify(result === undefined ? null : result);
@@ -531,6 +534,21 @@ export function trayMenuKeys() {
 		modifiers: read(m, 'AXMenuItemCmdModifiers')
 	}));
 `);
+}
+
+/** アプリのメニュー (設定などを開いている間、メニューバーの左に出る) の、見出し `menu` の項目 `name` を押す */
+export function pressAppMenuItem(menu, name) {
+	return jxa(
+		`
+	const heading = axList(axGet(axMawok, 'AXMenuBar'), 'AXChildren').find((el) => axPlain(el, 'AXTitle') === args.menu);
+	if (heading === undefined) throw new Error('アプリのメニューに見出しがありません: ' + args.menu);
+	const item = axList(axList(heading, 'AXChildren')[0], 'AXChildren').find((el) => axPlain(el, 'AXTitle') === args.name);
+	if (item === undefined) throw new Error('アプリのメニューに項目がありません: ' + args.name);
+	const code = $.AXUIElementPerformAction(item, $('AXPress'));
+	if (code !== 0) throw new Error('アプリのメニューの項目を押せません: ' + args.name + ' (AXError ' + code + ')');
+`,
+		{ menu, name }
+	);
 }
 
 /** メニューバーのアイコンのメニューを開いたままにする */
@@ -949,7 +967,7 @@ function fileDialogState() {
 }
 
 /** 忙しい窓が次の様子になるまでの上限。混んだ VM では、1つの段に 10 秒近くかかることがある */
-const FILE_DIALOG_STEP = 20_000;
+export const FILE_DIALOG_STEP = 20_000;
 
 /** 「開く」「保存」の窓の様子が `ready` を満たすまで待つ。過ぎたら、最後に読めた様子を添えて落とす */
 export function waitFileDialogState(ready, label) {
@@ -1138,8 +1156,8 @@ export async function hideDraft(label) {
 }
 
 /** クリップボードが `expected` になるまで待つ */
-export function waitClipboard(expected, label = 'クリップボード') {
-	return waitFor(getClipboard, (text) => text === expected, { label });
+export function waitClipboard(expected, label = 'クリップボード', { timeout } = {}) {
+	return waitFor(getClipboard, (text) => text === expected, { label, timeout });
 }
 
 /** 下書きを Cmd+Enter でコピーして隠し、クリップボードが `expected` になるまで待つ */
