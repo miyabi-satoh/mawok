@@ -102,7 +102,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | 文字を小さく | {macos:`Cmd+-`}{windows:`Ctrl+-`}{linux:`Ctrl+-`} |
 | 標準の大きさに戻す | {macos:`Cmd+0`}{windows:`Ctrl+0`}{linux:`Ctrl+0`} |
 | 履歴をさかのぼる (入力欄の先頭で)・新しい方へ戻る (入力欄の末尾で) | `↑` / `↓` |
-| 履歴をさかのぼる・新しい方へ戻る (カーソルの位置にかかわらず) | {macos:`Option+Cmd+↑` / `Option+Cmd+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
+| 履歴をさかのぼる・新しい方へ戻る (カーソルの位置にかかわらず) | {macos:`Cmd+PageUp` / `Cmd+PageDown`}{windows:`Ctrl+PageUp` / `Ctrl+PageDown`}{linux:`Ctrl+PageUp` / `Ctrl+PageDown`} |
 | 履歴を検索 | {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} |
 | 新規 (書きかけを履歴に入れて空にする) | {macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} |
 | ファイルを開く | {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} |
@@ -110,7 +110,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 | 定型文の一覧を開く | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | 設定を開く | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-`Esc`・`↑`・`↓` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。
+`Esc`・`↑`・`↓` と文字の大きさを変えるキー以外は、設定の「キー操作」で変えられます。{macos:`PageUp` と `PageDown` のないキーボードでは、代わりに `Cmd+Fn+↑` と `Cmd+Fn+↓` を使います。}{windows:}{linux:}
 
 ## 設定
 
@@ -124,6 +124,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 
 - **{macos:メニューバー}{windows:システム トレイ}{linux:システムトレイ}のメニューに ⚠ が出る**: その項目を選ぶと設定が開き、問題のある行に理由が出ます。
 - **ホットキーが効かない**: {macos:}{windows:}{linux:Mawok の設定で割り当てたときは、}ほかのアプリが同じキーを使っています。このとき、メニューに「⚠ ホットキーを登録できません」が{macos:出ることがあります}{windows:出ます}{linux:出ます}。設定の「キー操作」で別のキーにします。
+- **テキストウィンドウでキー操作が効かない**: {macos:macOS }{windows:Windows }{linux:デスクトップ}かほかのアプリが、同じキーを使っていることがあります。設定の「キー操作」で別のキーにします。
 ::: linux
 - **Mawok が起動しない**: Vulkan に対応したグラフィックスドライバーが必要です。
 - **デスクトップの設定で割り当てたキーが効かない**: デスクトップのほかのショートカットが同じキーを使っています。別のキーにします。

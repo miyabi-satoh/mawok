@@ -160,6 +160,9 @@ pub fn is_key_combo(code: &str) -> bool {
                         | "Enter"
                         | "Esc"
                         | "Tab"
+                        | "Fn"
+                        | "PageUp"
+                        | "PageDown"
                         | "↑"
                         | "↓"
                         | "←"
@@ -304,7 +307,13 @@ mod tests {
 
     #[test]
     fn recognizes_key_combinations() {
-        for text in ["Cmd+,", "Esc", "Ctrl+Alt+↑ / Ctrl+Alt+↓"] {
+        for text in [
+            "Cmd+,",
+            "Esc",
+            "Ctrl+Alt+↑ / Ctrl+Alt+↓",
+            "Cmd+PageUp",
+            "Fn+↓",
+        ] {
             assert!(is_key_combo(text));
         }
         for text in ["~/notes", "git status"] {

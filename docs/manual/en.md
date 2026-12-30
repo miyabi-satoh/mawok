@@ -102,7 +102,7 @@ If two devices change the same file at the same time, the one saved last is kept
 | Smaller text | {macos:`Cmd+-`}{windows:`Ctrl+-`}{linux:`Ctrl+-`} |
 | Reset text size | {macos:`Cmd+0`}{windows:`Ctrl+0`}{linux:`Ctrl+0`} |
 | Go back / forward in history (at the start / end of the text box) | `↑` / `↓` |
-| Go back / forward in history (wherever the cursor is) | {macos:`Option+Cmd+↑` / `Option+Cmd+↓`}{windows:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`}{linux:`Ctrl+Alt+↑` / `Ctrl+Alt+↓`} |
+| Go back / forward in history (wherever the cursor is) | {macos:`Cmd+PageUp` / `Cmd+PageDown`}{windows:`Ctrl+PageUp` / `Ctrl+PageDown`}{linux:`Ctrl+PageUp` / `Ctrl+PageDown`} |
 | Search history | {macos:`Cmd+R`}{windows:`Ctrl+R`}{linux:`Ctrl+R`} |
 | New (put your unfinished text in history and start over) | {macos:`Cmd+N`}{windows:`Ctrl+N`}{linux:`Ctrl+N`} |
 | Open a file | {macos:`Cmd+O`}{windows:`Ctrl+O`}{linux:`Ctrl+O`} |
@@ -110,7 +110,7 @@ If two devices change the same file at the same time, the one saved last is kept
 | Open the snippet list | {macos:`Cmd+K`}{windows:`Ctrl+K`}{linux:`Ctrl+K`} |
 | Open Settings | {macos:`Cmd+,`}{windows:`Ctrl+,`}{linux:`Ctrl+,`} |
 
-You can change the keys under “Keyboard shortcuts” in Settings, except `Esc`, `↑`, `↓`, and the text size keys.
+You can change the keys under “Keyboard shortcuts” in Settings, except `Esc`, `↑`, `↓`, and the text size keys.{macos: On keyboards without `PageUp` and `PageDown`, use `Cmd+Fn+↑` and `Cmd+Fn+↓` instead.}{windows:}{linux:}
 
 ## Settings
 
@@ -124,6 +124,7 @@ Settings are backed up automatically every day. To go back to earlier settings, 
 
 - **⚠ appears in the {macos:menu bar}{windows:system tray}{linux:system tray} menu**: Select that item to open Settings. The reason appears on the row with the problem.
 - **The hotkey does not work**: {macos:Another}{windows:Another}{linux:If you set it in Mawok's Settings, another} app uses the same key. When this happens, “⚠ Couldn't Register the Hotkey” {macos:may appear}{windows:appears}{linux:appears} in the menu. Choose a different key under “Keyboard shortcuts” in Settings.
+- **A keyboard shortcut does not work in the text window**: {macos:macOS}{windows:Windows}{linux:Your desktop} or another app may be using the same key. Choose a different key under “Keyboard shortcuts” in Settings.
 ::: linux
 - **Mawok does not start**: A graphics driver that supports Vulkan is required.
 - **The key you assigned in your desktop's settings does not work**: Another shortcut on your desktop uses the same key. Choose a different key.

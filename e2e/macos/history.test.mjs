@@ -104,4 +104,16 @@ test.describe('macOS: 下書きの履歴', () => {
 		await keyCode(KEY.down);
 		await waitDraftValue('kakikake');
 	});
+
+	test('既定の Cmd+PageUp・Cmd+PageDown で、カーソルの位置にかかわらず履歴を移る', async () => {
+		await showDraftWith('kakikake');
+		await keyCode(KEY.pageUp, ['command down']);
+		await waitDraftValue(LONG);
+		await keyCode(KEY.pageUp, ['command down']);
+		await waitDraftValue('git status');
+		await keyCode(KEY.pageDown, ['command down']);
+		await waitDraftValue(LONG);
+		await keyCode(KEY.pageDown, ['command down']);
+		await waitDraftValue('kakikake');
+	});
 });
