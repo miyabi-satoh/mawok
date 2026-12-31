@@ -185,7 +185,7 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 		);
 	});
 
-	test('「コピー」を本物のクリックで押すと、隠れて戻り先へ戻り、貼り付け先に届く', async (t) => {
+	test('「コピーして閉じる」を本物のクリックで押すと、隠れて戻り先へ戻り、貼り付け先に届く', async (t) => {
 		await withCleanup(
 			t,
 			async () => {
@@ -194,7 +194,7 @@ test.describe('テキストウィンドウの出し入れとコピー', () => {
 				const hwnd = await showDraft();
 				await imeOff();
 				await typeText('clicked');
-				await clickUia(hwnd, 'Button', 'コピー');
+				await clickUia(hwnd, 'Button', 'コピーして閉じる');
 				await waitDraftHidden('クリックで隠れる');
 				await expectPasted(target, 'clicked');
 			},

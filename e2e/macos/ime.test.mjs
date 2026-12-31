@@ -72,11 +72,11 @@ test.describe('macOS: 日本語入力の変換中のキー', () => {
 		await hideDraft();
 	});
 
-	test('変換中に「コピー」を押すと、未確定の文字も含めてコピーされる', async () => {
+	test('変換中に「コピーして閉じる」を押すと、未確定の文字も含めてコピーされる', async () => {
 		await showDraftWith('abc');
 		const composing = await typeReading('abc');
-		await pressWindowElement(DRAFT_TITLE, 'AXButton', 'コピー');
-		await waitDraftHidden('「コピー」で隠れる');
+		await pressWindowElement(DRAFT_TITLE, 'AXButton', 'コピーして閉じる');
+		await waitDraftHidden('「コピーして閉じる」で隠れる');
 		await waitClipboard(composing, '未確定の読みを含めてコピーされる');
 		await switchToRoman();
 	});

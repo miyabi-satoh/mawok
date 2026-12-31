@@ -135,7 +135,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		});
 	});
 
-	test('「コピー」のボタンを押すと、隠れて前のアプリに戻って貼り付き、出し直すと履歴の前・次の列が出る', async () => {
+	test('「コピーして閉じる」のボタンを押すと、隠れて前のアプリに戻って貼り付き、出し直すと履歴の前・次の列が出る', async () => {
 		// 履歴はアプリが覚えていて、動いている間にファイルを消しても空にならないので、起動し直す
 		await relaunchWithTestConfig(BASE, { clearHistory: true });
 		await target.activate();
@@ -149,7 +149,7 @@ test.describe('macOS: 出す・書く・コピーする', () => {
 		await keystroke('git log');
 		await waitDraftValue('git log');
 		// ボタンのクリックで入力欄からフォーカスが外れても、前のアプリに戻ることを見るので、本物のマウスで押す
-		await click(await elementCenter(DRAFT_TITLE, 'AXButton', 'コピー'));
+		await click(await elementCenter(DRAFT_TITLE, 'AXButton', 'コピーして閉じる'));
 		await waitDraftHidden();
 		await waitFrontmost('TextEdit', 'フォーカスが前のアプリに戻る');
 		await waitClipboard('git log');

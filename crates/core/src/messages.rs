@@ -85,7 +85,7 @@ messages! {
     CommonClose = "common_close" => "閉じる", "Close";
     DraftLabel = "draft_label" => "テキスト", "Text";
     CopyFailed = "copy_failed" => "クリップボードにコピーできませんでした。", "Couldn't copy to the clipboard.";
-    DraftCopy = "draft_copy" => "コピー", "Copy";
+    DraftCopy = "draft_copy" => "コピーして閉じる", "Copy and close";
     DraftSnippets = "draft_snippets" => "定型文", "Snippets";
     DraftSnippetsHint = "draft_snippets_hint" => "定型文を挿入", "Insert a snippet";
     DraftMenu = "draft_menu" => "メニュー", "Menu";
@@ -102,7 +102,7 @@ messages! {
     DraftOpen = "draft_open" => "開く...", "Open...";
     DraftSave = "draft_save" => "保存...", "Save...";
     DraftGuidanceWrite = "draft_guidance_write" => "ここに書いて {copy} を押すと、コピーして閉じます。", "Write here and press {copy} to copy it and close.";
-    DraftGuidanceWriteNoCopy = "draft_guidance_write_no_copy" => "ここに書いて「コピー」を押すと、コピーして閉じます。", "Write here and click “Copy” to copy it and close.";
+    DraftGuidanceWriteNoCopy = "draft_guidance_write_no_copy" => "ここに書いて「コピーして閉じる」を押します。", "Write here and click “Copy and close”.";
     DraftGuidanceSummon = "draft_guidance_summon" => "{hotkey} でいつでも呼び出せます。", "Bring this back anytime with {hotkey}.";
     DraftGuidanceHotkeyUnavailable = "draft_guidance_hotkey_unavailable" => "ホットキー ({hotkey}) を登録できません。設定の「キー操作」で別のキーにします。", "Couldn't register the hotkey ({hotkey}). Choose a different key under “Keyboard shortcuts” in Settings.";
     DraftGuidanceChange = "draft_guidance_change" => "この案内は設定 ({settings}) で変えたり消したりできます。", "Change or remove this hint in Settings ({settings}).";
