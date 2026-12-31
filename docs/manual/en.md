@@ -45,7 +45,7 @@ On other desktops, also assign a key to `mawok --toggle` in the keyboard setting
 
 ## Write and copy
 
-- Press {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} or click “Copy” to copy the text and return to the app you came from.
+- Press {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} or click “Copy and close” to copy the text and return to the app you came from.
 - Pressing the hotkey while the text window is in front also copies and returns.
 - To return without copying, press `Esc`. Your unfinished text is still there the next time you bring up the text window.
 - To change the text size, press {macos:`Cmd++` or `Cmd+-`}{windows:`Ctrl++` or `Ctrl+-`}{linux:`Ctrl++` or `Ctrl+-`}, or use the buttons that appear at the top right of the text box when you move the mouse.

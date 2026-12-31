@@ -29,7 +29,7 @@ use mawok_core::{
         history::{HistoryDirection, history_direction},
         keys::{
             draft_action_for, font_size_key_for, font_size_key_label, format_keys, is_dismiss_key,
-            is_tab_key, key_hint, key_labels,
+            is_tab_key, key_hint,
         },
         snippets::new_snippet,
     },
@@ -1272,6 +1272,9 @@ impl Render for DraftView {
                         .top(px(INPUT_PADDING_Y))
                         .left(px(INPUT_PADDING_X))
                         .right(px(INPUT_PADDING_X))
+                        // 大きい文字と小さい窓で入りきらない分は切り、下の列に重ねない
+                        .bottom(px(INPUT_PADDING_Y))
+                        .overflow_hidden()
                         .font(font)
                         .text_size(px(f32::from(font_size)))
                         .line_height(line_height(cx))
@@ -1361,7 +1364,7 @@ impl Render for DraftView {
                             this.press(DraftAction::Save, window, cx)
                         })),
                     )
-                    // 決定の操作を右に置く。キーを添えるのはこのボタンだけ
+                    // 決定の操作を右に置く。ツールチップは、ラベルを繰り返さずにキーだけを出す
                     .child(
                         Button::new("draft-copy")
                             .primary()
@@ -1369,11 +1372,7 @@ impl Render for DraftView {
                             .ml_auto()
                             .label(Msg::DraftCopy.text(lang))
                             .when(!keys.copy.is_empty(), |this| {
-                                this.children(
-                                    key_labels(&keys.copy, platform)
-                                        .into_iter()
-                                        .map(|label| Kbd::label(label).appearance(false)),
-                                )
+                                this.tooltip(format_keys(&keys.copy, platform))
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.press(DraftAction::Copy, window, cx)

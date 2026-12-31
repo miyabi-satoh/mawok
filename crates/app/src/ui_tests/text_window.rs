@@ -5,13 +5,19 @@ use gpui_kit::{
     AnyWindowHandle, Entity, Focusable as _, TestAppContext, WindowBackgroundAppearance, point, px,
     test::{TestEventExt, TestWindowExt},
 };
-use mawok_core::{config::Snippet, messages::Msg, test_support::TempDir};
+use mawok_core::{
+    config::{Language, Snippet},
+    draft_keys::{DraftAction, Platform},
+    messages::Msg,
+    test_support::TempDir,
+    ui::keys::format_keys,
+};
 
 use super::{
     activate, advance, choose_menu_item, click, compose_into, config, configure, copy,
     desktop_hotkey, directory, history, lang, lose_focus, on, open_text_window, painted_alpha,
-    press, primary, replacement, saved, saved_history, settings_shown, setup, snippet, text,
-    text_window, texts,
+    press, primary, replacement, saved, saved_history, settings_shown, setup, snapshot, snippet,
+    text, text_window, texts,
 };
 use crate::{
     draft::{self, DraftState},
@@ -260,6 +266,35 @@ fn 履歴がないうちは前と次を出さず_コピーすると出す(cx: &m
     configure(cx, |c| c.show_text_window_buttons = false);
     for id in ["draft-older", "draft-menu", "draft-copy", "draft-new"] {
         assert!(!exists(cx, handle, id), "{id}");
+    }
+}
+
+/// ツールチップは、読み上げでは説明として届く
+#[gpui_kit::test]
+fn 右下のボタンのキーはツールチップにだけ出し_割り当てを外すと出さない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-copy-button");
+    setup(cx, &dir);
+    let handle = open_text_window(cx);
+    for (language, label) in [
+        (Language::Ja, "コピーして閉じる"),
+        (Language::En, "Copy and close"),
+    ] {
+        for key in ["CommandOrControl+Enter", "CommandOrControl+KeyG", ""] {
+            configure(cx, |c| {
+                c.language = language;
+                *c.text_window_keys.get_mut(DraftAction::Copy) = key.into();
+            });
+            let button = snapshot(cx, handle, "draft-copy");
+            assert_eq!(button.label(), Some(label), "{language:?} {key}");
+            let shown = format_keys(key, Platform::current());
+            assert_eq!(
+                button.description(),
+                (!key.is_empty()).then_some(shown.as_str()),
+                "{language:?} {key}"
+            );
+        }
     }
 }
 

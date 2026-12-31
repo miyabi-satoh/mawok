@@ -45,7 +45,7 @@ bind = CTRL SHIFT, SPACE, exec, mawok --toggle
 
 ## 書いてコピーする
 
-- {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} を押すか「コピー」ボタンを押すと、コピーして元のアプリに戻ります。
+- {macos:`Cmd+Enter`}{windows:`Ctrl+Enter`}{linux:`Ctrl+Enter`} を押すか「コピーして閉じる」ボタンを押すと、コピーして元のアプリに戻ります。
 - テキストウィンドウが前面にあるときにホットキーを押しても、コピーして戻ります。
 - コピーせずに戻るときは `Esc` を押します。書きかけは、次にテキストウィンドウを出したときもそのまま残っています。
 - 文字の大きさは、{macos:`Cmd++`・`Cmd+-`}{windows:`Ctrl++`・`Ctrl+-`}{linux:`Ctrl++`・`Ctrl+-`} か、マウスを動かすと入力欄の右上に出るボタンで変えられます。

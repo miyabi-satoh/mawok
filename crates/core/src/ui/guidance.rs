@@ -84,12 +84,12 @@ mod tests {
     fn omits_unassigned_keys() {
         let mut k = DraftKeys::default();
         k.copy.clear();
-        assert_eq!(draft_guidance(None,HOTKEY,&k,Platform::MacOs,false,Lang::Ja),"ここに書いて「コピー」を押すと、コピーして閉じます。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。");
+        assert_eq!(draft_guidance(None,HOTKEY,&k,Platform::MacOs,false,Lang::Ja),"ここに書いて「コピーして閉じる」を押します。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定 (⌘,) で変えたり消したりできます。");
         k = DraftKeys::default();
         k.settings.clear();
         assert_eq!(draft_guidance(None,HOTKEY,&k,Platform::MacOs,false,Lang::Ja),"ここに書いて ⌘Enter を押すと、コピーして閉じます。\n⇧⌘Space でいつでも呼び出せます。\nこの案内は設定で変えたり消したりできます。");
         k.copy.clear();
-        assert_eq!(draft_guidance(None,"",&k,Platform::MacOs,false,Lang::Ja),"ここに書いて「コピー」を押すと、コピーして閉じます。\nこの案内は設定で変えたり消したりできます。");
+        assert_eq!(draft_guidance(None,"",&k,Platform::MacOs,false,Lang::Ja),"ここに書いて「コピーして閉じる」を押します。\nこの案内は設定で変えたり消したりできます。");
     }
 
     #[test]

@@ -424,6 +424,26 @@ fn 項目の多い一覧は下の列に重ならない(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn 文字が大きく窓が小さくても_案内は下の列に重ならない(
+    cx: &mut TestAppContext,
+) {
+    let dir = TempDir::new("mawok-layout-guidance");
+    setup(cx, &dir);
+    configure(cx, |c| {
+        c.show_text_window_buttons = true;
+        c.text_font_size = mawok_core::config::MAX_DRAFT_FONT_SIZE;
+    });
+    let handle = open_text_window(cx);
+    resize(cx, handle, draft::DRAFT_MIN_SIZE);
+    let guidance = snapshot(cx, handle, "draft-guidance").bounds();
+    let bottom_row = snapshot(cx, handle, "draft-copy").bounds();
+    assert!(
+        guidance.bottom() <= bottom_row.top(),
+        "{guidance:?} / {bottom_row:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn バックアップの一覧が長くても_ボタンまで窓に収まる(
     cx: &mut TestAppContext,
 ) {
