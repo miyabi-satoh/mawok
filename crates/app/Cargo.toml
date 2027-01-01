@@ -90,7 +90,7 @@ tokio = { version = "1.53.1", features = ["time", "macros", "rt", "sync"] }
 # トレイ（StatusNotifierItem）。GTK のループが要らない
 ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
 # 多重起動の見分けと `mawok --toggle` を、旧版と互換の D-Bus の名前で受ける（crates/core の toggle.rs）。crates/core と同じ版
-zbus = "5.19.0"
+zbus = "6.2.1"
 # 外観（ダークモード）を portal に聞く（rencon の theme と同じ形）
 ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "settings"] }
 # ログアウトで受ける SIGTERM・SIGINT を、ふつうの終了の処理に渡す
