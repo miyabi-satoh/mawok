@@ -29,11 +29,11 @@ import {
 	runPowerShell,
 	sendGlobalHotkey,
 	waitForegroundWindow,
-	waitMawokExited,
 	WIN32_HELPER_TYPE
 } from '../lib/os.mjs';
 import { expectStays, sleep, waitFor } from '../lib/wait.mjs';
 import * as trayLib from '../lib/tray.mjs';
+import { waitMawokExited } from '../lib/windows-exit.mjs';
 import { captureScreen, OUT_DIR, recordBeforeCleanup } from '../lib/windows-failure.mjs';
 import { closeWindow, raiseWindow, readWindow, UIA_WINDOW, WINDOW_TYPE } from '../lib/window.mjs';
 

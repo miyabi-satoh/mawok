@@ -13,7 +13,8 @@ import { clickTrayMenuItem, readTrayMenu } from '../lib/tray.mjs';
 import { sleep, waitFor } from '../lib/wait.mjs';
 import { sendKeySequence, VK } from '../lib/input.mjs';
 import { countExitLines, markLog, readLogSince, readHistoryText } from '../lib/files.mjs';
-import { mawokPid, waitMawokExited } from '../lib/os.mjs';
+import { mawokPid } from '../lib/os.mjs';
+import { waitMawokExited } from '../lib/windows-exit.mjs';
 import { moveWindow } from '../lib/window.mjs';
 import { recordBeforeCleanup } from '../lib/windows-failure.mjs';
 import {

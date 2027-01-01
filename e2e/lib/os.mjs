@@ -182,11 +182,6 @@ export async function mawokPid() {
 	return ids[0];
 }
 
-/** mawok.exe が終わるまで待つ */
-export function waitMawokExited(label, timeout) {
-	return waitFor(mawokPids, (pids) => pids.length === 0, { label, timeout });
-}
-
 // EnumWindows で mawok.exe の各ウィンドウの実際の表示状態 (IsWindowVisible) を見る。
 export const WIN32_HELPER_TYPE = `
 if (-not ([System.Management.Automation.PSTypeName]'E2EWin32').Type) {

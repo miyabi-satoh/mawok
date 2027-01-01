@@ -22,7 +22,7 @@ export const errorText = (error) => (error instanceof Error ? error.stack : Stri
  * `dir` を作り、落ちたテスト `name` の記録のパスの元 (拡張子の前まで) を返す。作れなければログに出して null。
  * `tag` はログの頭の印 (`macos-check`・`linux-check`・`windows-check`)
  */
-async function failureBase(dir, name, tag) {
+export async function failureBase(dir, name, tag) {
 	try {
 		await fs.mkdir(dir, { recursive: true });
 	} catch (error) {
