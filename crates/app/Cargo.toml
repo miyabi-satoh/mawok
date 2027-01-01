@@ -62,7 +62,7 @@ mawok-core = { path = "../core", features = ["test-support"] }
 # トレイ（メニューバー）のアイコン。Linux は ksni
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # FIX: 既定の feature（libappindicator）は Linux の後ろの口で、使わないうえに gtk を引く（haruka の crates/app/Cargo.toml）
-tray-icon = { version = "0.28", default-features = false }
+tray-icon = { version = "0.29", default-features = false }
 
 # 実行ファイルのアイコンと版の情報（build.rs）。haruka と同じ版
 [target.'cfg(windows)'.build-dependencies]
