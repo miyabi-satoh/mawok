@@ -37,16 +37,16 @@ $global:E2ELingering = $null
 `;
 
 /**
- * プロセス `pid` のダンプを `dump` に書き、VM の混み具合と、プロセスが消えた時刻を JSON で返すスクリプト。
- * どれかが失敗しても、ほかは残す
+ * プロセス `pid` のダンプを `dump` に書き、VM の混み具合と、プロセスが消えた時刻を読むスクリプト。
+ * 項目ごとに JSON の1行を出すので、途中で打ち切っても、そこまでに読めた分は残る。どれかが失敗しても、ほかは残す
  */
 const loadScript = (pid, dump) => `
-$record = [ordered]@{}
-$errors = New-Object System.Collections.ArrayList
 function Read-Step([string]$name, [scriptblock]$read) {
-    try { $record[$name] = & $read } catch { $record[$name] = $null; [void]$errors.Add($name + ': ' + $_.Exception.Message) }
+    $row = [ordered]@{ name = $name }
+    try { $row.value = & $read } catch { $row.error = $_.Exception.Message }
+    [Console]::Out.WriteLine((ConvertTo-Json -Compress -Depth 4 -InputObject $row))
 }
-$record.startedAt = [DateTime]::UtcNow.ToString('o')
+Read-Step 'startedAt' { [DateTime]::UtcNow.ToString('o') }
 $process = Get-Process -Id ${pid} -ErrorAction SilentlyContinue
 if ($null -ne $process) {
     Read-Step 'dumpBytes' {
@@ -99,29 +99,56 @@ Read-Step 'busiest' {
 if ($null -ne $process) {
     Read-Step 'goneAt' { if ($process.WaitForExit(${GONE_TIMEOUT})) { [DateTime]::UtcNow.ToString('o') } else { $null } }
 }
-$record.errors = @($errors)
-ConvertTo-Json -Compress -Depth 4 -InputObject $record
 `;
 
-/** 残っているプロセスの記録を `OUT_DIR` の `… exit-wait ….json` と `.dmp` に置く。投げない */
-async function recordLingering(pid, label) {
+/** loadScript の出力の行を、項目の名前ごとの値と、読めなかった項目のエラーに分ける。改行で終わっていない最後の行 (打ち切りで途中まで) は捨てる */
+function parseSteps(stdout) {
+	const values = {};
+	const errors = [];
+	for (const line of stdout.split(/\r?\n/).slice(0, -1)) {
+		const { name, value, error } = JSON.parse(line);
+		values[name] = value ?? null;
+		if (error !== undefined) errors.push(`${name}: ${error}`);
+	}
+	return { values, errors };
+}
+
+/** ダンプと混み具合を読む。失敗や打ち切りは errors に残す */
+async function readLoad(pid, dump) {
+	try {
+		const { stdout } = await promisify(execFile)(
+			'powershell',
+			powerShellArgs(loadScript(pid, dump)),
+			{ timeout: RECORD_TIMEOUT, windowsHide: true }
+		);
+		return parseSteps(stdout);
+	} catch (error) {
+		// error.message は、符号化したスクリプトの全体を含むので使わない
+		const { values, errors } = parseSteps(error.stdout ?? '');
+		const how = error.killed ? `${RECORD_TIMEOUT}ms で打ち切り` : `終了コード ${error.code}`;
+		return { values, errors: [...errors, `PowerShell: ${how} ${error.stderr ?? ''}`.trim()] };
+	}
+}
+
+/** 残っているプロセス `pids` の記録を `OUT_DIR` の `… exit-wait ….json` と `.dmp` に置く。詳しく読むのは先頭の1つ。投げない */
+async function recordLingering(pids, label) {
+	const [pid] = pids;
 	try {
 		const first = JSON.parse(await runPowerShell(THREADS_SCRIPT, [pid]));
 		const base = await failureBase(OUT_DIR, `exit-wait ${label} ${pid}`, 'windows-check');
 		if (base === null) return;
 		// 立ち上げたままの PowerShell で読むと、ダンプが返らないときに、後始末まで止まる
-		const load = await promisify(execFile)(
-			'powershell',
-			powerShellArgs(loadScript(pid, `${base}.dmp`)),
-			{ timeout: RECORD_TIMEOUT, windowsHide: true }
-		).then(
-			({ stdout }) => JSON.parse(stdout),
-			(error) => ({ errors: [error.message] })
+		const { values, errors } = await readLoad(pid, `${base}.dmp`);
+		const exitedAt = await runPowerShell(EXIT_TIME_SCRIPT).then(
+			(text) => text.trim() || null,
+			(error) => {
+				errors.push(`exitedAt: ${error.message}`);
+				return null;
+			}
 		);
-		const exitedAt = (await runPowerShell(EXIT_TIME_SCRIPT)).trim() || null;
 		await fs.writeFile(
 			`${base}.json`,
-			`${JSON.stringify({ pid, ...first, exitedAt, ...load }, null, '\t')}\n`
+			`${JSON.stringify({ pid, pids, ...first, exitedAt, ...values, errors }, null, '\t')}\n`
 		);
 		console.error(`[windows-check] 残っていた mawok.exe の記録: ${base}.json`);
 	} catch (error) {
@@ -140,7 +167,8 @@ export async function waitMawokExited(label, timeout) {
 		);
 	} catch (error) {
 		// 画面とプロセスの一覧は、消えるのを待たずに、落ちた時点で撮る
-		await Promise.all([recordLingering(pids[0], label), recordError(error, label)]);
+		// pids が空なのは、残っているプロセスを一度も読めずに落ちたとき
+		await Promise.all([pids.length > 0 && recordLingering(pids, label), recordError(error, label)]);
 		throw error;
 	}
 }
