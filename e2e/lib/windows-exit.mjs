@@ -106,9 +106,14 @@ function parseSteps(stdout) {
 	const values = {};
 	const errors = [];
 	for (const line of stdout.split(/\r?\n/).slice(0, -1)) {
-		const { name, value, error } = JSON.parse(line);
-		values[name] = value ?? null;
-		if (error !== undefined) errors.push(`${name}: ${error}`);
+		try {
+			const { name, value, error } = JSON.parse(line);
+			values[name] = value ?? null;
+			if (error !== undefined) errors.push(`${name}: ${error}`);
+		} catch {
+			// PowerShell の警告などが標準出力に混ざった行
+			errors.push(line);
+		}
 	}
 	return { values, errors };
 }
