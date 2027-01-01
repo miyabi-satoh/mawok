@@ -18,6 +18,13 @@ updates:
       # GPUI（gpui-fast-linux）と同じ版に揃える。GPUI が 0.14 に上げたら、ここを外して一緒に上げる。
       - dependency-name: 'x11rb'
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # GPUI（gpui-fast）が使う版と揃え、同じものを1つだけ作る。GPUI が上げたら、ここを外して一緒に上げる。
+      - dependency-name: 'windows'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # zbus 6 は、単一起動と `mawok --toggle` で使う blocking の API を持たない。トレイの ksni と GPUI の
+      # accesskit_unix も 5 を使う。その2つが 6 に移ったら、ここを外し、非同期の API に書き換えて上げる。
+      - dependency-name: 'zbus'
+        update-types: ['version-update:semver-major']
     groups:
       cargo-minor-patch:
         patterns: ['*']
