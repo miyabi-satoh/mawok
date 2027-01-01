@@ -1,10 +1,9 @@
 // Windows の確認で、mawok.exe が終わるのを待つ。時間切れになったら、残っているプロセスが何を待っているかを、消える前に残す
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { promisify } from 'node:util';
 import { failureBase } from './failure-record.mjs';
-import { mawokPids, powerShellArgs } from './os.mjs';
+import { mawokPids, powerShellArgs, runPowerShell } from './os.mjs';
 import { waitFor } from './wait.mjs';
 import { OUT_DIR, recordError } from './windows-failure.mjs';
 
@@ -14,32 +13,43 @@ const GONE_TIMEOUT = 30000;
 const RECORD_TIMEOUT = 90000;
 
 /**
- * 残っているプロセス `pid` の記録を JSON で返し、ダンプを `dump` に書くスクリプト。
- * 消えると読めないものから順に読む。どれかが失敗しても、ほかは残す
+ * 残っているプロセス (`$args[0]`) のスレッドを JSON で返し、ハンドルを持っておく (消えた後も、終わった時刻を読める)。
+ * 新しい PowerShell は、VM が遅いと起動に何秒もかかり、その間にプロセスが消えるので、立ち上げたままのもので読む
  */
-const lingeringScript = (pid, dump) => `
-$record = [ordered]@{ pid = ${pid}; dump = '${dump.replaceAll("'", "''")}' }
+const THREADS_SCRIPT = `
+$process = Get-Process -Id $args[0] -ErrorAction SilentlyContinue
+if ($null -eq $process) { return '{"gone":true}' }
+$null = $process.Handle
+$global:E2ELingering = $process
+$threads = @($process.Threads | ForEach-Object {
+    $waiting = $_.ThreadState -eq [System.Diagnostics.ThreadState]::Wait
+    [ordered]@{ id = $_.Id; state = [string]$_.ThreadState; wait = $(if ($waiting) { [string]$_.WaitReason } else { $null }); cpuMs = $_.TotalProcessorTime.TotalMilliseconds }
+})
+ConvertTo-Json -Compress -Depth 3 -InputObject ([ordered]@{ readAt = [DateTime]::UtcNow.ToString('o'); threads = $threads })
+`;
+
+/** THREADS_SCRIPT が持ったプロセスの、終わり始めた時刻 (まだ残っていれば空)。ハンドルは放す */
+const EXIT_TIME_SCRIPT = `
+if ($null -eq $global:E2ELingering) { return }
+if ($global:E2ELingering.HasExited) { $global:E2ELingering.ExitTime.ToUniversalTime().ToString('o') }
+$global:E2ELingering.Dispose()
+$global:E2ELingering = $null
+`;
+
+/**
+ * プロセス `pid` のダンプを `dump` に書き、VM の混み具合と、プロセスが消えた時刻を JSON で返すスクリプト。
+ * どれかが失敗しても、ほかは残す
+ */
+const loadScript = (pid, dump) => `
+$record = [ordered]@{}
 $errors = New-Object System.Collections.ArrayList
 function Read-Step([string]$name, [scriptblock]$read) {
-    $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    try { $value = & $read } catch { $value = $null; [void]$errors.Add($name + ': ' + $_.Exception.Message) }
-    $record[$name] = $value
-    $record[$name + 'Ms'] = $watch.ElapsedMilliseconds
+    try { $record[$name] = & $read } catch { $record[$name] = $null; [void]$errors.Add($name + ': ' + $_.Exception.Message) }
 }
 $record.startedAt = [DateTime]::UtcNow.ToString('o')
-$process = Get-Process -Id $record.pid -ErrorAction SilentlyContinue
-if ($null -eq $process) { $record.gone = $true; return (ConvertTo-Json -Compress -InputObject $record) }
-# ハンドルを持っておくと、プロセスが消えた後も、終わった時刻を読める
-Read-Step 'handle' { $process.Handle.ToInt64() }
-Read-Step 'threads' {
-    # 1つずつ書き出すと、1つだけのときに配列でなくなるので、カンマを付けて配列のまま返す
-    , @($process.Threads | ForEach-Object {
-        $waiting = $_.ThreadState -eq [System.Diagnostics.ThreadState]::Wait
-        [ordered]@{ id = $_.Id; state = [string]$_.ThreadState; wait = $(if ($waiting) { [string]$_.WaitReason } else { $null }); cpuMs = $_.TotalProcessorTime.TotalMilliseconds }
-    })
-}
-Read-Step 'dumpBytes' {
-    if (-not ([System.Management.Automation.PSTypeName]'E2EDump').Type) {
+$process = Get-Process -Id ${pid} -ErrorAction SilentlyContinue
+if ($null -ne $process) {
+    Read-Step 'dumpBytes' {
 Add-Type @"
 using System;
 using System.ComponentModel;
@@ -58,8 +68,8 @@ public static class E2EDump {
     }
 }
 "@
+        [E2EDump]::Write($process.Handle, ${pid}, '${dump.replaceAll("'", "''")}')
     }
-    [E2EDump]::Write($process.Handle, $record.pid, $record.dump)
 }
 # ホストが混んで VM に CPU が回らないと、10ms の待ちが大きく延びる (VM の中の CPU の使用率には出ない)
 Read-Step 'sleep10MaxMs' {
@@ -71,7 +81,7 @@ Read-Step 'sleep10MaxMs' {
     }
     $longest
 }
-Read-Step 'cpu' { (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime }
+Read-Step 'cpuPercent' { (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime }
 Read-Step 'disk' {
     $disk = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'"
     [ordered]@{ busyPercent = $disk.PercentDiskTime; queue = $disk.CurrentDiskQueueLength }
@@ -80,37 +90,42 @@ Read-Step 'busiest' {
     $before = @{}
     Get-Process | ForEach-Object { $before[$_.Id] = $_.CPU }
     Start-Sleep -Seconds 1
+    # 1つずつ書き出すと、1つだけのときに配列でなくなるので、カンマを付けて配列のまま返す
     , @(Get-Process | Where-Object { $before.ContainsKey($_.Id) -and $null -ne $_.CPU } |
         ForEach-Object { [ordered]@{ name = $_.ProcessName; pid = $_.Id; cpuSeconds = [Math]::Round($_.CPU - $before[$_.Id], 2) } } |
         Sort-Object { $_.cpuSeconds } -Descending | Select-Object -First 8)
 }
-Read-Step 'exited' { $process.WaitForExit(${GONE_TIMEOUT}) }
-# exitedAt は終わり始めた時刻。メモリーやハンドルの解放が終わって消えるのは、その後の goneAt
-$record.goneAt = $(if ($record.exited) { [DateTime]::UtcNow.ToString('o') } else { $null })
-Read-Step 'exitedAt' { if ($record.exited) { $process.ExitTime.ToUniversalTime().ToString('o') } else { $null } }
+# ダンプを書く間に消えていれば、この時刻は消えた時刻より遅い。exitedAt と合わせて読む
+if ($null -ne $process) {
+    Read-Step 'goneAt' { if ($process.WaitForExit(${GONE_TIMEOUT})) { [DateTime]::UtcNow.ToString('o') } else { $null } }
+}
 $record.errors = @($errors)
 ConvertTo-Json -Compress -Depth 4 -InputObject $record
 `;
 
 /** 残っているプロセスの記録を `OUT_DIR` の `… exit-wait ….json` と `.dmp` に置く。投げない */
-async function recordLingering(pids, label) {
-	const base = await failureBase(OUT_DIR, `exit-wait ${label}`, 'windows-check');
-	if (base === null) return;
-	for (const pid of pids) {
-		const file = `${base} ${pid}`;
-		try {
-			// 立ち上げたままの PowerShell で読むと、ダンプが返らないときに、後始末まで止まる
-			const { stdout } = await promisify(execFile)(
-				'powershell',
-				powerShellArgs(lingeringScript(pid, `${file}.dmp`)),
-				{ timeout: RECORD_TIMEOUT, windowsHide: true }
-			);
-			const record = JSON.parse(stdout);
-			await fs.writeFile(`${file}.json`, `${JSON.stringify(record, null, '\t')}\n`);
-			console.error(`[windows-check] 残っていた mawok.exe の記録: ${path.basename(file)}.json`);
-		} catch (error) {
-			console.error(`[windows-check] 残っていた mawok.exe を記録できませんでした: ${error.message}`);
-		}
+async function recordLingering(pid, label) {
+	try {
+		const first = JSON.parse(await runPowerShell(THREADS_SCRIPT, [pid]));
+		const base = await failureBase(OUT_DIR, `exit-wait ${label} ${pid}`, 'windows-check');
+		if (base === null) return;
+		// 立ち上げたままの PowerShell で読むと、ダンプが返らないときに、後始末まで止まる
+		const load = await promisify(execFile)(
+			'powershell',
+			powerShellArgs(loadScript(pid, `${base}.dmp`)),
+			{ timeout: RECORD_TIMEOUT, windowsHide: true }
+		).then(
+			({ stdout }) => JSON.parse(stdout),
+			(error) => ({ errors: [error.message] })
+		);
+		const exitedAt = (await runPowerShell(EXIT_TIME_SCRIPT)).trim() || null;
+		await fs.writeFile(
+			`${base}.json`,
+			`${JSON.stringify({ pid, ...first, exitedAt, ...load }, null, '\t')}\n`
+		);
+		console.error(`[windows-check] 残っていた mawok.exe の記録: ${base}.json`);
+	} catch (error) {
+		console.error(`[windows-check] 残っていた mawok.exe を記録できませんでした: ${error.message}`);
 	}
 }
 
@@ -125,7 +140,7 @@ export async function waitMawokExited(label, timeout) {
 		);
 	} catch (error) {
 		// 画面とプロセスの一覧は、消えるのを待たずに、落ちた時点で撮る
-		await Promise.all([recordLingering(pids, label), recordError(error, label)]);
+		await Promise.all([recordLingering(pids[0], label), recordError(error, label)]);
 		throw error;
 	}
 }
