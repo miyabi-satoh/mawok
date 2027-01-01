@@ -45,7 +45,7 @@ simplelog = "0.12.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 # 設定・ログのフォルダーは旧版と互換の場所を使う
-dirs = "6.0.0"
+dirs = "7.0.0"
 # 履歴に残さない印を付けてクリップボードに書く（docs/platform.md「クリップボードの履歴に残さない」）。文字列しか書かない
 arboard = { version = "3.6.1", default-features = false }
 # バックアップの日時を、手元の時刻で出す（設定の「バックアップから戻す」）。ロックファイルにある版と同じ
@@ -62,7 +62,7 @@ mawok-core = { path = "../core", features = ["test-support"] }
 # トレイ（メニューバー）のアイコン。Linux は ksni
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 # FIX: 既定の feature（libappindicator）は Linux の後ろの口で、使わないうえに gtk を引く（haruka の crates/app/Cargo.toml）
-tray-icon = { version = "0.28", default-features = false }
+tray-icon = { version = "0.29", default-features = false }
 
 # 実行ファイルのアイコンと版の情報（build.rs）。haruka と同じ版
 [target.'cfg(windows)'.build-dependencies]

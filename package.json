@@ -12,6 +12,6 @@
 		"eslint": "^10.17.0",
 		"eslint-config-prettier": "^10.2.0",
 		"globals": "^17.15.1",
-		"oxfmt": "0.84.0"
+		"oxfmt": "0.85.0"
 	}
 }
