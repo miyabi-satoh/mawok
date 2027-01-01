@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { countExitLines, markLog, readLogSince, readHistoryText } from '../lib/files.mjs';
-import { mawokPid, waitMawokExited } from '../lib/os.mjs';
+import { mawokPid } from '../lib/os.mjs';
+import { waitMawokExited } from '../lib/windows-exit.mjs';
 import {
 	dataDirs,
 	imeOff,

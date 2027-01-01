@@ -10,16 +10,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { SETTINGS_TITLE, TRAY_MENU_JA } from '../lib/app-conf.mjs';
 import { countExitLines, EXIT_LOG_LINE, readLogSince } from '../lib/files.mjs';
-import {
-	getClipboard,
-	handleArg,
-	mawokPid,
-	mawokPids,
-	runPowerShell,
-	waitMawokExited
-} from '../lib/os.mjs';
+import { getClipboard, handleArg, mawokPid, mawokPids, runPowerShell } from '../lib/os.mjs';
 import { clickTrayMenuItem, closeLeftoverTrayMenu, readTrayMenu } from '../lib/tray.mjs';
 import { expectStays, waitFor } from '../lib/wait.mjs';
+import { waitMawokExited } from '../lib/windows-exit.mjs';
 import {
 	BASE_SETTINGS,
 	assertNoErrorLog,

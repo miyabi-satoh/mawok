@@ -9,7 +9,10 @@ export function sleep(ms) {
 /**
  * 値が変わるまで待つ (クリップボードや window handle のように非同期に変化する状態を、
  * 固定の sleep 一発で読まずにポーリングする)。タイムアウトしたら最後に読んだ値を含めて失敗させる。
- * `onTimeout` を渡すと、失敗させる代わりに、最後に読んだ値でそれを呼んで結果を返す
+ * `onTimeout` を渡すと、失敗させる代わりに、最後に読んだ値でそれを呼んで結果を返す。
+ *
+ * 1回読むのに何秒もかかることがある (ホストが混んでいるときの VM など) ので、期限の前に読み始めた値では失敗させず、
+ * 期限を過ぎてから読み始めた値で決める。期限の前に変わっていたのに、読み始めたときの古い値が期限の後に届いて落ちるのを防ぐ
  *
  * @param {() => Promise<unknown>} read
  * @param {(value: unknown) => boolean} predicate
@@ -20,16 +23,20 @@ export async function waitFor(
 	predicate,
 	{ timeout = 5000, interval = 100, label, onTimeout } = {}
 ) {
-	const deadline = Date.now() + timeout;
-	let last;
+	const started = Date.now();
+	let reads = 0;
+	let slowest = 0;
 	for (;;) {
-		last = await read();
+		const readAt = Date.now();
+		const last = await read();
 		if (predicate(last)) return last;
-		if (Date.now() > deadline) {
+		reads += 1;
+		slowest = Math.max(slowest, Date.now() - readAt);
+		if (readAt - started >= timeout) {
 			if (onTimeout) return onTimeout(last);
 			const what = label ? `${label} ` : '';
 			throw new Error(
-				`${what}がタイムアウトまでに条件を満たしませんでした (最後の値: ${JSON.stringify(last)})`
+				`${what}がタイムアウトまでに条件を満たしませんでした (最後の値: ${JSON.stringify(last)}。${Date.now() - started}ms で ${reads}回読み、最も長い1回は ${slowest}ms)`
 			);
 		}
 		await sleep(interval);

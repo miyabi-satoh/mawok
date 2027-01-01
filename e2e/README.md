@@ -104,7 +104,7 @@ just windows-check-vm win10-22h2 -NoBuild draft ime   # ビルドを飛ばして
 `e2e/windows/`。配る形の MSIX (`just msix`) を vm-checks の VM に入れ、スタートメニューと同じ `shell:AppsFolder` の AUMID で起動して、OS の側から動かして読む。キーとマウスは SendInput、窓は Win32 の API、設定画面の部品とトレイのメニューは UI Automation (GPUI の accesskit)、ほかにクリップボード・レジストリ (StartupTask)・エクスプローラー・Restart Manager を使う。補助は `e2e/lib/` と `e2e/windows/lib.mjs` に置く。
 
 - **動かし方**: `scripts/windows-vm-check.ps1` が MSIX を作り、確認のファイル・手元の `node.exe`・試しの署名の証明書 (公開鍵だけ) を写して、vm-checks の流し手 (`vm.ps1 run <VM> -Interactive`) で VM のチェックポイントから起動する。VM の中では、管理者で証明書を信頼させ (`vm-trust-cert.ps1`)、ログインした利用者の画面で MSIX を入れて (`vm-guest.ps1`) `run.mjs` が各ファイルを順に `node --test` で流す。手元の画面・キーボード・常用の Mawok には触れないので、入力の鍵は要らない (VM の鍵は流し手が取る)。
-- **記録**: `target/vm-checks/<VM>/<日時>-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちた時点の画面と、エラーの文・プロセスと窓の一覧は、名前に `failure` の付いた `.png` と `.json`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。
+- **記録**: `target/vm-checks/<VM>/<日時>-windows/out` に、結果 (`results.txt`)・アプリのログ (`app-*.log`)・撮った画面 (`*.png`。落ちた時点の画面と、エラーの文・プロセスと窓の一覧は、名前に `failure` の付いた `.png` と `.json`)・UI Automation の木 (`uia-*.txt`) を持ち帰る。`mawok.exe` が終わるのを待って時間切れになったら、残っているプロセスのスレッドの状態・ダンプ・CPU とディスクの使用状況・消えた時刻を、名前に `exit-wait` の付いた `.json` と `.dmp` に残す (`lib/windows-exit.mjs`)。
 - **ビルドを省くとき**: `-NoBuild` は実行ファイルのビルドを省き、`just msix` で作ったものを使う。MSIX の作成と署名は毎回行う。ビルドの後にアプリのソース（`crates/`・`docs/manual/` など）が変わっていれば止まる（`scripts/check-build-current.mjs`）。
 - **設定の替え方**: 確認の設定は、起動の前に LocalCache の `settings.toml` を書き、動いている間はファイルを書き換えてアプリが読み直したログを待つ (`changeSettings`)。設定画面では、OS に頼む所と、ホットキーの記録・IME・辞書の表示を確認する。
 - **ファイルと見るもの**:
