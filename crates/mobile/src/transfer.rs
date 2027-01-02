@@ -133,6 +133,7 @@ fn read(path: &Path) -> Result<ImportFile, String> {
         if setting.is_none() && !is_history(name) {
             continue;
         }
+        // 1バイト多く読み、残りに収まらないことを見分ける
         let mut contents = Vec::new();
         archive
             .by_index(*index)
