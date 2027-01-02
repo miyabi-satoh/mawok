@@ -165,7 +165,7 @@ private struct TextSection: View {
 	var body: some View {
 		@Bindable var model = model
 		let settings = model.settings
-		Section(model.words(.sectionText)) {
+		Section {
 			Stepper(
 				value: $model.settings.textFontSize, in: defaults.minFontSize...defaults.maxFontSize
 			) {
@@ -193,6 +193,10 @@ private struct TextSection: View {
 				Text(model.words(.clear15m)).tag(ClearTextAfter.minutes15)
 				Text(model.words(.clear1h)).tag(ClearTextAfter.hours1)
 			}
+		} header: {
+			Text(model.words(.sectionText))
+		} footer: {
+			Text(model.words(.clearTextAfterDescription))
 		}
 	}
 }

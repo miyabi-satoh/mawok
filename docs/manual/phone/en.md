@@ -6,7 +6,7 @@
 2. Tap “Copy”. Your text is copied and the text box is cleared.
 3. Go back to the other app and paste.
 
-- If you tapped “Copy” by mistake, tap “Undo” right after to bring your text back.
+- If you tapped “Copy” by mistake, tap the “Previous in history” button (the left arrow at the bottom left) to bring your text back.
 - Unfinished text stays when you leave the app.
 - To start over, tap “New” (the pencil) at the bottom left. Your unfinished text stays in history.
 - With a hardware keyboard, press Cmd+Enter to copy.

@@ -12,8 +12,6 @@ enum Sheet: String, Identifiable {
 struct Notice: Equatable {
 	let id = UUID()
 	var message: String
-	/// 「元に戻す」で入力欄へ戻すテキスト。なければボタンを出さない
-	var undo: String?
 
 	static func == (one: Notice, other: Notice) -> Bool { one.id == other.id }
 }
@@ -30,6 +28,8 @@ final class AppModel {
 	let editor = DraftEditor()
 	private(set) var browsing = Browsing(canGoOlder: false, canGoNewer: false)
 	private(set) var notice: Notice?
+	/// コピーした直後か。短い間、「コピー」のボタンに出す
+	private(set) var isCopied = false
 	var failure: Failure?
 	var sheet: Sheet?
 	/// 変えると、少し置いてから保存する。文字を打つたびに書かないため
@@ -45,6 +45,7 @@ final class AppModel {
 	@ObservationIgnored private var saveDraft = Delayed()
 	@ObservationIgnored private var saveSettings = Delayed()
 	@ObservationIgnored private var hideNotice = Delayed()
+	@ObservationIgnored private var hideCopied = Delayed()
 	@ObservationIgnored private var isAway = false
 
 	init(root: URL) {
@@ -90,15 +91,17 @@ final class AppModel {
 		show("")
 		guard let formatted else { return }
 		Clipboard.write(formatted, keepOnDevice: settings.keepClipboardOnDevice)
-		post(Notice(message: words(.copied), undo: written))
+		isCopied = true
+		hideCopied.schedule(after: Self.copiedDuration) { [weak self] in self?.isCopied = false }
+		UIAccessibility.post(notification: .announcement, argument: words(.copied))
 	}
 
-	func undoCopy() {
-		guard let written = notice?.undo else { return }
-		notice = nil
-		// コピーの後に書いたものがあれば、履歴に残す
-		core.setAside(current: editor.takeText())
-		show(written)
+	private static var copiedDuration: Duration {
+		#if DEBUG
+			// マシンが混んでいると、UI テストが見る前に消える
+			if DataFolder.isTest { return .seconds(60) }
+		#endif
+		return .seconds(2)
 	}
 
 	func startNew() {
@@ -311,6 +314,7 @@ final class AppModel {
 
 	/// 入力欄を替えて、書きかけとして残す
 	private func show(_ text: String) {
+		isCopied = false
 		editor.replaceAll(with: text)
 		highlight()
 		updateBrowsing()
@@ -324,6 +328,7 @@ final class AppModel {
 	}
 
 	private func edited() {
+		isCopied = false
 		core.edited()
 		updateBrowsing()
 		highlight()
@@ -367,9 +372,7 @@ final class AppModel {
 	private func post(_ notice: Notice) {
 		self.notice = notice
 		UIAccessibility.post(notification: .announcement, argument: notice.message)
-		// 読み上げで使う人が「元に戻す」まで移る時間を取る
-		let seconds: Double = UIAccessibility.isVoiceOverRunning ? 20 : notice.undo == nil ? 3 : 6
-		hideNotice.schedule(after: .seconds(seconds)) { [weak self] in self?.notice = nil }
+		hideNotice.schedule(after: .seconds(3)) { [weak self] in self?.notice = nil }
 	}
 
 	private func fail(_ title: Wording, _ error: any Error) {

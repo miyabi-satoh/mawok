@@ -139,7 +139,7 @@ impl Mawok {
         (!formatted.is_empty()).then(|| text::os_line_endings(&formatted).into_owned())
     }
 
-    /// 書きかけを履歴に入れる（新規・「元に戻す」の前）。この後、入力欄は別の内容になる
+    /// 書きかけを履歴に入れる（新規の前）。この後、入力欄は別の内容になる
     pub fn set_aside(&self, current: String) {
         self.lock().set_aside(&current);
     }

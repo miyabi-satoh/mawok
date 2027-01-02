@@ -331,7 +331,7 @@ messages! {
     // スマホ版だけの文言
     PhoneCopy = "phone_copy" => "コピー", "Copy";
     PhoneCopied = "phone_copied" => "コピーしました", "Copied";
-    PhoneUndoCopy = "phone_undo_copy" => "元に戻す", "Undo";
+    PhoneCopiedButton = "phone_copied_button" => "コピー済み", "Copied";
     PhoneGuidance = "phone_guidance" => "ここに書いて「コピー」を押すと、ほかのアプリに貼り付けられます。", "Write here and tap “Copy” to paste it into another app.";
     PhoneSettings = "phone_settings" => "設定", "Settings";
     PhoneHistoryNewest = "phone_history_newest" => "新しい順", "Newest first";
@@ -346,7 +346,8 @@ messages! {
     PhoneFontSystem = "phone_font_system" => "システム", "System";
     PhoneTextColorDefault = "phone_text_color_default" => "標準", "Default";
     PhoneTextColorCustom = "phone_text_color_custom" => "カスタム", "Custom";
-    PhoneClearTextAfter = "phone_clear_text_after" => "アプリを離れた後に入力をクリア", "Clear text after leaving the app";
+    PhoneClearTextAfter = "phone_clear_text_after" => "入力の自動クリア", "Auto-clear text";
+    PhoneClearTextAfterDescription = "phone_clear_text_after_description" => "Mawok を離れてから選んだ時間がたつと、入力欄を空にします。", "The text box is cleared once you've been away from Mawok for the time you choose.";
     PhoneSectionData = "phone_section_data" => "データ", "Data";
     PhoneExport = "phone_export" => "エクスポート...", "Export...";
     PhoneExportFailed = "phone_export_failed" => "エクスポートできませんでした", "Couldn't export";
