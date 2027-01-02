@@ -97,6 +97,57 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: just ci
 
+  # iPhone 版のビルドと、シミュレーターの UI テスト。iPhone 版に入るものが変わらない PR では、ジョブを起動したうえで中の手順を飛ばす
+  ios:
+    # iOS 27.3 の SDK で定義された値（UIPasteboard の concealed）を使うので、Xcode 27 の入ったイメージにする
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      # イメージの既定は 27.1
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dorny/paths-filter@v4.0.3
+        id: changes
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            ios:
+              - 'mobile/ios/**'
+              - 'crates/mobile/**'
+              - 'crates/core/**'
+              - 'docs/manual/phone/**'
+              - 'scripts/*license*'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'justfile'
+              - '.github/workflows/ci.yml'
+      - name: Decide whether to run the checks
+        id: scope
+        run: echo "run=${{ github.event_name != 'pull_request' || steps.changes.outputs.ios == 'true' }}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.scope.outputs.run == 'true'
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios-sim
+      - uses: taiki-e/install-action@v2.91.12
+        if: steps.scope.outputs.run == 'true'
+        with:
+          tool: cargo-about@0.9.3,just
+      - uses: actions/setup-node@v7.2.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: 26
+      - name: Build and test the iPhone app
+        if: steps.scope.outputs.run == 'true'
+        run: just ios-test
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: ios-failures
+          path: target/ios-test.xcresult
+          if-no-files-found: ignore
+
   # Intel の Mac は手元にも VM にも無いので、GitHub の Intel の runner で見る。時間がかかり、結果が変わるのは依存かツールチェーンを
   # 上げたときくらいなので、PR では流さず、公開の前に手で流す (gh workflow run ci.yml --ref <ブランチ>)
   macos-intel:

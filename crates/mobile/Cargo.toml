@@ -1,0 +1,32 @@
+[package]
+name = "mawok-mobile"
+# iPhone 版のバージョン。PC 版（crates/app）とは別に上げる
+version = "1.0.0"
+edition = "2024"
+# アプリの中で使うだけなので crates.io には出さない。cargo-about もこれを見て、ライセンス表示から外す
+publish = false
+
+[lib]
+# staticlib は iPhone のアプリにつなぐもの、lib はテストと、Swift のコードを作る uniffi-bindgen-swift のため。
+# cdylib を足すと、Xcode が .a でなく .dylib をつなぐことがあるので入れない
+crate-type = ["staticlib", "lib"]
+
+[features]
+# src/bin/uniffi-bindgen-swift.rs だけが使う。アプリに入るものを増やさないよう分ける
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+required-features = ["bindgen"]
+
+[dependencies]
+mawok-core = { path = "../core" }
+log = "0.4.34"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+uniffi = "0.33.0"
+# エクスポートとインポートの ZIP。読み書きするのは deflate だけ（Finder とエクスプローラーの圧縮もこれ）なので、ほかの方式は入れない
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+mawok-core = { path = "../core", features = ["test-support"] }

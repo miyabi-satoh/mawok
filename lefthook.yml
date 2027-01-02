@@ -14,7 +14,7 @@ pre-commit:
       # 整形しない文書と TOML (.oxfmtrc.jsonc) だけのコミットで、node を起動せずに済ませる。整形するかはスクリプトが決める
       exclude: ['*.md', '*.toml']
       # cargo fmt と結果が揃うよう、edition は各クレートの Cargo.toml に合わせる
-      run: node scripts/format-staged.mjs pre-commit --rustfmt 2024:crates/app --rustfmt 2021:crates/core --rustfmt 2018:vendor/xim-ctext --oxfmt .
+      run: node scripts/format-staged.mjs pre-commit --rustfmt 2024:crates/app --rustfmt 2021:crates/core --rustfmt 2024:crates/mobile --rustfmt 2018:vendor/xim-ctext --oxfmt .
 
 post-commit:
   jobs:

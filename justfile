@@ -219,12 +219,13 @@ release-mac *args:
 # haruka の icons と同じ作り (sips・iconutil が要るので macOS だけ)。作ったものはリポジトリに入れる。
 # tray*.png はトレイ、icon.icns は Mac の束、icon.ico は Windows の実行ファイルのリソースと MSIX のロゴ (scripts/msix.ps1 が層から作る)、
 # linux/ は .deb の hicolor のアイコンと「このアプリについて」の画像
-[doc('アイコンを crates/app/assets の SVG から作り直す')]
+[doc('アイコンを crates/app/assets と mobile/ios の SVG から作り直す')]
 [group('生成')]
 [macos]
 icons:
     #!/usr/bin/env bash
     set -euo pipefail
+    bash scripts/ios-icon.sh
     assets=crates/app/assets
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -271,3 +272,17 @@ shots *filter:
 [group('生成')]
 licenses:
     node scripts/generate-rust-licenses.mjs
+
+# 結果は target/third-party-licenses/mobile.json で、crates/mobile/build.rs が埋め込む。just ios-* と、実機に入れる前に流す
+[doc('スマホ版の第三者のライセンスの一覧を作る')]
+[group('生成')]
+licenses-mobile:
+    node scripts/generate-rust-licenses.mjs mobile
+
+# ウィンドウは出さない。例: just ios-test -only-testing:MawokUITests/MawokUITests/testReusesTextFromTheHistory
+[doc('iPhone 版をビルドし、シミュレーターの UI テストを流す')]
+[group('検査')]
+[macos]
+ios-test *args: licenses-mobile
+    rm -rf target/ios-test.xcresult
+    xcodebuild test -project mobile/ios/Mawok.xcodeproj -scheme Mawok -derivedDataPath target/ios -resultBundlePath target/ios-test.xcresult -destination "platform=iOS Simulator,name=${MAWOK_IOS_SIMULATOR:-iPhone 17}" -quiet {{ args }}

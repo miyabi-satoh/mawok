@@ -15,6 +15,7 @@ use mawok_core::{
     backup_restore::Backup,
     error_codes,
     i18n::Lang,
+    links,
     messages::Msg,
     ui::{backup_changes::restore_change_text, errors::settings_failure},
 };
@@ -24,10 +25,6 @@ use super::{
     general::{reveal_button, reveal_labels},
     lang, outline_button, row, section, text,
 };
-
-const TERMS_URL: &str = "https://amiiby.com/apps/mawok/terms/";
-const PRIVACY_URL: &str = "https://amiiby.com/apps/mawok/privacy/";
-const CONTACT_URL: &str = "https://amiiby.com/about/";
 
 /// バックアップを作った日時。手元の時刻で、言語の書き方にする（Intl.DateTimeFormat の ja-JP・en-US の numeric と同じ形）
 pub(crate) fn backup_date(backup: &Backup, lang: Lang) -> String {
@@ -185,17 +182,22 @@ impl SettingsView {
                 div()
                     .flex()
                     .gap_3()
-                    .child(link("terms", Msg::SettingsTerms.text(lang), TERMS_URL, cx))
+                    .child(link(
+                        "terms",
+                        Msg::SettingsTerms.text(lang),
+                        links::TERMS,
+                        cx,
+                    ))
                     .child(link(
                         "privacy",
                         Msg::SettingsPrivacy.text(lang),
-                        PRIVACY_URL,
+                        links::PRIVACY,
                         cx,
                     ))
                     .child(link(
                         "contact",
                         Msg::SettingsContact.text(lang),
-                        CONTACT_URL,
+                        links::CONTACT,
                         cx,
                     )),
             );
@@ -343,7 +345,7 @@ impl SettingsView {
                     )
                 });
             for (index, backup) in current.backups.iter().enumerate() {
-                let changes = restore_change_text(&backup.changes, lang);
+                let changes = restore_change_text(&backup.changes, lang, false);
                 // 今と同じ設定には、戻しても何も変わらないので選ばせない
                 let same = backup.changes.is_empty();
                 let checked = selected.as_deref() == Some(backup.name.as_str());

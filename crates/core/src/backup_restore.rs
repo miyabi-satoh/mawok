@@ -28,6 +28,7 @@ pub enum BackupValue {
     SymbolWidth(WidthStyle),
     KatakanaWidth(KatakanaWidth),
     ExcludeFromClipboardHistory(bool),
+    KeepClipboardOnDevice(bool),
     TextFontSize(u16),
     TextColorLight(String),
     TextColorDark(String),
@@ -48,6 +49,23 @@ pub enum BackupValue {
 pub struct BackupDifference {
     pub current: BackupValue,
     pub restored: BackupValue,
+}
+
+impl BackupValue {
+    /// スマホ版でも使う項目か。PC 版だけの項目は、スマホ版の画面に無いので、変わるものとして挙げない
+    pub fn is_used_on_phone(&self) -> bool {
+        !matches!(
+            self,
+            Self::TextWindowAlwaysOnTop(_)
+                | Self::HideTextWindowOnBlur(_)
+                | Self::ShowTextWindowButtons(_)
+                | Self::TextWindowOpacity(_)
+                | Self::TextWindowDisplay(_)
+                | Self::ExcludeFromClipboardHistory(_)
+                | Self::Hotkey(_)
+                | Self::TextWindowKeys(_)
+        )
+    }
 }
 
 /// 戻す画面に並べるバックアップ。名前は UTC の作成日時で、画面は今との違いを選ぶ手がかりとして出す
@@ -121,6 +139,7 @@ fn settings(config: &Config) -> Vec<BackupValue> {
         V::SymbolWidth(config.char_widths.symbol),
         V::KatakanaWidth(config.char_widths.katakana),
         V::ExcludeFromClipboardHistory(config.exclude_from_clipboard_history),
+        V::KeepClipboardOnDevice(config.keep_clipboard_on_device),
         V::TextFontSize(config.text_font_size),
         V::TextColorLight(config.text_color_light.clone()),
         V::TextColorDark(config.text_color_dark.clone()),

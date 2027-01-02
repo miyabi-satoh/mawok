@@ -26,8 +26,11 @@ fn sub(group: Msg, item: Msg, lang: Lang) -> String {
     )
 }
 
-fn label(value: &V, lang: Lang) -> Option<String> {
+fn label(value: &V, lang: Lang, on_phone: bool) -> Option<String> {
     let (group, item) = match value {
+        V::ClearTextAfter(_) if on_phone => (None, Msg::PhoneClearTextAfter),
+        V::TextFontSize(_) if on_phone => (None, Msg::PhoneFontSize),
+        V::TextFontFamily(_) if on_phone => (None, Msg::PhoneFont),
         V::Language(_) => (None, Msg::SettingsLanguage),
         V::Theme(_) => (None, Msg::SettingsTheme),
         V::TextWindowAlwaysOnTop(_) => (
@@ -66,6 +69,7 @@ fn label(value: &V, lang: Lang) -> Option<String> {
         V::SymbolWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthSymbol),
         V::KatakanaWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthKatakana),
         V::ExcludeFromClipboardHistory(_) => (None, Msg::SettingsExcludeHistory),
+        V::KeepClipboardOnDevice(_) => (None, Msg::PhoneKeepClipboard),
         V::TextFontSize(_) => (None, Msg::SettingsDraftFontSize),
         V::TextColorLight(_) => (
             Some(Msg::SettingsDraftTextColor),
@@ -112,10 +116,10 @@ fn label(value: &V, lang: Lang) -> Option<String> {
     })
 }
 
-fn summarize(values: Vec<&V>, message: Msg, lang: Lang) -> Option<String> {
+fn summarize(values: Vec<&V>, message: Msg, lang: Lang, on_phone: bool) -> Option<String> {
     let mut names: Vec<_> = values
         .into_iter()
-        .filter_map(|value| label(value, lang))
+        .filter_map(|value| label(value, lang, on_phone))
         .filter(|name| !name.is_empty())
         .collect();
     if names.is_empty() {
@@ -131,7 +135,12 @@ fn summarize(values: Vec<&V>, message: Msg, lang: Lang) -> Option<String> {
 }
 
 /// バックアップへ戻すと、変わる・消える・戻る項目。行が消える・戻るときは、同じことを2回言わないよう、その一覧の並びは挙げない。
-pub fn restore_change_text(changes: &[BackupDifference], lang: Lang) -> RestoreChangeText {
+/// `on_phone` なら、スマホ版の画面で使う項目の名前にする。
+pub fn restore_change_text(
+    changes: &[BackupDifference],
+    lang: Lang,
+    on_phone: bool,
+) -> RestoreChangeText {
     let rows_moved: Vec<_> = changes
         .iter()
         .filter_map(|change| match (&change.current, &change.restored) {
@@ -155,9 +164,9 @@ pub fn restore_change_text(changes: &[BackupDifference], lang: Lang) -> RestoreC
         }
     }
     RestoreChangeText {
-        changes: summarize(changed, Msg::BackupRestoreChanges, lang),
-        removes: summarize(removed, Msg::BackupRestoreRemoves, lang),
-        brings_back: summarize(returned, Msg::BackupRestoreBringsBack, lang),
+        changes: summarize(changed, Msg::BackupRestoreChanges, lang, on_phone),
+        removes: summarize(removed, Msg::BackupRestoreRemoves, lang, on_phone),
+        brings_back: summarize(returned, Msg::BackupRestoreBringsBack, lang, on_phone),
     }
 }
 
@@ -218,7 +227,7 @@ mod tests {
         ]
         .join("、");
         assert_eq!(
-            restore_change_text(&changes, lang),
+            restore_change_text(&changes, lang, false),
             RestoreChangeText {
                 changes: Some(Msg::BackupRestoreChanges.fmt(lang, &[("names", &names)])),
                 removes: None,
@@ -240,7 +249,7 @@ mod tests {
         let lang = Lang::Ja;
         let order = Msg::BackupOrder.fmt(lang, &[("name", &Msg::SettingsReplacements.text(lang))]);
         assert_eq!(
-            restore_change_text(&changes, lang).changes,
+            restore_change_text(&changes, lang, false).changes,
             Some(Msg::BackupRestoreChanges.fmt(lang, &[("names", &order)]))
         );
     }
@@ -253,7 +262,7 @@ mod tests {
         ];
         let lang = Lang::En;
         assert_eq!(
-            restore_change_text(&changes, lang),
+            restore_change_text(&changes, lang, false),
             RestoreChangeText {
                 changes: None,
                 removes: Some(Msg::BackupRestoreRemoves.fmt(lang, &[("names", &row_names(lang))])),
@@ -270,7 +279,7 @@ mod tests {
         ];
         let lang = Lang::En;
         assert_eq!(
-            restore_change_text(&changes, lang),
+            restore_change_text(&changes, lang, false),
             RestoreChangeText {
                 changes: None,
                 removes: None,
@@ -308,7 +317,7 @@ mod tests {
         ] {
             let names = sub(Msg::SettingsSectionDraftWindow, item, lang);
             assert_eq!(
-                restore_change_text(&[diff(current, restored)], lang).changes,
+                restore_change_text(&[diff(current, restored)], lang, false).changes,
                 Some(Msg::BackupRestoreChanges.fmt(lang, &[("names", &names)]))
             );
         }

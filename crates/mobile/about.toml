@@ -1,0 +1,19 @@
+# スマホ版に入る Rust の依存のライセンス表示を作る cargo-about の設定 (→ docs/third-party-licenses.md)。
+# `just licenses-mobile` が流す scripts/generate-rust-licenses.mjs から使う。ここに無いライセンスの依存が入ると生成が止まるので、そのときは中身を確かめてから足す。
+accepted = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    # notify（crates/core が使う）。著作権を放棄して誰にでも使わせるもので、条文は生成物に同梱される
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+targets = ["aarch64-apple-ios"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Mawok 自身は表示しない。
+private = { ignore = true }

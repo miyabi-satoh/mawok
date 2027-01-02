@@ -13,6 +13,8 @@
 
 - 既定のキー・既定のアクションなど、ロジックと画面の両方で必要な値は `crates/core` に置く。
 
+- iPhone 版（`mobile/ios`）の Swift には、画面と OS の機能だけを書く。整え・履歴・設定・ファイルの読み書きは Rust に置き、PC 版と共有する（[iPhone 版](docs/mobile.md)）。
+
 ### OS で分けるコード
 
 - OS ごとの実装は `#[cfg(windows)]`・`#[cfg(target_os = "macos")]`・`#[cfg(target_os = "linux")]` で分ける。ある OS でしか使わない変数や import は、ほかの OS で使われないものになり、その OS の clippy で失敗する。分けたコードを変えたら、どの OS でも検査を通す（CI が PR ごとに、macOS・Windows・Linux（Ubuntu 24.04）で `just ci` を実行する）。
@@ -21,6 +23,7 @@
 
 - 画面と文書で「テキストウィンドウ」「テキスト」（英語は text window・text）と呼ぶものを、コード（識別子・メッセージの ID・E2E のファイル名）では draft と呼ぶ。設定の項目名と、それを持つ型のフィールドは、画面に合わせて text の側にする（`text_window_keys`・`text_font_family` など）。その値を扱う関数・変数は draft のままにする（`draft_font`・`clamp_draft_font_size` など）。コメント・テストの見出しで設定の項目名や画面の文言を挙げるときは、その名前のとおりに書く。
 - 画面の文言は `crates/core/src/messages.rs`に置く。トレイメニューとエラーの文言は `crates/core/src/i18n.rs` に置く。
+- iPhone 版の画面の文言も `crates/core/src/messages.rs` に置き（iPhone 版だけのものは `Phone…`）、`crates/mobile/src/texts.rs` に Swift から引く名前を足す。アプリが動いていないときに OS が出す文言（ウィジェット・コントロール・App Shortcuts・アイコンの長押し）だけは、`mobile/ios/` の String Catalog に置く。
 - 機能を統合する・取り除く・移動するときは、同じ変更の中で、前の機能の呼び名・ボタン・キー・入力欄の案内・マニュアルを洗い、残りを直す。紹介のページ（amiiby-site）に残りがあれば、amiiby-site に直しを依頼する。機能のコードを消しても、呼び名や案内の文はどの検査にも掛からずに残るため。
 
 利用者が読む文言（画面・トレイ・エラー・マニュアル）は、`ui-preferences` skill に従う。このリポジトリでの差は次のとおり。
@@ -51,6 +54,7 @@
 ### マニュアル
 
 - 使い方の窓に出すマニュアルは `docs/manual/ja.md`（原典）と `en.md`。動き・文言・設定の項目を変えたら、両方を同じ変更の中で直す（節の数が揃っていることは `crates/core/src/ui/manual.rs` のテスト が見る）。
+- iPhone 版のマニュアルは `docs/manual/phone/ja.md`（原典）と `en.md`。操作が PC 版と違うので分けてある。PC 版と同じ動きの説明を変えたら、こちらも直す。書けるのは、見出し2・1行の段落・箇条書き・番号付きの手順だけ（`crates/mobile/src/manual.rs`）。
 - マニュアルには、使う人が次にすることに必要なことだけを、手順を先にして書く。正確でも、仕組み・例外・各社の規約の細目まで書くと情報が多すぎて読まれない。そうした説明は `docs/<テーマ>.md` や、その場で読む画面（保存先を替えるときの確認など）に任せる。
 - 画面の文言（「」で囲む名前）は、`crates/core/src/messages.rs` と `crates/core/src/i18n.rs` の文言に合わせる。
 - OS で違う所（キー・メニューバーとトレイ・置き場所・片方の OS だけの説明）は、併記せずに書き分ける。窓は開いた OS の分だけを出す（`crates/core/src/ui/manual.rs` の `select_platform`）。アプリの中のヘルプは開いた OS の書き方だけを出すのが多数派で、読み手が括弧の中を読み替える必要がなくなるため。
@@ -65,11 +69,13 @@
 
 共通の「テストの層」を、このリポジトリでは次の場所で守る。
 
+- iPhone 版は、画面によらない動きを `crates/mobile` のテストで、画面と OS のつながりを `mobile/ios/MawokUITests/` で確認する。
 - 画面のルールは `crates/core/src/ui/` に置き、単体テストで確認する。画面内で決まる表示や操作は `crates/app/src/ui_tests/` の `#[gpui_kit::test]` で確認する。OS に依存する動きは `e2e/` の OS ごとのテストで、VM 内に配布する形を入れて確認する。
 
 ### 生成物と取得物
 
-- `crates/app/assets/` の PNG・ICNS・ICO は、macOS で `just icons` が SVG から作成する。
+- `crates/app/assets/` の PNG・ICNS・ICO と、`mobile/ios` のアイコンの PNG は、macOS で `just icons` が SVG から作成する。
+- `mobile/ios/Generated/` は、Xcode のビルドが `build-rust.sh` で作成する。git に入れない。
 - `crates/core/tests/fixtures/tauri-settings/` は旧版が書いた設定の保存先の見本。手で直さない（`crates/core/tests/tauri_settings_fixture.rs`）。
 - `just licenses` は `target/third-party-licenses/app.json` を作り、`crates/app/build.rs` が埋め込む（[第三者のソフトウェア](docs/third-party-licenses.md)）。
 
@@ -81,7 +87,7 @@
 
 ## Codex レビューの依頼
 
-依頼文で対象から外す生成物は ロックファイル・`crates/app/assets/**` の生成画像・`crates/core/tests/fixtures/**`。
+依頼文で対象から外す生成物は ロックファイル・`crates/app/assets/**` と `mobile/ios/Mawok/Assets.xcassets/**` の生成画像・`crates/core/tests/fixtures/**`。
 
 ## マージまでの流れ
 
@@ -91,5 +97,6 @@
 - マージの前の OS ごとの自動の確認は、次のコマンドを1つずつ、重い処理の列（`heavy-task` skill）に並べて実行する。ビルドと VM の確認を1つのコマンドにまとめると、1件が15分を超え、ほかの処理を待たせるため。
   - macOS: `just ci`・`just bundle`・`just macos-check-vm <macos-27|macos-26> --no-build`
   - Windows: `just ci`・`just msix`・`just windows-check-vm <VM> -NoBuild`
+  - iPhone（iPhone 版に入るものを変えたとき）: `just ios-test`
   - Linux: `just ci`・`just deb`・`just linux-check-vm <VM>`
   - OS で結果が変わる所（OS で分けたコードの動き・ホットキー・トレイ・窓のフォーカス・IME・クリップボード）は、その OS の自動の確認を追加して見る。画面の側の共通のコードで決まる表示や文言は、作業したマシンでだけ撮る。
