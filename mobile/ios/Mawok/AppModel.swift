@@ -185,6 +185,7 @@ final class AppModel {
 	}
 
 	func delete(_ row: HistoryRow) {
+		Self.removeExports()
 		if let draft = core.deleteHistory(id: row.id) { show(draft) } else { updateBrowsing() }
 	}
 
@@ -229,6 +230,7 @@ final class AppModel {
 		do {
 			let draft = try core.saveSettings(settings: changed)
 			settings = changed
+			Self.removeExports()
 			if let draft { show(draft) } else { updateBrowsing() }
 			return nil
 		} catch MawokError.HistorySizeBelowPinned(let pinned) {

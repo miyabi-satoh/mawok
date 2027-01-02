@@ -16,6 +16,7 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 	}
 
 	@ObservationIgnored private var isHighlighted = false
+	@ObservationIgnored private var matches: [ReplacementMatch] = []
 	@ObservationIgnored private var settings: Settings?
 	@ObservationIgnored private var style: [NSAttributedString.Key: Any] = [:]
 
@@ -31,7 +32,9 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 		// 開いている間に OS の「文字サイズを変更」が変わったとき
 		view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
 			[weak self] (_: DraftTextView, _) in
-			if let self, let settings { apply(settings) }
+			guard let self, let settings else { return }
+			apply(settings)
+			highlight(matches)
 		}
 	}
 
@@ -102,6 +105,7 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 
 	/// コピーすると置き換わる文字に色を付ける。変換中は、変換の下線が消えるので触らない
 	func highlight(_ matches: [ReplacementMatch]) {
+		self.matches = matches
 		guard view.markedTextRange == nil, isHighlighted || !matches.isEmpty else { return }
 		let storage = view.textStorage
 		storage.beginEditing()

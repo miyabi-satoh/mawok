@@ -11,9 +11,8 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use mawok_core::{
-    atomic_file,
-    backup_restore::{self, BackupValue},
-    config::{Config, key},
+    atomic_file, backup_restore,
+    config::Config,
     device::Device,
     hex,
     history_store::{self, History},
@@ -33,8 +32,6 @@ pub struct ImportFile {
     settings: Vec<(&'static str, Vec<u8>)>,
     /// 設定のファイルから読んだ設定。入っていない種類の項目は既定のまま
     config: Config,
-    /// 「ほかのデバイスに渡さない」がファイルに書いてあるか
-    has_keep_clipboard: bool,
     histories: Vec<History>,
 }
 
@@ -142,11 +139,10 @@ fn read(path: &Path) -> Result<ImportFile, String> {
             }
         }
     }
-    let (config, has_keep_clipboard) = read_settings(&settings)?;
+    let config = read_settings(&settings)?;
     Ok(ImportFile {
         settings,
         config,
-        has_keep_clipboard,
         histories,
     })
 }
@@ -178,9 +174,8 @@ fn is_history(name: &str) -> bool {
         })
 }
 
-/// 設定のファイルを、PC 版の保存先と同じ読み方で読む。ファイルから読む処理なので、一時フォルダーに置いて読ませる。
-/// 「ほかのデバイスに渡さない」が書いてあるかも返す
-fn read_settings(files: &[(&'static str, Vec<u8>)]) -> Result<(Config, bool), String> {
+/// 設定のファイルを、PC 版の保存先と同じ読み方で読む。ファイルから読む処理なので、一時フォルダーに置いて読ませる
+fn read_settings(files: &[(&'static str, Vec<u8>)]) -> Result<Config, String> {
     let dir = TempFolder::new()?;
     for (name, contents) in files {
         fs::write(dir.0.join(name), contents).map_err(|error| error.to_string())?;
@@ -190,10 +185,7 @@ fn read_settings(files: &[(&'static str, Vec<u8>)]) -> Result<(Config, bool), St
     if !failed.is_empty() {
         return Err(format!("unreadable: {}", failed.join(", ")));
     }
-    let has_keep_clipboard = settings_files::read(&dir.0, OS)
-        .entries
-        .contains_key(key::KEEP_CLIPBOARD_ON_DEVICE);
-    Ok((loaded.config, has_keep_clipboard))
+    Ok(loaded.config)
 }
 
 struct TempFolder(PathBuf);
@@ -228,10 +220,8 @@ pub(crate) fn merged(state: &State, file: &ImportFile) -> Merged {
     } else {
         current.clone()
     };
-    // PC 版の画面にはない項目なので、PC 版のファイルには書いていない。既定に戻すと、知らないうちにほかのデバイスへ渡してしまう
-    if !file.has_keep_clipboard {
-        config.keep_clipboard_on_device = current.keep_clipboard_on_device;
-    }
+    // オンをオフには戻さない。PC 版の画面にはない項目で、PC 版のファイルではいつもオフなので、知らないうちにほかのデバイスへ渡してしまう
+    config.keep_clipboard_on_device |= current.keep_clipboard_on_device;
     config.snippets = if has(settings_files::SNIPPETS) {
         imported.snippets
     } else {
@@ -255,13 +245,7 @@ pub(crate) fn merged(state: &State, file: &ImportFile) -> Merged {
 pub(crate) fn changes(state: &State, file: &ImportFile, lang: Lang) -> ImportChanges {
     use crate::texts::{Wording, wording_with};
     let merged = merged(state, file);
-    let differences: Vec<_> = backup_restore::differences(&state.config, &merged.config)
-        .into_iter()
-        .filter(|difference| {
-            let used = BackupValue::is_used_on_phone;
-            used(&difference.current) && used(&difference.restored)
-        })
-        .collect();
+    let differences = backup_restore::differences(&state.config, &merged.config, true);
     let text = restore_change_text(&differences, lang, true);
     let now: HashSet<String> = state.stored.texts().into_iter().collect();
     let then: HashSet<String> = merged.history.texts().into_iter().collect();
@@ -303,7 +287,7 @@ pub(crate) fn write_settings(
 ) -> Result<(), MawokError> {
     let mut written = Vec::new();
     let result = copy_settings(&state.settings_dir, file, &mut written).and_then(|()| {
-        // ファイルの中身はもう入れた。違うのは、減らさずに残す履歴の件数と、ファイルになければ残す「ほかのデバイスに渡さない」
+        // ファイルの中身はもう入れた。違うのは、減らさずに残す履歴の件数と、オフに戻さない「ほかのデバイスに渡さない」
         // だけなので、その項目だけが書かれる
         let mut on_disk = target.clone();
         if file.has_settings() {

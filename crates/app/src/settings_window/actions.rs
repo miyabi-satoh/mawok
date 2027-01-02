@@ -92,7 +92,7 @@ pub fn backups(cx: &App) -> Result<Vec<backup_restore::Backup>, String> {
         };
         let restored = backup_restore::restore(current, settings.loaded(), &backed_up);
         backups.push(backup_restore::Backup {
-            changes: backup_restore::differences(current, &restored),
+            changes: backup_restore::differences(current, &restored, false),
             created_at: backup::created_ms(&name),
             name,
         });

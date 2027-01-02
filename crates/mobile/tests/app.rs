@@ -345,17 +345,16 @@ fn imports_a_zipped_folder_and_leaves_the_missing_kinds() {
     assert!(written.contains("# メモ"), "{written}");
 }
 
-/// PC 版のファイルには「ほかのデバイスに渡さない」がない
+/// PC 版のファイルでは、「ほかのデバイスに渡さない」はいつもオフか、書いていない
 #[test]
-fn keeps_the_clipboard_setting_the_file_does_not_have() {
+fn never_turns_off_keeping_the_clipboard_by_importing() {
     let dir = TempDir::new("mobile-keep");
     let app = open(dir.path());
-    let mut settings = app.settings();
-    settings.keep_clipboard_on_device = true;
-    app.save_settings(settings).unwrap();
     for (contents, kept) in [
+        ("text_font_size = 24\n", false),
+        ("keep_clipboard_on_device = true\n", true),
         ("text_font_size = 24\n", true),
-        ("keep_clipboard_on_device = false\n", false),
+        ("keep_clipboard_on_device = false\n", true),
     ] {
         let path = zip_file(dir.path(), &[("settings.toml", contents.as_bytes())]);
         app.import(&read_zip(&path).unwrap()).unwrap();

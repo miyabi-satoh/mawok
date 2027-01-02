@@ -52,8 +52,10 @@ pub struct BackupDifference {
 }
 
 impl BackupValue {
-    /// スマホ版でも使う項目か。PC 版だけの項目は、スマホ版の画面に無いので、変わるものとして挙げない
-    pub fn is_used_on_phone(&self) -> bool {
+    fn is_used(&self, on_phone: bool) -> bool {
+        if !on_phone {
+            return !matches!(self, Self::KeepClipboardOnDevice(_));
+        }
         !matches!(
             self,
             Self::TextWindowAlwaysOnTop(_)
@@ -94,12 +96,13 @@ pub fn restore(current: &Config, loaded: bool, backup: &Config) -> Config {
 }
 
 /// 今の設定と戻した後の設定の違い。行は、置き換え辞書は置き換える前の文字列、定型文は見出しと本文で見分ける。
-/// 行に ID を持たないので、中身の主な所が同じ行を同じ行とみる
-pub fn differences(current: &Config, restored: &Config) -> Vec<BackupDifference> {
+/// 行に ID を持たないので、中身の主な所が同じ行を同じ行とみる。
+/// スマホ版（`on_phone`）か PC 版だけの項目は、もう一方の画面に無いので挙げない
+pub fn differences(current: &Config, restored: &Config, on_phone: bool) -> Vec<BackupDifference> {
     let mut differences: Vec<_> = settings(current)
         .into_iter()
         .zip(settings(restored))
-        .filter(|(now, then)| now != then)
+        .filter(|(now, then)| now != then && now.is_used(on_phone))
         .map(|(current, restored)| BackupDifference { current, restored })
         .collect();
     differences.extend(row_differences(
@@ -215,7 +218,7 @@ mod tests {
         };
         let restored = restore(&current, true, &backup);
         assert!(!restored.autostart);
-        let changes = differences(&current, &restored);
+        let changes = differences(&current, &restored, false);
         let row = |from, to| BackupValue::Replacement(replacement(from, to));
         let order = || BackupValue::Order(key::REPLACEMENTS.to_string());
         let change = |current, restored| BackupDifference { current, restored };
@@ -234,6 +237,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn lists_only_the_items_on_the_screen() {
+        let changed = Config {
+            keep_clipboard_on_device: true,
+            text_window_always_on_top: !Config::default().text_window_always_on_top,
+            ..Config::default()
+        };
+        let names = |on_phone| {
+            differences(&Config::default(), &changed, on_phone)
+                .into_iter()
+                .map(|difference| difference.restored)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(true), [BackupValue::KeepClipboardOnDevice(true)]);
+        assert_eq!(
+            names(false),
+            [BackupValue::TextWindowAlwaysOnTop(
+                changed.text_window_always_on_top
+            )]
+        );
+    }
+
     /// 件数を減らして消えた履歴は戻せないので、減るときは今の件数のままにする
     #[test]
     fn does_not_reduce_the_history_size() {
@@ -245,7 +270,7 @@ mod tests {
             let restored = restore(&with(current), true, &with(backup));
             assert_eq!(restored.text_history_size, expected, "{current} {backup}");
         }
-        assert!(differences(&with(100), &restore(&with(100), true, &with(20))).is_empty());
+        assert!(differences(&with(100), &restore(&with(100), true, &with(20)), false).is_empty());
         // 今の設定を読めていなければ、今の件数は利用者が選んだ値ではない
         assert_eq!(restore(&with(100), false, &with(0)).text_history_size, 0);
     }
@@ -256,6 +281,6 @@ mod tests {
             replacements: vec![replacement("a", "b")],
             ..Config::default()
         };
-        assert!(differences(&config, &restore(&config, true, &config)).is_empty());
+        assert!(differences(&config, &restore(&config, true, &config), false).is_empty());
     }
 }
