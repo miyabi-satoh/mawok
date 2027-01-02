@@ -82,13 +82,13 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 			.scaledFont(for: base, compatibleWith: view.traitCollection)
 		guidanceFont = font.slanted
 		let defaults = draftDefaults()
-		let light = UIColor(hex: settings.textColorLight) ?? UIColor(hex: defaults.textColorLight)
-		let dark = UIColor(hex: settings.textColorDark) ?? UIColor(hex: defaults.textColorDark)
 		let paragraph = NSMutableParagraphStyle()
 		paragraph.lineSpacing = Self.lineSpacing
 		style = [
 			.font: font,
-			.foregroundColor: UIColor { ($0.userInterfaceStyle == .dark ? dark : light) ?? .label },
+			.foregroundColor: UIColor.adaptive(
+				light: .text(settings.textColorLight, standard: defaults.textColorLight),
+				dark: .text(settings.textColorDark, standard: defaults.textColorDark)),
 			.paragraphStyle: paragraph,
 		]
 		restyle()
@@ -174,15 +174,26 @@ extension UIFont {
 }
 
 extension UIColor {
-	fileprivate static let replaced = UIColor {
-		$0.userInterfaceStyle == .dark
-			? UIColor(red: 0.42, green: 0.36, blue: 0.12, alpha: 1)
-			: UIColor(red: 1, green: 0.93, blue: 0.66, alpha: 1)
+	fileprivate static let replaced = UIColor.adaptive(
+		light: UIColor(red: 1, green: 0.93, blue: 0.66, alpha: 1),
+		dark: UIColor(red: 0.42, green: 0.36, blue: 0.12, alpha: 1))
+
+	/// 入力欄の案内
+	static let guidance: UIColor = {
+		let defaults = draftDefaults()
+		return UIColor.adaptive(
+			light: UIColor(hex: defaults.guidanceColorLight) ?? .secondaryLabel,
+			dark: UIColor(hex: defaults.guidanceColorDark) ?? .secondaryLabel)
+	}()
+
+	/// 画面の明暗で替わる色
+	static func adaptive(light: UIColor, dark: UIColor) -> UIColor {
+		UIColor { $0.userInterfaceStyle == .dark ? dark : light }
 	}
 
-	/// 入力欄の案内。入力した文字と見分ける緑
-	static let guidance = UIColor {
-		UIColor(hex: $0.userInterfaceStyle == .dark ? "#6f9e89" : "#517f6b") ?? .secondaryLabel
+	/// 設定の文字色。設定していなければ標準の色（`standard`）
+	static func text(_ hex: String, standard: String) -> UIColor {
+		UIColor(hex: hex) ?? UIColor(hex: standard) ?? .label
 	}
 
 	/// #rrggbb

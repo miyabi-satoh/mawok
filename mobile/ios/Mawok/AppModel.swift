@@ -189,7 +189,7 @@ final class AppModel {
 
 	func delete(_ row: HistoryRow) {
 		Self.removeExports()
-		if let draft = core.deleteHistory(id: row.id) { show(draft) } else { updateBrowsing() }
+		showReplacement(core.deleteHistory(id: row.id))
 	}
 
 	/// 留められなければ false
@@ -197,7 +197,7 @@ final class AppModel {
 
 	func clearHistory() {
 		Self.removeExports()
-		if let draft = core.clearHistory() { show(draft) } else { updateBrowsing() }
+		showReplacement(core.clearHistory())
 	}
 
 	func snippetRows(_ query: String) -> [SnippetRow] { core.snippetRows(query: query) }
@@ -234,7 +234,7 @@ final class AppModel {
 			let draft = try core.saveSettings(settings: changed)
 			settings = changed
 			Self.removeExports()
-			if let draft { show(draft) } else { updateBrowsing() }
+			showReplacement(draft)
 			return nil
 		} catch MawokError.HistorySizeBelowPinned(let pinned) {
 			return words(.historySizeBelowPinned, ["count": String(pinned)])
@@ -290,7 +290,7 @@ final class AppModel {
 		do {
 			let draft = try core.import(file: file)
 			settings = core.settings()
-			if let draft { show(draft) } else { updateBrowsing() }
+			showReplacement(draft)
 			return true
 		} catch {
 			fail(.importFailed, error)
@@ -320,6 +320,11 @@ final class AppModel {
 		updateBrowsing()
 		saveDraft.cancel()
 		core.saveDraft(current: text)
+	}
+
+	/// 履歴が変わった後。出していた履歴が無くなって、替わりに出すもの（`draft`）があれば、入力欄に出す
+	private func showReplacement(_ draft: String?) {
+		if let draft { show(draft) } else { updateBrowsing() }
 	}
 
 	private func edited() {

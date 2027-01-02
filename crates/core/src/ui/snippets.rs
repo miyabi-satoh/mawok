@@ -61,14 +61,16 @@ pub fn snippet_preview<T: NamedText>(item: &T) -> &str {
     }
 }
 
-/// 一覧に出す定型文。本文が空のものは差し込むものがないので除く。
-/// 打った文字列が名前か本文に含まれるものだけを、登録した順のまま残す。
+/// 一覧に出すか。本文が空のものは差し込むものがないので出さない。打った文字列が名前か本文に含まれるものだけを出す。
+pub fn is_listed<T: NamedText>(item: &T, query: &str) -> bool {
+    !item.body().is_empty() && matches_filter(query, &[item.name(), item.body()])
+}
+
+/// 一覧に出すもの（`is_listed`）を、登録した順のまま残す。
 pub fn filter_snippets<'a, T: NamedText>(items: &'a [T], query: &str) -> Vec<&'a T> {
     items
         .iter()
-        .filter(|snippet| {
-            !snippet.body().is_empty() && matches_filter(query, &[snippet.name(), snippet.body()])
-        })
+        .filter(|item| is_listed(*item, query))
         .collect()
 }
 

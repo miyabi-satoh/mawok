@@ -173,7 +173,7 @@ pub fn sync(path: &Path, size: usize, queue: &[Queued], merge: bool) -> Result<H
         Ok(own) => own,
         Err(LoadError::Invalid(problem)) => {
             log::warn!("couldn't read draft history: {problem}");
-            if let Some(backup) = history_store::set_aside(path, SystemTime::now())
+            if let Some(backup) = atomic_file::set_aside(path, SystemTime::now())
                 .map_err(|error| error.to_string())?
             {
                 log::info!(
@@ -226,7 +226,7 @@ pub fn load(path: &Path) -> Result<Vec<Queued>, String> {
 pub fn load_or_set_aside(path: &Path, now: SystemTime) -> Vec<Queued> {
     load(path).unwrap_or_else(|error| {
         log::warn!("couldn't read the unsaved draft history: {error}");
-        match history_store::set_aside(path, now) {
+        match atomic_file::set_aside(path, now) {
             Ok(Some(copy)) => log::info!("set it aside to {}", copy.display()),
             Ok(None) => {}
             Err(error) => log::warn!("couldn't set it aside: {error}"),

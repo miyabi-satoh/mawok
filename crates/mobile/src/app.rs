@@ -4,7 +4,7 @@
 //! 操作から戻る前に書く。アプリはいつ OS に止められてもよく、控えのファイルも要らない
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fs,
     hash::{DefaultHasher, Hash as _, Hasher as _},
     path::{Path, PathBuf},
@@ -15,7 +15,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use mawok_core::{
-    atomic_file,
+    atomic_file::{self, now_millis},
     config::{self, Config},
     device, draft_file,
     draft_window::should_clear_on_show,
@@ -24,9 +24,9 @@ use mawok_core::{
     settings_files::{self, Scope},
     text,
     ui::{
-        history::{DraftHistory, history_preview},
+        history::{DraftHistory, HistoryItem, history_preview},
         list_filter::matches_filter,
-        snippets::{filter_snippets, first_line, new_snippet, snippet_label, snippet_preview},
+        snippets::{first_line, is_listed, new_snippet, snippet_label, snippet_preview},
     },
 };
 
@@ -76,10 +76,6 @@ pub struct Mawok {
     state: Mutex<State>,
 }
 
-pub(crate) fn now_ms() -> u64 {
-    atomic_file::unix_millis(SystemTime::now()).unwrap_or_default()
-}
-
 /// 行の番号。同じ起動の間だけ同じになればよい
 fn row_id(body: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -124,7 +120,7 @@ impl Mawok {
     /// アプリを離れるとき。書きかけと時刻を残す
     pub fn leave(&self, current: String) {
         let mut state = self.lock();
-        state.left_at = Some(now_ms());
+        state.left_at = Some(now_millis());
         state.save_draft(&current);
         state.save_history();
     }
@@ -150,10 +146,7 @@ impl Mawok {
 
     /// 利用者が入力欄を書き換えた。履歴をたどっていたら、書き換えた内容を書きかけとして扱う
     pub fn edited(&self) {
-        let mut state = self.lock();
-        if state.history.is_browsing() {
-            state.history.stop_browsing();
-        }
+        self.lock().history.stop_browsing();
     }
 
     /// コピーすると置き換わる範囲
@@ -236,19 +229,14 @@ impl Mawok {
     /// 一覧で選んだ履歴。入力欄の内容は、たどり始める前の書きかけとして覚える
     pub fn choose_history(&self, id: u64, current: String) -> Option<String> {
         let mut state = self.lock();
-        let index = state
-            .history
-            .search_items()
-            .into_iter()
-            .find(|item| row_id(&item.body) == id)?
-            .index;
+        let index = state.history_item(id)?.index;
         state.history.jump(index, &current)
     }
 
     /// 履歴から1件を消す。消した履歴を入力欄に出していたら、替わりに出す、たどり始める前の書きかけを返す
     pub fn delete_history(&self, id: u64) -> Option<String> {
         let mut state = self.lock();
-        let text = state.history_text(id)?;
+        let text = state.history_item(id)?.body;
         let draft = state.history.delete_text(&text);
         state.apply_history();
         // 間の履歴が無くなって続いた同じ本文を、1つにまとめる
@@ -258,10 +246,10 @@ impl Mawok {
     /// ピン留めを切り替える。件数の上限まで留めていて、留められなければ false
     pub fn toggle_pin(&self, id: u64) -> bool {
         let mut state = self.lock();
-        let Some(text) = state.history_text(id) else {
+        let Some(item) = state.history_item(id) else {
             return false;
         };
-        let changed = state.history.toggle_pin_text(&text);
+        let changed = state.history.toggle_pin_text(&item.body);
         state.apply_history();
         changed
     }
@@ -286,15 +274,12 @@ impl Mawok {
     /// 一覧に出す定型文
     pub fn snippet_rows(&self, query: String) -> Vec<SnippetRow> {
         let state = self.lock();
-        let snippets = &state.config.snippets;
-        let shown: HashSet<*const Snippet> = filter_snippets(snippets, &query)
-            .into_iter()
-            .map(std::ptr::from_ref)
-            .collect();
-        snippets
+        state
+            .config
+            .snippets
             .iter()
             .enumerate()
-            .filter(|(_, snippet)| snippet.enabled && shown.contains(&std::ptr::from_ref(*snippet)))
+            .filter(|(_, snippet)| snippet.enabled && is_listed(*snippet, &query))
             .map(|(index, snippet)| SnippetRow {
                 index: index as u32,
                 label: shorten(snippet_label(snippet)),
@@ -489,7 +474,7 @@ impl State {
     }
 
     fn change_history(&mut self, changes: impl IntoIterator<Item = Change>) {
-        let at = now_ms();
+        let at = now_millis();
         let queue: Vec<Queued> = changes
             .into_iter()
             .map(|change| Queued {
@@ -519,18 +504,16 @@ impl State {
                 return Err(MawokError::Io);
             }
         }
-        history_store::save(&self.history_path, &self.stored).map_err(|error| {
-            log::warn!("couldn't save the history: {error}");
-            MawokError::Io
-        })
+        history_store::save(&self.history_path, &self.stored)
+            .map_err(io_error("couldn't save the history"))
     }
 
-    fn history_text(&self, id: u64) -> Option<String> {
+    /// 一覧の行の番号に当たる履歴
+    fn history_item(&self, id: u64) -> Option<HistoryItem> {
         self.history
             .search_items()
             .into_iter()
-            .map(|item| item.body)
-            .find(|body| row_id(body) == id)
+            .find(|item| row_id(&item.body) == id)
     }
 
     fn set_aside(&mut self, current: &str) {
@@ -542,7 +525,7 @@ impl State {
     fn clear_if_left_long(&mut self, current: &str) -> Option<String> {
         let left_at = self.left_at.take()?;
         let clear_after = self.config.clear_text_after.duration();
-        if should_clear_on_show(Some(left_at), clear_after, now_ms()) {
+        if should_clear_on_show(Some(left_at), clear_after, now_millis()) {
             self.set_aside(current);
             return Some(String::new());
         }
@@ -580,10 +563,7 @@ impl State {
             Scope::Changed(&config::file_entries(&self.config)),
             &config::file_entries(config),
         )
-        .map_err(|error| {
-            log::warn!("couldn't save the settings: {error}");
-            MawokError::Io
-        })?;
+        .map_err(io_error("couldn't save the settings"))?;
         self.config = config.clone();
         Ok(())
     }
@@ -613,9 +593,7 @@ fn set_aside_unreadable(settings_dir: &Path) {
     for (name, error) in settings_files::read(settings_dir, OS).unreadable {
         log::warn!("couldn't read the settings file {name}: {error}");
         let path = settings_dir.join(name);
-        let moved =
-            atomic_file::back_up(&path, SystemTime::now()).and_then(|_| atomic_file::remove(&path));
-        if let Err(error) = moved {
+        if let Err(error) = atomic_file::set_aside(&path, SystemTime::now()) {
             log::warn!("couldn't set it aside: {error}");
         }
     }

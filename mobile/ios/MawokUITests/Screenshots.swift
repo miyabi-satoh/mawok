@@ -9,10 +9,7 @@ final class Screenshots: XCTestCase {
 			throw XCTSkip("no MAWOK_SHOTS")
 		}
 		continueAfterFailure = false
-		let app = XCUIApplication()
-		app.launchEnvironment["MAWOK_TEST_DATA"] = data
-		app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
-		app.launch()
+		let app = XCUIApplication.launched(data: data)
 		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
 
 		func shoot(_ name: String) throws {

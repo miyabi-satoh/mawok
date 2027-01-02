@@ -191,11 +191,9 @@ struct TextFile: FileDocument {
 extension Color {
 	/// 「コピー」の色。アイコンの地と同じ紺
 	static let brand = Color(
-		uiColor: UIColor {
-			$0.userInterfaceStyle == .dark
-				? UIColor(red: 0.27, green: 0.44, blue: 0.56, alpha: 1)
-				: UIColor(red: 0.18, green: 0.29, blue: 0.37, alpha: 1)
-		})
+		uiColor: .adaptive(
+			light: UIColor(red: 0.18, green: 0.29, blue: 0.37, alpha: 1),
+			dark: UIColor(red: 0.27, green: 0.44, blue: 0.56, alpha: 1)))
 }
 
 extension View {

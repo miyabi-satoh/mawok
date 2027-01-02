@@ -15,8 +15,7 @@ struct HistoryView: View {
 			.listStyle(.plain)
 			.overlay {
 				if rows.isEmpty {
-					Text(model.words(query.isEmpty ? .historyEmpty : .historyNoMatch))
-						.foregroundStyle(.secondary)
+					EmptyRows(query.isEmpty ? .historyEmpty : .historyNoMatch)
 				}
 			}
 			.safeAreaInset(edge: .bottom) {
@@ -69,13 +68,8 @@ private struct HistoryRowView: View {
 
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: 12) {
-			VStack(alignment: .leading, spacing: 3) {
-				Text(row.title).foregroundStyle(.primary)
-				if !row.preview.isEmpty {
-					Text(row.preview).font(.subheadline).foregroundStyle(.secondary)
-				}
-			}
-			.lineLimit(1)
+			RowText(row.title, detail: row.preview, titleStyle: .primary)
+				.lineLimit(1)
 			Spacer(minLength: 0)
 			Text(time).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
 		}
