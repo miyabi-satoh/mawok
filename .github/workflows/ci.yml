@@ -117,6 +117,7 @@ jobs:
               - 'crates/mobile/**'
               - 'crates/core/**'
               - 'crates/embed_licenses.rs'
+              - 'scripts/ios-flaky-tests.mjs'
               - 'docs/manual/phone/**'
               - 'crates/app/license-texts/**'
               - 'scripts/*license*'
@@ -127,6 +128,19 @@ jobs:
       - name: Decide whether to run the checks
         id: scope
         run: echo "run=${{ github.event_name != 'pull_request' || steps.changes.outputs.ios == 'true' }}" >> "$GITHUB_OUTPUT"
+      # 起動した直後は OS の処理でしばらく重く、キーボードが出るのも遅れるので、ビルドの間に済ませておく。
+      # 同じ名前のものが iOS のバージョンごとにあるので、xcodebuild が選ぶ、一番新しい iOS のものを起動する
+      # （iOS-27-2-iPhone19-4 のような、機種ごとのランタイムは除く）
+      - name: Boot the simulator
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -er '
+            .devices | to_entries
+            | map(select(.key | test("\\.iOS-[0-9-]+$")))
+            | sort_by(.key | split(".iOS-")[1] | split("-") | map(tonumber))
+            | map(.value[] | select(.name == "iPhone 17").udid) | last')
+          xcrun simctl boot "$udid"
+          xcrun simctl list devices booted
       - uses: dtolnay/rust-toolchain@master
         if: steps.scope.outputs.run == 'true'
         with:
@@ -144,9 +158,10 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: just ios-test
       - uses: actions/upload-artifact@v7.0.2
-        if: failure()
+        # 再試行で成功したときも、失敗した回の記録を残す
+        if: always()
         with:
-          name: ios-failures
+          name: ios-test-results
           path: target/ios-test.xcresult
           if-no-files-found: ignore
 

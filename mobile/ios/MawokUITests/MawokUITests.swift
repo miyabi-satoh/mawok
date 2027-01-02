@@ -5,9 +5,13 @@ import XCTest
 final class MawokUITests: XCTestCase {
 	private var app: XCUIApplication!
 
-	override func setUp() async throws {
+	// FIX: async の setUp にすると、continueAfterFailure = false で失敗したときにテストのプロセスごと終わり、再試行されない
+	nonisolated override func setUp() {
 		continueAfterFailure = false
-		app = .launched(data: UUID().uuidString)
+		nonisolated(unsafe) let test = self
+		MainActor.assumeIsolated {
+			test.app = .launched(data: UUID().uuidString)
+		}
 	}
 
 	private var draft: XCUIElement { app.textViews["draft"] }
@@ -16,8 +20,9 @@ final class MawokUITests: XCTestCase {
 		draft.typeText(text)
 	}
 
+	/// 起動したばかりのシミュレーターは、CI の遅いマシンだと、キーボードを出すまでに20秒を超えることがある
 	private func waitForKeyboard(line: UInt = #line) {
-		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), line: line)
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 60), line: line)
 	}
 
 	private func button(labelled format: String, _ text: String) -> XCUIElement {
