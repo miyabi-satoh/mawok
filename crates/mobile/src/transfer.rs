@@ -53,20 +53,26 @@ impl ImportFile {
     }
 }
 
+/// ZIP の中のフォルダー。ファイルが1つだけでも、展開するとフォルダーができるようにする
+const EXPORT_FOLDER: &str = "Mawok";
+
 /// 設定のファイルと履歴を ZIP にする。展開したフォルダーは、そのまま PC 版の「設定の保存先」に選べる
 pub(crate) fn export(state: &State, path: &Path) -> Result<(), MawokError> {
     // 消した記録は入れない。入れると、受け取った側に前からある履歴まで消える
-    let history = History {
+    // ピン留めは、外した記録がないと効き直すので、今効いているものだけにする
+    let pinned = state.stored.pinned_texts();
+    let mut history = History {
         cleared_at: 0,
         deleted: Vec::new(),
         unpinned: Vec::new(),
         ..state.stored.clone()
     };
+    history.pinned.retain(|pin| pinned.contains(&pin.text));
     let run = || -> io::Result<()> {
         let mut zip = ZipWriter::new(fs::File::create(path)?);
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut add = |name: String, contents: &[u8]| -> io::Result<()> {
-            zip.start_file(name, options)?;
+            zip.start_file(format!("{EXPORT_FOLDER}/{name}"), options)?;
             zip.write_all(contents)
         };
         for name in settings_files::FILE_NAMES {

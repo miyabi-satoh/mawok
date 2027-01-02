@@ -383,6 +383,26 @@ fn imports_pins() {
     assert!(to.import_changes(&file, Lang::Ja).lines.is_empty());
 }
 
+/// ほかのデバイスで外したピン留めは、エクスポートで効き直さない
+#[test]
+fn exports_only_the_pins_in_effect() {
+    let dir = TempDir::new("mobile-unpinned");
+    let from = open(&dir.path().join("from"));
+    for (kind, at) in [(r#""pinned""#, 1), (r#""unpinned""#, 2)] {
+        let history = format!(
+            r#"{{"version":1,"entries":[{{"text":"A","at":1}}],"cleared_at":0,{kind}:[{{"text":"A","at":{at}}}]}}"#
+        );
+        let path = zip_file(dir.path(), &[("history/pc.json", history.as_bytes())]);
+        from.import(&read_zip(&path).unwrap()).unwrap();
+        assert_eq!(rows(&from, ""), [("A".to_owned(), at == 1)]);
+    }
+    let path = dir.path().join("export.zip");
+    from.export(path.to_str().unwrap().into()).unwrap();
+    let to = open(&dir.path().join("to"));
+    to.import(&read_zip(&path).unwrap()).unwrap();
+    assert_eq!(rows(&to, ""), [("A".to_owned(), false)]);
+}
+
 /// 向こうで履歴を消していても、受け取った側に前からある履歴は消えない
 #[test]
 fn keeps_the_history_here_when_the_other_device_cleared_its_own() {
