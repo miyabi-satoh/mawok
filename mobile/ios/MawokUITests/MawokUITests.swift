@@ -102,7 +102,10 @@ final class MawokUITests: XCTestCase {
 		app.buttons["close"].tap()
 		waitForKeyboard()
 		XCUIDevice.shared.press(.home)
-		XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+		// 裏に回ってすぐ OS が止めると、runningBackground を見ないまま次の状態になる
+		XCTAssertTrue(
+			app.wait(for: .runningBackground, timeout: 30) || app.state == .runningBackgroundSuspended,
+			"state: \(app.state.rawValue)")
 		app.terminate()
 
 		app = .launched(data: data)
