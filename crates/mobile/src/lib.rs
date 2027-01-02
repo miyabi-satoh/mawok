@@ -10,7 +10,7 @@ mod texts;
 mod transfer;
 mod types;
 
-pub use app::{Mawok, file_contents, suggested_name};
+pub use app::{Mawok, file_contents, snippet_label, snippet_preview, suggested_name};
 pub use licenses::{LicensePackage, licenses};
 pub use links::{Links, links};
 pub use logging::{LogSink, start_logging};

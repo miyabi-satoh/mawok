@@ -26,7 +26,7 @@ use mawok_core::{
     ui::{
         history::{DraftHistory, HistoryItem, history_preview},
         list_filter::matches_filter,
-        snippets::{first_line, is_listed, new_snippet, snippet_label, snippet_preview},
+        snippets::{self, first_line, is_listed, new_snippet},
     },
 };
 
@@ -282,8 +282,8 @@ impl Mawok {
             .filter(|(_, snippet)| snippet.enabled && is_listed(*snippet, &query))
             .map(|(index, snippet)| SnippetRow {
                 index: index as u32,
-                label: shorten(snippet_label(snippet)),
-                preview: shorten(snippet_preview(snippet)),
+                label: snippet_label(snippet),
+                preview: snippet_preview(snippet),
                 body: snippet.body.clone(),
             })
             .collect()
@@ -372,6 +372,18 @@ pub fn file_contents(current: String) -> Vec<u8> {
 pub fn suggested_name(current: String, lang: Lang) -> String {
     let untitled = wording(Wording::Untitled, lang);
     draft_file::suggested_name(&current, &untitled)
+}
+
+/// 一覧に出す、定型文の見出し。名前がなければ本文の最初の空でない行で、それもなければ空文字
+#[uniffi::export]
+pub fn snippet_label(snippet: &Snippet) -> String {
+    shorten(snippets::snippet_label(snippet))
+}
+
+/// 一覧で、定型文の見出しの下に添える本文の行。本文の行を見出しにしたときは空文字
+#[uniffi::export]
+pub fn snippet_preview(snippet: &Snippet) -> String {
+    shorten(snippets::snippet_preview(snippet))
 }
 
 /// 一覧の1行に出す長さ。長い1行の履歴を、そのまま渡さないため
