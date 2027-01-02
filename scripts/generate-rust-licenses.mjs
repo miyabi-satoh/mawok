@@ -1,7 +1,8 @@
 // 配布物に入る Rust の依存のライセンス表示を、アプリが埋め込む JSON にする
 // (→ docs/third-party-licenses.md)。haruka の scripts/generate-rust-licenses.mjs を写したもの。
 // cargo-about で抽出し、実際にリンクされるクレートに絞って差し替えを当ててから、
-// 画面に出す形に整える (scripts/license-display.mjs)。crates/app/build.rs が OUTPUT を埋め込む。
+// 画面に出す形に整える (scripts/license-display.mjs)。crates/app・crates/mobile の build.rs が OUTPUT を埋め込む。
+// 引数は、どちらのアプリの分を作るか (app か mobile。省くと app)。
 // 結果はリポジトリに入れず、配る版を作るレシピ (just bundle・just msix・just deb など) のたびにこれを流す。
 
 import { createHash } from 'node:crypto';
@@ -23,13 +24,16 @@ import { buildLicenseDisplay } from './license-display.mjs';
 // どこから呼んでも、パスはリポジトリの直下から数える。
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..'));
 
+const APP = process.argv[2] ?? 'app';
+if (!['app', 'mobile'].includes(APP)) throw new Error(`app か mobile を渡す: ${APP}`);
+
 // ビルドの置き場は cargo の既定の target/
-const OUTPUT = 'target/third-party-licenses/app.json';
+const OUTPUT = `target/third-party-licenses/${APP}.json`;
 const TEXTS_DIR = 'crates/app/license-texts';
-const MANIFEST = 'crates/app/Cargo.toml';
-const ABOUT_CONFIG = 'crates/app/about.toml';
+const MANIFEST = `crates/${APP}/Cargo.toml`;
+const ABOUT_CONFIG = `crates/${APP}/about.toml`;
 // 前に作ったときの入力と結果の印 (git 管理外)。
-const STAMP = 'target/rust-licenses.stamp';
+const STAMP = `target/rust-licenses-${APP}.stamp`;
 /** 結果を左右するファイル。依存とその版、数え方と差し替えの設定、整える手順。 */
 const INPUTS = [
 	'Cargo.toml',
@@ -142,6 +146,8 @@ for (const license of about.licenses) {
 const licenseNames = new Map(about.licenses.map((license) => [license.id, license.name]));
 for (const [key, { id, file }] of Object.entries(OVERRIDES)) {
 	const pkg = extracted.get(key);
+	// 表は PC 版のクレートを全部挙げている。スマホ版に入らないものは飛ばす。
+	if (!pkg && APP !== 'app') continue;
 	// 差し替え先が一覧から消えていたら、表を古いまま残さない。
 	if (!pkg) throw new Error(`OVERRIDES の ${key} が一覧に無い`);
 	// Windows の checkout で CRLF になっても、生成物が OS で変わらないよう LF に揃える。

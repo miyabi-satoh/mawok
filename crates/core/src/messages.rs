@@ -328,6 +328,43 @@ messages! {
     DraftPinsFull = "draft_pins_full" => "ピン留めできるのは、履歴の件数と同じ {count}\u{a0}件までです。", "You can pin up to {count} items, the history size.";
     SettingsHistorySizePinnedError = "settings_history_size_pinned_error" => "ピン留めした履歴が {count}\u{a0}件あるので、{count}\u{a0}件以上にしてください。", "{count} items are pinned. Enter {count} or more.";
     SettingsKeyPin = "settings_key_pin" => "ピン留め", "Pin";
+    // スマホ版だけの文言
+    PhoneCopy = "phone_copy" => "コピー", "Copy";
+    PhoneCopied = "phone_copied" => "コピーしました", "Copied";
+    PhoneUndoCopy = "phone_undo_copy" => "元に戻す", "Undo";
+    PhoneGuidance = "phone_guidance" => "ここに書いて「コピー」を押すと、ほかのアプリに貼り付けられます。", "Write here and tap “Copy” to paste it into another app.";
+    PhoneSettings = "phone_settings" => "設定", "Settings";
+    PhoneHistoryNewest = "phone_history_newest" => "新しい順", "Newest first";
+    PhoneUnpin = "phone_unpin" => "ピン留めを外す", "Unpin";
+    PhoneDelete = "phone_delete" => "削除", "Delete";
+    PhoneYesterday = "phone_yesterday" => "昨日", "Yesterday";
+    PhoneSectionClipboard = "phone_section_clipboard" => "クリップボード", "Clipboard";
+    PhoneKeepClipboard = "phone_keep_clipboard" => "ほかのデバイスに渡さない", "Keep on this device";
+    PhoneKeepClipboardDescription = "phone_keep_clipboard_description" => "オンにすると、Mawok でコピーしたテキストを Mac や iPad で貼り付けられなくなります。", "When this is on, text copied from Mawok can't be pasted on your Mac or iPad.";
+    PhoneFontSize = "phone_font_size" => "文字の大きさ", "Text size";
+    PhoneFont = "phone_font" => "フォント", "Font";
+    PhoneFontSystem = "phone_font_system" => "システム", "System";
+    PhoneTextColorDefault = "phone_text_color_default" => "標準", "Default";
+    PhoneTextColorCustom = "phone_text_color_custom" => "カスタム", "Custom";
+    PhoneClearTextAfter = "phone_clear_text_after" => "アプリを離れた後に入力をクリア", "Clear text after leaving the app";
+    PhoneSectionData = "phone_section_data" => "データ", "Data";
+    PhoneExport = "phone_export" => "エクスポート...", "Export...";
+    PhoneExportFailed = "phone_export_failed" => "エクスポートできませんでした", "Couldn't export";
+    PhoneImport = "phone_import" => "インポート...", "Import...";
+    PhoneImportTitle = "phone_import_title" => "インポートしますか？", "Import this file?";
+    PhoneImportConfirm = "phone_import_confirm" => "インポート", "Import";
+    PhoneImportSame = "phone_import_same" => "今の設定と履歴から変わるものはありません。", "Nothing in your settings or history will change.";
+    PhoneImportHistoryAdds = "phone_import_history_adds" => "増える履歴: {count}\u{a0}件", "New history items: {count}";
+    PhoneImportHistoryRemoves = "phone_import_history_removes" => "消える履歴: {count}\u{a0}件", "Removed history items: {count}";
+    PhoneImportHistoryRepins = "phone_import_history_repins" => "ピン留めが変わる履歴: {count}\u{a0}件", "History items with changed pins: {count}";
+    PhoneImported = "phone_imported" => "インポートしました", "Imported";
+    PhoneImportFailed = "phone_import_failed" => "インポートできませんでした", "Couldn't import";
+    PhoneImportUnreadable = "phone_import_unreadable" => "ファイルを読み込めませんでした。設定と履歴は変わっていません。", "Couldn't read the file. Your settings and history haven't changed.";
+    PhoneAbout = "phone_about" => "このアプリについて", "About";
+    PhoneVersion = "phone_version" => "バージョン", "Version";
+    PhoneReplacementsEmpty = "phone_replacements_empty" => "置き換え辞書はまだありません。", "No replacements yet.";
+    PhoneSnippetsEmpty = "phone_snippets_empty" => "定型文はまだありません。", "No snippets yet.";
+    PhoneEnabled = "phone_enabled" => "使う", "Use";
 }
 
 #[cfg(test)]

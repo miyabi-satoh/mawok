@@ -1,7 +1,7 @@
 {
 	"targets": [
 		{
-			"files": ["docs/manual/ja.md"],
+			"files": ["docs/manual/ja.md", "docs/manual/phone/ja.md"],
 			"context": "prose",
 			"disable": ["no-ai-list-formatting"]
 		}

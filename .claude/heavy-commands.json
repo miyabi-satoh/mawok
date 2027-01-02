@@ -7,6 +7,8 @@
 		"just lint",
 		"just bundle",
 		"just licenses",
+		"just licenses-mobile",
+		"just ios-test",
 		"just icons",
 		"just shots",
 		"just deb",

@@ -6,7 +6,6 @@ use mawok_core::{
     draft_window::{self, BlurCheck},
     i18n::Lang,
     messages::Msg,
-    text,
     ui::history::DraftHistory,
 };
 
@@ -287,17 +286,10 @@ pub(crate) fn hide(
         // 変換中のコピーのキーは、キーの受け口が変換の操作として扱い、ここへ来ない
         let value = input.read(cx).value().to_string();
         let config = &cx.global::<Settings>().config;
-        let replaced = text::apply_replacements(&value, &config.replacements);
-        let widened = text::convert_widths(&replaced, &config.char_widths);
-        let unified = text::unify_punctuation(&widened, config.punctuation_style);
-        let formatted = if config.trim_trailing_whitespace {
-            text::trim_trailing_whitespace(&unified)
-        } else {
-            unified.as_ref()
-        };
+        let formatted = config.clean_up_copy(&value);
         let conceal = config.exclude_from_clipboard_history;
         let copied = !formatted.is_empty();
-        if copied && let Err(error) = cx.global_mut::<Hooks>().0.copy(formatted, conceal) {
+        if copied && let Err(error) = cx.global_mut::<Hooks>().0.copy(&formatted, conceal) {
             log::error!("couldn't write to clipboard: {error}");
             show_error(Msg::CopyFailed, String::new(), cx);
             window.focus(&input.read(cx).focus_handle(cx), cx);

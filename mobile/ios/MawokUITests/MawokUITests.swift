@@ -1,0 +1,170 @@
+import XCTest
+
+/// 起動した画面を操作して、画面・Rust・OS のつながりを見る。整えや履歴の場合分けは crates のテストが見る
+@MainActor
+final class MawokUITests: XCTestCase {
+	private var app: XCUIApplication!
+
+	override func setUp() async throws {
+		continueAfterFailure = false
+		app = launch(data: UUID().uuidString)
+	}
+
+	private func launch(data: String) -> XCUIApplication {
+		let app = XCUIApplication()
+		app.launchEnvironment["MAWOK_TEST_DATA"] = data
+		app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+		app.launch()
+		return app
+	}
+
+	private var draft: XCUIElement { app.textViews["draft"] }
+
+	private func write(_ text: String) {
+		draft.typeText(text)
+	}
+
+	private func waitForKeyboard(line: UInt = #line) {
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), line: line)
+	}
+
+	private func button(labelled format: String, _ text: String) -> XCUIElement {
+		app.buttons.matching(NSPredicate(format: "label \(format) %@", text)).firstMatch
+	}
+
+	private func expect(
+		_ element: XCUIElement, toRead text: String, ignoringCase: Bool = false, line: UInt = #line
+	) {
+		let matches = NSPredicate(format: ignoringCase ? "value ==[c] %@" : "value == %@", text)
+		let result = XCTWaiter.wait(
+			for: [XCTNSPredicateExpectation(predicate: matches, object: element)], timeout: 10)
+		XCTAssertEqual(result, .completed, "\(String(describing: element.value))", line: line)
+	}
+
+	func testWritesCopiesAndUndoesWithoutTouchingTheTextBox() {
+		// 画面を触らずにキーボードが出る
+		waitForKeyboard()
+		XCTAssertTrue(app.staticTexts["guidance"].exists)
+		XCTAssertFalse(app.buttons["copy"].isEnabled)
+
+		write("one")
+		app.buttons["copy"].tap()
+		XCTAssertTrue(app.buttons["undo"].waitForExistence(timeout: 5))
+		expect(draft, toRead: "")
+		XCTAssertTrue(app.keyboards.firstMatch.exists)
+
+		app.buttons["undo"].tap()
+		expect(draft, toRead: "one")
+	}
+
+	func testReusesTextFromTheHistory() {
+		waitForKeyboard()
+		for text in ["one", "two"] {
+			write(text)
+			app.buttons["copy"].tap()
+			expect(draft, toRead: "")
+		}
+		write("unfinished")
+		app.buttons["older"].tap()
+		expect(draft, toRead: "two")
+		app.buttons["newer"].tap()
+		expect(draft, toRead: "unfinished")
+
+		app.buttons["history"].tap()
+		let row = button(labelled: "BEGINSWITH", "one")
+		XCTAssertTrue(row.waitForExistence(timeout: 5))
+		// 一覧を開いただけでは、キーボードを出さない
+		XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+		row.tap()
+		expect(draft, toRead: "one")
+		waitForKeyboard()
+	}
+
+	func testKeepsTheDraftAndSettingsAcrossLaunches() {
+		let data = UUID().uuidString
+		app.terminate()
+		app = launch(data: data)
+		waitForKeyboard()
+		write("unfinished")
+
+		app.buttons["menu"].tap()
+		app.buttons["設定"].tap()
+		button(labelled: "BEGINSWITH", "句読点").tap()
+		app.buttons["，．"].tap()
+		app.buttons["close"].tap()
+		waitForKeyboard()
+		XCUIDevice.shared.press(.home)
+		XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+		app.terminate()
+
+		app = launch(data: data)
+		expect(draft, toRead: "unfinished")
+		app.buttons["menu"].tap()
+		app.buttons["設定"].tap()
+		let punctuation = button(labelled: "BEGINSWITH", "句読点")
+		XCTAssertTrue(punctuation.waitForExistence(timeout: 5))
+		XCTAssertTrue("\(punctuation.label) \(punctuation.value ?? "")".contains("，．"))
+	}
+
+	func testInsertsASnippetMadeInTheSettings() {
+		waitForKeyboard()
+		app.buttons["menu"].tap()
+		app.buttons["設定"].tap()
+		app.buttons["snippets-settings"].tap()
+		app.buttons["add"].tap()
+		let body = app.descendants(matching: .any)["snippet-body"].firstMatch
+		XCTAssertTrue(body.waitForExistence(timeout: 5))
+		body.tap()
+		body.typeText("regards")
+		for _ in 0..<2 { app.navigationBars["定型文"].buttons.element(boundBy: 0).tap() }
+		app.buttons["close"].tap()
+		waitForKeyboard()
+
+		write("best ")
+		app.buttons["snippets"].tap()
+		button(labelled: "BEGINSWITH[c]", "regards").tap()
+		expect(draft, toRead: "best regards", ignoringCase: true)
+	}
+
+	/// 設定のシートの上に出す画面は、付ける場所を誤ると出たそばから閉じる
+	func testExportsFromTheSettings() {
+		waitForKeyboard()
+		app.buttons["menu"].tap()
+		app.buttons["設定"].tap()
+		let export = app.buttons["export"]
+		XCTAssertTrue(app.buttons["replacements"].waitForExistence(timeout: 10))
+		for _ in 0..<6 where !export.isHittable { app.swipeUp() }
+		export.tap()
+		// 共有シートの操作（コピー・“ファイル”に保存）
+		let action = app.cells["actionGroupCell"].firstMatch
+		XCTAssertTrue(action.waitForExistence(timeout: 20))
+		XCTAssertFalse(action.waitForNonExistence(timeout: 3))
+	}
+
+	func testOpensTheHistoryFromTheHomeScreenIcon() {
+		let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+		func chooseHistory() {
+			XCUIDevice.shared.press(.home)
+			// ウィジェットを置いてあれば、それも同じ名前のアイコンとして見つかる。アプリのアイコンには値がない
+			let icon = home.icons.matching(
+				NSPredicate(format: "label == 'Mawok' AND (value == nil OR value == '')")
+			).firstMatch
+			XCTAssertTrue(icon.waitForExistence(timeout: 10))
+			_ = icon.wait(for: \.isHittable, toEqual: true, timeout: 5)
+			// 最初に出るページにアイコンがあるとは限らない
+			for _ in 0..<4 where !icon.isHittable { home.swipeLeft() }
+			icon.press(forDuration: 1.5)
+			// 項目の文言は、シミュレーターの言語で出る
+			let item = home.buttons.matching(NSPredicate(format: "label IN {'履歴', 'History'}")).firstMatch
+			XCTAssertTrue(item.waitForExistence(timeout: 10))
+			item.tap()
+			XCTAssertTrue(app.buttons["close"].waitForExistence(timeout: 20))
+			XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier IN {'履歴', 'History'}")).firstMatch.exists)
+		}
+		waitForKeyboard()
+		chooseHistory()
+		// 動いていないときは、起動し終えてから開く
+		app.terminate()
+		chooseHistory()
+	}
+}

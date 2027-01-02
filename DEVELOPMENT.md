@@ -2,9 +2,9 @@
 
 ## 技術スタック
 
-Rust と GPUI（gpui-kit・gpui-fast）を使う。ロジックと画面のルールは `crates/core/`、アプリと画面は `crates/app/` に置く。OS ごとの確認は `e2e/` に置く。
+Rust と GPUI（gpui-kit・gpui-fast）を使う。ロジックと画面のルールは `crates/core/`、アプリと画面は `crates/app/` に置く。OS ごとの確認は `e2e/` に置く。iPhone 版は、画面を SwiftUI で `mobile/ios/` に、`crates/core` を Swift から呼ぶ口を `crates/mobile/` に置く。
 
-技術の説明は [設定の保存先](docs/config.md)、[OS ごとの実装](docs/platform.md)、[第三者のソフトウェア](docs/third-party-licenses.md) を参照。
+技術の説明は [設定の保存先](docs/config.md)、[OS ごとの実装](docs/platform.md)、[iPhone 版](docs/mobile.md)、[第三者のソフトウェア](docs/third-party-licenses.md) を参照。
 
 ## セットアップ
 
@@ -16,6 +16,12 @@ Rust、just、[lefthook](https://github.com/evilmartians/lefthook)（2.2.3 以�
 - macOS: Rust の Apple シリコンと Intel のターゲット（配る版はユニバーサル）
 - Windows: Windows SDK（MSIX を作る）と、試用の署名の証明書（`packaging/windows/new-test-cert.ps1` で作る）
 - Linux: [cargo-deb](https://github.com/kornelski/cargo-deb)（`cargo install --locked cargo-deb`。.deb を作る）。glibc が 2.39（Ubuntu 24.04 のバージョン）でない Linux では、.deb と常用版のビルドに [zig](https://ziglang.org/) も使う（`mise use -g zig@latest`。2.39 に向けてリンクする。→ docs/platform.md「Linux の配布」）
+
+iPhone 版をビルドするときは、macOS で次のものも必要。
+
+- Xcode 27.3 以上（27.3 の SDK で定義された値を使う）と、iOS のシミュレーター
+- Rust の iOS のターゲット（`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`）
+- cargo-about
 
 ## 開発
 
@@ -38,6 +44,8 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 - macOS: `just macos-check-vm <VM> [テスト]` が、`just bundle` と同じサンドボックスの版（この Mac の CPU の分だけ）を作り、vm-checks の VM（`macos-27`・`macos-26`）の `/Applications` に入れ、ホットキー・フォーカスの戻り・貼り付け・クリップボードの印・日本語入力・窓・メニューバー・Dock・ログイン項目・ファイルの窓・起動と終了の入口を、System Events とアクセシビリティと CGEvent で確認します。手元の画面と入力と常用の Mawok には触れません。`--no-build` でビルドを飛ばし、先に `just bundle` で作った版を使えます。詳しくは [e2e/README.md](e2e/README.md) の「macOS の確認」にあります。
 - Windows: `just windows-check-vm <VM> [テストファイル]` が、配る形の MSIX（`just msix`）を vm-checks の VM（`win11-26h2`・`win10-22h2`）に入れ、ホットキーの記録・フォーカスの戻り・置き換えと貼り付け・クリップボードの印・IME・文字の大きさ・窓の形と位置・タイトルバーの明暗・トレイ・設定の保存先の復帰・設定から OS に頼む所・ファイルの窓・サインアウトの知らせ・アンインストールを、SendInput と UI Automation で確認します。手元の画面と常用の Mawok には触れません。`-NoBuild` でビルドを飛ばし、先に `just msix` で作った実行ファイルを使えます。詳しくは [e2e/README.md](e2e/README.md) の「Windows の確認」にあります。
 
+- iPhone: `just ios-test` が、iPhone 版をビルドし、シミュレーターで `mobile/ios/MawokUITests/` を流します。シミュレーターのウィンドウは出しません。CI も PR ごとに流します（iPhone 版に入るものが変わらない PR では飛ばします）。整え・履歴・ファイルの読み書きは、`just ci` が `crates/mobile` と `crates/core` のテストで見ます。
+
 ## GitHub Actions の部品
 
 ワークフローが使う部品（`uses:` のアクション）は、GitHub 公式の拡張 [gh-actions-lock](https://github.com/github/gh-actions-lock) で `.github/workflows/actions.lock` に固定する。部品のコードは、タグが差し替えられても、ここに記録したコミットのものが動く。部品が実行中にダウンロードするツールは固定されない。
@@ -58,7 +66,9 @@ Rust は `cargo fmt`、スクリプトと設定のファイルは [oxfmt](https:
 just dev        # 開発版を起動する
 just build      # リリースの設定でビルドする（target/release/mawok）
 just licenses   # 配布物に入る Rust の依存のライセンス表示を作る（要: cargo-about。→ docs/third-party-licenses.md）
-just icons      # macOS で、crates/app/assets の SVG からアイコンを作り直す
+just licenses-mobile  # iPhone 版に入る Rust の依存のライセンス表示を作る（要: cargo-about）
+just ios-test   # macOS で、iPhone 版をビルドし、シミュレーターの UI テストを流す
+just icons      # macOS で、crates/app/assets と mobile/ios の SVG からアイコンを作り直す
 just shots      # Linux で、画面の状態を窓を出さずに PNG に撮る（target/shots）
 just deb        # Linux で .deb を作る（target/deb/Mawok_<版>_amd64.deb）
 just msix       # Windows で MSIX を作る（試しの証明書で署名する。-Unsigned で Store に上げる署名なしの版。→ docs/platform.md「Windows の MSIX 版」）

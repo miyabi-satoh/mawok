@@ -1,7 +1,7 @@
-# アプリ（crates/app）と、窓や画面の枠組みに触れないロジック（crates/core）の workspace
+# PC 版のアプリ（crates/app）、スマホ版のアプリから呼ぶ口（crates/mobile）、両方で使うロジック（crates/core）の workspace
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/app", "vendor/xim-ctext"]
+members = ["crates/core", "crates/app", "crates/mobile", "vendor/xim-ctext"]
 
 # デバッグ情報を行番号だけにして、target の肥大を抑える。
 # バックトレースのファイル名と行番号は残るので、ログから追う分には困らない

@@ -1,0 +1,2 @@
+// 実機に入れるときの開発チームは、リポジトリに入れない手元のファイルに書く（DEVELOPMENT_TEAM = …）
+#include? "Signing.local.xcconfig"

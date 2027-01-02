@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::{
     draft_keys::{self, DraftAction, DraftKeys, Platform},
-    text::{CharWidths, PunctuationStyle, Replacement},
+    text::{self, CharWidths, PunctuationStyle, Replacement},
 };
 
 pub const DEFAULT_HOTKEY: &str = "CommandOrControl+Shift+Space";
@@ -134,6 +134,9 @@ pub struct Config {
     pub char_widths: CharWidths,
     /// クリップボードへ渡すときに、クリップボードの履歴・同期・管理アプリに残さないよう印を付けるか
     pub exclude_from_clipboard_history: bool,
+    /// スマホ版で、コピーしたテキストを近くのほかのデバイスのクリップボードへ渡さないか。PC 版の画面には出さない。
+    /// `exclude_from_clipboard_history` と分けるのは、PC 版の既定がオンで、1つの値を分け合うと、スマホ版の既定（渡す）と食い違うため
+    pub keep_clipboard_on_device: bool,
     /// テキストウィンドウの入力欄のフォント。CSS の font-family の並びをそのまま書ける。空なら OS 標準に任せる
     pub text_font_family: String,
     /// テキストウィンドウの入力欄の文字の大きさ（px）
@@ -145,6 +148,20 @@ pub struct Config {
     /// テキストウィンドウの入力欄に出す案内。None なら既定の案内（今の言語とホットキーから作る）、空文字なら出さない。
     /// 既定のままのときは、置き場に書かない
     pub input_guidance: Option<String>,
+}
+
+impl Config {
+    /// クリップボードへ渡す形に、設定のとおり整える。置き換えが末尾に作った空白も取り除けるよう、置き換えを最初にする
+    pub fn clean_up_copy(&self, value: &str) -> String {
+        let replaced = text::apply_replacements(value, &self.replacements);
+        let widened = text::convert_widths(&replaced, &self.char_widths);
+        let unified = text::unify_punctuation(&widened, self.punctuation_style);
+        if self.trim_trailing_whitespace {
+            text::trim_trailing_whitespace(&unified).to_owned()
+        } else {
+            unified.into_owned()
+        }
+    }
 }
 
 /// 文字色を小文字の #rrggbb に揃える。#rgb も受け付ける。空は空（標準の色）のまま。
@@ -169,7 +186,8 @@ pub fn normalize_text_color(value: &str) -> Option<String> {
 
 /// テキストの文字の大きさの既定値と、受け付ける範囲。
 /// 小さすぎて読めない値や、大きすぎて1文字も入らない値を入れられないようにする
-pub const DEFAULT_DRAFT_FONT_SIZE: u16 = 16;
+/// iPhone の既定は、OS の標準のアプリの本文と同じ大きさにする
+pub const DEFAULT_DRAFT_FONT_SIZE: u16 = if cfg!(target_os = "ios") { 17 } else { 16 };
 pub const MIN_DRAFT_FONT_SIZE: u16 = 10;
 pub const MAX_DRAFT_FONT_SIZE: u16 = 32;
 
@@ -215,6 +233,7 @@ impl Default for Config {
             punctuation_style: PunctuationStyle::default(),
             char_widths: CharWidths::default(),
             exclude_from_clipboard_history: true,
+            keep_clipboard_on_device: false,
             text_font_family: String::new(),
             text_font_size: DEFAULT_DRAFT_FONT_SIZE,
             text_color_light: String::new(),
@@ -380,6 +399,7 @@ pub mod key {
     pub const SYMBOL_WIDTH: &str = "symbol_width";
     pub const KATAKANA_WIDTH: &str = "katakana_width";
     pub const EXCLUDE_FROM_CLIPBOARD_HISTORY: &str = "exclude_from_clipboard_history";
+    pub const KEEP_CLIPBOARD_ON_DEVICE: &str = "keep_clipboard_on_device";
     pub const TEXT_FONT_FAMILY: &str = "text_font_family";
     pub const TEXT_FONT_SIZE: &str = "text_font_size";
     pub const TEXT_COLOR_LIGHT: &str = "text_color_light";
@@ -410,6 +430,7 @@ pub mod key {
         SYMBOL_WIDTH,
         KATAKANA_WIDTH,
         EXCLUDE_FROM_CLIPBOARD_HISTORY,
+        KEEP_CLIPBOARD_ON_DEVICE,
         TEXT_FONT_FAMILY,
         TEXT_FONT_SIZE,
         TEXT_COLOR_LIGHT,
@@ -561,6 +582,7 @@ pub fn stored_entries(config: &Config) -> BTreeMap<String, Value> {
         key::EXCLUDE_FROM_CLIPBOARD_HISTORY,
         exclude_from_clipboard_history
     );
+    field!(key::KEEP_CLIPBOARD_ON_DEVICE, keep_clipboard_on_device);
     field!(key::TEXT_FONT_FAMILY, text_font_family);
     field!(key::TEXT_FONT_SIZE, text_font_size);
     field!(key::TEXT_COLOR_LIGHT, text_color_light);
@@ -710,6 +732,7 @@ pub fn apply_setting(config: &mut Config, name: &str, value: &Value) -> Option<b
         key::EXCLUDE_FROM_CLIPBOARD_HISTORY => {
             set(&mut config.exclude_from_clipboard_history, value)
         }
+        key::KEEP_CLIPBOARD_ON_DEVICE => set(&mut config.keep_clipboard_on_device, value),
         key::TEXT_FONT_FAMILY => set(&mut config.text_font_family, value),
         key::TEXT_FONT_SIZE => set_checked(&mut config.text_font_size, value, |size| {
             (MIN_DRAFT_FONT_SIZE..=MAX_DRAFT_FONT_SIZE).contains(size)

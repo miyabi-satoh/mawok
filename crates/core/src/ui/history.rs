@@ -166,21 +166,11 @@ impl DraftHistory {
 
     /// 出している履歴のピン留めを切り替え、変更できたかを返す。
     pub fn toggle_pin(&mut self) -> bool {
-        if !self.can_pin() {
+        let Some(index) = self.index else {
             return false;
-        }
-        if let Some(index) = self.index {
-            let text = self.entries[index].clone();
-            if self.pinned.remove(&text) {
-                self.ops.push(HistoryOp::Unpin { text });
-            } else {
-                self.pinned.insert(text.clone());
-                self.ops.push(HistoryOp::Pin { text });
-            }
-            true
-        } else {
-            false
-        }
+        };
+        let text = self.entries[index].clone();
+        self.toggle_pin_text(&text)
     }
 
     /// 件数を変える。減らしたら、その場で古いものから忘れる。
@@ -223,17 +213,65 @@ impl DraftHistory {
 
     /// 出している履歴を消す。同じ本文はすべて消し、たどるのをやめる。たどり始める前に打っていた内容を返す（入力欄をそれに戻す）。たどっていなければ None。
     pub fn delete(&mut self) -> Option<String> {
-        let index = self.index?;
-        let text = self.entries[index].clone();
-        let draft = self.draft.clone();
-        self.entries.retain(|entry| entry != &text);
+        let text = self.entries[self.index?].clone();
+        self.delete_text(&text)
+    }
+
+    /// 一覧から選んだ本文を、履歴からすべて消す。その本文を入力欄に出していたら `delete` と同じで、たどるのをやめ、たどり始める前に
+    /// 打っていた内容を返す。ほかの履歴を出していたら、その履歴をたどったままにする。
+    pub fn delete_text(&mut self, text: &str) -> Option<String> {
+        let shown = self.index.map(|index| self.entries[index] == text);
+        let before = self.index.map_or(0, |index| {
+            self.entries[..index].iter().filter(|e| *e == text).count()
+        });
+        self.entries.retain(|entry| entry != text);
         if let Some(entries) = &mut self.reloaded {
-            entries.retain(|entry| entry != &text);
+            entries.retain(|entry| entry != text);
         }
-        self.pinned.remove(&text);
-        self.ops.push(HistoryOp::Delete { text });
-        self.stop_browsing();
-        Some(draft)
+        self.pinned.remove(text);
+        self.ops.push(HistoryOp::Delete { text: text.into() });
+        if shown == Some(true) {
+            let draft = self.draft.clone();
+            self.stop_browsing();
+            return Some(draft);
+        }
+        self.index = self.index.map(|index| index - before);
+        None
+    }
+
+    /// 一覧から選んだ本文のピン留めを切り替え、変更できたかを返す。履歴に無い本文と、件数の上限を超えるピン留めは断る。
+    pub fn toggle_pin_text(&mut self, text: &str) -> bool {
+        if self.pinned.remove(text) {
+            self.ops.push(HistoryOp::Unpin { text: text.into() });
+            return true;
+        }
+        if self.pinned.len() >= self.size || !self.entries.iter().any(|entry| entry == text) {
+            return false;
+        }
+        self.pinned.insert(text.into());
+        self.ops.push(HistoryOp::Pin { text: text.into() });
+        true
+    }
+
+    /// 入力欄に出している履歴の本文。たどっていなければ None。
+    pub fn shown(&self) -> Option<&str> {
+        self.index.map(|index| self.entries[index].as_str())
+    }
+
+    /// 履歴をたどっている間の、たどり始める前に打っていた内容。たどっていなければ None。
+    pub fn draft_behind(&self) -> Option<&str> {
+        self.index.map(|_| self.draft.as_str())
+    }
+
+    /// 前の起動で出していた履歴 `text` を、続けてたどっている状態に戻す。`draft` は、そのとき覚えていた打ちかけの内容。
+    /// 履歴から消えていれば何もせず false を返す。
+    pub fn resume(&mut self, text: &str, draft: &str) -> bool {
+        let Some(index) = self.entries.iter().rposition(|entry| entry == text) else {
+            return false;
+        };
+        self.index = Some(index);
+        self.draft = draft.into();
+        true
     }
 
     /// まだ保存していない操作を取り出す。保存に失敗したら、呼んだ側（history_file.rs）が預かって書き直す。
@@ -434,6 +472,40 @@ mod tests {
         }
         h.take_ops();
         h
+    }
+
+    #[test]
+    fn deleting_from_the_list_keeps_the_other_entry_being_shown() {
+        let mut h = rec(&["A", "B", "A", "C"]);
+        h.older("draft");
+        assert_eq!(h.delete_text("A"), None);
+        assert_eq!(h.older("C").as_deref(), Some("B"));
+        // 出しているものを消すと、打っていた内容に戻る
+        assert_eq!(h.delete_text("B").as_deref(), Some("draft"));
+        assert!(!h.is_browsing());
+        assert_eq!(h.entries(), strings(&["C"]));
+    }
+
+    #[test]
+    fn pins_from_the_list_up_to_the_limit() {
+        let mut h = rec(&["A", "B"]);
+        h.resize(2);
+        assert!(!h.toggle_pin_text("missing"));
+        assert!(h.toggle_pin_text("A") && h.toggle_pin_text("B"));
+        h.size = 1;
+        assert!(h.toggle_pin_text("A"));
+        assert!(!h.toggle_pin_text("A"));
+    }
+
+    #[test]
+    fn resumes_browsing_with_the_draft_behind() {
+        let mut h = rec(&["A", "B"]);
+        assert!(!h.resume("gone", "draft"));
+        assert!(h.resume("A", "draft"));
+        assert_eq!(h.draft_behind(), Some("draft"));
+        assert_eq!(h.newer().as_deref(), Some("B"));
+        assert_eq!(h.newer().as_deref(), Some("draft"));
+        assert_eq!(h.draft_behind(), None);
     }
 
     #[test]
