@@ -93,6 +93,9 @@ pub(crate) fn export(settings_dir: &Path, path: &Path) -> Result<(), MawokError>
     run().map_err(io_error("couldn't export"))
 }
 
+/// 展開した後の大きさの合計の上限。メモリを使い切ると OS がアプリを終了させるので、メモリの少ない iPhone でも足りる大きさにする
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
 fn read(path: &Path) -> Result<ImportFile, String> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut archive = ZipArchive::new(file).map_err(|error| error.to_string())?;
@@ -113,6 +116,7 @@ fn read(path: &Path) -> Result<ImportFile, String> {
         .to_owned();
     let mut settings = Vec::new();
     let mut histories = Vec::new();
+    let mut room = MAX_BYTES;
     for (index, name) in &names {
         let Some(name) = name.strip_prefix(&root) else {
             continue;
@@ -127,8 +131,10 @@ fn read(path: &Path) -> Result<ImportFile, String> {
         archive
             .by_index(*index)
             .map_err(|error| error.to_string())?
+            .take(room + 1)
             .read_to_end(&mut contents)
             .map_err(|error| format!("{name}: {error}"))?;
+        room = room.checked_sub(contents.len() as u64).ok_or("too large")?;
         match setting {
             Some(setting) => settings.push((setting, contents)),
             None => {

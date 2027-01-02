@@ -350,12 +350,19 @@ impl Mawok {
     /// 替わりに出す、たどり始める前の書きかけを返す
     pub fn import(&self, file: &ImportFile) -> Result<Option<String>, MawokError> {
         let mut state = self.lock();
+        state.write_history()?;
         let merged = transfer::merged(&state, file);
-        transfer::write_settings(&mut state, file, &merged.config)?;
-        state.stored = merged.history;
-        let draft = state.reload_history();
-        state.save_history();
-        Ok(draft)
+        // 履歴を先に書く。書けなければ何も変えず、設定を書けなければ履歴を元に戻す
+        let before = std::mem::replace(&mut state.stored, merged.history);
+        let written = state
+            .write_history()
+            .and_then(|()| transfer::write_settings(&mut state, file, &merged.config));
+        if let Err(error) = written {
+            state.stored = before;
+            state.save_history();
+            return Err(error);
+        }
+        Ok(state.reload_history())
     }
 }
 
@@ -500,16 +507,21 @@ impl State {
     }
 
     /// 履歴をファイルに書く。書けなくても、次の操作かアプリを離れるときに、全体を書き直す
-    pub fn save_history(&mut self) {
+    fn save_history(&mut self) {
+        let _ = self.write_history();
+    }
+
+    fn write_history(&mut self) -> Result<(), MawokError> {
         if self.unread {
             self.read_history();
             if self.unread {
-                return;
+                return Err(MawokError::Io);
             }
         }
-        if let Err(error) = history_store::save(&self.history_path, &self.stored) {
+        history_store::save(&self.history_path, &self.stored).map_err(|error| {
             log::warn!("couldn't save the history: {error}");
-        }
+            MawokError::Io
+        })
     }
 
     fn history_text(&self, id: u64) -> Option<String> {

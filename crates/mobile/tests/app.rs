@@ -383,6 +383,38 @@ fn imports_pins() {
     assert!(to.import_changes(&file, Lang::Ja).lines.is_empty());
 }
 
+/// 履歴と設定の片方だけを書けなくても、両方を元のままにする
+#[cfg(unix)]
+#[test]
+fn imports_nothing_when_a_file_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TempDir::new("mobile-readonly");
+    let from = open(&dir.path().join("from"));
+    from.copy("向こう".into());
+    let mut settings = from.settings();
+    settings.text_font_size = 22;
+    from.save_settings(settings).unwrap();
+    let path = dir.path().join("export.zip");
+    from.export(path.to_str().unwrap().into()).unwrap();
+
+    for folder in ["to/settings/history", "to/settings"] {
+        let to = open(&dir.path().join("to"));
+        to.copy("こちら".into());
+        let size = to.settings().text_font_size;
+        let folder = dir.path().join(folder);
+        let set_mode =
+            |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+        set_mode(0o555);
+        let imported = to.import(&read_zip(&path).unwrap());
+        set_mode(0o755);
+        assert_eq!(imported, Err(MawokError::Io), "{folder:?}");
+        for app in [to, open(&dir.path().join("to"))] {
+            assert_eq!(titles(&app), ["こちら"], "{folder:?}");
+            assert_eq!(app.settings().text_font_size, size, "{folder:?}");
+        }
+    }
+}
+
 #[test]
 fn refuses_files_it_cannot_read_completely() {
     let dir = TempDir::new("mobile-refuse");

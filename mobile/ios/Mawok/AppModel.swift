@@ -319,6 +319,8 @@ final class AppModel {
 		core.edited()
 		updateBrowsing()
 		highlight()
+		// 打ち続けている間も書く。打つたびに予定し直すと、手を止めるまで1度も書かない
+		guard !saveDraft.isScheduled else { return }
 		saveDraft.schedule(after: .milliseconds(300)) { [weak self] in
 			guard let self else { return }
 			core.saveDraft(current: editor.text)
@@ -374,6 +376,8 @@ final class AppModel {
 final class Delayed {
 	private var task: Task<Void, Never>?
 	private var action: (() -> Void)?
+
+	var isScheduled: Bool { action != nil }
 
 	func schedule(after delay: Duration, _ action: @escaping () -> Void) {
 		task?.cancel()
