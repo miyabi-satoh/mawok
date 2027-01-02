@@ -9,7 +9,7 @@ use std::{
 
 use mawok_core::test_support::{TempDir, replacement};
 use mawok_mobile::{ImportFile, Lang, Mawok, MawokError, PunctuationStyle, Snippet};
-use zip::{ZipWriter, write::SimpleFileOptions};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn open(root: &Path) -> Arc<Mawok> {
     Mawok::open(root.to_str().unwrap().into())
@@ -304,6 +304,12 @@ fn moves_settings_and_history_to_another_device() {
     from.save_settings(settings).unwrap();
     let path = dir.path().join("export.zip");
     from.export(path.to_str().unwrap().into()).unwrap();
+    // 展開すると、ZIP と同じ名前のフォルダーができる
+    let zip = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+    assert!(
+        zip.file_names()
+            .all(|name| name.unwrap().starts_with("export/"))
+    );
 
     let to = open(&dir.path().join("to"));
     to.copy("こちら".into());

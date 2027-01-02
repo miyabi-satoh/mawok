@@ -45,7 +45,7 @@ Under “Copy cleanup” in Settings, you can unify full-width and half-width ch
 
 ## Use your settings and history on another device
 
-- “Export...” in Settings puts your settings, snippets, replacements, and history into one ZIP file. On another iPhone, import it. On a computer, unzip it, move the “Mawok” folder to a place where you will keep it, choose it with “Change...” under “Settings folder”, then click “Use settings in this folder”. Its history is combined with the history on your computer.
+- “Export...” in Settings puts your settings, snippets, replacements, and history into one ZIP file. On another iPhone, import it. On a computer, unzip it, move the unzipped folder to a place where you will keep it, choose it with “Change...” under “Settings folder”, then click “Use settings in this folder”. Its history is combined with the history on your computer.
 - “Import...” in Settings replaces your settings, snippets, and replacements with the ones in a ZIP file, and adds its history to yours. You can also use a ZIP of the “Settings folder” from your computer.
 
 ## What is sent and privacy

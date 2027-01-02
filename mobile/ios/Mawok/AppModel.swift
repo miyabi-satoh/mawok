@@ -252,7 +252,10 @@ final class AppModel {
 	func makeExport() -> URL? {
 		flushSettings()
 		Self.removeExports()
-		let date = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+		// 展開したフォルダーの名前にもなる。PC 版の保存先に選んだ前のフォルダーと重ならないよう、秒まで入れる
+		let date = Date.now.formatted(
+			Date.ISO8601FormatStyle(timeSeparator: .omitted, timeZone: .current)
+				.year().month().day().time(includingFractionalSeconds: false))
 		let url = Self.exports.appending(path: "Mawok-\(date).zip")
 		do {
 			try FileManager.default.createDirectory(at: Self.exports, withIntermediateDirectories: true)
