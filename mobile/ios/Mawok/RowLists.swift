@@ -55,7 +55,7 @@ struct SnippetsView: View {
 	var body: some View {
 		EditableRows(
 			rows: \.settings.snippets, title: .snippets, empty: .snippetsEmpty,
-			label: { $0.name.isEmpty ? ($0.body, "") : ($0.name, $0.body) },
+			label: { (snippetLabel(snippet: $0), snippetPreview(snippet: $0)) },
 			editor: { SnippetEditor(snippet: $0) })
 	}
 }

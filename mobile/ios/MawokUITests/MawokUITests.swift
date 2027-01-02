@@ -129,15 +129,19 @@ final class MawokUITests: XCTestCase {
 		let body = app.descendants(matching: .any)["snippet-body"].firstMatch
 		XCTAssertTrue(body.waitForExistence(timeout: 5))
 		body.tap()
-		body.typeText("regards")
-		for _ in 0..<2 { app.navigationBars["定型文"].buttons.element(boundBy: 0).tap() }
+		// 空行で始まる本文でも、設定の一覧の見出しは最初の空でない行になる
+		body.typeText("\nregards")
+		let back = app.navigationBars["定型文"].buttons.element(boundBy: 0)
+		back.tap()
+		XCTAssertTrue(button(labelled: "==[c]", "regards").waitForExistence(timeout: 5))
+		back.tap()
 		app.buttons["close"].tap()
 		waitForKeyboard()
 
 		write("best ")
 		app.buttons["snippets"].tap()
 		button(labelled: "BEGINSWITH[c]", "regards").tap()
-		expect(draft, toRead: "best regards", ignoringCase: true)
+		expect(draft, toRead: "best \nregards", ignoringCase: true)
 	}
 
 	/// 設定のシートの上に出す画面は、付ける場所を誤ると出たそばから閉じる
