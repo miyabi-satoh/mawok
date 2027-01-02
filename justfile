@@ -286,5 +286,6 @@ licenses-mobile:
 [macos]
 ios-test *args: licenses-mobile
     rm -rf target/ios-test.xcresult
-    xcodebuild test -project mobile/ios/Mawok.xcodeproj -scheme Mawok -derivedDataPath target/ios -resultBundlePath target/ios-test.xcresult -destination "platform=iOS Simulator,name=${MAWOK_IOS_SIMULATOR:-iPhone 17}" -retry-tests-on-failure -test-iterations 3 -quiet {{ args }}
-    node scripts/ios-flaky-tests.mjs target/ios-test.xcresult
+    xcodebuild test -project mobile/ios/Mawok.xcodeproj -scheme Mawok -derivedDataPath target/ios -resultBundlePath target/ios-test.xcresult -destination "platform=iOS Simulator,name=${MAWOK_IOS_SIMULATOR:-iPhone 17}" -retry-tests-on-failure -test-iterations 3 -quiet {{ args }} || status=$?; \
+    node scripts/ios-flaky-tests.mjs target/ios-test.xcresult || true; \
+    exit "${status:-0}"
