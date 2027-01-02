@@ -5,9 +5,13 @@ import XCTest
 final class MawokUITests: XCTestCase {
 	private var app: XCUIApplication!
 
-	override func setUp() async throws {
+	// FIX: async の setUp にすると、continueAfterFailure = false で失敗したときにテストのプロセスごと終わり、再試行されない
+	nonisolated override func setUp() {
 		continueAfterFailure = false
-		app = .launched(data: UUID().uuidString)
+		nonisolated(unsafe) let test = self
+		MainActor.assumeIsolated {
+			test.app = .launched(data: UUID().uuidString)
+		}
 	}
 
 	private var draft: XCUIElement { app.textViews["draft"] }
