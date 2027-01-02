@@ -31,6 +31,17 @@ struct MawokApp: App {
 
 /// アイコンの長押しを受ける。SwiftUI には受ける口がない
 final class AppDelegate: NSObject, UIApplicationDelegate {
+	#if DEBUG
+		func application(
+			_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
+		) -> Bool {
+			// FIX: UI テストでは動きを付けない。マシンが混んでいると、メニューのアニメーションが終わったと XCTest に伝わらず、
+			// 操作のたびに60秒待つ
+			if DataFolder.isTest { UIView.setAnimationsEnabled(false) }
+			return true
+		}
+	#endif
+
 	func application(
 		_: UIApplication, configurationForConnecting session: UISceneSession,
 		options: UIScene.ConnectionOptions
@@ -57,6 +68,10 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
 
 /// 設定と履歴を置くフォルダー
 enum DataFolder {
+	#if DEBUG
+		static var isTest: Bool { ProcessInfo.processInfo.environment["MAWOK_TEST_DATA"] != nil }
+	#endif
+
 	static var url: URL {
 		#if DEBUG
 			// UI テストは、名前を付けた空のフォルダーから始める。画面の撮影は、中身を入れたフォルダーを絶対パスで渡す
