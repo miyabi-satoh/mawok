@@ -93,9 +93,9 @@ pub struct Settings {
     pub snippets: Vec<Snippet>,
     pub keep_clipboard_on_device: bool,
     pub history_size: u16,
-    pub font_size: u16,
+    pub text_font_size: u16,
     /// フォントの名前をカンマで区切ったもの。空なら OS 標準
-    pub font_family: String,
+    pub text_font_family: String,
     /// 小文字の #rrggbb。空なら標準の文字色
     pub text_color_light: String,
     pub text_color_dark: String,
@@ -120,8 +120,8 @@ impl Settings {
             snippets: config.snippets.clone(),
             keep_clipboard_on_device: config.keep_clipboard_on_device,
             history_size: config.text_history_size,
-            font_size: config.text_font_size,
-            font_family: config.text_font_family.clone(),
+            text_font_size: config.text_font_size,
+            text_font_family: config.text_font_family.clone(),
             text_color_light: config.text_color_light.clone(),
             text_color_dark: config.text_color_dark.clone(),
             guidance: config.input_guidance.clone(),
@@ -147,8 +147,8 @@ impl Settings {
             snippets: self.snippets,
             keep_clipboard_on_device: self.keep_clipboard_on_device,
             text_history_size: self.history_size,
-            text_font_size: config::clamp_draft_font_size(self.font_size),
-            text_font_family: self.font_family,
+            text_font_size: config::clamp_draft_font_size(self.text_font_size),
+            text_font_family: self.text_font_family,
             text_color_light: config::normalize_text_color(&self.text_color_light)
                 .unwrap_or_default(),
             text_color_dark: config::normalize_text_color(&self.text_color_dark)
@@ -164,7 +164,7 @@ impl Settings {
 
 /// 文字の大きさの範囲と既定・標準の文字色
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct TextDefaults {
+pub struct DraftDefaults {
     pub min_font_size: u16,
     pub max_font_size: u16,
     pub text_color_light: String,
@@ -172,8 +172,8 @@ pub struct TextDefaults {
 }
 
 #[uniffi::export]
-pub fn text_defaults() -> TextDefaults {
-    TextDefaults {
+pub fn draft_defaults() -> DraftDefaults {
+    DraftDefaults {
         min_font_size: config::MIN_DRAFT_FONT_SIZE,
         max_font_size: config::MAX_DRAFT_FONT_SIZE,
         text_color_light: mawok_core::ui::color::DEFAULT_TEXT_COLOR_LIGHT.into(),

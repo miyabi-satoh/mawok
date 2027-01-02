@@ -69,7 +69,9 @@ fn label(value: &V, lang: Lang, on_phone: bool) -> Option<String> {
         V::SymbolWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthSymbol),
         V::KatakanaWidth(_) => (Some(Msg::SettingsCharWidth), Msg::SettingsCharWidthKatakana),
         V::ExcludeFromClipboardHistory(_) => (None, Msg::SettingsExcludeHistory),
-        V::KeepClipboardOnDevice(_) => (None, Msg::PhoneKeepClipboard),
+        V::KeepClipboardOnDevice(_) if on_phone => (None, Msg::PhoneKeepClipboard),
+        // PC 版の画面にはない項目
+        V::KeepClipboardOnDevice(_) => return None,
         V::TextFontSize(_) => (None, Msg::SettingsDraftFontSize),
         V::TextColorLight(_) => (
             Some(Msg::SettingsDraftTextColor),
@@ -234,6 +236,17 @@ mod tests {
                 brings_back: None
             }
         );
+    }
+
+    #[test]
+    fn names_the_phone_only_setting_only_on_the_phone() {
+        let changes = [diff(
+            V::KeepClipboardOnDevice(true),
+            V::KeepClipboardOnDevice(false),
+        )];
+        let text = |on_phone| restore_change_text(&changes, Lang::Ja, on_phone).changes;
+        assert_eq!(text(false), None);
+        assert!(text(true).is_some());
     }
 
     #[test]

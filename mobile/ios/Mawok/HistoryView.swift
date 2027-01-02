@@ -86,7 +86,10 @@ private struct HistoryRowView: View {
 	/// 今日は時刻、昨日は「昨日」、それより前は日付
 	private var time: String {
 		let date = Date(timeIntervalSince1970: Double(row.at) / 1000)
-		let locale = Locale(identifier: model.lang == .ja ? "ja_JP" : Locale.current.identifier)
+		// 言葉は画面の表示言語に、地域と24時間表示は OS の設定に合わせる
+		var components = Locale.Components(locale: .current)
+		components.languageComponents = .init(identifier: model.lang == .ja ? "ja" : "en")
+		let locale = Locale(components: components)
 		let calendar = Calendar.current
 		if calendar.isDateInToday(date) {
 			return date.formatted(.dateTime.hour().minute().locale(locale))

@@ -13,7 +13,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 use mawok_core::{
     atomic_file,
     backup_restore::{self, BackupValue},
-    config::Config,
+    config::{Config, key},
     device::Device,
     hex,
     history_store::{self, History},
@@ -33,6 +33,8 @@ pub struct ImportFile {
     settings: Vec<(&'static str, Vec<u8>)>,
     /// 設定のファイルから読んだ設定。入っていない種類の項目は既定のまま
     config: Config,
+    /// 「ほかのデバイスに渡さない」がファイルに書いてあるか
+    has_keep_clipboard: bool,
     histories: Vec<History>,
 }
 
@@ -140,10 +142,11 @@ fn read(path: &Path) -> Result<ImportFile, String> {
             }
         }
     }
-    let config = read_settings(&settings)?;
+    let (config, has_keep_clipboard) = read_settings(&settings)?;
     Ok(ImportFile {
         settings,
         config,
+        has_keep_clipboard,
         histories,
     })
 }
@@ -175,19 +178,22 @@ fn is_history(name: &str) -> bool {
         })
 }
 
-/// 設定のファイルを、PC 版の保存先と同じ読み方で読む。ファイルから読む処理なので、一時フォルダーに置いて読ませる
-fn read_settings(files: &[(&'static str, Vec<u8>)]) -> Result<Config, String> {
+/// 設定のファイルを、PC 版の保存先と同じ読み方で読む。ファイルから読む処理なので、一時フォルダーに置いて読ませる。
+/// 「ほかのデバイスに渡さない」が書いてあるかも返す
+fn read_settings(files: &[(&'static str, Vec<u8>)]) -> Result<(Config, bool), String> {
     let dir = TempFolder::new()?;
     for (name, contents) in files {
         fs::write(dir.0.join(name), contents).map_err(|error| error.to_string())?;
     }
     let loaded = settings_files::load_config(&dir.0, OS, &Device::default(), &Config::default());
     let failed = [loaded.unreadable, loaded.not_read].concat();
-    if failed.is_empty() {
-        Ok(loaded.config)
-    } else {
-        Err(format!("unreadable: {}", failed.join(", ")))
+    if !failed.is_empty() {
+        return Err(format!("unreadable: {}", failed.join(", ")));
     }
+    let has_keep_clipboard = settings_files::read(&dir.0, OS)
+        .entries
+        .contains_key(key::KEEP_CLIPBOARD_ON_DEVICE);
+    Ok((loaded.config, has_keep_clipboard))
 }
 
 struct TempFolder(PathBuf);
@@ -222,6 +228,10 @@ pub(crate) fn merged(state: &State, file: &ImportFile) -> Merged {
     } else {
         current.clone()
     };
+    // PC 版の画面にはない項目なので、PC 版のファイルには書いていない。既定に戻すと、知らないうちにほかのデバイスへ渡してしまう
+    if !file.has_keep_clipboard {
+        config.keep_clipboard_on_device = current.keep_clipboard_on_device;
+    }
     config.snippets = if has(settings_files::SNIPPETS) {
         imported.snippets
     } else {
@@ -255,6 +265,11 @@ pub(crate) fn changes(state: &State, file: &ImportFile, lang: Lang) -> ImportCha
     let text = restore_change_text(&differences, lang, true);
     let now: HashSet<String> = state.stored.texts().into_iter().collect();
     let then: HashSet<String> = merged.history.texts().into_iter().collect();
+    let pinned_now: HashSet<String> = state.stored.pinned_texts().into_iter().collect();
+    let pinned_then: HashSet<String> = merged.history.pinned_texts().into_iter().collect();
+    let repinned = pinned_now
+        .symmetric_difference(&pinned_then)
+        .filter(|text| now.contains(*text) && then.contains(*text));
     let count = |message, count: usize| {
         (count > 0).then(|| {
             wording_with(
@@ -271,6 +286,7 @@ pub(crate) fn changes(state: &State, file: &ImportFile, lang: Lang) -> ImportCha
             text.brings_back,
             count(Wording::ImportHistoryAdds, then.difference(&now).count()),
             count(Wording::ImportHistoryRemoves, now.difference(&then).count()),
+            count(Wording::ImportHistoryRepins, repinned.count()),
         ]
         .into_iter()
         .flatten()
@@ -287,10 +303,12 @@ pub(crate) fn write_settings(
 ) -> Result<(), MawokError> {
     let mut written = Vec::new();
     let result = copy_settings(&state.settings_dir, file, &mut written).and_then(|()| {
-        // ファイルの中身はもう入れた。違うのは、減らさずに残す履歴の件数だけなので、その項目だけが書かれる
+        // ファイルの中身はもう入れた。違うのは、減らさずに残す履歴の件数と、ファイルになければ残す「ほかのデバイスに渡さない」
+        // だけなので、その項目だけが書かれる
         let mut on_disk = target.clone();
         if file.has_settings() {
             on_disk.text_history_size = file.config.text_history_size;
+            on_disk.keep_clipboard_on_device = file.config.keep_clipboard_on_device;
         }
         let before = std::mem::replace(&mut state.config, on_disk);
         state

@@ -104,6 +104,25 @@ fn clears_the_draft_left_for_longer_than_the_setting() {
     assert_eq!(titles(&app), ["書きかけ"]);
 }
 
+/// 戻った後に急に止まっても、次の起動で、離れたままだったとは数えない
+#[test]
+fn forgets_when_it_left_after_coming_back() {
+    let dir = TempDir::new("mobile-back");
+    let left_at = || {
+        let draft = fs::read_to_string(dir.path().join("device/draft.json")).unwrap();
+        serde_json::from_str::<serde_json::Value>(&draft).unwrap()["left_at"].clone()
+    };
+    let app = open(dir.path());
+    app.leave("書きかけ".into());
+    assert!(left_at().is_u64());
+    assert_eq!(app.come_back("書きかけ".into()), None);
+    assert!(left_at().is_null());
+
+    app.leave("書きかけ".into());
+    assert_eq!(open(dir.path()).start(), "書きかけ");
+    assert!(left_at().is_null());
+}
+
 #[test]
 fn counts_replacement_matches_in_utf16() {
     let dir = TempDir::new("mobile-matches");
@@ -205,20 +224,25 @@ fn keeps_the_draft_behind_when_the_history_changes() {
     let resize = |size| {
         let mut settings = app.settings();
         settings.history_size = size;
-        app.save_settings(settings).unwrap();
+        app.save_settings(settings).unwrap()
     };
     assert_eq!(app.older("書きかけ".into()).as_deref(), Some("B"));
-    resize(10);
+    assert_eq!(resize(10), None);
     assert_eq!(app.newer().as_deref(), Some("書きかけ"));
 
     app.older("書きかけ".into());
     assert_eq!(app.older(String::new()).as_deref(), Some("A"));
-    // 出している A が入らない件数にすると、書きかけを履歴に残す
-    resize(1);
-    assert_eq!(titles(&app), ["書きかけ"]);
+    // 出している A が入らない件数にすると、替わりに書きかけを出す
+    assert_eq!(resize(1).as_deref(), Some("書きかけ"));
+    assert_eq!(titles(&app), ["B"]);
 
     app.older("次の書きかけ".into());
     assert_eq!(app.clear_history().as_deref(), Some("次の書きかけ"));
+    assert_eq!(titles(&app), Vec::<String>::new());
+
+    app.copy("C".into());
+    app.older("残る書きかけ".into());
+    assert_eq!(resize(0).as_deref(), Some("残る書きかけ"));
     assert_eq!(titles(&app), Vec::<String>::new());
 }
 
@@ -259,9 +283,9 @@ fn starts_over_from_an_unreadable_settings_file_and_keeps_a_copy() {
     fs::write(settings_dir.join("settings.toml"), "= broken").unwrap();
     let app = open(dir.path());
     let mut settings = app.settings();
-    settings.font_size = 20;
+    settings.text_font_size = 20;
     app.save_settings(settings).unwrap();
-    assert_eq!(open(dir.path()).settings().font_size, 20);
+    assert_eq!(open(dir.path()).settings().text_font_size, 20);
     assert!(fs::read_dir(&settings_dir).unwrap().any(|file| {
         fs::read_to_string(file.unwrap().path()).is_ok_and(|text| text == "= broken")
     }));
@@ -275,7 +299,7 @@ fn moves_settings_and_history_to_another_device() {
     from.register_snippet(String::new(), "定型文".into())
         .unwrap();
     let mut settings = from.settings();
-    settings.font_size = 22;
+    settings.text_font_size = 22;
     settings.history_size = 10;
     from.save_settings(settings).unwrap();
     let path = dir.path().join("export.zip");
@@ -291,7 +315,7 @@ fn moves_settings_and_history_to_another_device() {
 
     for app in [to, open(&dir.path().join("to"))] {
         assert_eq!(titles(&app), ["こちら", "向こう"]);
-        assert_eq!(app.settings().font_size, 22);
+        assert_eq!(app.settings().text_font_size, 22);
         assert_eq!(app.settings().snippets.len(), 1);
         // 件数が減ると今ある履歴が消えるので、大きいほうを残す
         assert_eq!(app.settings().history_size, size);
@@ -315,10 +339,49 @@ fn imports_a_zipped_folder_and_leaves_the_missing_kinds() {
         ],
     );
     app.import(&read_zip(&path).unwrap()).unwrap();
-    assert_eq!(app.settings().font_size, 24);
+    assert_eq!(app.settings().text_font_size, 24);
     assert_eq!(app.settings().snippets[0].body, "残る");
     let written = fs::read_to_string(dir.path().join("settings/settings.toml")).unwrap();
     assert!(written.contains("# メモ"), "{written}");
+}
+
+/// PC 版のファイルには「ほかのデバイスに渡さない」がない
+#[test]
+fn keeps_the_clipboard_setting_the_file_does_not_have() {
+    let dir = TempDir::new("mobile-keep");
+    let app = open(dir.path());
+    let mut settings = app.settings();
+    settings.keep_clipboard_on_device = true;
+    app.save_settings(settings).unwrap();
+    for (contents, kept) in [
+        ("text_font_size = 24\n", true),
+        ("keep_clipboard_on_device = false\n", false),
+    ] {
+        let path = zip_file(dir.path(), &[("settings.toml", contents.as_bytes())]);
+        app.import(&read_zip(&path).unwrap()).unwrap();
+        for app in [&app, &open(dir.path())] {
+            assert_eq!(app.settings().keep_clipboard_on_device, kept, "{contents}");
+        }
+    }
+}
+
+/// 本文が同じでピン留めだけが違うファイルも、変わるものとして挙げる
+#[test]
+fn imports_pins() {
+    let dir = TempDir::new("mobile-pins");
+    let from = open(&dir.path().join("from"));
+    from.copy("同じ".into());
+    from.toggle_pin(id_of(&from, "同じ"));
+    let path = dir.path().join("export.zip");
+    from.export(path.to_str().unwrap().into()).unwrap();
+
+    let to = open(&dir.path().join("to"));
+    to.copy("同じ".into());
+    let file = read_zip(&path).unwrap();
+    assert_eq!(to.import_changes(&file, Lang::Ja).lines.len(), 1);
+    to.import(&file).unwrap();
+    assert_eq!(rows(&to, ""), [("同じ".to_owned(), true)]);
+    assert!(to.import_changes(&file, Lang::Ja).lines.is_empty());
 }
 
 #[test]

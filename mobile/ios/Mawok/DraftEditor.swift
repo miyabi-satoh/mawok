@@ -16,6 +16,7 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 	}
 
 	@ObservationIgnored private var isHighlighted = false
+	@ObservationIgnored private var settings: Settings?
 	@ObservationIgnored private var style: [NSAttributedString.Key: Any] = [:]
 
 	override init() {
@@ -27,6 +28,11 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 		view.textContainerInset = UIEdgeInsets(top: 8, left: 20, bottom: 8, right: 20)
 		view.textContainer.lineFragmentPadding = 0
 		view.accessibilityIdentifier = "draft"
+		// 開いている間に OS の「文字サイズを変更」が変わったとき
+		view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
+			[weak self] (_: DraftTextView, _) in
+			if let self, let settings { apply(settings) }
+		}
 	}
 
 	var text: String { view.text }
@@ -63,14 +69,16 @@ final class DraftEditor: NSObject, UITextViewDelegate {
 	func focus() { view.becomeFirstResponder() }
 
 	func apply(_ settings: Settings) {
-		let size = CGFloat(settings.fontSize)
-		let base = fontNames(setting: settings.fontFamily).lazy
+		self.settings = settings
+		let size = CGFloat(settings.textFontSize)
+		let base = fontNames(setting: settings.textFontFamily).lazy
 			.compactMap { UIFont(name: $0, size: size) ?? UIFont(family: $0, size: size) }
 			.first ?? .systemFont(ofSize: size)
 		// OS の「文字サイズを変更」にも合わせる
-		let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: base)
+		let font = UIFontMetrics(forTextStyle: .body)
+			.scaledFont(for: base, compatibleWith: view.traitCollection)
 		guidanceFont = font.slanted
-		let defaults = textDefaults()
+		let defaults = draftDefaults()
 		let light = UIColor(hex: settings.textColorLight) ?? UIColor(hex: defaults.textColorLight)
 		let dark = UIColor(hex: settings.textColorDark) ?? UIColor(hex: defaults.textColorDark)
 		let paragraph = NSMutableParagraphStyle()

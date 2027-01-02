@@ -34,7 +34,7 @@ struct SnippetsView: View {
 		.onChange(of: editing) { _, editing in
 			// 何も入力せずに戻った行は残さない
 			if editing == nil {
-				model.settings.snippets.removeAll { $0.name.isEmpty && $0.body.isEmpty }
+				model.settings.snippets.removeAll(where: \.isBlank)
 			}
 		}
 	}
@@ -95,7 +95,7 @@ struct ReplacementsView: View {
 		}
 		.onChange(of: editing) { _, editing in
 			if editing == nil {
-				model.settings.replacements.removeAll { $0.from.isEmpty && $0.to.isEmpty }
+				model.settings.replacements.removeAll(where: \.isBlank)
 			}
 		}
 	}
@@ -182,8 +182,12 @@ extension Array {
 
 extension Snippet {
 	fileprivate static let blank = Snippet(name: "", body: "", enabled: true)
+
+	var isBlank: Bool { name.isEmpty && body.isEmpty }
 }
 
 extension Replacement {
 	fileprivate static let blank = Replacement(from: "", to: "", enabled: true)
+
+	var isBlank: Bool { from.isEmpty && to.isEmpty }
 }

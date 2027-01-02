@@ -21,7 +21,7 @@ struct SettingsView: View {
 			.navigationBarTitleDisplayMode(.inline)
 			.withCloseButton()
 		}
-		.onDisappear(perform: model.flushSettings)
+		.onDisappear(perform: model.closeSettings)
 		.failureAlert()
 	}
 }
@@ -160,21 +160,21 @@ private struct HistorySection: View {
 
 private struct TextSection: View {
 	@Environment(AppModel.self) private var model
-	private let defaults = textDefaults()
+	private let defaults = draftDefaults()
 
 	var body: some View {
 		@Bindable var model = model
 		let settings = model.settings
 		Section(model.words(.sectionText)) {
 			Stepper(
-				value: $model.settings.fontSize, in: defaults.minFontSize...defaults.maxFontSize
+				value: $model.settings.textFontSize, in: defaults.minFontSize...defaults.maxFontSize
 			) {
-				LabeledContent(model.words(.fontSize), value: String(settings.fontSize))
+				LabeledContent(model.words(.fontSize), value: String(settings.textFontSize))
 			}
 			NavigationLink {
 				FontView()
 			} label: {
-				LabeledContent(model.words(.font), value: fontName(settings.fontFamily, model))
+				LabeledContent(model.words(.font), value: fontName(settings.textFontFamily, model))
 			}
 			NavigationLink {
 				TextColorView()
@@ -229,7 +229,7 @@ private struct FontView: View {
 	@State private var isPicking = false
 
 	var body: some View {
-		let family = model.settings.fontFamily
+		let family = model.settings.textFontFamily
 		Form {
 			Button { isPicking = true } label: {
 				ValueRow(label: model.words(.font), value: fontName(family, model))
@@ -237,12 +237,12 @@ private struct FontView: View {
 			.accessibilityIdentifier("font")
 			.sheet(isPresented: $isPicking) {
 				FontPicker(selected: fontNames(setting: family).first) { name in
-					if let name { model.settings.fontFamily = name }
+					if let name { model.settings.textFontFamily = name }
 					isPicking = false
 				}
 				.ignoresSafeArea()
 			}
-			Button(model.words(.resetToDefault)) { model.settings.fontFamily = "" }
+			Button(model.words(.resetToDefault)) { model.settings.textFontFamily = "" }
 				.disabled(family.isEmpty)
 		}
 		.navigationTitle(model.words(.font))
@@ -283,7 +283,7 @@ private struct FontPicker: UIViewControllerRepresentable {
 
 private struct TextColorView: View {
 	@Environment(AppModel.self) private var model
-	private let defaults = textDefaults()
+	private let defaults = draftDefaults()
 
 	var body: some View {
 		@Bindable var model = model

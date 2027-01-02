@@ -356,6 +356,7 @@ messages! {
     PhoneImportSame = "phone_import_same" => "今の設定と履歴から変わるものはありません。", "Nothing in your settings or history will change.";
     PhoneImportHistoryAdds = "phone_import_history_adds" => "増える履歴: {count}\u{a0}件", "New history items: {count}";
     PhoneImportHistoryRemoves = "phone_import_history_removes" => "消える履歴: {count}\u{a0}件", "Removed history items: {count}";
+    PhoneImportHistoryRepins = "phone_import_history_repins" => "ピン留めが変わる履歴: {count}\u{a0}件", "History items with changed pins: {count}";
     PhoneImported = "phone_imported" => "インポートしました", "Imported";
     PhoneImportFailed = "phone_import_failed" => "インポートできませんでした", "Couldn't import";
     PhoneImportUnreadable = "phone_import_unreadable" => "ファイルを読み込めませんでした。設定と履歴は変わっていません。", "Couldn't read the file. Your settings and history haven't changed.";

@@ -49,6 +49,7 @@ final class AppModel {
 
 	init(root: URL) {
 		startLogging(sink: SystemLog())
+		Self.removeExports()
 		core = Mawok.open(root: root.path(percentEncoded: false))
 		settings = core.settings()
 		editor.onEdit = { [weak self] in self?.edited() }
@@ -191,6 +192,7 @@ final class AppModel {
 	func togglePin(_ row: HistoryRow) -> Bool { core.togglePin(id: row.id) }
 
 	func clearHistory() {
+		Self.removeExports()
 		if let draft = core.clearHistory() { show(draft) } else { updateBrowsing() }
 	}
 
@@ -212,15 +214,22 @@ final class AppModel {
 
 	func flushSettings() { saveSettings.runNow() }
 
+	/// 設定のシートを閉じたとき。追加したまま何も入力していない行は残さない
+	func closeSettings() {
+		settings.snippets.removeAll(where: \.isBlank)
+		settings.replacements.removeAll(where: \.isBlank)
+		flushSettings()
+	}
+
 	/// 履歴の件数を変える。変えられなければ、画面に出す理由を返す
 	func setHistorySize(_ size: UInt16) -> String? {
 		flushSettings()
 		var changed = settings
 		changed.historySize = size
 		do {
-			try core.saveSettings(settings: changed)
+			let draft = try core.saveSettings(settings: changed)
 			settings = changed
-			updateBrowsing()
+			if let draft { show(draft) } else { updateBrowsing() }
 			return nil
 		} catch MawokError.HistorySizeBelowPinned(let pinned) {
 			return words(.historySizeBelowPinned, ["count": String(pinned)])
@@ -229,12 +238,22 @@ final class AppModel {
 		}
 	}
 
+	private static let exports = URL.temporaryDirectory.appending(path: "exports")
+
+	/// 渡し終えた ZIP を消す。履歴の本文が入っているため。共有シートが閉じた後も、渡した先のアプリが読んでいることがあるので、
+	/// 閉じたときには消さない
+	private static func removeExports() {
+		try? FileManager.default.removeItem(at: exports)
+	}
+
 	/// 設定と履歴の ZIP を一時フォルダーに作る。作れなければ nil
 	func makeExport() -> URL? {
 		flushSettings()
-		let date = Date.now.formatted(.iso8601.year().month().day())
-		let url = URL.temporaryDirectory.appending(path: "Mawok-\(date).zip")
+		Self.removeExports()
+		let date = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+		let url = Self.exports.appending(path: "Mawok-\(date).zip")
 		do {
+			try FileManager.default.createDirectory(at: Self.exports, withIntermediateDirectories: true)
 			try core.export(path: url.path(percentEncoded: false))
 			return url
 		} catch {
@@ -261,9 +280,9 @@ final class AppModel {
 	/// 入れられたかを返す
 	func finishImport(_ file: ImportFile) -> Bool {
 		do {
-			try core.import(file: file)
+			let draft = try core.import(file: file)
 			settings = core.settings()
-			updateBrowsing()
+			if let draft { show(draft) } else { updateBrowsing() }
 			return true
 		} catch {
 			fail(.importFailed, error)
@@ -322,7 +341,7 @@ final class AppModel {
 
 	private func storeSettings() {
 		do {
-			try core.saveSettings(settings: settings)
+			try core.saveSettings(settings: settings).map(show)
 			// 置き換え辞書の強調は、保存した設定で決まる
 			highlight()
 		} catch {

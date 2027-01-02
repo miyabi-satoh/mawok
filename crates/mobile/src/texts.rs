@@ -127,6 +127,7 @@ texts! {
     ImportSame => PhoneImportSame,
     ImportHistoryAdds => PhoneImportHistoryAdds,
     ImportHistoryRemoves => PhoneImportHistoryRemoves,
+    ImportHistoryRepins => PhoneImportHistoryRepins,
     Imported => PhoneImported,
     ImportFailed => PhoneImportFailed,
     ImportUnreadable => PhoneImportUnreadable,

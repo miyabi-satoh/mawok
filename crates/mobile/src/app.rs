@@ -252,8 +252,7 @@ impl Mawok {
         let draft = state.history.delete_text(&text);
         state.apply_history();
         // 間の履歴が無くなって続いた同じ本文を、1つにまとめる
-        state.reload_history();
-        draft
+        draft.or(state.reload_history())
     }
 
     /// ピン留めを切り替える。件数の上限まで留めていて、留められなければ false
@@ -270,14 +269,11 @@ impl Mawok {
     /// 履歴をすべて消す。ピン留めした履歴は残す。消した履歴を入力欄に出していたら、替わりに出す、たどり始める前の書きかけを返す
     pub fn clear_history(&self) -> Option<String> {
         let mut state = self.lock();
-        let browsing = state.browsing();
-        state.history.clear();
         state.change_history([Change::Clear {
             always: true,
             pins: false,
         }]);
-        let (shown, behind) = browsing?;
-        (!state.history.resume(&shown, &behind)).then_some(behind)
+        state.reload_history()
     }
 
     /// 開いたファイルの中身。書きかけは履歴に入れる
@@ -324,8 +320,9 @@ impl Mawok {
         Settings::of(&self.lock().config)
     }
 
-    /// 設定を変えて保存する。保存できなければ、前の設定のままにする
-    pub fn save_settings(&self, settings: Settings) -> Result<(), MawokError> {
+    /// 設定を変えて保存する。保存できなければ、前の設定のままにする。履歴の件数が減って、入力欄に出していた履歴が無くなったら、
+    /// 替わりに出す、たどり始める前の書きかけを返す
+    pub fn save_settings(&self, settings: Settings) -> Result<Option<String>, MawokError> {
         let mut state = self.lock();
         let config = settings.applied_to(&state.config);
         let pinned = state.stored.pinned_texts().len();
@@ -349,15 +346,16 @@ impl Mawok {
         transfer::changes(&self.lock(), file, lang)
     }
 
-    /// インポートする。設定・定型文・置き換え辞書は置き換え、履歴は今ある履歴と混ぜる
-    pub fn import(&self, file: &ImportFile) -> Result<(), MawokError> {
+    /// インポートする。設定・定型文・置き換え辞書は置き換え、履歴は今ある履歴と混ぜる。入力欄に出していた履歴が無くなったら、
+    /// 替わりに出す、たどり始める前の書きかけを返す
+    pub fn import(&self, file: &ImportFile) -> Result<Option<String>, MawokError> {
         let mut state = self.lock();
         let merged = transfer::merged(&state, file);
         transfer::write_settings(&mut state, file, &merged.config)?;
         state.stored = merged.history;
-        state.reload_history();
+        let draft = state.reload_history();
         state.save_history();
-        Ok(())
+        Ok(draft)
     }
 }
 
@@ -444,7 +442,10 @@ impl State {
             Ok(history) => {
                 self.stored = history_store::merge(&history, &self.stored).truncated(self.size());
                 self.unread = false;
-                self.reload_history();
+                if let Some(behind) = self.reload_history() {
+                    self.history.set_aside(&behind);
+                    self.apply_history();
+                }
             }
             Err(error) => log::warn!("couldn't read the history: {error}"),
         }
@@ -460,20 +461,17 @@ impl State {
         Some((shown, self.history.draft_behind()?.to_owned()))
     }
 
-    /// 画面の履歴を、ファイルの履歴に揃える。たどっていた位置は保つ。出していた履歴が無くなっていたら、たどり始める前に
-    /// 書いていた内容を失わないよう、履歴に入れる
-    pub fn reload_history(&mut self) {
+    /// 画面の履歴を、ファイルの履歴に揃える。たどっていた位置は保つ。出していた履歴が無くなっていたら、替わりに入力欄に出す、
+    /// たどり始める前に書いていた内容を返す
+    #[must_use]
+    fn reload_history(&mut self) -> Option<String> {
         let browsing = self.browsing();
         self.history.stop_browsing();
         self.history.resize(self.size());
         self.history
             .reload(self.stored.texts(), self.stored.pinned_texts());
-        if let Some((shown, behind)) = browsing
-            && !self.history.resume(&shown, &behind)
-        {
-            self.history.set_aside(&behind);
-            self.apply_history();
-        }
+        let (shown, behind) = browsing?;
+        (!self.history.resume(&shown, &behind)).then_some(behind)
     }
 
     /// 画面の履歴に行った操作を、ファイルの履歴にも当てて書く
@@ -529,15 +527,15 @@ impl State {
     }
 
     fn clear_if_left_long(&mut self, current: &str) -> Option<String> {
-        let clear = should_clear_on_show(
-            self.left_at.take(),
-            self.config.clear_text_after.duration(),
-            now_ms(),
-        );
-        clear.then(|| {
+        let left_at = self.left_at.take()?;
+        let clear_after = self.config.clear_text_after.duration();
+        if should_clear_on_show(Some(left_at), clear_after, now_ms()) {
             self.set_aside(current);
-            String::new()
-        })
+            return Some(String::new());
+        }
+        // 離れた時刻をファイルからも消す。残すと、この後で急に止まったとき、次の起動で、離れていた時間を長く数える
+        self.save_draft(current);
+        None
     }
 
     fn load_draft(&self) -> SavedDraft {
@@ -577,23 +575,23 @@ impl State {
         Ok(())
     }
 
-    /// 設定を保存し、履歴の件数を変えたら履歴にも当てる
-    fn save_config(&mut self, config: Config) -> Result<(), MawokError> {
+    /// 設定を保存し、履歴の件数を変えたら履歴にも当てる。返すものは `reload_history` と同じ
+    fn save_config(&mut self, config: Config) -> Result<Option<String>, MawokError> {
         let resized = config.text_history_size != self.config.text_history_size;
         self.write_config(&config)?;
-        if resized {
-            if self.size() == 0 {
-                self.change_history([Change::Clear {
-                    always: true,
-                    pins: true,
-                }]);
-            } else {
-                self.stored = std::mem::take(&mut self.stored).truncated(self.size());
-                self.save_history();
-            }
-            self.reload_history();
+        if !resized {
+            return Ok(None);
         }
-        Ok(())
+        if self.size() == 0 {
+            self.change_history([Change::Clear {
+                always: true,
+                pins: true,
+            }]);
+        } else {
+            self.stored = std::mem::take(&mut self.stored).truncated(self.size());
+            self.save_history();
+        }
+        Ok(self.reload_history())
     }
 }
 
