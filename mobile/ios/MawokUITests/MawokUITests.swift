@@ -16,8 +16,9 @@ final class MawokUITests: XCTestCase {
 		draft.typeText(text)
 	}
 
+	/// 起動したばかりのシミュレーターは、CI の遅いマシンだと、キーボードを出すまでに20秒を超えることがある
 	private func waitForKeyboard(line: UInt = #line) {
-		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), line: line)
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 60), line: line)
 	}
 
 	private func button(labelled format: String, _ text: String) -> XCUIElement {

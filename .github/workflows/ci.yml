@@ -117,6 +117,7 @@ jobs:
               - 'crates/mobile/**'
               - 'crates/core/**'
               - 'crates/embed_licenses.rs'
+              - 'scripts/ios-flaky-tests.mjs'
               - 'docs/manual/phone/**'
               - 'crates/app/license-texts/**'
               - 'scripts/*license*'
@@ -144,9 +145,10 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: just ios-test
       - uses: actions/upload-artifact@v7.0.2
-        if: failure()
+        # 再試行で成功したときも、失敗した回の記録を残す
+        if: always()
         with:
-          name: ios-failures
+          name: ios-test-results
           path: target/ios-test.xcresult
           if-no-files-found: ignore
 
