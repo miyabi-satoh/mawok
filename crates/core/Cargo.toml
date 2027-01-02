@@ -38,7 +38,7 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_P
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # `mawok --toggle` を、動いている Mawok にD-Bus の呼び出しで渡す（toggle.rs）
-zbus = "5.19.0"
+zbus = "5.19.3"
 # Wayland のホットキーを、デスクトップの GlobalShortcuts portal に登録する（portal_hotkey.rs）。ashpd の zbus は、Tokio の機能でなく zbus 自身の実行環境（ashpd の async-io）で動かす
 ashpd = { version = "0.14.0", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-util = "0.3.34"
