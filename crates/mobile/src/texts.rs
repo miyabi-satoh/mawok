@@ -24,7 +24,7 @@ macro_rules! texts {
 texts! {
     Copy => PhoneCopy,
     Copied => PhoneCopied,
-    UndoCopy => PhoneUndoCopy,
+    CopiedButton => PhoneCopiedButton,
     Guidance => PhoneGuidance,
     TextBox => DraftLabel,
     Cancel => CommonCancel,
@@ -105,6 +105,7 @@ texts! {
     InputGuidance => SettingsDraftGuidance,
     ResetToDefault => SettingsDraftGuidanceReset,
     ClearTextAfter => PhoneClearTextAfter,
+    ClearTextAfterDescription => PhoneClearTextAfterDescription,
     ClearNever => SettingsClearTextAfterNever,
     Clear30s => SettingsClearTextAfter30s,
     Clear1m => SettingsClearTextAfter1m,

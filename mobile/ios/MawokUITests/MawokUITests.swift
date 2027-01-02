@@ -41,20 +41,37 @@ final class MawokUITests: XCTestCase {
 		XCTAssertEqual(result, .completed, "\(String(describing: element.value))", line: line)
 	}
 
-	func testWritesCopiesAndUndoesWithoutTouchingTheTextBox() {
+	func testWritesAndCopiesWithoutTouchingTheTextBox() {
 		// 画面を触らずにキーボードが出る
 		waitForKeyboard()
 		XCTAssertTrue(app.staticTexts["guidance"].exists)
 		XCTAssertFalse(app.buttons["copy"].isEnabled)
 
 		write("one")
-		app.buttons["copy"].tap()
-		XCTAssertTrue(app.buttons["undo"].waitForExistence(timeout: 5))
+		let copy = app.buttons["copy"]
+		copy.tap()
 		expect(draft, toRead: "")
+		XCTAssertEqual(copy.label, "コピー済み")
+		XCTAssertFalse(copy.isEnabled)
 		XCTAssertTrue(app.keyboards.firstMatch.exists)
 
-		app.buttons["undo"].tap()
+		// 続けて書いたら、すぐにコピーできる
+		write("t")
+		expect(draft, toRead: "t")
+		XCTAssertEqual(copy.label, "コピー")
+		XCTAssertTrue(copy.isEnabled)
+
+		// コピーしたテキストは、「前の履歴」で戻る
+		app.buttons["older"].tap()
 		expect(draft, toRead: "one")
+
+		// 間違えてコピーした直後も同じ
+		copy.tap()
+		expect(draft, toRead: "")
+		app.buttons["older"].tap()
+		expect(draft, toRead: "one")
+		XCTAssertEqual(copy.label, "コピー")
+		XCTAssertTrue(copy.isEnabled)
 	}
 
 	func testReusesTextFromTheHistory() {

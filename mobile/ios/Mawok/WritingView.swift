@@ -128,47 +128,46 @@ private struct CopyButton: View {
 
 	var body: some View {
 		Button(action: model.copy) {
-			Label(model.words(.copy), systemImage: "square.on.square")
-				.font(.headline)
+			// 表示が変わっても幅が変わらないよう、両方の分の場所を取る
+			ZStack {
+				Label(model.words(.copy), systemImage: "square.on.square").opacity(model.isCopied ? 0 : 1)
+				Label(model.words(.copiedButton), systemImage: "checkmark").opacity(model.isCopied ? 1 : 0)
+			}
+			.font(.headline)
+			.lineLimit(1)
 		}
-		.buttonStyle(CopyButtonStyle())
+		.buttonStyle(CopyButtonStyle(isCopied: model.isCopied))
 		.disabled(model.editor.isEmpty)
+		.animation(.easeOut(duration: 0.2), value: model.isCopied)
+		.accessibilityLabel(model.words(model.isCopied ? .copiedButton : .copy))
 		.accessibilityIdentifier("copy")
 	}
 }
 
 private struct CopyButtonStyle: ButtonStyle {
 	@Environment(\.isEnabled) private var isEnabled
+	let isCopied: Bool
 
 	func makeBody(configuration: Configuration) -> some View {
 		configuration.label
 			.padding(.horizontal, 20)
 			.frame(minHeight: 44)
 			.foregroundStyle(.white)
-			.background(Color.brand.opacity(isEnabled ? 1 : 0.35), in: .capsule)
+			.background(Color.brand.opacity(isEnabled || isCopied ? 1 : 0.35), in: .capsule)
 			.opacity(configuration.isPressed ? 0.7 : 1)
 			.contentShape(.capsule)
 	}
 }
 
 private struct NoticeView: View {
-	@Environment(AppModel.self) private var model
 	let notice: Notice
 
 	var body: some View {
-		HStack(spacing: 20) {
-			Text(notice.message).foregroundStyle(.white)
-			if notice.undo != nil {
-				Button(model.words(.undoCopy), action: model.undoCopy)
-					.fontWeight(.semibold)
-					.foregroundStyle(Color(red: 0.55, green: 0.78, blue: 1))
-					.accessibilityIdentifier("undo")
-			}
-		}
-		.padding(.horizontal, 20)
-		.frame(minHeight: 44)
-		.background(Color(white: 0.2), in: .capsule)
-		.accessibilityElement(children: .contain)
+		Text(notice.message)
+			.foregroundStyle(.white)
+			.padding(.horizontal, 20)
+			.frame(minHeight: 44)
+			.background(Color(white: 0.2), in: .capsule)
 	}
 }
 
