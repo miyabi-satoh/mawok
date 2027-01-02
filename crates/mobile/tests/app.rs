@@ -383,6 +383,26 @@ fn imports_pins() {
     assert!(to.import_changes(&file, Lang::Ja).lines.is_empty());
 }
 
+/// 向こうで履歴を消していても、受け取った側に前からある履歴は消えない
+#[test]
+fn keeps_the_history_here_when_the_other_device_cleared_its_own() {
+    let dir = TempDir::new("mobile-export-cleared");
+    let to = open(&dir.path().join("to"));
+    to.copy("こちら".into());
+    to.copy("1件ずつ消す".into());
+    let from = open(&dir.path().join("from"));
+    from.copy("こちら".into());
+    from.copy("消す".into());
+    from.clear_history();
+    from.copy("1件ずつ消す".into());
+    from.delete_history(id_of(&from, "1件ずつ消す"));
+    from.copy("向こう".into());
+    let path = dir.path().join("export.zip");
+    from.export(path.to_str().unwrap().into()).unwrap();
+    to.import(&read_zip(&path).unwrap()).unwrap();
+    assert_eq!(titles(&to), ["向こう", "1件ずつ消す", "こちら"]);
+}
+
 /// 履歴と設定の片方だけを書けなくても、両方を元のままにする
 #[cfg(unix)]
 #[test]

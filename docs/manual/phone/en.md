@@ -45,7 +45,7 @@ Under “Copy cleanup” in Settings, you can unify full-width and half-width ch
 
 ## Use your settings and history on another device
 
-- “Export...” in Settings puts your settings, snippets, replacements, and history into one ZIP file. On another iPhone, import it. On a computer, unzip it, put the settings files into the “Settings folder”, and put the files in “history” into the “history” folder there. Your settings on the computer are replaced, and the history is added to yours.
+- “Export...” in Settings puts your settings, snippets, replacements, and history into one ZIP file. On another iPhone, import it. On a computer, unzip it, choose the unzipped folder with “Change...” under “Settings folder”, then click “Use settings in this folder”. Its history is combined with the history on your computer.
 - “Import...” in Settings replaces your settings, snippets, and replacements with the ones in a ZIP file, and adds its history to yours. You can also use a ZIP of the “Settings folder” from your computer.
 
 ## What is sent and privacy

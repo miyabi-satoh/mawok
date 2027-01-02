@@ -58,7 +58,7 @@ pub(crate) struct State {
     /// このデバイスだけのものを置くフォルダー
     device_dir: PathBuf,
     /// このデバイスの履歴のファイル
-    history_path: PathBuf,
+    pub history_path: PathBuf,
     pub config: Config,
     /// 画面に出す履歴
     history: DraftHistory,
@@ -337,8 +337,9 @@ impl Mawok {
     /// 設定と履歴のファイルをまとめた ZIP を `path` に作る
     pub fn export(&self, path: String) -> Result<(), MawokError> {
         let mut state = self.lock();
-        state.save_history();
-        transfer::export(&state.settings_dir, Path::new(&path))
+        // 履歴を読めていないまま、履歴のない ZIP を作らない
+        state.write_history()?;
+        transfer::export(&state, Path::new(&path))
     }
 
     /// インポートすると変わるもの

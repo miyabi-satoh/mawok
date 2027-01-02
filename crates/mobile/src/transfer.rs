@@ -53,8 +53,15 @@ impl ImportFile {
     }
 }
 
-/// 設定のファイルと `history/` のファイルを ZIP にする。展開すれば、そのまま PC 版の「設定の保存先」に置ける
-pub(crate) fn export(settings_dir: &Path, path: &Path) -> Result<(), MawokError> {
+/// 設定のファイルと履歴を ZIP にする。展開したフォルダーは、そのまま PC 版の「設定の保存先」に選べる
+pub(crate) fn export(state: &State, path: &Path) -> Result<(), MawokError> {
+    // 消した記録は入れない。入れると、受け取った側に前からある履歴まで消える
+    let history = History {
+        cleared_at: 0,
+        deleted: Vec::new(),
+        unpinned: Vec::new(),
+        ..state.stored.clone()
+    };
     let run = || -> io::Result<()> {
         let mut zip = ZipWriter::new(fs::File::create(path)?);
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -63,7 +70,7 @@ pub(crate) fn export(settings_dir: &Path, path: &Path) -> Result<(), MawokError>
             zip.write_all(contents)
         };
         for name in settings_files::FILE_NAMES {
-            match fs::read(settings_dir.join(name)) {
+            match fs::read(state.settings_dir.join(name)) {
                 Ok(contents) => add(name.into(), &contents)?,
                 // 何も変えていないときも、インポートできる ZIP にする
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -74,19 +81,13 @@ pub(crate) fn export(settings_dir: &Path, path: &Path) -> Result<(), MawokError>
                 Err(error) => return Err(error),
             }
         }
-        let histories = match fs::read_dir(settings_dir.join(history_store::DIR_NAME)) {
-            Ok(files) => files.collect::<io::Result<Vec<_>>>()?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error),
-        };
-        for file in histories {
-            if history_store::is_device_file(&file.path()) {
-                let name = file.file_name();
-                add(
-                    format!("{}/{}", history_store::DIR_NAME, name.to_string_lossy()),
-                    &fs::read(file.path())?,
-                )?;
-            }
+        if history != History::default()
+            && let Some(name) = state.history_path.file_name()
+        {
+            add(
+                format!("{}/{}", history_store::DIR_NAME, name.to_string_lossy()),
+                history_store::format(&history).as_bytes(),
+            )?;
         }
         zip.finish()?.sync_all()
     };
