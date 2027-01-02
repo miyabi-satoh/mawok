@@ -16,6 +16,7 @@ pub mod history_sync;
 pub mod hotkey;
 pub mod i18n;
 pub mod launch;
+pub mod licenses;
 pub mod links;
 pub mod messages;
 #[cfg(windows)]

@@ -13,9 +13,9 @@ use mawok_core::{
 pub struct SystemAppearance(pub Option<bool>);
 impl Global for SystemAppearance {}
 
-/// 既定の文字の色
-fn default_text(value: &str) -> Hsla {
-    crate::settings_window::hex_color(value).expect("the default text color is #rrggbb")
+/// crates/core に置いた既定の色
+pub(crate) fn default_color(value: &str) -> Hsla {
+    crate::settings_window::hex_color(value).expect("the default color is #rrggbb")
 }
 
 pub fn apply(window: &mut Window, cx: &mut App) {
@@ -33,7 +33,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         let colors = &mut theme.colors;
         if mode == ThemeMode::Dark {
             colors.background = rgb(0x0a0a0a).into();
-            colors.foreground = default_text(DEFAULT_TEXT_COLOR_DARK);
+            colors.foreground = default_color(DEFAULT_TEXT_COLOR_DARK);
             colors.muted = rgb(0x262626).into();
             colors.muted_foreground = rgb(0x929292).into();
             colors.border = rgba(0xffffff1a).into();
@@ -41,7 +41,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
             colors.ring = rgb(0x737373).into();
         } else {
             colors.background = rgb(0xffffff).into();
-            colors.foreground = default_text(DEFAULT_TEXT_COLOR_LIGHT);
+            colors.foreground = default_color(DEFAULT_TEXT_COLOR_LIGHT);
             colors.muted = rgb(0xf5f5f5).into();
             colors.muted_foreground = rgb(0x737373).into();
             colors.border = rgb(0xe5e5e5).into();

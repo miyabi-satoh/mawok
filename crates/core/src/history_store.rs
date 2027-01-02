@@ -5,7 +5,6 @@ use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
 use serde::{Deserialize, Serialize};
@@ -555,7 +554,7 @@ pub fn merge_others(history: History, own: &Path) -> History {
     merged
 }
 
-/// デバイスの履歴のファイルか。読めなかった履歴の写し（`<名前>.broken-….json`。set_aside）は、混ぜずに残す
+/// デバイスの履歴のファイルか。読めなかった履歴の写し（`<名前>.broken-….json`。atomic_file::set_aside）は、混ぜずに残す
 pub fn is_device_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension == "json")
@@ -579,17 +578,6 @@ pub fn save(path: &Path, history: &History) -> io::Result<()> {
     atomic_file::write_private(path, format(history).as_bytes())
 }
 
-/// 読めなかった履歴を同じフォルダーの `<名前>.broken-YYYYMMDD-HHMMSS.json` へ写してから消す。
-/// 空で始めると次のコピーで上書きするので、先に写す。元を残すと、コピーせずに起動し直すたびに
-/// 同じ中身の写しが増える。写した先を返す。元がなければ何もせず None
-pub fn set_aside(path: &Path, now: SystemTime) -> io::Result<Option<PathBuf>> {
-    let Some(backup) = atomic_file::back_up(path, now)? else {
-        return Ok(None);
-    };
-    atomic_file::remove(path)?;
-    Ok(Some(backup))
-}
-
 /// ピン留めは件数の内側に数えるので、0 でない件数はピン留めの数より小さくできない（0 は履歴を覚えない設定で、ピン留めも消す）
 pub fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), String> {
     if size != 0 && usize::from(size) < pinned_count {
@@ -605,12 +593,9 @@ pub fn validate_history_size(size: u16, pinned_count: usize) -> Result<(), Strin
 mod tests {
     use super::*;
     use crate::test_support::TempDir;
+    use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
-    use std::{
-        fs,
-        time::{Duration, UNIX_EPOCH},
-    };
 
     fn history(entries: &[(&str, u64)], cleared_at: u64) -> History {
         History {
@@ -1112,28 +1097,6 @@ mod tests {
         let file = file.without("c", 900);
         let next = file.apply(&HistoryOp::Record { text: "c".into() }, 500);
         assert_eq!(next.entries.last().unwrap().at, 901);
-    }
-
-    #[test]
-    fn sets_aside_unreadable_history() {
-        let dir = TempDir::new("history-set-aside");
-        let path = dir.join("a1b2c3d4.json");
-        let now = UNIX_EPOCH + Duration::from_secs(1_789_281_005);
-        assert_eq!(set_aside(&path, now).unwrap(), None);
-
-        fs::write(&path, r#"{"version": 3, "entries": ["draft"]}"#).unwrap();
-        let backup = set_aside(&path, now).unwrap().unwrap();
-        assert_eq!(backup, dir.join("a1b2c3d4.broken-20260913-063005.json"));
-        assert_eq!(
-            fs::read_to_string(&backup).unwrap(),
-            r#"{"version": 3, "entries": ["draft"]}"#
-        );
-        #[cfg(unix)]
-        assert_eq!(
-            fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert!(!path.exists());
     }
 
     #[test]

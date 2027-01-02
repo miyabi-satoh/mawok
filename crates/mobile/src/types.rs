@@ -162,22 +162,27 @@ impl Settings {
     }
 }
 
-/// 文字の大きさの範囲と既定・標準の文字色
+/// 文字の大きさの範囲と、標準の文字色と、案内の色
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct DraftDefaults {
     pub min_font_size: u16,
     pub max_font_size: u16,
     pub text_color_light: String,
     pub text_color_dark: String,
+    pub guidance_color_light: String,
+    pub guidance_color_dark: String,
 }
 
 #[uniffi::export]
 pub fn draft_defaults() -> DraftDefaults {
+    use mawok_core::ui::color;
     DraftDefaults {
         min_font_size: config::MIN_DRAFT_FONT_SIZE,
         max_font_size: config::MAX_DRAFT_FONT_SIZE,
-        text_color_light: mawok_core::ui::color::DEFAULT_TEXT_COLOR_LIGHT.into(),
-        text_color_dark: mawok_core::ui::color::DEFAULT_TEXT_COLOR_DARK.into(),
+        text_color_light: color::DEFAULT_TEXT_COLOR_LIGHT.into(),
+        text_color_dark: color::DEFAULT_TEXT_COLOR_DARK.into(),
+        guidance_color_light: color::GUIDANCE_COLOR_LIGHT.into(),
+        guidance_color_dark: color::GUIDANCE_COLOR_DARK.into(),
     }
 }
 
@@ -259,7 +264,7 @@ impl std::fmt::Display for MawokError {
 impl std::error::Error for MawokError {}
 
 /// 失敗の理由をログに残して、画面に返す形にする
-pub(crate) fn io_error(what: &str) -> impl Fn(std::io::Error) -> MawokError + '_ {
+pub(crate) fn io_error<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> MawokError + '_ {
     move |error| {
         log::warn!("{what}: {error}");
         MawokError::Io

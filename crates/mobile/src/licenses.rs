@@ -1,6 +1,6 @@
 //! アプリに入る、ほかの人のソフトウェアとライセンスの一覧（docs/third-party-licenses.md）
 
-use serde::Deserialize;
+use mawok_core::licenses::{self, LicenseList};
 
 /// `just licenses-mobile` が作った一覧。作らずにビルドしたら空
 const DATA: &str = include_str!(concat!(env!("OUT_DIR"), "/third-party-licenses.json"));
@@ -15,40 +15,17 @@ pub struct LicensePackage {
     pub texts: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct Display {
-    texts: Vec<LicenseText>,
-    packages: Vec<Package>,
-}
-
-#[derive(Deserialize)]
-struct LicenseText {
-    text: String,
-}
-
-#[derive(Deserialize)]
-struct Package {
-    name: String,
-    versions: Vec<String>,
-    license: String,
-    repository: Option<String>,
-    /// `Display::texts` の添え字
-    texts: Vec<usize>,
-}
-
 /// 名前の順の一覧。読めなければ空
 #[uniffi::export]
 pub fn licenses() -> Vec<LicensePackage> {
-    parse(DATA).unwrap_or_else(|error| {
-        log::warn!("couldn't read the license list: {error}");
-        Vec::new()
-    })
+    parse(DATA)
 }
 
-fn parse(data: &str) -> Result<Vec<LicensePackage>, serde_json::Error> {
-    let display: Display = serde_json::from_str(data)?;
-    Ok(display
-        .packages
+fn parse(data: &str) -> Vec<LicensePackage> {
+    let Some(LicenseList { texts, packages }) = licenses::parse(data) else {
+        return Vec::new();
+    };
+    packages
         .into_iter()
         .map(|package| LicensePackage {
             name: package.name,
@@ -58,11 +35,11 @@ fn parse(data: &str) -> Result<Vec<LicensePackage>, serde_json::Error> {
             texts: package
                 .texts
                 .iter()
-                .filter_map(|index| display.texts.get(*index))
+                .filter_map(|index| texts.get(*index))
                 .map(|text| text.text.clone())
                 .collect(),
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -76,7 +53,7 @@ mod tests {
             "packages": [{"name": "x", "versions": ["1.0.0", "2.0.0"], "license": "MIT AND ISC", "repository": null, "texts": [1, 0]}]
         }"#;
         assert_eq!(
-            parse(data).unwrap(),
+            parse(data),
             [LicensePackage {
                 name: "x".into(),
                 version: "1.0.0, 2.0.0".into(),

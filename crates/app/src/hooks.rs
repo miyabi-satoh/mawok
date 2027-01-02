@@ -47,7 +47,7 @@ pub trait OsHooks {
     /// Finder・エクスプローラー・ファイルマネージャーで、パスを選んだ状態にする
     fn reveal(&mut self, path: &std::path::Path) -> Result<(), String>;
     fn now_ms(&self) -> u64 {
-        mawok_core::atomic_file::unix_millis(std::time::SystemTime::now()).unwrap_or_default()
+        mawok_core::atomic_file::now_millis()
     }
     /// `at` より後に、利用者がほかのアプリへ移る操作（ほかのアプリのクリック・Cmd+Tab など）をしたか。macOS だけで読む
     fn pressed_elsewhere_since(&self, _at: std::time::Instant) -> bool {

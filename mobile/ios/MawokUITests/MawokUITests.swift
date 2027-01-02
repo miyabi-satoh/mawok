@@ -5,17 +5,13 @@ import XCTest
 final class MawokUITests: XCTestCase {
 	private var app: XCUIApplication!
 
-	override func setUp() async throws {
+	// FIX: async の setUp にすると、continueAfterFailure = false で失敗したときにテストのプロセスごと終わり、再試行されない
+	nonisolated override func setUp() {
 		continueAfterFailure = false
-		app = launch(data: UUID().uuidString)
-	}
-
-	private func launch(data: String) -> XCUIApplication {
-		let app = XCUIApplication()
-		app.launchEnvironment["MAWOK_TEST_DATA"] = data
-		app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
-		app.launch()
-		return app
+		nonisolated(unsafe) let test = self
+		MainActor.assumeIsolated {
+			test.app = .launched(data: UUID().uuidString)
+		}
 	}
 
 	private var draft: XCUIElement { app.textViews["draft"] }
@@ -24,8 +20,9 @@ final class MawokUITests: XCTestCase {
 		draft.typeText(text)
 	}
 
+	/// 起動したばかりのシミュレーターは、CI の遅いマシンだと、キーボードを出すまでに20秒を超えることがある
 	private func waitForKeyboard(line: UInt = #line) {
-		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), line: line)
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 60), line: line)
 	}
 
 	private func button(labelled format: String, _ text: String) -> XCUIElement {
@@ -83,12 +80,11 @@ final class MawokUITests: XCTestCase {
 	func testKeepsTheDraftAndSettingsAcrossLaunches() {
 		let data = UUID().uuidString
 		app.terminate()
-		app = launch(data: data)
+		app = .launched(data: data)
 		waitForKeyboard()
 		write("unfinished")
 
-		app.buttons["menu"].tap()
-		app.buttons["設定"].tap()
+		app.openSettings()
 		button(labelled: "BEGINSWITH", "句読点").tap()
 		app.buttons["，．"].tap()
 		app.buttons["close"].tap()
@@ -97,10 +93,9 @@ final class MawokUITests: XCTestCase {
 		XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
 		app.terminate()
 
-		app = launch(data: data)
+		app = .launched(data: data)
 		expect(draft, toRead: "unfinished")
-		app.buttons["menu"].tap()
-		app.buttons["設定"].tap()
+		app.openSettings()
 		let punctuation = button(labelled: "BEGINSWITH", "句読点")
 		XCTAssertTrue(punctuation.waitForExistence(timeout: 5))
 		XCTAssertTrue("\(punctuation.label) \(punctuation.value ?? "")".contains("，．"))
@@ -108,8 +103,7 @@ final class MawokUITests: XCTestCase {
 
 	func testInsertsASnippetMadeInTheSettings() {
 		waitForKeyboard()
-		app.buttons["menu"].tap()
-		app.buttons["設定"].tap()
+		app.openSettings()
 		app.buttons["snippets-settings"].tap()
 		app.buttons["add"].tap()
 		let body = app.descendants(matching: .any)["snippet-body"].firstMatch
@@ -129,8 +123,7 @@ final class MawokUITests: XCTestCase {
 	/// 設定のシートの上に出す画面は、付ける場所を誤ると出たそばから閉じる
 	func testExportsFromTheSettings() {
 		waitForKeyboard()
-		app.buttons["menu"].tap()
-		app.buttons["設定"].tap()
+		app.openSettings()
 		let export = app.buttons["export"]
 		XCTAssertTrue(app.buttons["replacements"].waitForExistence(timeout: 10))
 		for _ in 0..<6 where !export.isHittable { app.swipeUp() }
