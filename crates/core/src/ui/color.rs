@@ -1,10 +1,16 @@
-//! テキストの文字色の既定値を持つ。
+//! 入力欄の文字と案内の色の既定値を持つ。
 
 /// 文字色のライトの標準。色見本に表示する #rrggbb。
 pub const DEFAULT_TEXT_COLOR_LIGHT: &str = "#222222";
 
 /// 文字色のダークの標準。色見本に表示する #rrggbb。
 pub const DEFAULT_TEXT_COLOR_DARK: &str = "#d7d7d7";
+
+/// 入力欄の案内のライトの色。入力した文字と見分ける緑。
+pub const GUIDANCE_COLOR_LIGHT: &str = "#517f6b";
+
+/// 入力欄の案内のダークの色。
+pub const GUIDANCE_COLOR_DARK: &str = "#6f9e89";
 
 #[cfg(test)]
 mod tests {

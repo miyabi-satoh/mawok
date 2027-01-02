@@ -54,16 +54,11 @@ struct LicensesView: View {
 			NavigationLink {
 				LicenseView(package: package)
 			} label: {
-				VStack(alignment: .leading, spacing: 3) {
-					Text(verbatim: "\(package.name) \(package.version)")
-					Text(verbatim: package.license).font(.subheadline).foregroundStyle(.secondary)
-				}
+				RowText("\(package.name) \(package.version)", detail: package.license)
 			}
 		}
 		.overlay {
-			if packages?.isEmpty == true {
-				Text(model.words(.licensesUnavailable)).foregroundStyle(.secondary)
-			}
+			if packages?.isEmpty == true { EmptyRows(.licensesUnavailable) }
 		}
 		.navigationTitle(model.words(.licenses))
 		.navigationBarTitleDisplayMode(.inline)

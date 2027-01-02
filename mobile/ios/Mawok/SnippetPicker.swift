@@ -12,19 +12,13 @@ struct SnippetPicker: View {
 				Section {
 					ForEach(rows, id: \.index) { row in
 						Button { model.insert(row) } label: {
-							VStack(alignment: .leading, spacing: 3) {
-								Text(row.label).foregroundStyle(Color.primary)
-								if !row.preview.isEmpty {
-									Text(row.preview).font(.subheadline).foregroundStyle(.secondary)
-								}
-							}
-							.lineLimit(1)
-							.padding(.vertical, 4)
+							RowText(row.label, detail: row.preview)
+								.lineLimit(1)
+								.padding(.vertical, 4)
 						}
 					}
 					if rows.isEmpty {
-						Text(model.words(query.isEmpty ? .snippetsEmpty : .snippetsNoMatch))
-							.foregroundStyle(.secondary)
+						EmptyRows(query.isEmpty ? .snippetsEmpty : .snippetsNoMatch)
 					}
 				}
 				if !model.editor.isEmpty {

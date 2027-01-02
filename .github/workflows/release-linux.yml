@@ -16,6 +16,7 @@ on:
       - Cargo.lock
       - crates/app/Cargo.toml
       - crates/app/build.rs
+      - crates/embed_licenses.rs
       - crates/app/about.toml
       - crates/app/license-texts/**
       - scripts/generate-rust-licenses.mjs

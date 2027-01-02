@@ -24,6 +24,7 @@ use mawok_core::{
     messages::Msg,
     text::{self, Replacement},
     ui::{
+        color::{GUIDANCE_COLOR_DARK, GUIDANCE_COLOR_LIGHT},
         errors::{draft_file_problem, settings_save_problem},
         font::{FontFamily, FontSizeChange, GenericFamily, font_families, next_font_size},
         history::{HistoryDirection, history_direction},
@@ -1037,7 +1038,11 @@ impl Render for DraftView {
         };
         let text_color =
             crate::settings_window::hex_color(configured_color).unwrap_or(theme.foreground);
-        let guidance_color: Hsla = if dark { rgb(0x6f9e89) } else { rgb(0x517f6b) }.into();
+        let guidance_color = crate::theme::default_color(if dark {
+            GUIDANCE_COLOR_DARK
+        } else {
+            GUIDANCE_COLOR_LIGHT
+        });
         let guidance = crate::settings_window::guidance_text(config.input_guidance.as_deref(), cx);
         let font_setting = config.text_font_family.clone();
         let installed = installed_fonts(window, cx);

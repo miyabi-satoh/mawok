@@ -218,12 +218,13 @@ private struct ValueRow: View {
 	}
 }
 
-/// 「システム」に戻すボタンと、OS のフォントの一覧
+/// 設定してあるフォントの名前。なければ「システム」
 @MainActor
 private func fontName(_ family: String, _ model: AppModel) -> String {
 	fontNames(setting: family).first ?? model.words(.fontSystem)
 }
 
+/// 「システム」に戻すボタンと、OS のフォントの一覧
 private struct FontView: View {
 	@Environment(AppModel.self) private var model
 	@State private var isPicking = false
@@ -307,7 +308,7 @@ private struct TextColorView: View {
 		ColorPicker(
 			model.words(label),
 			selection: Binding(
-				get: { Color(uiColor: UIColor(hex: hex.wrappedValue) ?? UIColor(hex: standard) ?? .label) },
+				get: { Color(uiColor: .text(hex.wrappedValue, standard: standard)) },
 				set: { hex.wrappedValue = UIColor($0).hex }),
 			supportsOpacity: false)
 	}

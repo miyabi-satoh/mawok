@@ -31,6 +31,11 @@ pub fn unix_millis(time: SystemTime) -> Option<u64> {
     u64::try_from(elapsed.as_millis()).ok()
 }
 
+/// 今の UNIX 時刻のミリ秒
+pub fn now_millis() -> u64 {
+    unix_millis(SystemTime::now()).unwrap_or_default()
+}
+
 /// ファイルを消す。もう無ければ、消えているので成功にする
 pub fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
@@ -85,6 +90,16 @@ fn write_with(path: &Path, contents: &[u8], private: bool, sync: bool) -> io::Re
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// 読めなかったファイルを `back_up` で写してから消す。空で始めると次に書くときに上書きするので、先に写す。
+/// 元を残すと、書かずに起動し直すたびに同じ中身の写しが増える。写した先を返す。元がなければ何もせず None
+pub fn set_aside(path: &Path, now: SystemTime) -> io::Result<Option<PathBuf>> {
+    let Some(backup) = back_up(path, now)? else {
+        return Ok(None);
+    };
+    remove(path)?;
+    Ok(Some(backup))
 }
 
 /// そのまま読めなかったファイルを、上書きする前に同じフォルダーの `<名前>.broken-YYYYMMDD-HHMMSS.<拡張子>` へ写す
@@ -168,6 +183,7 @@ mod tests {
     use crate::test_support::TempDir;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
 
     #[test]
     fn names_the_temporary_file_after_the_extension() {
@@ -218,5 +234,27 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(mode(&path), 0o600);
         assert!(!temp_path(&path).exists());
+    }
+
+    #[test]
+    fn sets_aside_unreadable_history() {
+        let dir = TempDir::new("history-set-aside");
+        let path = dir.join("a1b2c3d4.json");
+        let now = UNIX_EPOCH + Duration::from_secs(1_789_281_005);
+        assert_eq!(set_aside(&path, now).unwrap(), None);
+
+        fs::write(&path, r#"{"version": 3, "entries": ["draft"]}"#).unwrap();
+        let backup = set_aside(&path, now).unwrap().unwrap();
+        assert_eq!(backup, dir.join("a1b2c3d4.broken-20260913-063005.json"));
+        assert_eq!(
+            fs::read_to_string(&backup).unwrap(),
+            r#"{"version": 3, "entries": ["draft"]}"#
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!path.exists());
     }
 }

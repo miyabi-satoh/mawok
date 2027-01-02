@@ -14,13 +14,13 @@ use gpui_kit::{
 use mawok_core::{
     draft_keys::Platform,
     i18n::Lang,
+    licenses::{self, LicenseList},
     messages::Msg,
     ui::{
         keys::{has_no_modifiers, is_close_window_key, is_quit_key},
         manual::{github_slug, is_key_combo, key_combo_keys, select_platform},
     },
 };
-use serde::Deserialize;
 
 use crate::{
     reveal,
@@ -332,39 +332,8 @@ pub(crate) fn plain(runs: &[Run]) -> String {
 
 // --- 第三者のソフトウェア ---------------------------------------------------------------------
 
-/// 第三者のソフトウェアの一覧（`scripts/license-display.mjs` が作る形）。ビルドのときに埋め込む
+/// 第三者のソフトウェアの一覧。ビルドのときに埋め込む
 const LICENSE_DATA: &str = include_str!(concat!(env!("OUT_DIR"), "/third-party-licenses.json"));
-
-#[derive(Deserialize, Clone, Debug)]
-pub(crate) struct LicenseText {
-    pub name: String,
-    pub text: String,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-pub(crate) struct LicensePackage {
-    pub name: String,
-    pub versions: Vec<String>,
-    pub license: String,
-    pub repository: Option<String>,
-    pub texts: Vec<usize>,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-pub(crate) struct LicenseList {
-    pub texts: Vec<LicenseText>,
-    pub packages: Vec<LicensePackage>,
-}
-
-/// 一覧を読む。無い・読めないときは `None`（窓は読めないと出す）
-pub(crate) fn parse_licenses(data: &str) -> Option<LicenseList> {
-    if data.trim().is_empty() {
-        return None;
-    }
-    serde_json::from_str(data)
-        .inspect_err(|error| log::warn!("couldn't read the license list: {error}"))
-        .ok()
-}
 
 /// テストで差し替える一覧
 #[derive(Default)]
@@ -410,7 +379,7 @@ impl InfoView {
                     .try_global::<LicenseData>()
                     .and_then(|data| data.0.clone())
                     .unwrap_or_else(|| LICENSE_DATA.to_owned());
-                parse_licenses(&data)
+                licenses::parse(&data)
             }
         };
         Self {

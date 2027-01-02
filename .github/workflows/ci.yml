@@ -116,6 +116,7 @@ jobs:
               - 'mobile/ios/**'
               - 'crates/mobile/**'
               - 'crates/core/**'
+              - 'crates/embed_licenses.rs'
               - 'docs/manual/phone/**'
               - 'crates/app/license-texts/**'
               - 'scripts/*license*'

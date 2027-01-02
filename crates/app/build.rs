@@ -1,26 +1,11 @@
-// 第三者のソフトウェアの一覧（`target/third-party-licenses/app.json`）を OUT_DIR に写して、アプリに埋め込ませる。
-// 無ければ空にする（窓は読み込めないと出す）。一覧は `just licenses` が作り、配る形を作るレシピが先に流す。
+#[path = "../embed_licenses.rs"]
+mod embed_licenses;
+
+// 第三者のソフトウェアの一覧は `just licenses` が作り、配る形を作るレシピが先に流す。
 // Windows の実行ファイルには、MSVC のランタイムを静的にリンクし、アプリのアイコンをアイコンのリソース 1 として埋め込む。
 // エクスプローラーとタスクバーが出し、GPUI もウィンドウのアイコンとして読む（gpui-fast-windows の `load_icon`。haruka の build.rs と同じ）
 fn main() {
-    let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    // ワークスペースの target-dir は target（.cargo/config.toml）
-    let directory = manifest.join("../../target/third-party-licenses");
-    // 無いファイルを見張ると、cargo は毎回この script を流し直す。フォルダーを作って、それを見張る
-    if std::fs::create_dir_all(&directory).is_ok() {
-        println!("cargo:rerun-if-changed={}", directory.display());
-    }
-    let source = directory.join("app.json");
-    let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap())
-        .join("third-party-licenses.json");
-    let data = match std::fs::read(source) {
-        Ok(data) => data,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => panic!("read license data: {error}"),
-    };
-    if std::fs::read(&output).ok().as_deref() != Some(data.as_slice()) {
-        std::fs::write(output, data).expect("write license data");
-    }
+    embed_licenses::embed("app.json");
     println!("cargo:rerun-if-changed=assets/icon.ico");
     #[cfg(windows)]
     {
